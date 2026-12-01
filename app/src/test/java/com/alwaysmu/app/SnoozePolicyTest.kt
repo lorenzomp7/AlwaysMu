@@ -1,0 +1,290 @@
+package com.alwaysmu.app
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Pausa temporanea: scadenza, «fino alla connessione», pausa dell'utente da confermare. */
+class SnoozePolicyTest {
+
+    private val now = 10_000_000L
+
+    // ---------- isActive ----------
+
+    @Test
+    fun `nessuna pausa impostata non e attiva`() {
+        assertFalse(SnoozePolicy.isActive(0L, false, 1_000L))
+    }
+
+    @Test
+    fun `pausa a tempo attiva fino alla scadenza esclusa`() {
+        assertTrue(SnoozePolicy.isActive(now + 1, false, now))
+        assertFalse(SnoozePolicy.isActive(now, false, now))
+    }
+
+    @Test
+    fun `pausa fino alla connessione sempre attiva`() {
+        assertTrue(SnoozePolicy.isActive(0L, true, now))
+        assertTrue(SnoozePolicy.isActive(now - 60_000L, true, now))
+    }
+
+    // ---------- nextCheckDelayMs ----------
+
+    @Test
+    fun `senza pausa il controllo segue l'intervallo`() {
+        assertEquals(30_000L, SnoozePolicy.nextCheckDelayMs(0L, false, now, 30_000L, 10_000L))
+    }
+
+    @Test
+    fun `pausa lunga con intervallo breve segue l'intervallo`() {
+        assertEquals(30_000L, SnoozePolicy.nextCheckDelayMs(now + 5 * 60_000L, false, now, 30_000L, 10_000L))
+    }
+
+    @Test
+    fun `pausa che scade prima dell'intervallo controlla alla scadenza`() {
+        assertEquals(20_000L, SnoozePolicy.nextCheckDelayMs(now + 20_000L, false, now, 3_600_000L, 10_000L))
+    }
+
+    @Test
+    fun `pausa quasi scaduta rispetta l'intervallo minimo`() {
+        assertEquals(10_000L, SnoozePolicy.nextCheckDelayMs(now + 3_000L, false, now, 30_000L, 10_000L))
+    }
+
+    @Test
+    fun `pausa fino alla connessione segue l'intervallo`() {
+        assertEquals(30_000L, SnoozePolicy.nextCheckDelayMs(0L, true, now, 30_000L, 10_000L))
+    }
+
+    // ---------- clearOnConnect ----------
+
+    @Test
+    fun `la connessione toglie la pausa fino alla connessione e quella automatica`() {
+        assertTrue(SnoozePolicy.clearOnConnect(untilReconnect = true, isAuto = false))
+        assertTrue(SnoozePolicy.clearOnConnect(untilReconnect = false, isAuto = true))
+    }
+
+    @Test
+    fun `la connessione non toglie la pausa a tempo scelta dall'utente`() {
+        assertFalse(SnoozePolicy.clearOnConnect(untilReconnect = false, isAuto = false))
+    }
+
+    // ---------- clampAutoMinutes ----------
+
+    @Test
+    fun `minuti della pausa automatica tra 0 e 120`() {
+        assertEquals(0, SnoozePolicy.clampAutoMinutes(-5))
+        assertEquals(0, SnoozePolicy.clampAutoMinutes(0))
+        assertEquals(10, SnoozePolicy.clampAutoMinutes(10))
+        assertEquals(120, SnoozePolicy.clampAutoMinutes(500))
+    }
+
+    @Test
+    fun `predefiniti coerenti con il piano`() {
+        assertEquals(15 * 60_000L, SnoozePolicy.SHORT_MS)
+        assertEquals(60 * 60_000L, SnoozePolicy.LONG_MS)
+        assertEquals(10, SnoozePolicy.AUTO_DEFAULT_MIN)
+        assertEquals(120, SnoozePolicy.AUTO_MAX_MIN)
+    }
+
+    // ---------- confirmAutoSnooze ----------
+
+    private fun confirm(
+        source: PauseSource = PauseSource.STREAM,
+        autoMinutes: Int = 10,
+        alreadySnoozed: Boolean = false,
+        busy: Boolean = false,
+        anyMusicPlaying: Boolean = false,
+        allowedOutputPresent: Boolean = true,
+        inCall: Boolean = false,
+        screenOn: Boolean = true,
+        eventAtMs: Long = 0L,
+        pendingAtMs: Long = now,
+        nowMs: Long = pendingAtMs + SnoozePolicy.CONFIRM_MS,
+    ): Boolean = SnoozePolicy.confirmAutoSnooze(
+        source, autoMinutes, alreadySnoozed, busy, anyMusicPlaying, allowedOutputPresent,
+        inCall, screenOn, eventAtMs, pendingAtMs, nowMs,
+    )
+
+    @Test
+    fun `pausa dell'utente confermata nel caso base`() {
+        assertTrue(confirm())
+    }
+
+    @Test
+    fun `pausa automatica disattivata con 0 minuti`() {
+        assertFalse(confirm(autoMinutes = 0))
+        assertFalse(confirm(autoMinutes = -1))
+    }
+
+    @Test
+    fun `pausa gia attiva non diventa pausa dell'utente`() {
+        // Es. «Pausa 15 min» dalla notifica: la pausa l'ha data AlwaysMu.
+        assertFalse(confirm(alreadySnoozed = true))
+    }
+
+    @Test
+    fun `tentativo di avvio in corso non conta come pausa dell'utente`() {
+        assertFalse(confirm(busy = true))
+    }
+
+    @Test
+    fun `chiamata in corso non conta come pausa dell'utente`() {
+        assertFalse(confirm(inCall = true))
+    }
+
+    @Test
+    fun `uscita non ammessa non conta come pausa dell'utente`() {
+        // Es. pausa data da AlwaysMu dopo la perdita di cuffie o auto.
+        assertFalse(confirm(allowedOutputPresent = false))
+    }
+
+    @Test
+    fun `musica ripartita non conta come pausa dell'utente`() {
+        assertFalse(confirm(anyMusicPlaying = true))
+    }
+
+    @Test
+    fun `pausa subito dopo uno scollegamento ignorata`() {
+        assertFalse(confirm(eventAtMs = now - 2_000L))
+        assertTrue(confirm(eventAtMs = now - 6_000L))
+    }
+
+    @Test
+    fun `scollegamento arrivato dopo la rilevazione blocca la conferma`() {
+        // Es. cuffie Bluetooth staccate con cuffie a filo collegate: la fermata è vista prima dell'evento.
+        assertFalse(confirm(eventAtMs = now + 1_000L))
+        assertFalse(confirm(eventAtMs = now + 2_000L))
+    }
+
+    @Test
+    fun `scollegamento all'istante della conferma la blocca`() {
+        assertFalse(confirm(eventAtMs = now + SnoozePolicy.CONFIRM_MS, nowMs = now + SnoozePolicy.CONFIRM_MS))
+    }
+
+    @Test
+    fun `scollegamento dopo l'istante della conferma non conta`() {
+        assertTrue(confirm(eventAtMs = now + SnoozePolicy.CONFIRM_MS + 1, nowMs = now + SnoozePolicy.CONFIRM_MS))
+    }
+
+    @Test
+    fun `pausa della sessione a schermo spento ignorata`() {
+        assertFalse(confirm(source = PauseSource.SESSION, screenOn = false))
+        assertTrue(confirm(source = PauseSource.SESSION, screenOn = true))
+    }
+
+    @Test
+    fun `pausa del flusso audio vale anche a schermo spento`() {
+        // Tasto pausa delle cuffie: lo schermo resta spento.
+        assertTrue(confirm(source = PauseSource.STREAM, screenOn = false))
+    }
+
+    // ---------- blocksUserPause / autoSnoozeUntil ----------
+
+    @Test
+    fun `pausa manuale a tempo blocca la conferma della pausa dell'utente`() {
+        assertTrue(SnoozePolicy.blocksUserPause(now + 60_000L, untilReconnect = false, isAuto = false, nowElapsedMs = now))
+    }
+
+    @Test
+    fun `pausa fino alla connessione blocca la conferma`() {
+        assertTrue(SnoozePolicy.blocksUserPause(0L, untilReconnect = true, isAuto = false, nowElapsedMs = now))
+    }
+
+    @Test
+    fun `pausa automatica non blocca la conferma`() {
+        // Una nuova pausa dell'utente durante la pausa automatica la rinnova.
+        assertFalse(SnoozePolicy.blocksUserPause(now + 60_000L, untilReconnect = false, isAuto = true, nowElapsedMs = now))
+    }
+
+    @Test
+    fun `pausa scaduta o assente non blocca la conferma`() {
+        assertFalse(SnoozePolicy.blocksUserPause(0L, false, false, now))
+        assertFalse(SnoozePolicy.blocksUserPause(now, false, false, now))
+    }
+
+    @Test
+    fun `pausa automatica rinnovata dall'ora della nuova pausa`() {
+        assertEquals(now + 10 * 60_000L, SnoozePolicy.autoSnoozeUntil(now + 2 * 60_000L, now, 10))
+    }
+
+    @Test
+    fun `pausa automatica rinnovata non si accorcia`() {
+        assertEquals(now + 30 * 60_000L, SnoozePolicy.autoSnoozeUntil(now + 30 * 60_000L, now, 10))
+    }
+
+    @Test
+    fun `pausa automatica nuova senza pausa precedente`() {
+        assertEquals(now + 10 * 60_000L, SnoozePolicy.autoSnoozeUntil(0L, now, 10))
+    }
+
+    // ---------- isConnectTransition (Android Auto) ----------
+
+    @Test
+    fun `ingresso in modalita auto conta come una connessione`() {
+        assertTrue(SnoozePolicy.isConnectTransition(OutputKind.SPEAKER, OutputKind.CAR))
+        assertTrue(SnoozePolicy.isConnectTransition(OutputKind.BLUETOOTH, OutputKind.CAR))
+        assertTrue(SnoozePolicy.isConnectTransition(OutputKind.WIRED, OutputKind.CAR))
+    }
+
+    @Test
+    fun `restare in modalita auto o uscirne non e una connessione`() {
+        assertFalse(SnoozePolicy.isConnectTransition(OutputKind.CAR, OutputKind.CAR))
+        assertFalse(SnoozePolicy.isConnectTransition(OutputKind.CAR, OutputKind.SPEAKER))
+        assertFalse(SnoozePolicy.isConnectTransition(OutputKind.SPEAKER, OutputKind.BLUETOOTH))
+    }
+
+    // ---------- pausa salvata non più valida ----------
+
+    @Test
+    fun `pausa piu lunga del massimo possibile e stantia`() {
+        val max = SnoozePolicy.MAX_SNOOZE_MS
+        assertEquals(120 * 60_000L, max)
+        assertFalse(SnoozePolicy.isStale(now + max, now))
+        assertTrue(SnoozePolicy.isStale(now + max + 1, now))
+    }
+
+    @Test
+    fun `pausa assente o scaduta non e stantia`() {
+        assertFalse(SnoozePolicy.isStale(0L, now))
+        assertFalse(SnoozePolicy.isStale(now - 1, now))
+    }
+
+    @Test
+    fun `pausa di un altro boot non vale`() {
+        assertTrue(SnoozePolicy.fromOtherBoot(savedBoot = 3, currentBoot = 4))
+        assertFalse(SnoozePolicy.fromOtherBoot(savedBoot = 4, currentBoot = 4))
+    }
+
+    @Test
+    fun `boot sconosciuto non scarta la pausa`() {
+        assertFalse(SnoozePolicy.fromOtherBoot(savedBoot = -1, currentBoot = 4))
+        assertFalse(SnoozePolicy.fromOtherBoot(savedBoot = 3, currentBoot = -1))
+    }
+
+    // ---------- casi limite aggiunti dal QA ----------
+
+    @Test
+    fun `scollegamento recente fino a 5 s esclusi`() {
+        assertFalse(confirm(eventAtMs = now - (SnoozePolicy.NOISY_IGNORE_MS - 1)))
+        assertTrue(confirm(eventAtMs = now - SnoozePolicy.NOISY_IGNORE_MS))
+        assertFalse(confirm(eventAtMs = now))
+    }
+
+    @Test
+    fun `scollegamento con istante nel futuro non blocca la pausa dell'utente`() {
+        // Valore di un boot precedente non ancora azzerato: non è uno scollegamento recente.
+        assertTrue(confirm(eventAtMs = now + 60_000L))
+    }
+
+    @Test
+    fun `nessuno scollegamento subito dopo l'avvio del telefono`() {
+        assertTrue(confirm(eventAtMs = 0L, pendingAtMs = 1_000L))
+    }
+
+    @Test
+    fun `attese della pausa dell'utente coerenti con il piano`() {
+        assertEquals(3_000L, SnoozePolicy.CONFIRM_MS)
+        assertEquals(5_000L, SnoozePolicy.NOISY_IGNORE_MS)
+    }
+}

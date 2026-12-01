@@ -63,6 +63,52 @@ class Prefs(context: Context) {
         get() = sp.getInt(KEY_LAST_NOISY_BOOT, -1)
         set(v) = sp.edit().putInt(KEY_LAST_NOISY_BOOT, v).apply()
 
+    /** Fine della pausa a tempo (SystemClock.elapsedRealtime, 0 = nessuna). */
+    val snoozeUntil: Long
+        get() = sp.getLong(KEY_SNOOZE_UNTIL, 0L)
+
+    /** Pausa fino alla prossima connessione di cuffie o auto. */
+    val snoozeUntilReconnect: Boolean
+        get() = sp.getBoolean(KEY_SNOOZE_RECONNECT, false)
+
+    /** La pausa a tempo è stata messa da AlwaysMu dopo una pausa dell'utente. */
+    val snoozeIsAuto: Boolean
+        get() = sp.getBoolean(KEY_SNOOZE_AUTO, false)
+
+    /** Minuti di attesa dopo una pausa dell'utente (0 = non aspettare, massimo 120). */
+    var autoPauseMinutes: Int
+        get() = SnoozePolicy.clampAutoMinutes(sp.getInt(KEY_AUTO_PAUSE_MIN, SnoozePolicy.AUTO_DEFAULT_MIN))
+        set(v) = sp.edit().putInt(KEY_AUTO_PAUSE_MIN, SnoozePolicy.clampAutoMinutes(v)).apply()
+
+    /** Numero di boot del telefono quando è stata salvata [snoozeUntil] (-1 = sconosciuto). */
+    val snoozeBoot: Int
+        get() = sp.getInt(KEY_SNOOZE_BOOT, -1)
+
+    fun setTimedSnooze(untilElapsed: Long, auto: Boolean, boot: Int) = sp.edit()
+        .putLong(KEY_SNOOZE_UNTIL, untilElapsed)
+        .putBoolean(KEY_SNOOZE_AUTO, auto)
+        .putBoolean(KEY_SNOOZE_RECONNECT, false)
+        .putInt(KEY_SNOOZE_BOOT, boot)
+        .apply()
+
+    fun setReconnectSnooze() = sp.edit()
+        .putLong(KEY_SNOOZE_UNTIL, 0L)
+        .putBoolean(KEY_SNOOZE_AUTO, false)
+        .putBoolean(KEY_SNOOZE_RECONNECT, true)
+        .apply()
+
+    fun clearSnooze() = sp.edit()
+        .putLong(KEY_SNOOZE_UNTIL, 0L)
+        .putBoolean(KEY_SNOOZE_AUTO, false)
+        .putBoolean(KEY_SNOOZE_RECONNECT, false)
+        .apply()
+
+    /** Toglie solo la pausa a tempo (scaduta o non più valida dopo un riavvio del telefono). */
+    fun clearTimedSnooze() = sp.edit()
+        .putLong(KEY_SNOOZE_UNTIL, 0L)
+        .putBoolean(KEY_SNOOZE_AUTO, false)
+        .apply()
+
     /** Il servizio deve essere attivo (anche dopo un riavvio del telefono). */
     var enabled: Boolean
         get() = sp.getBoolean(KEY_ENABLED, false)
@@ -87,6 +133,11 @@ class Prefs(context: Context) {
         const val KEY_START_OUTPUT = "start_output"
         const val KEY_LAST_NOISY = "last_noisy_elapsed"
         const val KEY_LAST_NOISY_BOOT = "last_noisy_boot"
+        const val KEY_SNOOZE_UNTIL = "snooze_until_elapsed"
+        const val KEY_SNOOZE_RECONNECT = "snooze_until_reconnect"
+        const val KEY_SNOOZE_AUTO = "snooze_is_auto"
+        const val KEY_AUTO_PAUSE_MIN = "auto_pause_minutes"
+        const val KEY_SNOOZE_BOOT = "snooze_boot"
         const val MIN_INTERVAL_S = 10
         const val MAX_INTERVAL_S = 3600
 

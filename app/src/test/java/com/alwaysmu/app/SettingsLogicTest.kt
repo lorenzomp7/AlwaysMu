@@ -28,11 +28,17 @@ class SettingsLogicTest {
         assertEquals("start_output", Prefs.KEY_START_OUTPUT)
         assertEquals("last_noisy_elapsed", Prefs.KEY_LAST_NOISY)
         assertEquals("last_noisy_boot", Prefs.KEY_LAST_NOISY_BOOT)
+        assertEquals("snooze_until_elapsed", Prefs.KEY_SNOOZE_UNTIL)
+        assertEquals("snooze_until_reconnect", Prefs.KEY_SNOOZE_RECONNECT)
+        assertEquals("snooze_is_auto", Prefs.KEY_SNOOZE_AUTO)
+        assertEquals("auto_pause_minutes", Prefs.KEY_AUTO_PAUSE_MIN)
+        assertEquals("snooze_boot", Prefs.KEY_SNOOZE_BOOT)
         val keys = listOf(
             Prefs.KEY_APP, Prefs.KEY_CUSTOM_LABEL, Prefs.KEY_VOLUME, Prefs.KEY_ENFORCE_VOLUME,
             Prefs.KEY_KEEP_AWAKE, Prefs.KEY_ENABLED, Prefs.KEY_STATUS, Prefs.KEY_INTERVAL,
             Prefs.KEY_OPEN_FIRST, Prefs.KEY_START_OUTPUT, Prefs.KEY_LAST_NOISY,
-            Prefs.KEY_LAST_NOISY_BOOT,
+            Prefs.KEY_LAST_NOISY_BOOT, Prefs.KEY_SNOOZE_UNTIL, Prefs.KEY_SNOOZE_RECONNECT,
+            Prefs.KEY_SNOOZE_AUTO, Prefs.KEY_AUTO_PAUSE_MIN, Prefs.KEY_SNOOZE_BOOT,
         )
         assertEquals(keys.size, keys.toSet().size)
     }

@@ -9,11 +9,13 @@ import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Build
 import android.os.Handler
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.KeyEvent
@@ -137,6 +139,77 @@ class MusicController(private val context: Context) {
     fun unregisterOutputCallback(callback: AudioDeviceCallback) {
         audio.unregisterAudioDeviceCallback(callback)
     }
+
+    // ---------- Pausa dell'utente ----------
+
+    private var watchedController: MediaController? = null
+    private var watchedCallback: MediaController.Callback? = null
+    /** Ultimo `PlaybackState.STATE_*` ricevuto dalla sessione agganciata (null = nessuno). */
+    private var watchedState: Int? = null
+
+    /**
+     * Versione completa (accesso alle notifiche): segue lo stato della sessione dell'app [pkg]
+     * e passa a [onState] i `PlaybackState.STATE_*`. Senza accesso non trova sessioni e non segue nulla.
+     */
+    fun watchSession(pkg: String?, handler: Handler, onState: (Int) -> Unit) {
+        val controller = pkg?.let { p -> activeControllers().firstOrNull { it.packageName == p } }
+        if (controller == null) {
+            unwatchSession()
+            return
+        }
+        if (watchedController?.sessionToken == controller.sessionToken) return
+        unwatchSession()
+        val callback = object : MediaController.Callback() {
+            override fun onPlaybackStateChanged(state: PlaybackState?) {
+                state?.let {
+                    watchedState = it.state
+                    onState(it.state)
+                }
+            }
+
+            override fun onSessionDestroyed() {
+                unwatchSession()
+            }
+        }
+        controller.registerCallback(callback, handler)
+        watchedController = controller
+        watchedCallback = callback
+        // Stato attuale subito: una sessione che suona già quando viene agganciata è «vista suonare».
+        controller.playbackState?.state?.let {
+            watchedState = it
+            onState(it)
+        }
+    }
+
+    /** true se la sessione agganciata sta suonando (allora la sua pausa si riconosce dalla sessione). */
+    fun isWatchedSessionPlaying(): Boolean =
+        watchedController != null && watchedState == PlaybackState.STATE_PLAYING
+
+    fun unwatchSession() {
+        val controller = watchedController
+        val callback = watchedCallback
+        if (controller != null && callback != null) controller.unregisterCallback(callback)
+        watchedController = null
+        watchedCallback = null
+        watchedState = null
+    }
+
+    /** Avvisa quando cambia la riproduzione audio di una qualsiasi app (nessun permesso, API 26). */
+    fun registerPlaybackCallback(handler: Handler, onChange: () -> Unit): AudioManager.AudioPlaybackCallback {
+        val callback = object : AudioManager.AudioPlaybackCallback() {
+            override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>?) {
+                onChange()
+            }
+        }
+        audio.registerAudioPlaybackCallback(callback, handler)
+        return callback
+    }
+
+    fun unregisterPlaybackCallback(callback: AudioManager.AudioPlaybackCallback) {
+        audio.unregisterAudioPlaybackCallback(callback)
+    }
+
+    fun isScreenOn(): Boolean = context.getSystemService(PowerManager::class.java)?.isInteractive ?: true
 
     // ---------- Volume ----------
 

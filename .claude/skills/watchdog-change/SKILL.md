@@ -14,6 +14,9 @@ description: Procedura per modificare come AlwaysMu rileva la musica, sceglie e 
 - `OutputPolicy.kt`: logica pura dell'uscita audio (tipo di uscita, anche modalità auto/Android
   Auto, attesa dopo lo scollegamento, pausa alla perdita di cuffie o auto con sorveglianza di
   20 s), testata sulla JVM.
+- `SnoozePolicy.kt`, `PauseDetector.kt`: logica pura della pausa temporanea (scadenza,
+  «fino alla connessione», conferma della pausa dell'utente) e del riconoscimento della pausa
+  dell'utente, testata sulla JVM.
 - `BootReceiver.kt`: riavvio dopo il boot. Manifest: permessi e tipo del servizio.
 
 ## 2. Come scrivere la modifica

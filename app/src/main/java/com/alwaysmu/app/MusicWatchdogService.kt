@@ -110,6 +110,50 @@ class MusicWatchdogService : Service() {
         checkLossPause()
     }
 
+    /** Pausa dell'utente: rilevamento e conferma dopo [SnoozePolicy.CONFIRM_MS]. */
+    private val pauseDetector = PauseDetector()
+    private var pauseConfirmPending = false
+    private var pendingSource = PauseSource.STREAM
+    private var pendingScreenOn = true
+    /** Quando è stata rilevata la fermata in attesa di conferma (elapsedRealtime). */
+    private var pendingAt = 0L
+    private var playbackCallback: AudioManager.AudioPlaybackCallback? = null
+
+    /** La riproduzione è cambiata da un secondo: si guarda il flusso audio. */
+    private val pauseProbeRunnable = Runnable {
+        if (!destroyed) probeStream()
+    }
+
+    /** Musica ancora ferma dopo [SnoozePolicy.CONFIRM_MS]: se è una pausa dell'utente, pausa automatica. */
+    private val pauseConfirmRunnable = Runnable {
+        if (destroyed || !pauseConfirmPending) return@Runnable
+        pauseConfirmPending = false
+        val now = SystemClock.elapsedRealtime()
+        val minutes = prefs.autoPauseMinutes
+        val confirmed = SnoozePolicy.confirmAutoSnooze(
+            source = pendingSource,
+            autoMinutes = minutes,
+            // Solo una pausa manuale o «fino alla connessione» blocca: quella automatica si rinnova.
+            alreadySnoozed = SnoozePolicy.blocksUserPause(
+                prefs.snoozeUntil, prefs.snoozeUntilReconnect, prefs.snoozeIsAuto, now
+            ),
+            busy = attemptInProgress,
+            anyMusicPlaying = music.isAnyMusicPlaying(),
+            allowedOutputPresent = OutputPolicy.isAllowedOutput(music.currentOutputKind(), prefs.startOutput),
+            inCall = music.isInCall(),
+            screenOn = pendingScreenOn,
+            // Evento di uscita (noisy, rimozione, fine modalità auto) da poco prima della rilevazione
+            // fino ad adesso: anche uno arrivato durante l'attesa della conferma la blocca.
+            eventAtMs = lastOutputEventAt,
+            pendingAtMs = pendingAt,
+            nowMs = now,
+        )
+        if (!confirmed) return@Runnable
+        prefs.setTimedSnooze(SnoozePolicy.autoSnoozeUntil(prefs.snoozeUntil, now, minutes), auto = true, boot = bootCount())
+        setStatus(snoozeStatus(now))
+        scheduleNext(nextCheckDelay(now))
+    }
+
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
@@ -120,6 +164,7 @@ class MusicWatchdogService : Service() {
             prefs.lastNoisyElapsed, SystemClock.elapsedRealtime(), prefs.lastNoisyBoot, bootCount()
         )
         if (!keepNoisy) prefs.lastNoisyElapsed = 0L
+        dropStaleSnooze(SystemClock.elapsedRealtime())
         // Le uscite presenti all'avvio non sono "nuove connessioni".
         knownOutputIds += music.outputDevices().map { it.id }
         outputKind = music.currentOutputKind()
@@ -129,14 +174,36 @@ class MusicWatchdogService : Service() {
             addAction(UiModeManager.ACTION_EXIT_CAR_MODE)
         }
         ContextCompat.registerReceiver(this, noisyReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        playbackCallback = music.registerPlaybackCallback(handler) {
+            if (!destroyed) {
+                handler.removeCallbacks(pauseProbeRunnable)
+                handler.postDelayed(pauseProbeRunnable, PAUSE_PROBE_DELAY_MS)
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             prefs.enabled = false
+            // «Ferma» toglie anche la pausa temporanea: al prossimo avvio si riparte da zero.
+            prefs.clearSnooze()
             setStatus("Servizio fermato")
             stopSelf()
             return START_NOT_STICKY
+        }
+        when (intent?.action) {
+            ACTION_SNOOZE_15 -> snooze(SnoozePolicy.SHORT_MS)
+            ACTION_SNOOZE_60 -> snooze(SnoozePolicy.LONG_MS)
+            ACTION_SNOOZE_RECONNECT -> {
+                cancelPending()
+                prefs.setReconnectSnooze()
+                pauseIfPlaying()
+            }
+            ACTION_RESUME -> {
+                cancelPauseConfirm()
+                pauseDetector.reset()
+                prefs.clearSnooze()
+            }
         }
 
         startInForeground(getString(R.string.notif_starting))
@@ -152,6 +219,9 @@ class MusicWatchdogService : Service() {
         destroyed = true
         outputCallback?.let { music.unregisterOutputCallback(it) }
         outputCallback = null
+        playbackCallback?.let { music.unregisterPlaybackCallback(it) }
+        playbackCallback = null
+        music.unwatchSession()
         try {
             unregisterReceiver(noisyReceiver)
         } catch (_: IllegalArgumentException) {
@@ -194,6 +264,13 @@ class MusicWatchdogService : Service() {
         outputKind = music.currentOutputKind()
         val now = SystemClock.elapsedRealtime()
         if (OutputPolicy.clearsNoisyHold(before, outputKind)) lastNoisyAt = 0L
+        if (OutputPolicy.isLoss(before, outputKind)) {
+            // La musica che si ferma perché cuffie o auto si scollegano non è una pausa dell'utente.
+            pauseDetector.reset()
+            cancelPauseConfirm()
+        }
+        // Android Auto: l'ingresso in modalità auto vale come una connessione.
+        if (SnoozePolicy.isConnectTransition(before, outputKind)) onConnectForSnooze()
         val decision = OutputPolicy.decide(outputKind, prefs.startOutput, lastNoisyAt, now)
         if (attemptInProgress && decision != OutputDecision.ALLOW) {
             cancelAttempt(statusFor(decision, now))
@@ -263,38 +340,177 @@ class MusicWatchdogService : Service() {
         }
     }
 
-    /** Cuffie o auto appena collegate: l'attesa dopo lo scollegamento non serve più. */
+    /**
+     * Cuffie o auto appena collegate: l'attesa dopo lo scollegamento non serve più e finiscono
+     * la pausa «fino alla connessione» e quella automatica.
+     */
     @Suppress("UNUSED_PARAMETER")
     private fun onOutputConnected(device: OutputDevice) {
         lastNoisyAt = 0L
+        onConnectForSnooze()
     }
+
+    /** Connessione di cuffie o auto (o ingresso in modalità auto): fine delle pause che lo prevedono. */
+    private fun onConnectForSnooze() {
+        if (SnoozePolicy.clearOnConnect(prefs.snoozeUntilReconnect, prefs.snoozeIsAuto)) {
+            prefs.clearSnooze()
+            // Notifica aggiornata subito: tornano le azioni di pausa.
+            setStatus(getString(R.string.status_snooze_cleared))
+        }
+        pauseDetector.reset()
+        cancelPauseConfirm()
+    }
+
+    // ------------------------------------------------------------------
+    // Pausa temporanea e pausa dell'utente
+    // ------------------------------------------------------------------
+
+    /** «Pausa 15 min» / «Pausa 1 h» dalla notifica. */
+    private fun snooze(durationMs: Long) {
+        cancelPending()
+        prefs.setTimedSnooze(SystemClock.elapsedRealtime() + durationMs, auto = false, boot = bootCount())
+        pauseIfPlaying()
+    }
+
+    /** Niente tentativi di avvio né conferme di pausa in corso. */
+    private fun cancelPending() {
+        cancelAttempt()
+        cancelPauseConfirm()
+    }
+
+    private fun cancelPauseConfirm() {
+        handler.removeCallbacks(pauseConfirmRunnable)
+        pauseConfirmPending = false
+    }
+
+    /** La pausa scelta dall'utente ferma anche la musica che sta suonando (mai durante una chiamata). */
+    private fun pauseIfPlaying() {
+        if (!music.isInCall() && music.isAnyMusicPlaying()) {
+            music.pausePlayback(prefs.selectedApp.installedPackage(packageManager))
+        }
+    }
+
+    /** Versione completa: stato della sessione dell'app scelta. */
+    private fun onSessionState(state: Int) {
+        // Durante un tentativo di avvio gli stati della sessione sono di AlwaysMu, non dell'utente.
+        if (destroyed || attemptInProgress) return
+        val playing = PauseDetector.sessionSignal(state) ?: return
+        val paused = pauseDetector.onPoll(
+            playing, OutputPolicy.isAllowedOutput(outputKind, prefs.startOutput), music.isInCall(),
+            SystemClock.elapsedRealtime(),
+        )
+        if (paused) schedulePauseConfirm(PauseSource.SESSION, music.isScreenOn())
+    }
+
+    /**
+     * Versione standard, o completa senza una sessione agganciata che suona: la pausa si riconosce
+     * dal flusso audio. Mentre la sessione agganciata suona decide la sessione ([onSessionState]).
+     */
+    private fun probeStream() {
+        // Si salta il flusso solo mentre la sessione agganciata suona: la pausa di un'altra app si vede comunque.
+        if (music.isWatchedSessionPlaying() || attemptInProgress) return
+        val paused = pauseDetector.onPoll(
+            music.isAnyMusicPlaying(), OutputPolicy.isAllowedOutput(outputKind, prefs.startOutput), music.isInCall(),
+            SystemClock.elapsedRealtime(),
+        )
+        if (paused) schedulePauseConfirm(PauseSource.STREAM, music.isScreenOn())
+    }
+
+    private fun watchSelectedSession() {
+        if (music.hasNotificationAccess()) {
+            music.watchSession(prefs.selectedApp.installedPackage(packageManager), handler, ::onSessionState)
+        } else {
+            // Accesso alle notifiche revocato: si torna al flusso audio.
+            music.unwatchSession()
+        }
+    }
+
+    /** Musica fermata con l'uscita collegata: si conferma tra qualche secondo (intanto nessun avvio). */
+    private fun schedulePauseConfirm(source: PauseSource, screenOn: Boolean) {
+        pendingSource = source
+        pendingScreenOn = screenOn
+        pendingAt = SystemClock.elapsedRealtime()
+        pauseConfirmPending = true
+        handler.removeCallbacks(pauseConfirmRunnable)
+        handler.postDelayed(pauseConfirmRunnable, SnoozePolicy.CONFIRM_MS)
+    }
+
+    /** Pausa a tempo salvata in un altro boot o più lunga del possibile: non vale più. */
+    private fun dropStaleSnooze(now: Long) {
+        val until = prefs.snoozeUntil
+        if (until != 0L &&
+            (SnoozePolicy.isStale(until, now) || SnoozePolicy.fromOtherBoot(prefs.snoozeBoot, bootCount()))
+        ) prefs.clearTimedSnooze()
+    }
+
+    /** Ora di fine della pausa a tempo (HH:mm); null per la pausa «fino alla connessione». */
+    private fun snoozeUntilText(now: Long): String? {
+        if (prefs.snoozeUntilReconnect) return null
+        val untilWall = System.currentTimeMillis() + (prefs.snoozeUntil - now)
+        return SimpleDateFormat("HH:mm", Locale.ITALY).format(Date(untilWall))
+    }
+
+    /** Testo di stato della pausa temporanea attiva. */
+    private fun snoozeStatus(now: Long): String {
+        val hhmm = snoozeUntilText(now) ?: return getString(R.string.status_snoozed_reconnect)
+        return getString(if (prefs.snoozeIsAuto) R.string.status_snoozed_auto else R.string.status_snoozed_until, hhmm)
+    }
+
+    /**
+     * Prossimo controllo: alla scadenza della pausa se arriva prima dell'intervallo.
+     * Nessun margine serve: postDelayed conta l'uptime, che non avanza mai più in fretta di
+     * elapsedRealtime, quindi il controllo arriva alla scadenza o dopo (pausa già finita).
+     */
+    private fun nextCheckDelay(now: Long): Long = SnoozePolicy.nextCheckDelayMs(
+        prefs.snoozeUntil, prefs.snoozeUntilReconnect, now,
+        prefs.intervalSeconds * 1000L, Prefs.MIN_INTERVAL_S * 1000L,
+    )
 
     // ------------------------------------------------------------------
     // Ciclo di controllo
     // ------------------------------------------------------------------
 
-    private fun scheduleNext() {
+    private fun scheduleNext(delayMs: Long = prefs.intervalSeconds * 1000L) {
         handler.removeCallbacks(checkRunnable)
-        handler.postDelayed(checkRunnable, prefs.intervalSeconds * 1000L)
+        handler.postDelayed(checkRunnable, delayMs)
     }
 
     private fun runCheck() {
         updateWakeLock()
-        scheduleNext()
+        val now = SystemClock.elapsedRealtime()
+        dropStaleSnooze(now)
+        if (!SnoozePolicy.isActive(prefs.snoozeUntil, prefs.snoozeUntilReconnect, now) && prefs.snoozeUntil != 0L) {
+            prefs.clearTimedSnooze()
+        }
+        scheduleNext(nextCheckDelay(now))
         if (attemptInProgress) return
         refreshOutput()
 
         if (prefs.enforceVolume) music.applyVolume(prefs.volumePercent)
+        watchSelectedSession()
+        // Standard: una pausa appena fatta (prima del controllo di 1 s) porta alla conferma, non a un avvio.
+        probeStream()
 
+        // Dopo refreshOutput: una connessione appena vista può aver tolto la pausa.
+        val snoozed = SnoozePolicy.isActive(prefs.snoozeUntil, prefs.snoozeUntilReconnect, now)
+        val playing = music.isAnyMusicPlaying()
         when {
             music.isInCall() -> setStatus(getString(R.string.status_in_call))
-            music.isAnyMusicPlaying() -> {
-                if (checkLossPause()) return
+            // La pausa dopo la perdita di cuffie o auto vale anche durante una pausa temporanea.
+            playing && checkLossPause() -> Unit
+            // Durante una pausa temporanea non si avvia nulla.
+            snoozed && playing -> setStatus(
+                snoozeUntilText(now)?.let { getString(R.string.status_playing_snoozed_until, it) }
+                    ?: getString(R.string.status_playing_snoozed_reconnect)
+            )
+            snoozed -> setStatus(snoozeStatus(now))
+            playing -> {
                 val who = music.playingPackage()?.let { MusicApp.labelFor(it) ?: it }
                 setStatus(if (who != null) "Musica in riproduzione ($who)" else "Musica in riproduzione")
             }
+            // Musica appena fermata: si aspetta di sapere se è una pausa dell'utente.
+            pauseConfirmPending -> setStatus(getString(R.string.status_pause_checking))
             else -> {
-                val now = SystemClock.elapsedRealtime()
                 val decision = OutputPolicy.decide(outputKind, prefs.startOutput, lastNoisyAt, now)
                 val status = statusFor(decision, now)
                 if (status == null) startPlayback() else setStatus(status)
@@ -385,6 +601,11 @@ class MusicWatchdogService : Service() {
     private fun finishPlaying(app: MusicApp) {
         lastLaunchAt = 0L
         music.applyVolume(prefs.volumePercent)
+        // La musica ha suonato: una fermata successiva può essere una pausa dell'utente.
+        pauseDetector.onPoll(
+            true, OutputPolicy.isAllowedOutput(outputKind, prefs.startOutput), false, SystemClock.elapsedRealtime()
+        )
+        watchSelectedSession()
         val warn = if (music.isCallLikeAudio()) " ⚠ audio in modalità chiamata (Bluetooth HFP)" else ""
         finishAttempt("${app.label} avviata$warn")
     }
@@ -466,11 +687,7 @@ class MusicWatchdogService : Service() {
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        val stop = PendingIntent.getService(
-            this, 1, Intent(this, MusicWatchdogService::class.java).setAction(ACTION_STOP),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(getString(
                 R.string.notif_title, prefs.selectedApp.label, prefs.volumePercent,
@@ -478,13 +695,30 @@ class MusicWatchdogService : Service() {
             ))
             .setContentText(text)
             .setContentIntent(open)
-            .addAction(0, getString(R.string.stop), stop)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .build()
+        // Al massimo 3 azioni: senza pausa le tre pause, in pausa «Riprendi» e «Ferma».
+        val snoozed = SnoozePolicy.isActive(prefs.snoozeUntil, prefs.snoozeUntilReconnect, SystemClock.elapsedRealtime())
+        if (snoozed) {
+            builder.addAction(0, getString(R.string.resume), serviceAction(ACTION_RESUME, REQ_RESUME))
+            builder.addAction(0, getString(R.string.stop), serviceAction(ACTION_STOP, REQ_STOP))
+        } else {
+            builder.addAction(0, getString(R.string.snooze_15), serviceAction(ACTION_SNOOZE_15, REQ_SNOOZE_15))
+            builder.addAction(0, getString(R.string.snooze_60), serviceAction(ACTION_SNOOZE_60, REQ_SNOOZE_60))
+            builder.addAction(
+                0, getString(R.string.snooze_reconnect), serviceAction(ACTION_SNOOZE_RECONNECT, REQ_SNOOZE_RECONNECT)
+            )
+        }
+        return builder.build()
     }
+
+    /** Azione della notifica verso il servizio (request code distinto per ogni azione). */
+    private fun serviceAction(action: String, requestCode: Int): PendingIntent = PendingIntent.getService(
+        this, requestCode, Intent(this, MusicWatchdogService::class.java).setAction(action),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    )
 
     private fun createChannel() {
         val channel = NotificationChannel(
@@ -508,9 +742,22 @@ class MusicWatchdogService : Service() {
         /** Segna il secondo controllo dell'uscita dopo una rimozione. */
         private val ROUTING_TOKEN = Any()
         private const val ROUTING_RETRY_MS = 500L
+        /** Attesa dopo l'ultimo cambio di riproduzione prima di guardare il flusso audio. */
+        private const val PAUSE_PROBE_DELAY_MS = 1_000L
+
+        /** Request code dei PendingIntent (0 = apri l'app). */
+        private const val REQ_STOP = 1
+        private const val REQ_SNOOZE_15 = 2
+        private const val REQ_SNOOZE_60 = 3
+        private const val REQ_SNOOZE_RECONNECT = 4
+        private const val REQ_RESUME = 5
 
         const val ACTION_STOP = "com.alwaysmu.app.STOP"
         const val ACTION_CHECK_NOW = "com.alwaysmu.app.CHECK_NOW"
+        const val ACTION_SNOOZE_15 = "com.alwaysmu.app.SNOOZE_15"
+        const val ACTION_SNOOZE_60 = "com.alwaysmu.app.SNOOZE_60"
+        const val ACTION_SNOOZE_RECONNECT = "com.alwaysmu.app.SNOOZE_RECONNECT"
+        const val ACTION_RESUME = "com.alwaysmu.app.RESUME"
 
         fun start(context: Context, action: String? = null) {
             val intent = Intent(context, MusicWatchdogService::class.java).setAction(action)
@@ -518,7 +765,10 @@ class MusicWatchdogService : Service() {
         }
 
         fun stop(context: Context) {
-            Prefs(context).enabled = false
+            Prefs(context).apply {
+                enabled = false
+                clearSnooze()
+            }
             context.stopService(Intent(context, MusicWatchdogService::class.java))
         }
     }

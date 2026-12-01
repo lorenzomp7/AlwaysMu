@@ -1,0 +1,161 @@
+package com.alwaysmu.app
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Riconoscere la pausa dell'utente: da «suona» a «ferma» dopo almeno
+ * [PauseDetector.MIN_PLAY_MS] di riproduzione continua.
+ */
+class PauseDetectorTest {
+
+    private val step = 10_000L
+
+    // ---------- sequenze di onPoll ----------
+
+    @Test
+    fun `musica ferma che non ha mai suonato non e una pausa`() {
+        val d = PauseDetector()
+        assertFalse(d.onPoll(isPlaying = false, outputConnected = true, inCall = false, nowMs = 1_000L))
+    }
+
+    @Test
+    fun `suona poi si ferma e una pausa`() {
+        val d = PauseDetector()
+        assertFalse(d.onPoll(true, true, false, 1_000L))
+        assertTrue(d.onPoll(false, true, false, 1_000L + step))
+    }
+
+    @Test
+    fun `la pausa si segnala una sola volta`() {
+        val d = PauseDetector()
+        assertFalse(d.onPoll(true, true, false, 1_000L))
+        assertFalse(d.onPoll(true, true, false, 1_000L + step))
+        assertTrue(d.onPoll(false, true, false, 1_000L + 2 * step))
+        assertFalse(d.onPoll(false, true, false, 1_000L + 3 * step))
+    }
+
+    @Test
+    fun `ogni nuova pausa dopo una ripresa si segnala`() {
+        val d = PauseDetector()
+        assertFalse(d.onPoll(true, true, false, 1_000L))
+        assertTrue(d.onPoll(false, true, false, 1_000L + step))
+        assertFalse(d.onPoll(true, true, false, 1_000L + 2 * step))
+        assertTrue(d.onPoll(false, true, false, 1_000L + 3 * step))
+    }
+
+    @Test
+    fun `fermata con uscita scollegata non e una pausa e azzera la memoria`() {
+        val d = PauseDetector()
+        assertFalse(d.onPoll(true, true, false, 1_000L))
+        assertFalse(d.onPoll(false, false, false, 1_000L + step))
+        assertFalse(d.hasPlayed)
+        assertFalse(d.onPoll(false, true, false, 1_000L + 2 * step))
+    }
+
+    @Test
+    fun `fermata durante una chiamata non e una pausa`() {
+        val d = PauseDetector()
+        assertFalse(d.onPoll(true, true, false, 1_000L))
+        assertFalse(d.onPoll(false, true, true, 1_000L + step))
+        assertFalse(d.onPoll(false, true, false, 1_000L + 2 * step))
+    }
+
+    @Test
+    fun `dopo reset serve che la musica suoni di nuovo`() {
+        val d = PauseDetector()
+        assertFalse(d.onPoll(true, true, false, 1_000L))
+        d.reset()
+        assertFalse(d.hasPlayed)
+        assertFalse(d.wasPlaying)
+        assertEquals(0L, d.playingSinceMs)
+        assertFalse(d.onPoll(false, true, false, 1_000L + step))
+    }
+
+    // ---------- durata minima della riproduzione ----------
+
+    @Test
+    fun `fermata dopo meno di 5 s di musica non e una pausa`() {
+        // Es. fine di un vocale o di un breve video.
+        val d = PauseDetector()
+        assertFalse(d.onPoll(true, true, false, 1_000L))
+        assertFalse(d.onPoll(false, true, false, 1_000L + PauseDetector.MIN_PLAY_MS - 1))
+    }
+
+    @Test
+    fun `fermata dopo esattamente 5 s di musica e una pausa`() {
+        val d = PauseDetector()
+        assertFalse(d.onPoll(true, true, false, 1_000L))
+        assertTrue(d.onPoll(false, true, false, 1_000L + PauseDetector.MIN_PLAY_MS))
+    }
+
+    @Test
+    fun `la durata si conta dall'inizio della riproduzione continua`() {
+        val d = PauseDetector()
+        assertFalse(d.onPoll(true, true, false, 1_000L))
+        assertFalse(d.onPoll(true, true, false, 4_000L))
+        assertEquals(1_000L, d.playingSinceMs)
+        assertTrue(d.onPoll(false, true, false, 6_000L))
+    }
+
+    @Test
+    fun `dopo una fermata breve la durata riparte da zero`() {
+        val d = PauseDetector()
+        assertFalse(d.onPoll(true, true, false, 1_000L))
+        assertFalse(d.onPoll(false, true, false, 3_000L))
+        assertFalse(d.onPoll(true, true, false, 4_000L))
+        assertFalse(d.onPoll(false, true, false, 8_999L))
+        assertFalse(d.onPoll(true, true, false, 9_000L))
+        assertTrue(d.onPoll(false, true, false, 14_000L))
+    }
+
+    @Test
+    fun `durata minima coerente con il piano`() {
+        assertEquals(5_000L, PauseDetector.MIN_PLAY_MS)
+    }
+
+    // ---------- isUserPause ----------
+
+    @Test
+    fun `pausa dell'utente con tutte le condizioni`() {
+        assertTrue(
+            PauseDetector.isUserPause(
+                wasPlaying = true, isPlaying = false, hasPlayed = true, playedMs = 5_000L,
+                outputConnected = true, inCall = false,
+            )
+        )
+    }
+
+    @Test
+    fun `una condizione sbagliata alla volta non e pausa dell'utente`() {
+        assertFalse(PauseDetector.isUserPause(false, false, true, 5_000L, true, false))
+        assertFalse(PauseDetector.isUserPause(true, true, true, 5_000L, true, false))
+        assertFalse(PauseDetector.isUserPause(true, false, false, 5_000L, true, false))
+        assertFalse(PauseDetector.isUserPause(true, false, true, 4_999L, true, false))
+        assertFalse(PauseDetector.isUserPause(true, false, true, 5_000L, false, false))
+        assertFalse(PauseDetector.isUserPause(true, false, true, 5_000L, true, true))
+    }
+
+    // ---------- sessionSignal ----------
+
+    @Test
+    fun `stato della sessione tradotto in suona o ferma`() {
+        assertEquals(true, PauseDetector.sessionSignal(3))
+        assertEquals(false, PauseDetector.sessionSignal(2))
+    }
+
+    @Test
+    fun `stati intermedi della sessione ignorati`() {
+        // 6 = buffering, 1 = stopped, 0 = none, 10 = skip.
+        for (state in listOf(6, 1, 0, 10)) assertNull("stato $state", PauseDetector.sessionSignal(state))
+    }
+
+    @Test
+    fun `costanti uguali a PlaybackState`() {
+        assertEquals(2, PauseDetector.STATE_PAUSED)
+        assertEquals(3, PauseDetector.STATE_PLAYING)
+    }
+}

@@ -76,6 +76,7 @@ class MainActivity : AppCompatActivity() {
 
         setupInterval()
         setupStartOutput()
+        setupAutoPause()
 
         findViewById<CheckBox>(R.id.openAppFirst).apply {
             isChecked = prefs.openAppFirst
@@ -90,6 +91,8 @@ class MainActivity : AppCompatActivity() {
                 MusicWatchdogService.stop(this)
             } else {
                 askNotificationPermission()
+                // Avvio dall'app: si riparte senza pause temporanee.
+                prefs.clearSnooze()
                 MusicWatchdogService.start(this)
             }
             refreshStatus()
@@ -243,6 +246,37 @@ class MainActivity : AppCompatActivity() {
             prefs.startOutput =
                 if (checkedId == R.id.startOutputAny) OutputSetting.ALSO_SPEAKER else OutputSetting.EXTERNAL_ONLY
             restartIfRunning()
+        }
+    }
+
+    // ---------- Pausa dell'utente ----------
+
+    private fun setupAutoPause() {
+        val label = findViewById<TextView>(R.id.autoPauseLabel)
+        val input = findViewById<EditText>(R.id.autoPauseInput)
+        val button = findViewById<Button>(R.id.autoPauseButton)
+        fun describe(minutes: Int): String =
+            if (minutes == 0) getString(R.string.auto_pause_off) else Prefs.formatInterval(minutes * 60)
+        fun show() {
+            label.text = getString(R.string.auto_pause_label, describe(prefs.autoPauseMinutes))
+            input.setText(prefs.autoPauseMinutes.toString())
+        }
+        show()
+        input.setOnEditorActionListener { _, _, _ ->
+            button.performClick()
+            true
+        }
+        button.setOnClickListener {
+            val v = input.text.toString().trim().toIntOrNull()
+            if (v == null || v < 0 || v > SnoozePolicy.AUTO_MAX_MIN) {
+                Toast.makeText(this, R.string.auto_pause_invalid, Toast.LENGTH_LONG).show()
+                show()
+                return@setOnClickListener
+            }
+            prefs.autoPauseMinutes = v
+            show()
+            hideKeyboard(input)
+            Toast.makeText(this, getString(R.string.auto_pause_saved, describe(v)), Toast.LENGTH_SHORT).show()
         }
     }
 

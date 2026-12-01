@@ -9,7 +9,10 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
-                if (Prefs(context).enabled) MusicWatchdogService.start(context)
+                val prefs = Prefs(context)
+                // La pausa a tempo è in elapsedRealtime, che riparte da zero al boot: non vale più.
+                if (intent.action == Intent.ACTION_BOOT_COMPLETED) prefs.clearTimedSnooze()
+                if (prefs.enabled) MusicWatchdogService.start(context)
             }
         }
     }
