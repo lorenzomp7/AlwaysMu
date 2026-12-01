@@ -189,6 +189,33 @@
             android:layout_height="wrap_content"
             android:text="@string/open_app_first" />
 
+        <TextView
+            android:id="@+id/startOutputLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/start_output_label"
+            android:textSize="16sp" />
+
+        <RadioGroup
+            android:id="@+id/startOutputGroup"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <RadioButton
+                android:id="@+id/startOutputExternal"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/start_output_external" />
+
+            <RadioButton
+                android:id="@+id/startOutputAny"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/start_output_any" />
+        </RadioGroup>
+
         <Button
             android:id="@+id/toggleButton"
             android:layout_width="match_parent"

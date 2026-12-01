@@ -10,6 +10,7 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
 - `MusicWatchdogService.kt`: servizio in primo piano, controllo periodico, tentativi di avvio.
 - `MusicController.kt`: rilevamento musica, volume, comandi play, apertura app (API Android).
 - `VolumeMath.kt`: conversione percentuale ↔ indice volume, pura e testata.
+- `OutputPolicy.kt`: uscita audio (Bluetooth, cablata, modalità auto/Android Auto, altoparlante), quando avviare o mettere in pausa, sorveglianza di 20 s dopo la perdita di cuffie o auto; pura e testata.
 - `Prefs.kt`, `MusicApp.kt`: impostazioni e catalogo app; la logica nel companion è testata.
 - `MainActivity.kt`: interfaccia e permessi. `BootReceiver.kt`: riavvio dopo il boot.
 - Due flavor: `standard` (senza accesso alle notifiche) e `completa`

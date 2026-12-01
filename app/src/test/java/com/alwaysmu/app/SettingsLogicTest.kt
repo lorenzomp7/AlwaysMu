@@ -24,6 +24,20 @@ class SettingsLogicTest {
     }
 
     @Test
+    fun `chiave dell'uscita audio fissa e diversa dalle altre`() {
+        assertEquals("start_output", Prefs.KEY_START_OUTPUT)
+        assertEquals("last_noisy_elapsed", Prefs.KEY_LAST_NOISY)
+        assertEquals("last_noisy_boot", Prefs.KEY_LAST_NOISY_BOOT)
+        val keys = listOf(
+            Prefs.KEY_APP, Prefs.KEY_CUSTOM_LABEL, Prefs.KEY_VOLUME, Prefs.KEY_ENFORCE_VOLUME,
+            Prefs.KEY_KEEP_AWAKE, Prefs.KEY_ENABLED, Prefs.KEY_STATUS, Prefs.KEY_INTERVAL,
+            Prefs.KEY_OPEN_FIRST, Prefs.KEY_START_OUTPUT, Prefs.KEY_LAST_NOISY,
+            Prefs.KEY_LAST_NOISY_BOOT,
+        )
+        assertEquals(keys.size, keys.toSet().size)
+    }
+
+    @Test
     fun `le chiavi della versione 1_0_1 vengono convertite nel pacchetto`() {
         assertEquals("com.spotify.music", MusicApp.normalizeKey("SPOTIFY"))
         assertEquals("com.google.android.apps.youtube.music", MusicApp.normalizeKey("YOUTUBE_MUSIC"))

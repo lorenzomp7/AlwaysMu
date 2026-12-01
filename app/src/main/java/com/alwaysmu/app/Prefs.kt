@@ -45,6 +45,24 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_OPEN_FIRST, false)
         set(v) = sp.edit().putBoolean(KEY_OPEN_FIRST, v).apply()
 
+    /** Dove la musica può partire: solo Bluetooth e cuffie (predefinito) o anche l'altoparlante. */
+    var startOutput: OutputSetting
+        get() = OutputPolicy.parseSetting(sp.getString(KEY_START_OUTPUT, null))
+        set(v) = sp.edit().putString(KEY_START_OUTPUT, v.key).apply()
+
+    /**
+     * Quando cuffie o auto si sono scollegate l'ultima volta (SystemClock.elapsedRealtime, 0 = mai).
+     * Dopo un riavvio del telefono il valore risulta "nel futuro" e viene ignorato.
+     */
+    var lastNoisyElapsed: Long
+        get() = sp.getLong(KEY_LAST_NOISY, 0L)
+        set(v) = sp.edit().putLong(KEY_LAST_NOISY, v).apply()
+
+    /** Numero di boot del telefono quando è stato salvato [lastNoisyElapsed] (-1 = sconosciuto). */
+    var lastNoisyBoot: Int
+        get() = sp.getInt(KEY_LAST_NOISY_BOOT, -1)
+        set(v) = sp.edit().putInt(KEY_LAST_NOISY_BOOT, v).apply()
+
     /** Il servizio deve essere attivo (anche dopo un riavvio del telefono). */
     var enabled: Boolean
         get() = sp.getBoolean(KEY_ENABLED, false)
@@ -66,6 +84,9 @@ class Prefs(context: Context) {
 
         const val KEY_INTERVAL = "interval_seconds"
         const val KEY_OPEN_FIRST = "open_app_first"
+        const val KEY_START_OUTPUT = "start_output"
+        const val KEY_LAST_NOISY = "last_noisy_elapsed"
+        const val KEY_LAST_NOISY_BOOT = "last_noisy_boot"
         const val MIN_INTERVAL_S = 10
         const val MAX_INTERVAL_S = 3600
 

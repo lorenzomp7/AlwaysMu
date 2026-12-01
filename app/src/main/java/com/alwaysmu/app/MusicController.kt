@@ -1,12 +1,19 @@
 package com.alwaysmu.app
 
+import android.app.UiModeManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
+import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.os.Build
+import android.os.Handler
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.KeyEvent
@@ -46,6 +53,9 @@ class MusicController(private val context: Context) {
         return activeControllers().any { it.playbackState?.state == PlaybackState.STATE_PLAYING }
     }
 
+    /** true se il telefono stesso sta riproducendo musica (esclude Cast e Spotify Connect). */
+    fun isLocalMusicActive(): Boolean = audio.isMusicActive
+
     /** Nome dell'app che sta suonando, se ricavabile dalle sessioni multimediali. */
     fun playingPackage(): String? =
         activeControllers().firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
@@ -68,6 +78,64 @@ class MusicController(private val context: Context) {
         AudioManager.MODE_IN_COMMUNICATION,
         AudioManager.MODE_RINGTONE -> true
         else -> false
+    }
+
+    // ---------- Uscita audio ----------
+
+    /** Uscite audio presenti (altoparlante, cuffie, Bluetooth…), senza API Android. */
+    fun outputDevices(): List<OutputDevice> =
+        audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.toOutputDevice() }
+
+    private fun AudioDeviceInfo.toOutputDevice(): OutputDevice = OutputDevice(
+        id = id,
+        type = type,
+        name = productName?.toString().orEmpty(),
+        address = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) address.orEmpty() else "",
+    )
+
+    /**
+     * Tipi delle uscite su cui passa la musica: da Android 13 quelle a cui è instradato l'audio
+     * multimediale, altrimenti (o se la lista è vuota) tutte le uscite presenti.
+     */
+    private fun mediaOutputTypes(): List<Int> {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val routed = audio.getAudioDevicesForAttributes(MEDIA_ATTRIBUTES)
+            if (routed.isNotEmpty()) return routed.map { it.type }
+        }
+        return audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type }
+    }
+
+    /** true se il telefono è in modalità auto (Android Auto o simili). */
+    fun isCarMode(): Boolean =
+        context.getSystemService(UiModeManager::class.java)?.currentModeType == Configuration.UI_MODE_TYPE_CAR
+
+    /** Tipo dell'uscita attuale: Bluetooth, cablata, auto o altoparlante. */
+    fun currentOutputKind(): OutputKind =
+        OutputPolicy.currentKind(mediaOutputTypes(), Build.VERSION.SDK_INT, isCarMode())
+
+    /** Avvisa quando si collegano o scollegano uscite audio (solo uscite, nessun permesso). */
+    fun registerOutputCallback(
+        handler: Handler,
+        onAdded: (List<OutputDevice>) -> Unit,
+        onRemoved: (List<OutputDevice>) -> Unit,
+    ): AudioDeviceCallback {
+        val callback = object : AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+                val outputs = addedDevices.filter { it.isSink }.map { it.toOutputDevice() }
+                if (outputs.isNotEmpty()) onAdded(outputs)
+            }
+
+            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+                val outputs = removedDevices.filter { it.isSink }.map { it.toOutputDevice() }
+                if (outputs.isNotEmpty()) onRemoved(outputs)
+            }
+        }
+        audio.registerAudioDeviceCallback(callback, handler)
+        return callback
+    }
+
+    fun unregisterOutputCallback(callback: AudioDeviceCallback) {
+        audio.unregisterAudioDeviceCallback(callback)
     }
 
     // ---------- Volume ----------
@@ -101,19 +169,22 @@ class MusicController(private val context: Context) {
     }
 
     /** Invia il tasto PLAY direttamente al MediaButtonReceiver dell'app scelta. */
-    fun playViaMediaButton(pkg: String): Boolean {
+    fun playViaMediaButton(pkg: String): Boolean = mediaButtonToApp(pkg, KeyEvent.KEYCODE_MEDIA_PLAY)
+
+    /** Invia un tasto multimediale al MediaButtonReceiver dell'app. */
+    private fun mediaButtonToApp(pkg: String, keyCode: Int): Boolean {
         val probe = Intent(Intent.ACTION_MEDIA_BUTTON).setPackage(pkg)
         val receivers = context.packageManager.queryBroadcastReceivers(probe, 0)
         val info = receivers.firstOrNull()?.activityInfo ?: return false
         val component = ComponentName(info.packageName, info.name)
-        sendKeyBroadcast(component, KeyEvent.ACTION_DOWN)
-        sendKeyBroadcast(component, KeyEvent.ACTION_UP)
+        sendKeyBroadcast(component, KeyEvent.ACTION_DOWN, keyCode)
+        sendKeyBroadcast(component, KeyEvent.ACTION_UP, keyCode)
         return true
     }
 
-    private fun sendKeyBroadcast(component: ComponentName, action: Int) {
+    private fun sendKeyBroadcast(component: ComponentName, action: Int, keyCode: Int) {
         val now = SystemClock.uptimeMillis()
-        val event = KeyEvent(now, now, action, KeyEvent.KEYCODE_MEDIA_PLAY, 0)
+        val event = KeyEvent(now, now, action, keyCode, 0)
         val intent = Intent(Intent.ACTION_MEDIA_BUTTON)
             .setComponent(component)
             .putExtra(Intent.EXTRA_KEY_EVENT, event)
@@ -121,10 +192,34 @@ class MusicController(private val context: Context) {
     }
 
     /** Tasto PLAY "di sistema": va all'ultima app multimediale attiva. */
-    fun dispatchSystemPlay() {
+    fun dispatchSystemPlay() = dispatchSystemKey(KeyEvent.KEYCODE_MEDIA_PLAY)
+
+    /** Tasto multimediale "di sistema": va all'ultima app multimediale attiva. */
+    private fun dispatchSystemKey(keyCode: Int) {
         val now = SystemClock.uptimeMillis()
-        audio.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY, 0))
-        audio.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY, 0))
+        audio.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+        audio.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+    }
+
+    // ---------- Pausa ----------
+
+    /**
+     * Mette in pausa (mai PLAY_PAUSE, che la farebbe ripartire se è già ferma):
+     * sessione locale che sta suonando (versione completa; non Cast/Spotify Connect),
+     * altrimenti tasto PAUSE all'app e di sistema.
+     */
+    fun pausePlayback(pkg: String?) {
+        val playing = activeControllers().firstOrNull {
+            it.playbackState?.state == PlaybackState.STATE_PLAYING &&
+                it.playbackInfo?.playbackType == MediaController.PlaybackInfo.PLAYBACK_TYPE_LOCAL
+        }
+        if (playing != null) {
+            playing.transportControls.pause()
+            return
+        }
+        // Tasto all'app solo se è già aperta: altrimenti il suo MediaButtonReceiver potrebbe avviarla.
+        if (pkg != null && hasSession(pkg)) mediaButtonToApp(pkg, KeyEvent.KEYCODE_MEDIA_PAUSE)
+        dispatchSystemKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
     }
 
     /** Apre l'app musicale. Da background funziona solo con il permesso "mostra sopra altre app". */
@@ -137,5 +232,10 @@ class MusicController(private val context: Context) {
         } catch (e: Exception) {
             false
         }
+    }
+
+    private companion object {
+        val MEDIA_ATTRIBUTES: AudioAttributes =
+            AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()
     }
 }

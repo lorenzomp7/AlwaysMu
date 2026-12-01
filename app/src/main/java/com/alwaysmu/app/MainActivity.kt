@@ -14,6 +14,7 @@ import android.provider.Settings
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.RadioGroup
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -74,6 +75,7 @@ class MainActivity : AppCompatActivity() {
         setupVolume()
 
         setupInterval()
+        setupStartOutput()
 
         findViewById<CheckBox>(R.id.openAppFirst).apply {
             isChecked = prefs.openAppFirst
@@ -225,6 +227,21 @@ class MainActivity : AppCompatActivity() {
             show()
             hideKeyboard(input)
             Toast.makeText(this, getString(R.string.interval_saved, Prefs.formatInterval(v)), Toast.LENGTH_SHORT).show()
+            restartIfRunning()
+        }
+    }
+
+    // ---------- Uscita audio ----------
+
+    private fun setupStartOutput() {
+        val group = findViewById<RadioGroup>(R.id.startOutputGroup)
+        // Stato iniziale prima del listener, così non riavvia il servizio all'apertura.
+        group.check(
+            if (prefs.startOutput == OutputSetting.ALSO_SPEAKER) R.id.startOutputAny else R.id.startOutputExternal
+        )
+        group.setOnCheckedChangeListener { _, checkedId ->
+            prefs.startOutput =
+                if (checkedId == R.id.startOutputAny) OutputSetting.ALSO_SPEAKER else OutputSetting.EXTERNAL_ONLY
             restartIfRunning()
         }
     }

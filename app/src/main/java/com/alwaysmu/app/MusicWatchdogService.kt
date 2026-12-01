@@ -5,18 +5,25 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.app.UiModeManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.media.AudioDeviceCallback
+import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import androidx.core.os.HandlerCompat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -37,11 +44,91 @@ class MusicWatchdogService : Service() {
 
     private val checkRunnable = Runnable { runCheck() }
 
+    /** Uscita audio attuale e uscite già note (per riconoscere una nuova connessione). */
+    private var outputKind = OutputKind.SPEAKER
+    private val knownOutputIds = mutableSetOf<Int>()
+    /**
+     * Quando cuffie o auto si sono scollegate l'ultima volta (elapsedRealtime, 0 = mai).
+     * Salvato nelle preferenze: l'attesa sopravvive al riavvio del servizio.
+     */
+    private var lastNoisyAt: Long
+        get() = prefs.lastNoisyElapsed
+        set(v) {
+            prefs.lastNoisyElapsed = v
+            prefs.lastNoisyBoot = bootCount()
+        }
+    private var outputCallback: AudioDeviceCallback? = null
+    /** Ultimo evento reale di uscita: scollegamento, noisy, fine modalità auto (elapsedRealtime, 0 = mai). */
+    private var lastOutputEventAt = 0L
+    /** true dopo onDestroy: callback e runnable arrivati in ritardo non fanno nulla. */
+    private var destroyed = false
+
+    /** Ultima perdita di cuffie o auto (elapsedRealtime, 0 = nessuna) e se la pausa è già stata data. */
+    private var lossAt = 0L
+    private var lossPaused = false
+    /** Perdita vista senza un evento recente, in attesa che un evento la confermi (0 = nessuna). */
+    private var unconfirmedLossAt = 0L
+
+    /**
+     * Android avvisa che l'audio sta per passare all'altoparlante (niente tentativi in corso),
+     * oppure il telefono entra o esce dalla modalità auto (si ricalcola l'uscita).
+     */
+    private val noisyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (destroyed) return
+            val now = SystemClock.elapsedRealtime()
+            when (intent.action) {
+                AudioManager.ACTION_AUDIO_BECOMING_NOISY -> {
+                    lastOutputEventAt = now
+                    lastNoisyAt = now
+                    refreshOutput()
+                    cancelAttempt(statusFor(OutputPolicy.decide(outputKind, prefs.startOutput, lastNoisyAt, now), now))
+                    confirmPendingLoss(now)
+                }
+                UiModeManager.ACTION_EXIT_CAR_MODE -> {
+                    lastOutputEventAt = now
+                    val before = outputKind
+                    refreshOutput()
+                    // Come un'auto solo Bluetooth che si scollega: 5 minuti di attesa.
+                    if (OutputPolicy.carExitHolds(before, outputKind)) lastNoisyAt = now
+                    confirmPendingLoss(now)
+                }
+                UiModeManager.ACTION_ENTER_CAR_MODE -> refreshOutput()
+            }
+        }
+    }
+
+    /** Secondo controllo dell'uscita dopo una rimozione (instradamento aggiornato in ritardo). */
+    private val routingRetryRunnable = Runnable {
+        if (!destroyed) refreshOutput()
+    }
+
+    /** Controllo programmato dopo una perdita: al massimo una pausa per perdita. */
+    private val lossCheckRunnable = Runnable {
+        if (destroyed) return@Runnable
+        refreshOutput()
+        checkLossPause()
+    }
+
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
         music = MusicController(this)
         createChannel()
+        // Valore salvato prima di un riavvio del telefono: non vale più.
+        val keepNoisy = OutputPolicy.keepsSavedNoisy(
+            prefs.lastNoisyElapsed, SystemClock.elapsedRealtime(), prefs.lastNoisyBoot, bootCount()
+        )
+        if (!keepNoisy) prefs.lastNoisyElapsed = 0L
+        // Le uscite presenti all'avvio non sono "nuove connessioni".
+        knownOutputIds += music.outputDevices().map { it.id }
+        outputKind = music.currentOutputKind()
+        outputCallback = music.registerOutputCallback(handler, ::onOutputsAdded, ::onOutputsRemoved)
+        val filter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY).apply {
+            addAction(UiModeManager.ACTION_ENTER_CAR_MODE)
+            addAction(UiModeManager.ACTION_EXIT_CAR_MODE)
+        }
+        ContextCompat.registerReceiver(this, noisyReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -62,12 +149,125 @@ class MusicWatchdogService : Service() {
     }
 
     override fun onDestroy() {
+        destroyed = true
+        outputCallback?.let { music.unregisterOutputCallback(it) }
+        outputCallback = null
+        try {
+            unregisterReceiver(noisyReceiver)
+        } catch (_: IllegalArgumentException) {
+        }
         handler.removeCallbacksAndMessages(null)
         releaseWakeLock()
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    // ------------------------------------------------------------------
+    // Uscita audio
+    // ------------------------------------------------------------------
+
+    private fun onOutputsAdded(added: List<OutputDevice>) {
+        if (destroyed) return
+        val fresh = OutputPolicy.newExternal(added, knownOutputIds, Build.VERSION.SDK_INT)
+        knownOutputIds += added.map { it.id }
+        refreshOutput()
+        if (fresh.isNotEmpty()) onOutputConnected(fresh.first())
+    }
+
+    private fun onOutputsRemoved(removed: List<OutputDevice>) {
+        if (destroyed) return
+        val now = SystemClock.elapsedRealtime()
+        lastOutputEventAt = now
+        knownOutputIds -= removed.map { it.id }.toSet()
+        val before = outputKind
+        refreshOutput()
+        confirmPendingLoss(now)
+        if (OutputPolicy.needsRoutingRetry(removed, before, outputKind, Build.VERSION.SDK_INT)) {
+            handler.removeCallbacksAndMessages(ROUTING_TOKEN)
+            HandlerCompat.postDelayed(handler, routingRetryRunnable, ROUTING_TOKEN, ROUTING_RETRY_MS)
+        }
+    }
+
+    private fun refreshOutput() {
+        val before = outputKind
+        outputKind = music.currentOutputKind()
+        val now = SystemClock.elapsedRealtime()
+        if (OutputPolicy.clearsNoisyHold(before, outputKind)) lastNoisyAt = 0L
+        val decision = OutputPolicy.decide(outputKind, prefs.startOutput, lastNoisyAt, now)
+        if (attemptInProgress && decision != OutputDecision.ALLOW) {
+            cancelAttempt(statusFor(decision, now))
+        }
+        if (OutputPolicy.isAllowedOutput(outputKind, prefs.startOutput)) {
+            resetLossWatch()
+            unconfirmedLossAt = 0L
+        } else if (OutputPolicy.lostAllowedOutput(before, outputKind, prefs.startOutput)) {
+            // Solo perdite dovute a un evento reale: non chi sposta di proposito l'audio sull'altoparlante.
+            // Senza evento recente la perdita resta in sospeso finché un evento non la conferma.
+            if (OutputPolicy.lossFromEvent(lastOutputEventAt, now)) startLossWatch(now, now)
+            else unconfirmedLossAt = now
+        }
+    }
+
+    /** Un evento di uscita conferma una perdita vista prima (es. dal controllo periodico). */
+    private fun confirmPendingLoss(now: Long) {
+        if (lossAt == 0L && !OutputPolicy.isAllowedOutput(outputKind, prefs.startOutput) &&
+            OutputPolicy.confirmsLoss(unconfirmedLossAt, now)
+        ) {
+            startLossWatch(unconfirmedLossAt, now)
+            unconfirmedLossAt = 0L
+        }
+    }
+
+    /** Perdita di cuffie o auto: controlli a 1, 5, 12 e 19 s dalla perdita (nessun ciclo stretto). */
+    private fun startLossWatch(lossAtMs: Long, now: Long) {
+        resetLossWatch()
+        lossAt = lossAtMs
+        for (delay in OutputPolicy.lossCheckDelays(lossAtMs, now)) {
+            HandlerCompat.postDelayed(handler, lossCheckRunnable, LOSS_TOKEN, delay)
+        }
+    }
+
+    private fun resetLossWatch() {
+        handler.removeCallbacksAndMessages(LOSS_TOKEN)
+        lossAt = 0L
+        lossPaused = false
+    }
+
+    /**
+     * Se dopo una perdita la musica suona ancora dall'altoparlante (anche partita in ritardo),
+     * una sola pausa. true se l'ha messa in pausa.
+     */
+    private fun checkLossPause(): Boolean {
+        if (!OutputPolicy.lossPauseDue(lossAt, SystemClock.elapsedRealtime(), lossPaused)) return false
+        val shouldPause = OutputPolicy.shouldPauseAfterLoss(
+            outputKind, prefs.startOutput, music.isLocalMusicActive(), music.isInCall()
+        )
+        if (!shouldPause) return false
+        lossPaused = true
+        music.pausePlayback(prefs.selectedApp.installedPackage(packageManager))
+        setStatus(getString(R.string.status_paused_on_loss))
+        return true
+    }
+
+    /** Numero di boot del telefono (-1 se non disponibile). */
+    private fun bootCount(): Int = Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, -1)
+
+    /** Testo di stato per una decisione che non permette di avviare la musica. */
+    private fun statusFor(decision: OutputDecision, now: Long): String? = when (decision) {
+        OutputDecision.ALLOW -> null
+        OutputDecision.WAIT_FOR_OUTPUT -> getString(R.string.status_wait_output)
+        OutputDecision.HOLD_AFTER_NOISY -> {
+            val leftS = ((OutputPolicy.holdRemainingMs(lastNoisyAt, now) + 999) / 1000).toInt()
+            getString(R.string.status_hold_after_noisy, Prefs.formatInterval(leftS))
+        }
+    }
+
+    /** Cuffie o auto appena collegate: l'attesa dopo lo scollegamento non serve più. */
+    @Suppress("UNUSED_PARAMETER")
+    private fun onOutputConnected(device: OutputDevice) {
+        lastNoisyAt = 0L
+    }
 
     // ------------------------------------------------------------------
     // Ciclo di controllo
@@ -82,16 +282,23 @@ class MusicWatchdogService : Service() {
         updateWakeLock()
         scheduleNext()
         if (attemptInProgress) return
+        refreshOutput()
 
         if (prefs.enforceVolume) music.applyVolume(prefs.volumePercent)
 
         when {
-            music.isInCall() -> setStatus("Chiamata in corso: non avvio la musica")
+            music.isInCall() -> setStatus(getString(R.string.status_in_call))
             music.isAnyMusicPlaying() -> {
+                if (checkLossPause()) return
                 val who = music.playingPackage()?.let { MusicApp.labelFor(it) ?: it }
                 setStatus(if (who != null) "Musica in riproduzione ($who)" else "Musica in riproduzione")
             }
-            else -> startPlayback()
+            else -> {
+                val now = SystemClock.elapsedRealtime()
+                val decision = OutputPolicy.decide(outputKind, prefs.startOutput, lastNoisyAt, now)
+                val status = statusFor(decision, now)
+                if (status == null) startPlayback() else setStatus(status)
+            }
         }
     }
 
@@ -117,9 +324,9 @@ class MusicWatchdogService : Service() {
         }
         setStatus("Nessuna musica rilevata: invio play a ${app.label}…")
         if (!music.playViaSession(pkg) && !music.playViaMediaButton(pkg)) music.dispatchSystemPlay()
-        handler.postDelayed({
+        postAttempt(FIRST_VERIFY_DELAY_MS) {
             if (music.isAnyMusicPlaying()) finishPlaying(app) else openAndPlay(app, pkg)
-        }, FIRST_VERIFY_DELAY_MS)
+        }
     }
 
     /** Apre l'app e poi preme play. Non la riapre se è stata aperta da poco senza successo. */
@@ -129,34 +336,34 @@ class MusicWatchdogService : Service() {
         if (openedRecently) {
             // Evita di riaprire l'app ad ogni controllo: solo tasto PLAY di sistema.
             music.dispatchSystemPlay()
-            handler.postDelayed({
+            postAttempt(VERIFY_DELAY_MS) {
                 verifyFinal(app, " (${app.label} già aperta da poco: la riapro tra qualche minuto)")
-            }, VERIFY_DELAY_MS)
+            }
             return
         }
         if (music.canLaunchFromBackground() && music.launchApp(pkg)) {
             lastLaunchAt = now
             setStatus("Nessuna musica: apro ${app.label}…")
-            handler.postDelayed({
+            postAttempt(LAUNCH_DELAY_MS) {
                 if (music.isAnyMusicPlaying()) {
                     finishPlaying(app)
-                    return@postDelayed
+                    return@postAttempt
                 }
                 if (!music.playViaSession(pkg) && !music.playViaMediaButton(pkg)) music.dispatchSystemPlay()
-                handler.postDelayed({
+                postAttempt(VERIFY_DELAY_MS) {
                     if (music.isAnyMusicPlaying()) {
                         finishPlaying(app)
                     } else {
                         music.dispatchSystemPlay()
-                        handler.postDelayed({ verifyFinal(app) }, VERIFY_DELAY_MS)
+                        postAttempt(VERIFY_DELAY_MS) { verifyFinal(app) }
                     }
-                }, VERIFY_DELAY_MS)
-            }, LAUNCH_DELAY_MS)
+                }
+            }
             return
         }
         // Senza "Mostra sopra altre app" Android non ci lascia aprire l'app: ultimo tentativo col tasto PLAY.
         if (music.playViaMediaButton(pkg)) {
-            handler.postDelayed({ verifyFinal(app) }, VERIFY_DELAY_MS)
+            postAttempt(VERIFY_DELAY_MS) { verifyFinal(app) }
         } else {
             finishAttempt("Impossibile avviare ${app.label}: concedi \"Mostra sopra altre app\"")
         }
@@ -185,6 +392,31 @@ class MusicWatchdogService : Service() {
     private fun finishAttempt(status: String) {
         attemptInProgress = false
         setStatus(status)
+    }
+
+    /** Passo di un tentativo di avvio: annullabile tutto insieme con [cancelAttempt]. */
+    private fun postAttempt(delayMs: Long, block: () -> Unit) {
+        HandlerCompat.postDelayed(handler, {
+            if (!destroyed) {
+                if (music.isInCall()) {
+                    // Una chiamata arrivata durante il tentativo lo ferma: mai musica in chiamata.
+                    cancelAttempt(getString(R.string.status_in_call))
+                } else {
+                    // Annulla il tentativo se nel frattempo l'uscita non è più ammessa.
+                    refreshOutput()
+                    if (attemptInProgress) block()
+                }
+            }
+        }, ATTEMPT_TOKEN, delayMs)
+    }
+
+    /** Annulla il tentativo di avvio in corso (es. cuffie o auto scollegate). */
+    private fun cancelAttempt(status: String? = null) {
+        handler.removeCallbacksAndMessages(ATTEMPT_TOKEN)
+        if (attemptInProgress) {
+            attemptInProgress = false
+            status?.let(::setStatus)
+        }
     }
 
     // ------------------------------------------------------------------
@@ -269,6 +501,13 @@ class MusicWatchdogService : Service() {
         private const val VERIFY_DELAY_MS = 4_000L
         /** Dopo un'apertura senza musica, non riaprire l'app prima di 5 minuti. */
         private const val RELAUNCH_COOLDOWN_MS = 5 * 60_000L
+        /** Segna i passi dei tentativi di avvio, per annullarli insieme. */
+        private val ATTEMPT_TOKEN = Any()
+        /** Segna i controlli dopo la perdita di cuffie o auto. */
+        private val LOSS_TOKEN = Any()
+        /** Segna il secondo controllo dell'uscita dopo una rimozione. */
+        private val ROUTING_TOKEN = Any()
+        private const val ROUTING_RETRY_MS = 500L
 
         const val ACTION_STOP = "com.alwaysmu.app.STOP"
         const val ACTION_CHECK_NOW = "com.alwaysmu.app.CHECK_NOW"

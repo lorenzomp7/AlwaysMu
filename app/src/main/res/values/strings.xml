@@ -35,6 +35,13 @@
     <string name="interval_invalid">Inserisci un numero di secondi tra 10 e 3600 (1 ora)</string>
     <string name="interval_saved">Controllo ogni %1$s</string>
     <string name="open_app_first">Apri l\'app musicale prima di premere play (porta l\'app in primo piano, ma evita l\'audio \"chiuso\" da chiamata)</string>
+    <string name="start_output_label">Avvia la musica su</string>
+    <string name="start_output_external">Solo Bluetooth e cuffie (auto, cuffie, jack, USB)</string>
+    <string name="start_output_any">Anche l\'altoparlante del telefono</string>
+    <string name="status_wait_output">In attesa di cuffie o auto</string>
+    <string name="status_hold_after_noisy">Cuffie o auto scollegate: non riavvio la musica per %1$s</string>
+    <string name="status_paused_on_loss">Cuffie o auto scollegate: musica messa in pausa</string>
+    <string name="status_in_call">Chiamata in corso: non avvio la musica</string>
     <string name="start_service">Avvia controllo</string>
     <string name="stop_service">Ferma controllo</string>
     <string name="check_now">Controlla ora</string>
