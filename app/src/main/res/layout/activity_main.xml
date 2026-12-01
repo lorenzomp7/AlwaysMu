@@ -74,6 +74,12 @@
             android:layout_marginTop="4dp"
             android:textSize="12sp" />
 
+        <CheckBox
+            android:id="@+id/playPauseFallback"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/play_pause_fallback" />
+
         <!-- Volume -->
         <TextView
             style="@style/SectionTitle"

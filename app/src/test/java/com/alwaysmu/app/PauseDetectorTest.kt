@@ -158,4 +158,45 @@ class PauseDetectorTest {
         assertEquals(2, PauseDetector.STATE_PAUSED)
         assertEquals(3, PauseDetector.STATE_PLAYING)
     }
+
+    // ---------- fase della riproduzione (flusso audio e sessioni, Piano N° 5) ----------
+
+    private fun pollPhase(d: PauseDetector, phase: PlaybackPhase, now: Long): Boolean {
+        val signal = PauseDetector.phaseSignal(phase) ?: return false
+        return d.onPoll(signal, true, false, now)
+    }
+
+    @Test
+    fun `fase in segnale caricamento neutro`() {
+        assertEquals(true, PauseDetector.phaseSignal(PlaybackPhase.PLAYING))
+        assertEquals(false, PauseDetector.phaseSignal(PlaybackPhase.STOPPED))
+        assertNull(PauseDetector.phaseSignal(PlaybackPhase.STARTING))
+    }
+
+    @Test
+    fun `caricamento mai partito poi fermo non e una pausa dell'utente`() {
+        val d = PauseDetector()
+        var t = 1_000L
+        repeat(5) {
+            assertFalse(pollPhase(d, PlaybackPhase.STARTING, t))
+            t += step
+        }
+        assertFalse(pollPhase(d, PlaybackPhase.STOPPED, t))
+    }
+
+    @Test
+    fun `suona poi ricarica poi suona non e una pausa`() {
+        val d = PauseDetector()
+        assertFalse(pollPhase(d, PlaybackPhase.PLAYING, 1_000L))
+        assertFalse(pollPhase(d, PlaybackPhase.PLAYING, 1_000L + step))
+        assertFalse(pollPhase(d, PlaybackPhase.STARTING, 1_000L + 2 * step))
+        assertFalse(pollPhase(d, PlaybackPhase.PLAYING, 1_000L + 3 * step))
+    }
+
+    @Test
+    fun `suona almeno 5 s poi ferma e una pausa`() {
+        val d = PauseDetector()
+        assertFalse(pollPhase(d, PlaybackPhase.PLAYING, 1_000L))
+        assertTrue(pollPhase(d, PlaybackPhase.STOPPED, 1_000L + PauseDetector.MIN_PLAY_MS))
+    }
 }

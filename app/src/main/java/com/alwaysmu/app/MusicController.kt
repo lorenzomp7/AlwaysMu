@@ -15,6 +15,7 @@ import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Build
 import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
@@ -24,8 +25,14 @@ import androidx.core.app.NotificationManagerCompat
 /**
  * Tutte le operazioni "a basso livello": capire se c'è musica, impostare il volume,
  * mandare il comando play all'app scelta, aprire l'app.
+ *
+ * [keyHandler] invia l'UP dei tasti 50 ms dopo il DOWN: è un Handler proprio, non quello del
+ * servizio, che onDestroy svuota (un DOWN senza UP sembrerebbe una pressione lunga).
  */
-class MusicController(private val context: Context) {
+class MusicController(
+    private val context: Context,
+    private val keyHandler: Handler = Handler(Looper.getMainLooper()),
+) {
 
     private val audio = context.getSystemService(AudioManager::class.java)
     private val sessionManager = context.getSystemService(MediaSessionManager::class.java)
@@ -55,6 +62,29 @@ class MusicController(private val context: Context) {
         return activeControllers().any { it.playbackState?.state == PlaybackState.STATE_PLAYING }
     }
 
+    /** Stato delle sessioni attive (versione completa), senza API Android. */
+    fun sessionSnapshots(): List<SessionSnapshot> = activeControllers().mapNotNull { c ->
+        c.playbackState?.let { SessionSnapshot(c.packageName, it.state, it.lastPositionUpdateTime) }
+    }
+
+    /**
+     * Suona, sta partendo (caricamento, connessione) o è ferma (Piano N° 5). Nella versione standard,
+     * senza sessioni, solo il flusso audio: PLAYING o STOPPED.
+     */
+    fun playbackPhase(): PlaybackPhase =
+        PlaybackPhases.of(audio.isMusicActive, sessionSnapshots(), SystemClock.elapsedRealtime())
+
+    /** true se a stare partendo è proprio l'app [pkg] (solo per i testi di stato). */
+    fun isStartingFor(pkg: String): Boolean =
+        PlaybackPhases.isStartingFor(pkg, sessionSnapshots(), SystemClock.elapsedRealtime())
+
+    /**
+     * Player multimediali attivi (API 26, nessun permesso). Solo come guardia del PLAY_PAUSE di
+     * riserva: un player comparso durante il tentativo potrebbe stare partendo.
+     */
+    fun mediaPlayerCount(): Int =
+        audio.activePlaybackConfigurations.count { it.audioAttributes.usage == AudioAttributes.USAGE_MEDIA }
+
     /** true se il telefono stesso sta riproducendo musica (esclude Cast e Spotify Connect). */
     fun isLocalMusicActive(): Boolean = audio.isMusicActive
 
@@ -74,12 +104,25 @@ class MusicController(private val context: Context) {
     fun isCallLikeAudio(): Boolean =
         audio.mode == AudioManager.MODE_IN_COMMUNICATION || audio.isBluetoothScoOn
 
-    /** Durante chiamate / suoneria non vogliamo far partire la musica. */
-    fun isInCall(): Boolean = when (audio.mode) {
-        AudioManager.MODE_IN_CALL,
-        AudioManager.MODE_IN_COMMUNICATION,
-        AudioManager.MODE_RINGTONE -> true
-        else -> false
+    /** Durante chiamate / suoneria (anche screening e reindirizzamenti) non vogliamo far partire la musica. */
+    fun isInCall(): Boolean = AfterCall.isCallMode(audio.mode)
+
+    /**
+     * Avvisa quando cambia il modo audio (chiamata iniziata o finita). Solo da Android 12
+     * (API 31); prima restituisce null e il servizio controlla più spesso durante la chiamata.
+     * Il token va passato a [removeModeListener].
+     */
+    fun addModeListener(onMode: (Int) -> Unit): Any? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+        val listener = AudioManager.OnModeChangedListener { mode -> onMode(mode) }
+        audio.addOnModeChangedListener(context.mainExecutor, listener)
+        return listener
+    }
+
+    fun removeModeListener(token: Any?) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && token is AudioManager.OnModeChangedListener) {
+            audio.removeOnModeChangedListener(token)
+        }
     }
 
     // ---------- Uscita audio ----------
@@ -241,37 +284,96 @@ class MusicController(private val context: Context) {
         return true
     }
 
-    /** Invia il tasto PLAY direttamente al MediaButtonReceiver dell'app scelta. */
-    fun playViaMediaButton(pkg: String): Boolean = mediaButtonToApp(pkg, KeyEvent.KEYCODE_MEDIA_PLAY)
+    /** Invia il tasto PLAY direttamente al MediaButtonReceiver esportato dell'app scelta. */
+    fun playViaMediaButton(pkg: String): Boolean = mediaButtonToApp(pkg, MediaKeys.PLAY)
 
-    /** Invia un tasto multimediale al MediaButtonReceiver dell'app. */
-    private fun mediaButtonToApp(pkg: String, keyCode: Int): Boolean {
+    /** Metodi di play possibili ora per [pkg]: il tasto di sistema c'è sempre. */
+    fun availablePlayMethods(pkg: String): Set<PlayMethod> = buildSet {
+        if (hasSession(pkg)) add(PlayMethod.SESSION)
+        if (appButtonReceiver(pkg) != null) add(PlayMethod.APP_BUTTON)
+        add(PlayMethod.SYSTEM_KEY)
+    }
+
+    /** Un PLAY (mai PLAY_PAUSE) con il metodo scelto; false se il metodo non è più possibile. */
+    fun sendPlay(pkg: String, method: PlayMethod): Boolean = when (method) {
+        PlayMethod.SESSION -> playViaSession(pkg)
+        PlayMethod.APP_BUTTON -> playViaMediaButton(pkg)
+        PlayMethod.SYSTEM_KEY -> {
+            dispatchSystemPlay()
+            true
+        }
+    }
+
+    /**
+     * Tasto di riserva PLAY_PAUSE (Piano N° 49), una volta: alla sessione dell'app (completa),
+     * altrimenti al ricevitore esportato, altrimenti tasto di sistema. Restituisce il metodo usato.
+     */
+    fun sendPlayPause(pkg: String): PlayMethod {
+        val controller = activeControllers().firstOrNull { it.packageName == pkg }
+        if (controller != null) {
+            val down = SystemClock.uptimeMillis()
+            controller.dispatchMediaButtonEvent(KeyEvent(down, down, KeyEvent.ACTION_DOWN, MediaKeys.PLAY_PAUSE, 0))
+            keyHandler.postDelayed({
+                controller.dispatchMediaButtonEvent(
+                    KeyEvent(down, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, MediaKeys.PLAY_PAUSE, 0)
+                )
+            }, MediaKeys.UP_DELAY_MS)
+            return PlayMethod.SESSION
+        }
+        if (mediaButtonToApp(pkg, MediaKeys.PLAY_PAUSE)) return PlayMethod.APP_BUTTON
+        dispatchSystemKey(MediaKeys.PLAY_PAUSE)
+        return PlayMethod.SYSTEM_KEY
+    }
+
+    /**
+     * Ricevitore MEDIA_BUTTON dell'app esportato e senza permesso (Piano N° 35); null se non c'è
+     * (Tidal: non esportato; Apple Music: solo sul servizio).
+     */
+    fun appButtonReceiver(pkg: String): ComponentName? {
         val probe = Intent(Intent.ACTION_MEDIA_BUTTON).setPackage(pkg)
-        val receivers = context.packageManager.queryBroadcastReceivers(probe, 0)
-        val info = receivers.firstOrNull()?.activityInfo ?: return false
-        val component = ComponentName(info.packageName, info.name)
-        sendKeyBroadcast(component, KeyEvent.ACTION_DOWN, keyCode)
-        sendKeyBroadcast(component, KeyEvent.ACTION_UP, keyCode)
+        val receivers = context.packageManager.queryBroadcastReceivers(probe, 0).mapNotNull { r ->
+            r.activityInfo?.let { ReceiverCandidate(it.packageName, it.name, it.exported, it.permission) }
+        }
+        return ReceiverPicker.pick(receivers, pkg)?.let { ComponentName(it.pkg, it.className) }
+    }
+
+    /** Invia un tasto multimediale al MediaButtonReceiver esportato dell'app; false se non c'è. */
+    private fun mediaButtonToApp(pkg: String, keyCode: Int): Boolean {
+        val component = appButtonReceiver(pkg) ?: return false
+        sendKeyToComponent(component, keyCode)
         return true
     }
 
-    private fun sendKeyBroadcast(component: ComponentName, action: Int, keyCode: Int) {
-        val now = SystemClock.uptimeMillis()
-        val event = KeyEvent(now, now, action, keyCode, 0)
+    /**
+     * DOWN subito e UP dopo [MediaKeys.UP_DELAY_MS] con lo stesso istante di pressione, inviati
+     * «ordered» e in primo piano (come Bluetooth Music Launcher), anche ad app ferme.
+     */
+    private fun sendKeyToComponent(component: ComponentName, keyCode: Int) {
+        val down = SystemClock.uptimeMillis()
+        sendKeyIntent(component, KeyEvent(down, down, KeyEvent.ACTION_DOWN, keyCode, 0))
+        keyHandler.postDelayed({
+            sendKeyIntent(component, KeyEvent(down, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, keyCode, 0))
+        }, MediaKeys.UP_DELAY_MS)
+    }
+
+    private fun sendKeyIntent(component: ComponentName, event: KeyEvent) {
         val intent = Intent(Intent.ACTION_MEDIA_BUTTON)
             .setComponent(component)
             .putExtra(Intent.EXTRA_KEY_EVENT, event)
-        context.sendBroadcast(intent)
+            .addFlags(Intent.FLAG_RECEIVER_FOREGROUND or Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
+        context.sendOrderedBroadcast(intent, null)
     }
 
     /** Tasto PLAY "di sistema": va all'ultima app multimediale attiva. */
-    fun dispatchSystemPlay() = dispatchSystemKey(KeyEvent.KEYCODE_MEDIA_PLAY)
+    fun dispatchSystemPlay() = dispatchSystemKey(MediaKeys.PLAY)
 
-    /** Tasto multimediale "di sistema": va all'ultima app multimediale attiva. */
+    /** Tasto multimediale "di sistema": DOWN subito, UP dopo [MediaKeys.UP_DELAY_MS]. */
     private fun dispatchSystemKey(keyCode: Int) {
-        val now = SystemClock.uptimeMillis()
-        audio.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
-        audio.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+        val down = SystemClock.uptimeMillis()
+        audio.dispatchMediaKeyEvent(KeyEvent(down, down, KeyEvent.ACTION_DOWN, keyCode, 0))
+        keyHandler.postDelayed({
+            audio.dispatchMediaKeyEvent(KeyEvent(down, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, keyCode, 0))
+        }, MediaKeys.UP_DELAY_MS)
     }
 
     // ---------- Pausa ----------
@@ -291,8 +393,8 @@ class MusicController(private val context: Context) {
             return
         }
         // Tasto all'app solo se è già aperta: altrimenti il suo MediaButtonReceiver potrebbe avviarla.
-        if (pkg != null && hasSession(pkg)) mediaButtonToApp(pkg, KeyEvent.KEYCODE_MEDIA_PAUSE)
-        dispatchSystemKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
+        if (pkg != null && hasSession(pkg)) mediaButtonToApp(pkg, MediaKeys.PAUSE)
+        dispatchSystemKey(MediaKeys.PAUSE)
     }
 
     /** Apre l'app musicale. Da background funziona solo con il permesso "mostra sopra altre app". */

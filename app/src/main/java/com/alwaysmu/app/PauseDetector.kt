@@ -47,6 +47,16 @@ class PauseDetector {
             outputConnected: Boolean, inCall: Boolean,
         ): Boolean = hasPlayed && wasPlaying && !isPlaying && playedMs >= MIN_PLAY_MS && outputConnected && !inCall
 
+        /**
+         * Fase della riproduzione → suona (true) / ferma (false); sta partendo → null (neutro):
+         * un caricamento mai partito che poi si ferma non è una pausa dell'utente (Piano N° 5).
+         */
+        fun phaseSignal(phase: PlaybackPhase): Boolean? = when (phase) {
+            PlaybackPhase.PLAYING -> true
+            PlaybackPhase.STOPPED -> false
+            PlaybackPhase.STARTING -> null
+        }
+
         /** Stato della sessione → suona (true) / ferma (false); stati intermedi → null. */
         fun sessionSignal(state: Int): Boolean? = when (state) {
             STATE_PLAYING -> true

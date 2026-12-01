@@ -1,0 +1,231 @@
+package com.alwaysmu.app
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Tetto ai comandi per tentativo (Piano N° 6) e PLAY_PAUSE di riserva (N° 49). */
+class AttemptBudgetTest {
+
+    private val stopped = PlaybackPhase.STOPPED
+
+    // ---------- PLAY ----------
+
+    @Test
+    fun `due PLAY con musica ferma il terzo negato`() {
+        val b = AttemptBudget()
+        assertTrue(b.allows(StartCommand.PLAY, stopped, inCall = false))
+        b.record(StartCommand.PLAY, PlayMethod.SESSION)
+        assertTrue(b.allows(StartCommand.PLAY, stopped, inCall = false))
+        b.record(StartCommand.PLAY, PlayMethod.SYSTEM_KEY)
+        assertFalse(b.allows(StartCommand.PLAY, stopped, inCall = false))
+        assertEquals(2, b.plays)
+    }
+
+    @Test
+    fun `PLAY negato se sta partendo se suona o in chiamata`() {
+        val b = AttemptBudget()
+        assertFalse(b.allows(StartCommand.PLAY, PlaybackPhase.STARTING, inCall = false))
+        assertFalse(b.allows(StartCommand.PLAY, PlaybackPhase.PLAYING, inCall = false))
+        assertFalse(b.allows(StartCommand.PLAY, stopped, inCall = true))
+    }
+
+    // ---------- LAUNCH ----------
+
+    @Test
+    fun `una sola apertura per tentativo`() {
+        val b = AttemptBudget()
+        assertTrue(b.allows(StartCommand.LAUNCH, stopped, inCall = false))
+        b.record(StartCommand.LAUNCH)
+        assertFalse(b.allows(StartCommand.LAUNCH, stopped, inCall = false))
+        assertEquals(1, b.launches)
+    }
+
+    @Test
+    fun `apertura negata se sta partendo o in chiamata`() {
+        val b = AttemptBudget()
+        assertFalse(b.allows(StartCommand.LAUNCH, PlaybackPhase.STARTING, inCall = false))
+        assertFalse(b.allows(StartCommand.LAUNCH, stopped, inCall = true))
+    }
+
+    // ---------- PLAY_PAUSE ----------
+
+    private fun afterOnePlay(): AttemptBudget = AttemptBudget().apply { record(StartCommand.PLAY, PlayMethod.SESSION) }
+
+    @Test
+    fun `PLAY_PAUSE negato con opzione spenta`() {
+        assertFalse(afterOnePlay().allows(StartCommand.PLAY_PAUSE, stopped, inCall = false, playPauseEnabled = false))
+        assertFalse(afterOnePlay().allows(StartCommand.PLAY_PAUSE, stopped, inCall = false))
+    }
+
+    @Test
+    fun `PLAY_PAUSE negato prima di un PLAY`() {
+        assertFalse(AttemptBudget().allows(StartCommand.PLAY_PAUSE, stopped, inCall = false, playPauseEnabled = true))
+    }
+
+    @Test
+    fun `PLAY_PAUSE negato se sta partendo suona in chiamata o con un player nuovo`() {
+        val b = afterOnePlay()
+        assertFalse(b.allows(StartCommand.PLAY_PAUSE, PlaybackPhase.STARTING, inCall = false, playPauseEnabled = true))
+        assertFalse(b.allows(StartCommand.PLAY_PAUSE, PlaybackPhase.PLAYING, inCall = false, playPauseEnabled = true))
+        assertFalse(b.allows(StartCommand.PLAY_PAUSE, stopped, inCall = true, playPauseEnabled = true))
+        assertFalse(
+            b.allows(StartCommand.PLAY_PAUSE, stopped, inCall = false, playPauseEnabled = true, newMediaPlayer = true)
+        )
+    }
+
+    @Test
+    fun `PLAY_PAUSE permesso una volta mai due`() {
+        val b = afterOnePlay()
+        assertTrue(b.allows(StartCommand.PLAY_PAUSE, stopped, inCall = false, playPauseEnabled = true))
+        b.record(StartCommand.PLAY_PAUSE, PlayMethod.APP_BUTTON)
+        assertFalse(b.allows(StartCommand.PLAY_PAUSE, stopped, inCall = false, playPauseEnabled = true))
+        b.record(StartCommand.PLAY, PlayMethod.SYSTEM_KEY)
+        assertFalse(b.allows(StartCommand.PLAY_PAUSE, stopped, inCall = false, playPauseEnabled = true))
+        assertEquals(1, b.playPauses)
+    }
+
+    // ---------- Tasti ----------
+
+    @Test
+    fun `il comando PLAY usa sempre il tasto 126 mai 85`() {
+        assertEquals(126, MediaKeys.keyFor(StartCommand.PLAY))
+        assertTrue(MediaKeys.keyFor(StartCommand.PLAY) != MediaKeys.PLAY_PAUSE)
+        assertEquals(85, MediaKeys.keyFor(StartCommand.PLAY_PAUSE))
+        assertNull(MediaKeys.keyFor(StartCommand.LAUNCH))
+        assertEquals(50L, MediaKeys.UP_DELAY_MS)
+        assertEquals(127, MediaKeys.PAUSE)
+    }
+
+    // ---------- Esito ----------
+
+    @Test
+    fun `esito con contatori e metodi in ordine`() {
+        val b = AttemptBudget(startedAtMs = 1_000L)
+        b.record(StartCommand.PLAY, PlayMethod.APP_BUTTON)
+        b.record(StartCommand.LAUNCH)
+        b.record(StartCommand.PLAY, PlayMethod.SESSION)
+        b.record(StartCommand.PLAY_PAUSE, PlayMethod.SYSTEM_KEY)
+        val o = b.outcome(AttemptResult.NO_MUSIC, 20_000L)
+        assertEquals(AttemptResult.NO_MUSIC, o.result)
+        assertEquals(2, o.plays)
+        assertEquals(1, o.playPauses)
+        assertEquals(1, o.launches)
+        assertEquals(listOf(PlayMethod.APP_BUTTON, PlayMethod.SESSION, PlayMethod.SYSTEM_KEY), o.methods)
+        assertEquals(1_000L, o.startedAtMs)
+        assertEquals(20_000L, o.endedAtMs)
+    }
+
+    // ---------- Attesa tra due aperture ----------
+
+    @Test
+    fun `attesa di 5 minuti tra due aperture`() {
+        val t = 1_000_000L
+        assertEquals(5 * 60_000L, AttemptBudget.RELAUNCH_COOLDOWN_MS)
+        assertTrue(AttemptBudget.launchCooldownOver(0L, t))
+        assertFalse(AttemptBudget.launchCooldownOver(t, t + 4 * 60_000L + 59_000L))
+        assertTrue(AttemptBudget.launchCooldownOver(t, t + 5 * 60_000L))
+        assertTrue(AttemptBudget.launchCooldownOver(t + 1_000L, t))
+    }
+
+    // ---------- Scenario ----------
+
+    @Test
+    fun `dieci riconnessioni con musica ferma al massimo una apertura per tentativo e nessuna entro 5 minuti`() {
+        var lastLaunchAt = 0L
+        var now = 10_000_000L
+        val launchTimes = mutableListOf<Long>()
+        repeat(10) {
+            val b = AttemptBudget(startedAtMs = now)
+            // Il servizio tenta l'apertura più volte: il budget e l'attesa la limitano.
+            repeat(3) {
+                if (AttemptBudget.launchCooldownOver(lastLaunchAt, now) &&
+                    b.allows(StartCommand.LAUNCH, stopped, inCall = false)
+                ) {
+                    b.record(StartCommand.LAUNCH)
+                    lastLaunchAt = now
+                    launchTimes += now
+                }
+            }
+            assertTrue(b.outcome(AttemptResult.NO_MUSIC, now).launches <= 1)
+            now += 60_000L
+        }
+        for (i in 1 until launchTimes.size) {
+            assertTrue(launchTimes[i] - launchTimes[i - 1] >= AttemptBudget.RELAUNCH_COOLDOWN_MS)
+        }
+        assertEquals(2, launchTimes.size)
+    }
+
+    // ---------- Blocco del PLAY_PAUSE dopo un tentativo inutile (Spotify Connect, Cast) ----------
+
+    private fun outcome(result: AttemptResult, playPauses: Int) =
+        AttemptOutcome(result, plays = 1, playPauses = playPauses, launches = 0, methods = emptyList(), startedAtMs = 0L, endedAtMs = 1L)
+
+    @Test
+    fun `PLAY_PAUSE senza musica blocca la riserva nei tentativi successivi`() {
+        val lock = PlayPauseLock()
+        assertFalse(lock.locked)
+        lock.onAttemptFinished(outcome(AttemptResult.NO_MUSIC, 1))
+        assertTrue(lock.locked)
+        lock.onAttemptFinished(outcome(AttemptResult.NO_MUSIC, 0))
+        assertTrue(lock.locked)
+        lock.onAttemptFinished(outcome(AttemptResult.CANCELLED, 0))
+        lock.onAttemptFinished(outcome(AttemptResult.STILL_STARTING, 0))
+        assertTrue(lock.locked)
+    }
+
+    @Test
+    fun `musica vista suonare o nuova connessione sbloccano la riserva`() {
+        val lock = PlayPauseLock()
+        lock.onAttemptFinished(outcome(AttemptResult.NO_MUSIC, 1))
+        lock.onAttemptFinished(outcome(AttemptResult.PLAYING, 0))
+        assertFalse(lock.locked)
+        lock.onAttemptFinished(outcome(AttemptResult.NO_MUSIC, 1))
+        lock.onConnect()
+        assertFalse(lock.locked)
+    }
+
+    @Test
+    fun `senza PLAY_PAUSE nessun blocco`() {
+        val lock = PlayPauseLock()
+        lock.onAttemptFinished(outcome(AttemptResult.NO_MUSIC, 0))
+        lock.onAttemptFinished(outcome(AttemptResult.CANCELLED, 0))
+        lock.onAttemptFinished(outcome(AttemptResult.STILL_STARTING, 0))
+        assertFalse(lock.locked)
+    }
+
+    @Test
+    fun `PLAY_PAUSE con tentativo annullato o ancora in caricamento blocca`() {
+        for (result in listOf(AttemptResult.CANCELLED, AttemptResult.STILL_STARTING, AttemptResult.NO_MUSIC)) {
+            val lock = PlayPauseLock()
+            lock.onAttemptFinished(outcome(result, 1))
+            assertTrue("$result", lock.locked)
+        }
+        val lock = PlayPauseLock()
+        lock.onAttemptFinished(outcome(AttemptResult.PLAYING, 1))
+        assertFalse(lock.locked)
+    }
+
+    @Test
+    fun `riserva bloccata non permessa anche con opzione accesa`() {
+        val lock = PlayPauseLock()
+        lock.onAttemptFinished(outcome(AttemptResult.NO_MUSIC, 1))
+        val b = AttemptBudget().apply { record(StartCommand.PLAY, PlayMethod.SYSTEM_KEY) }
+        assertFalse(b.allows(StartCommand.PLAY_PAUSE, stopped, inCall = false, playPauseEnabled = lock.allows(true)))
+        assertFalse(lock.allows(false))
+        lock.onConnect()
+        assertTrue(b.allows(StartCommand.PLAY_PAUSE, stopped, inCall = false, playPauseEnabled = lock.allows(true)))
+    }
+
+    @Test
+    fun `musica locale vista dal controllo periodico sblocca la riserva`() {
+        val lock = PlayPauseLock()
+        lock.onAttemptFinished(outcome(AttemptResult.NO_MUSIC, 1))
+        lock.onMusicSeen(localActive = false)
+        assertTrue(lock.locked)
+        lock.onMusicSeen(localActive = true)
+        assertFalse(lock.locked)
+    }
+}

@@ -64,7 +64,9 @@ Che cosa significa ogni colonna:
 - **Media3 session**: servizio `androidx.media3.session.MediaSessionService`
   (app costruite con Media3).
 - **MEDIA_BUTTON**: ricevitore di `android.intent.action.MEDIA_BUTTON`, cioè il tasto PLAY
-  inviato direttamente all'app.
+  inviato direttamente all'app. AlwaysMu lo usa solo se è esportato e senza permesso
+  (`ReceiverPicker`, punto 35); altrimenti passa al tasto di sistema. Fonte di Tidal, Apple Music
+  e Amazon Music: APK analizzati il 24/11/2026 (rev. 24).
 - **PLAY_FROM_SEARCH**: attività con `android.media.action.MEDIA_PLAY_FROM_SEARCH`,
   da usare quando non c'è niente da riprendere (punto 13).
 - **Sessione (azioni)**: `dumpsys media_session` durante la riproduzione: stato e azioni
@@ -74,10 +76,10 @@ Che cosa significa ogni colonna:
 | App | Pacchetto | MediaBrowserService | Media3 session | MEDIA_BUTTON | PLAY_FROM_SEARCH | Sessione (azioni) |
 |---|---|---|---|---|---|---|
 | Spotify | com.spotify.music | | | | | |
-| Amazon Music | com.amazon.mp3 | | | | | |
+| Amazon Music | com.amazon.mp3 | | | esportato (`MediaButtonReceiver`) | | |
 | Deezer | deezer.android.app | | | | | |
-| Tidal | com.aspiro.tidal | | | | | |
-| Apple Music | com.apple.android.music | | | | | |
+| Tidal | com.aspiro.tidal | | | non esportato (`ExtendedMediaButtonReceiver`) | | |
+| Apple Music | com.apple.android.music | | | solo sul servizio (`MediaPlaybackService`) | | |
 | YouTube Music | com.google.android.apps.youtube.music | | | | | |
 | SoundCloud | com.soundcloud.android | | | | | |
 | Qobuz | com.qobuz.music | | | | | |

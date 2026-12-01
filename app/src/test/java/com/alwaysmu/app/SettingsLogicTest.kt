@@ -34,15 +34,29 @@ class SettingsLogicTest {
         assertEquals("auto_pause_minutes", Prefs.KEY_AUTO_PAUSE_MIN)
         assertEquals("snooze_boot", Prefs.KEY_SNOOZE_BOOT)
         assertEquals("connect_grace_seconds", Prefs.KEY_CONNECT_GRACE_S)
+        assertEquals("play_pause_fallback_pkgs", Prefs.KEY_PLAY_PAUSE_FALLBACK)
         val keys = listOf(
             Prefs.KEY_APP, Prefs.KEY_CUSTOM_LABEL, Prefs.KEY_VOLUME, Prefs.KEY_ENFORCE_VOLUME,
             Prefs.KEY_KEEP_AWAKE, Prefs.KEY_ENABLED, Prefs.KEY_STATUS, Prefs.KEY_INTERVAL,
             Prefs.KEY_OPEN_FIRST, Prefs.KEY_START_OUTPUT, Prefs.KEY_LAST_NOISY,
             Prefs.KEY_LAST_NOISY_BOOT, Prefs.KEY_SNOOZE_UNTIL, Prefs.KEY_SNOOZE_RECONNECT,
             Prefs.KEY_SNOOZE_AUTO, Prefs.KEY_AUTO_PAUSE_MIN, Prefs.KEY_SNOOZE_BOOT,
-            Prefs.KEY_CONNECT_GRACE_S,
+            Prefs.KEY_CONNECT_GRACE_S, Prefs.KEY_PLAY_PAUSE_FALLBACK,
         )
         assertEquals(keys.size, keys.toSet().size)
+    }
+
+    @Test
+    fun `opzione per app aggiunta e tolta senza toccare l'insieme salvato`() {
+        val saved = setOf("com.spotify.music")
+        val added = Prefs.withPackage(saved, "com.aspiro.tidal", true)
+        assertEquals(setOf("com.spotify.music", "com.aspiro.tidal"), added)
+        assertEquals(setOf("com.spotify.music"), saved)
+        val removed = Prefs.withPackage(added, "com.spotify.music", false)
+        assertEquals(setOf("com.aspiro.tidal"), removed)
+        assertEquals(setOf("com.spotify.music", "com.aspiro.tidal"), added)
+        assertEquals(emptySet<String>(), Prefs.withPackage(emptySet(), "org.x", false))
+        assertEquals(setOf("org.x"), Prefs.withPackage(setOf("org.x"), "org.x", true))
     }
 
     @Test

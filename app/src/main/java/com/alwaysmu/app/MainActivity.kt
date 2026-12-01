@@ -35,6 +35,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var appMenu: MaterialAutoCompleteTextView
     private lateinit var appMenuNote: TextView
+    private lateinit var playPauseFallback: CheckBox
     private lateinit var volumeLabel: TextView
     private lateinit var volumeBar: SeekBar
     private lateinit var enforceVolume: CheckBox
@@ -60,6 +61,7 @@ class MainActivity : AppCompatActivity() {
 
         appMenu = findViewById(R.id.appMenu)
         appMenuNote = findViewById(R.id.appMenuNote)
+        playPauseFallback = findViewById(R.id.playPauseFallback)
         applyInsets()
         volumeLabel = findViewById(R.id.volumeLabel)
         volumeBar = findViewById(R.id.volumeBar)
@@ -173,8 +175,17 @@ class MainActivity : AppCompatActivity() {
         appMenuNote.text = if (missing.isEmpty()) "" else
             getString(R.string.app_menu_note, missing.joinToString(", ") { it.label })
         appMenuNote.visibility = if (missing.isEmpty()) View.GONE else View.VISIBLE
+        refreshPlayPauseFallback()
         // L'attesa dopo la connessione dipende dall'app scelta.
         refreshGraceLabel()
+    }
+
+    /** «Tasto di riserva PLAY_PAUSE»: opzione dell'app scelta, aggiornata quando cambia l'app. */
+    private fun refreshPlayPauseFallback() {
+        val key = prefs.selectedApp.key
+        playPauseFallback.setOnCheckedChangeListener(null)
+        playPauseFallback.isChecked = prefs.playPauseFallback(key)
+        playPauseFallback.setOnCheckedChangeListener { _, checked -> prefs.setPlayPauseFallback(key, checked) }
     }
 
     /** Elenco di tutte le app installate, per scegliere un'app non presente nella lista. */

@@ -85,6 +85,18 @@ class Prefs(context: Context) {
         get() = ConnectGrace.clampSeconds(sp.getInt(KEY_CONNECT_GRACE_S, ConnectGrace.DEFAULT_GRACE_S))
         set(v) = sp.edit().putInt(KEY_CONNECT_GRACE_S, ConnectGrace.clampSeconds(v)).apply()
 
+    /**
+     * «Tasto di riserva PLAY_PAUSE» (Piano N° 49), per app (chiave di [MusicApp.key]):
+     * spento di default, si usa solo se l'app ignora il tasto PLAY.
+     */
+    fun playPauseFallback(appKey: String): Boolean =
+        appKey in (sp.getStringSet(KEY_PLAY_PAUSE_FALLBACK, null) ?: emptySet())
+
+    fun setPlayPauseFallback(appKey: String, on: Boolean) {
+        val saved = sp.getStringSet(KEY_PLAY_PAUSE_FALLBACK, null) ?: emptySet()
+        sp.edit().putStringSet(KEY_PLAY_PAUSE_FALLBACK, withPackage(saved, appKey, on)).apply()
+    }
+
     /** Numero di boot del telefono quando è stata salvata [snoozeUntil] (-1 = sconosciuto). */
     val snoozeBoot: Int
         get() = sp.getInt(KEY_SNOOZE_BOOT, -1)
@@ -144,8 +156,16 @@ class Prefs(context: Context) {
         const val KEY_AUTO_PAUSE_MIN = "auto_pause_minutes"
         const val KEY_SNOOZE_BOOT = "snooze_boot"
         const val KEY_CONNECT_GRACE_S = "connect_grace_seconds"
+        const val KEY_PLAY_PAUSE_FALLBACK = "play_pause_fallback_pkgs"
         const val MIN_INTERVAL_S = 10
         const val MAX_INTERVAL_S = 3600
+
+        /**
+         * Copia di [set] con [key] aggiunta ([on]) o tolta: l'insieme restituito da
+         * SharedPreferences non va mai modificato.
+         */
+        fun withPackage(set: Set<String>, key: String, on: Boolean): Set<String> =
+            set.toMutableSet().apply { if (on) add(key) else remove(key) }
 
         /** "45 s", "2 min", "1 min 30 s", "1 h". */
         fun formatInterval(seconds: Int): String {

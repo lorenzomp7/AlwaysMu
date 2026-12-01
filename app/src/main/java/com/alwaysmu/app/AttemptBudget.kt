@@ -1,0 +1,127 @@
+package com.alwaysmu.app
+
+/** Comandi che un tentativo di avvio può dare. */
+enum class StartCommand { PLAY, PLAY_PAUSE, LAUNCH }
+
+/** Come arriva il tasto: sessione dell'app, ricevitore MEDIA_BUTTON dell'app, tasto di sistema. */
+enum class PlayMethod { SESSION, APP_BUTTON, SYSTEM_KEY }
+
+enum class AttemptResult { PLAYING, STILL_STARTING, NO_MUSIC, CANCELLED }
+
+/** Riepilogo di un tentativo (oggi solo nel log; il registro del Piano N° 7 lo userà). */
+data class AttemptOutcome(
+    val result: AttemptResult,
+    val plays: Int,
+    val playPauses: Int,
+    val launches: Int,
+    val methods: List<PlayMethod>,
+    val startedAtMs: Long,
+    val endedAtMs: Long,
+)
+
+/** Scelta del metodo di play da una lista ordinata (il Piano N° 9 passerà un altro ordine). */
+object PlayMethods {
+    val DEFAULT_ORDER = listOf(PlayMethod.SESSION, PlayMethod.APP_BUTTON, PlayMethod.SYSTEM_KEY)
+
+    /** Primo disponibile e non da evitare; altrimenti SYSTEM_KEY (sempre possibile). */
+    fun pick(
+        available: Set<PlayMethod>,
+        avoid: Set<PlayMethod> = emptySet(),
+        order: List<PlayMethod> = DEFAULT_ORDER,
+    ): PlayMethod = order.firstOrNull { it in available && it !in avoid } ?: PlayMethod.SYSTEM_KEY
+}
+
+/**
+ * Tetto ai comandi di un tentativo di avvio (Piano N° 6 e 49, logica pura): al massimo [maxPlays]
+ * PLAY, [maxLaunches] aperture dell'app e [maxPlayPauses] PLAY_PAUSE di riserva. Nessun comando
+ * durante una chiamata o se la musica suona o sta già partendo.
+ */
+class AttemptBudget(
+    val maxPlays: Int = 2,
+    val maxLaunches: Int = 1,
+    val maxPlayPauses: Int = 1,
+    val startedAtMs: Long = 0L,
+) {
+    var plays = 0
+        private set
+    var playPauses = 0
+        private set
+    var launches = 0
+        private set
+    private val usedMethods = mutableListOf<PlayMethod>()
+    val methods: List<PlayMethod> get() = usedMethods.toList()
+
+    /**
+     * PLAY_PAUSE solo con l'opzione dell'app accesa, dopo almeno un PLAY, una volta e mai se è
+     * comparso un nuovo player (un secondo PLAY_PAUSE o uno su musica che parte la fermerebbe).
+     */
+    fun allows(
+        cmd: StartCommand,
+        phase: PlaybackPhase,
+        inCall: Boolean,
+        playPauseEnabled: Boolean = false,
+        newMediaPlayer: Boolean = false,
+    ): Boolean {
+        if (inCall || phase != PlaybackPhase.STOPPED) return false
+        return when (cmd) {
+            StartCommand.PLAY -> plays < maxPlays
+            StartCommand.LAUNCH -> launches < maxLaunches
+            StartCommand.PLAY_PAUSE -> playPauseEnabled && plays >= 1 && playPauses < maxPlayPauses && !newMediaPlayer
+        }
+    }
+
+    fun record(cmd: StartCommand, method: PlayMethod? = null) {
+        when (cmd) {
+            StartCommand.PLAY -> plays++
+            StartCommand.PLAY_PAUSE -> playPauses++
+            StartCommand.LAUNCH -> launches++
+        }
+        method?.let { usedMethods += it }
+    }
+
+    fun outcome(result: AttemptResult, endedAtMs: Long): AttemptOutcome =
+        AttemptOutcome(result, plays, playPauses, launches, methods, startedAtMs, endedAtMs)
+
+    companion object {
+        /** Dopo un'apertura senza musica, non riaprire l'app prima di 5 minuti. */
+        const val RELAUNCH_COOLDOWN_MS = 5 * 60_000L
+
+        /** true se si può riaprire l'app: mai aperta (0), attesa finita o orologio indietro. */
+        fun launchCooldownOver(lastLaunchAtMs: Long, nowMs: Long): Boolean =
+            lastLaunchAtMs <= 0L || nowMs < lastLaunchAtMs || nowMs - lastLaunchAtMs >= RELAUNCH_COOLDOWN_MS
+    }
+}
+
+/**
+ * Blocco del PLAY_PAUSE di riserva (logica pura): dopo un tentativo che l'ha usato e non è finito
+ * con la musica partita (senza musica, annullato o ancora in caricamento), niente riserva nei tentativi successivi finché la musica non è stata vista partire
+ * (esito PLAYING o musica locale vista dal controllo periodico) o fino a una nuova connessione. Nella versione standard Spotify Connect o Cast
+ * non si vedono: senza blocco verrebbero messi in pausa ad ogni tentativo.
+ */
+class PlayPauseLock {
+    var locked = false
+        private set
+
+    fun onAttemptFinished(o: AttemptOutcome) {
+        when {
+            o.result == AttemptResult.PLAYING -> locked = false
+            // Anche annullato o ancora in caricamento: il PLAY_PAUSE potrebbe aver fermato musica non vista.
+            o.playPauses > 0 -> locked = true
+        }
+    }
+
+    fun onConnect() {
+        locked = false
+    }
+
+    /**
+     * Il controllo periodico vede musica: sblocca solo se suona il telefono stesso
+     * (flusso locale), non per sessioni remote come Spotify Connect o Cast.
+     */
+    fun onMusicSeen(localActive: Boolean) {
+        if (localActive) locked = false
+    }
+
+    /** Opzione dell'app accesa e riserva non bloccata. */
+    fun allows(optionEnabled: Boolean): Boolean = optionEnabled && !locked
+}

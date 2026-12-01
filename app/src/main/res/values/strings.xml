@@ -9,6 +9,7 @@
     <string name="other_app_selected">Altra app: %1$s</string>
     <string name="other_app_title">Scegli l\'app da avviare</string>
     <string name="not_installed">%1$s (non installata)</string>
+    <string name="play_pause_fallback">Tasto di riserva PLAY_PAUSE per questa app (solo se ignora il tasto PLAY: una volta per tentativo, mai durante una chiamata o se la musica sta già partendo)</string>
 
     <string name="section_volume">Volume</string>
     <string name="volume_label">Volume musica: %1$d%%</string>
@@ -68,6 +69,15 @@
     <string name="output_generic">Dispositivo audio</string>
     <string name="status_connect_grace">%1$s collegato: aspetto %2$d s se la musica parte da sola</string>
     <string name="status_in_call">Chiamata in corso: non avvio la musica</string>
+    <string name="status_after_call">Chiamata terminata: aspetto %1$d s se la musica riparte da sola</string>
+    <string name="status_starting_wait">%1$s sta caricando: aspetto senza inviare comandi…</string>
+    <string name="status_still_starting">%1$s sta ancora caricando: non la apro, ricontrollo tra %2$s</string>
+    <string name="status_starting_wait_other">La musica sta caricando: aspetto senza inviare comandi…</string>
+    <string name="status_still_starting_other">La musica sta ancora caricando: non apro %1$s, ricontrollo tra %2$s</string>
+    <string name="status_reserve_key">Il tasto PLAY non basta: provo una volta PLAY_PAUSE su %1$s…</string>
+    <string name="method_session">sessione</string>
+    <string name="method_app_button">tasto all\'app</string>
+    <string name="method_system_key">tasto di sistema</string>
     <string name="start_service">Avvia controllo</string>
     <string name="stop_service">Ferma controllo</string>
     <string name="check_now">Controlla ora</string>
