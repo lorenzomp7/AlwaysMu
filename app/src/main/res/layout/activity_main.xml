@@ -248,6 +248,45 @@
                 android:text="@string/auto_pause_set" />
         </LinearLayout>
 
+        <TextView
+            android:id="@+id/graceLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:textSize="16sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <EditText
+                android:id="@+id/graceInput"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:hint="@string/grace_hint"
+                android:importantForAutofill="no"
+                android:imeOptions="actionDone"
+                android:inputType="number"
+                android:maxLength="2" />
+
+            <Button
+                android:id="@+id/graceButton"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/grace_set" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/graceNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/grace_note"
+            android:textSize="12sp" />
+
         <Button
             android:id="@+id/toggleButton"
             android:layout_width="match_parent"

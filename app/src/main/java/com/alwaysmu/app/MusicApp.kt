@@ -14,6 +14,10 @@ data class MusicApp(val label: String, val packages: List<String>) {
 
     fun isInstalled(pm: PackageManager): Boolean = installedPackage(pm) != null
 
+    /** Il pacchetto installato, o tutti quelli dell'app se non è installata. */
+    fun installedOrAllPackages(pm: PackageManager): List<String> =
+        installedPackage(pm)?.let { listOf(it) } ?: packages
+
     /** Chiave salvata nelle impostazioni. */
     val key: String get() = packages.first()
 

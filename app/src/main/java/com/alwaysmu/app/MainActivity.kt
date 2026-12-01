@@ -77,6 +77,7 @@ class MainActivity : AppCompatActivity() {
         setupInterval()
         setupStartOutput()
         setupAutoPause()
+        setupGrace()
 
         findViewById<CheckBox>(R.id.openAppFirst).apply {
             isChecked = prefs.openAppFirst
@@ -172,6 +173,8 @@ class MainActivity : AppCompatActivity() {
         appMenuNote.text = if (missing.isEmpty()) "" else
             getString(R.string.app_menu_note, missing.joinToString(", ") { it.label })
         appMenuNote.visibility = if (missing.isEmpty()) View.GONE else View.VISIBLE
+        // L'attesa dopo la connessione dipende dall'app scelta.
+        refreshGraceLabel()
     }
 
     /** Elenco di tutte le app installate, per scegliere un'app non presente nella lista. */
@@ -278,6 +281,48 @@ class MainActivity : AppCompatActivity() {
             hideKeyboard(input)
             Toast.makeText(this, getString(R.string.auto_pause_saved, describe(v)), Toast.LENGTH_SHORT).show()
         }
+    }
+
+    // ---------- Attesa dopo la connessione ----------
+
+    private fun setupGrace() {
+        val input = findViewById<EditText>(R.id.graceInput)
+        val button = findViewById<Button>(R.id.graceButton)
+        fun show() {
+            refreshGraceLabel()
+            input.setText(prefs.connectGraceSeconds.toString())
+        }
+        show()
+        input.setOnEditorActionListener { _, _, _ ->
+            button.performClick()
+            true
+        }
+        button.setOnClickListener {
+            val v = input.text.toString().trim().toIntOrNull()
+            if (v == null || v < 0 || v > ConnectGrace.MAX_GRACE_S) {
+                Toast.makeText(this, R.string.grace_invalid, Toast.LENGTH_LONG).show()
+                show()
+                return@setOnClickListener
+            }
+            prefs.connectGraceSeconds = v
+            show()
+            hideKeyboard(input)
+            Toast.makeText(this, getString(R.string.grace_saved, describeGrace()), Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** Attesa effettiva per l'app scelta (con Spotify e 0 s: 10 s). */
+    private fun describeGrace(): String {
+        val ms = ConnectGrace.effectiveGraceMs(
+            prefs.connectGraceSeconds, prefs.selectedApp.installedOrAllPackages(packageManager)
+        )
+        val seconds = (ms / 1000).toInt()
+        return if (seconds == 0) getString(R.string.grace_off) else Prefs.formatInterval(seconds)
+    }
+
+    /** Anche quando cambia l'app scelta. */
+    private fun refreshGraceLabel() {
+        findViewById<TextView>(R.id.graceLabel).text = getString(R.string.grace_label, describeGrace())
     }
 
     /** Chiude la tastiera e toglie il cursore dal campo dei secondi. */

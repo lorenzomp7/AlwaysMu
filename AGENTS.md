@@ -12,6 +12,7 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
 - `VolumeMath.kt`: conversione percentuale ↔ indice volume, pura e testata.
 - `OutputPolicy.kt`: uscita audio (Bluetooth, cablata, modalità auto/Android Auto, altoparlante), quando avviare o mettere in pausa, sorveglianza di 20 s dopo la perdita di cuffie o auto; pura e testata.
 - `SnoozePolicy.kt`, `PauseDetector.kt`: pausa temporanea dalla notifica (15 min, 1 h, fino alla connessione) e riconoscimento della pausa dell'utente con pausa automatica; pure e testate.
+- `ConnectGrace.kt`: finestra di tolleranza dopo la connessione di cuffie o auto (0–30 s, almeno 10 s con le app che riprendono da sole) e filtro dei doppioni di connessione (3 s); pura e testata.
 - `Prefs.kt`, `MusicApp.kt`: impostazioni e catalogo app; la logica nel companion è testata.
 - `MainActivity.kt`: interfaccia e permessi. `BootReceiver.kt`: riavvio dopo il boot.
 - Due flavor: `standard` (senza accesso alle notifiche) e `completa`

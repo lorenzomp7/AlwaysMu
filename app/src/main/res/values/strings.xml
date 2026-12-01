@@ -58,6 +58,15 @@
     <string name="auto_pause_set">Imposta</string>
     <string name="auto_pause_invalid">Inserisci un numero di minuti tra 0 e 120</string>
     <string name="auto_pause_saved">Attesa dopo una tua pausa: %1$s</string>
+    <string name="grace_label">Attesa dopo la connessione di cuffie o auto: %1$s</string>
+    <string name="grace_off">nessuna (controllo subito)</string>
+    <string name="grace_hint">Secondi (0 – 30)</string>
+    <string name="grace_set">Imposta</string>
+    <string name="grace_invalid">Inserisci un numero di secondi tra 0 e 30</string>
+    <string name="grace_saved">Attesa dopo la connessione: %1$s</string>
+    <string name="grace_note">Con Spotify, YouTube Music, Amazon Music e Poweramp l\'attesa è di almeno 10 s: spesso riprendono da sole.</string>
+    <string name="output_generic">Dispositivo audio</string>
+    <string name="status_connect_grace">%1$s collegato: aspetto %2$d s se la musica parte da sola</string>
     <string name="status_in_call">Chiamata in corso: non avvio la musica</string>
     <string name="start_service">Avvia controllo</string>
     <string name="stop_service">Ferma controllo</string>

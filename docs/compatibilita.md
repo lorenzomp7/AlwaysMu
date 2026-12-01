@@ -111,6 +111,21 @@ Per ogni metodo: ✓ parte, ✗ non parte, – non provato. Prova con l'app chiu
 Le differenze tra «dichiarato» e «provato» vanno spiegate nelle note (per esempio un
 MediaBrowserService esportato che rifiuta i client sconosciuti).
 
+## Ripresa automatica alla connessione (punto 47)
+
+App che alla connessione di cuffie o auto possono far ripartire la musica da sole. AlwaysMu usa
+per queste app una finestra di almeno 10 s (`ConnectGrace.SELF_RESUMING_PACKAGES`) e allo
+scadere un solo controllo: se la musica è già partita non invia nulla.
+
+| App | Riceve la connessione (manifest) | Riprende da sola (provato) | Note |
+|---|---|---|---|
+| Spotify | `BluetoothConnectionStateReceiver` (A2DP e LE Audio) | – | |
+| YouTube Music | `BluetoothA2dpReceiver` | – | |
+| Amazon Music | `BluetoothHeadsetReceiver` | – | |
+| Poweramp | impostazione `ignore_bt_sec` | – | Non nel catalogo: si sceglie con «Altra app…» |
+
+Fonte: APK analizzati il 24/11/2026 (rev. 24).
+
 ## Ordine iniziale dei metodi (`MethodRanker`, punto 9)
 
 Da decidere con i dati delle due tabelle: per ogni app il primo metodo è quello che è

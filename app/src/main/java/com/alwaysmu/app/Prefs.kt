@@ -80,6 +80,11 @@ class Prefs(context: Context) {
         get() = SnoozePolicy.clampAutoMinutes(sp.getInt(KEY_AUTO_PAUSE_MIN, SnoozePolicy.AUTO_DEFAULT_MIN))
         set(v) = sp.edit().putInt(KEY_AUTO_PAUSE_MIN, SnoozePolicy.clampAutoMinutes(v)).apply()
 
+    /** Secondi di attesa dopo la connessione di cuffie o auto (0–30; almeno 10 con le app che riprendono da sole). */
+    var connectGraceSeconds: Int
+        get() = ConnectGrace.clampSeconds(sp.getInt(KEY_CONNECT_GRACE_S, ConnectGrace.DEFAULT_GRACE_S))
+        set(v) = sp.edit().putInt(KEY_CONNECT_GRACE_S, ConnectGrace.clampSeconds(v)).apply()
+
     /** Numero di boot del telefono quando è stata salvata [snoozeUntil] (-1 = sconosciuto). */
     val snoozeBoot: Int
         get() = sp.getInt(KEY_SNOOZE_BOOT, -1)
@@ -138,6 +143,7 @@ class Prefs(context: Context) {
         const val KEY_SNOOZE_AUTO = "snooze_is_auto"
         const val KEY_AUTO_PAUSE_MIN = "auto_pause_minutes"
         const val KEY_SNOOZE_BOOT = "snooze_boot"
+        const val KEY_CONNECT_GRACE_S = "connect_grace_seconds"
         const val MIN_INTERVAL_S = 10
         const val MAX_INTERVAL_S = 3600
 

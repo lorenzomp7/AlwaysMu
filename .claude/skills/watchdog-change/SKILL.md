@@ -17,6 +17,9 @@ description: Procedura per modificare come AlwaysMu rileva la musica, sceglie e 
 - `SnoozePolicy.kt`, `PauseDetector.kt`: logica pura della pausa temporanea (scadenza,
   «fino alla connessione», conferma della pausa dell'utente) e del riconoscimento della pausa
   dell'utente, testata sulla JVM.
+- `ConnectGrace.kt`: logica pura della finestra di tolleranza dopo la connessione (nessun avvio
+  durante la finestra, un solo controllo alla fine, almeno 10 s con le app che riprendono da
+  sole) e del filtro dei doppioni di connessione (`ConnectDedupe`, 3 s), testata sulla JVM.
 - `BootReceiver.kt`: riavvio dopo il boot. Manifest: permessi e tipo del servizio.
 
 ## 2. Come scrivere la modifica

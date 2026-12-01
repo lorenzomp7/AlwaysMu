@@ -63,6 +63,16 @@ class MusicWatchdogService : Service() {
     /** true dopo onDestroy: callback e runnable arrivati in ritardo non fanno nulla. */
     private var destroyed = false
 
+    /**
+     * Finestra di tolleranza dopo l'ultima connessione di cuffie o auto (Piano N° 3 e 47):
+     * inizio (elapsedRealtime, 0 = nessuna), durata e nome del dispositivo per lo stato.
+     * Una perdita durante la finestra non la azzera: allo scadere il controllo vede l'uscita mancante.
+     */
+    private val connectDedupe = ConnectDedupe()
+    private var connectedAt = 0L
+    private var graceMs = 0L
+    private var connectedName = ""
+
     /** Ultima perdita di cuffie o auto (elapsedRealtime, 0 = nessuna) e se la pausa è già stata data. */
     private var lossAt = 0L
     private var lossPaused = false
@@ -130,6 +140,11 @@ class MusicWatchdogService : Service() {
         pauseConfirmPending = false
         val now = SystemClock.elapsedRealtime()
         val minutes = prefs.autoPauseMinutes
+        // Una fermata nella finestra dopo la connessione è la contesa autoradio/app, non dell'utente.
+        // Margine del ritardo di rilevazione dal flusso audio (la sessione è immediata, nessun margine):
+        // una fermata nell'ultimo secondo della finestra conta.
+        val probeMargin = if (pendingSource == PauseSource.STREAM) PAUSE_PROBE_DELAY_MS else 0L
+        val inGrace = ConnectGrace.coversPause(connectedAt, graceMs, pendingAt, now, probeMargin)
         val confirmed = SnoozePolicy.confirmAutoSnooze(
             source = pendingSource,
             autoMinutes = minutes,
@@ -137,7 +152,7 @@ class MusicWatchdogService : Service() {
             alreadySnoozed = SnoozePolicy.blocksUserPause(
                 prefs.snoozeUntil, prefs.snoozeUntilReconnect, prefs.snoozeIsAuto, now
             ),
-            busy = attemptInProgress,
+            busy = attemptInProgress || inGrace,
             anyMusicPlaying = music.isAnyMusicPlaying(),
             allowedOutputPresent = OutputPolicy.isAllowedOutput(music.currentOutputKind(), prefs.startOutput),
             inCall = music.isInCall(),
@@ -148,7 +163,15 @@ class MusicWatchdogService : Service() {
             pendingAtMs = pendingAt,
             nowMs = now,
         )
-        if (!confirmed) return@Runnable
+        if (!confirmed) {
+            // Scartata per la finestra: controllo subito (se è ancora aperta, rimandato alla fine),
+            // non dopo un intero intervallo.
+            if (inGrace) {
+                handler.removeCallbacks(checkRunnable)
+                handler.post(checkRunnable)
+            }
+            return@Runnable
+        }
         prefs.setTimedSnooze(SnoozePolicy.autoSnoozeUntil(prefs.snoozeUntil, now, minutes), auto = true, boot = bootCount())
         setStatus(snoozeStatus(now))
         scheduleNext(nextCheckDelay(now))
@@ -250,6 +273,8 @@ class MusicWatchdogService : Service() {
         val now = SystemClock.elapsedRealtime()
         lastOutputEventAt = now
         knownOutputIds -= removed.map { it.id }.toSet()
+        // Un ricollegamento dopo una rimozione è una connessione vera, non un doppione.
+        removed.forEach { connectDedupe.forget(it.key) }
         val before = outputKind
         refreshOutput()
         confirmPendingLoss(now)
@@ -269,8 +294,12 @@ class MusicWatchdogService : Service() {
             pauseDetector.reset()
             cancelPauseConfirm()
         }
-        // Android Auto: l'ingresso in modalità auto vale come una connessione.
-        if (SnoozePolicy.isConnectTransition(before, outputKind)) onConnectForSnooze()
+        // Android Auto: l'ingresso in modalità auto vale come una connessione (anche per la finestra).
+        // Se la finestra è ancora aperta (Bluetooth dell'auto appena collegato) resta com'è.
+        if (SnoozePolicy.isConnectTransition(before, outputKind)) {
+            onConnectForSnooze()
+            if (ConnectGrace.reopensOnCarMode(connectedAt, now, graceMs)) openConnectGrace("", now)
+        }
         val decision = OutputPolicy.decide(outputKind, prefs.startOutput, lastNoisyAt, now)
         if (attemptInProgress && decision != OutputDecision.ALLOW) {
             cancelAttempt(statusFor(decision, now))
@@ -342,12 +371,53 @@ class MusicWatchdogService : Service() {
 
     /**
      * Cuffie o auto appena collegate: l'attesa dopo lo scollegamento non serve più e finiscono
-     * la pausa «fino alla connessione» e quella automatica.
+     * la pausa «fino alla connessione» e quella automatica, anche per un doppione. Solo una
+     * connessione nuova (non un doppione dello stesso dispositivo entro 3 s) apre la finestra.
      */
-    @Suppress("UNUSED_PARAMETER")
     private fun onOutputConnected(device: OutputDevice) {
+        val now = SystemClock.elapsedRealtime()
         lastNoisyAt = 0L
         onConnectForSnooze()
+        if (!connectDedupe.accept(device.key, now)) return
+        openConnectGrace(device.name, now)
+    }
+
+    /**
+     * Finestra di tolleranza (Piano N° 3 e 47): per qualche secondo nessun avvio, così l'autoradio
+     * o l'app che riprende da sola fanno partire la musica senza contesa; poi un solo controllo,
+     * subito se la finestra è 0. La pausa a tempo scelta dall'utente resta attiva.
+     * Chi la chiama ha già tolto le pause che finiscono alla connessione ([onConnectForSnooze]).
+     */
+    private fun openConnectGrace(name: String, now: Long) {
+        if (destroyed) return
+        cancelAttempt()
+        connectedAt = now
+        graceMs = ConnectGrace.effectiveGraceMs(
+            prefs.connectGraceSeconds, prefs.selectedApp.installedOrAllPackages(packageManager)
+        )
+        connectedName = name
+        handler.removeCallbacks(checkRunnable)
+        handler.post(checkRunnable)
+    }
+
+    /**
+     * Durante la finestra: nessun avvio e un solo controllo a fine finestra. Il Handler conta
+     * l'uptime, che non avanza mai più in fretta di elapsedRealtime: il controllo non arriva prima
+     * della fine (al più dopo, se il telefono dorme). true se la finestra è ancora aperta.
+     */
+    private fun holdForConnectGrace(now: Long): Boolean {
+        val left = ConnectGrace.remainingMs(connectedAt, now, graceMs)
+        if (left <= 0L) return false
+        handler.removeCallbacks(checkRunnable)
+        handler.postDelayed(checkRunnable, left)
+        if (SnoozePolicy.isActive(prefs.snoozeUntil, prefs.snoozeUntilReconnect, now)) {
+            // La pausa scelta dall'utente resta: lo stato dice quella, non l'attesa.
+            setStatus(snoozeStatus(now))
+        } else {
+            val name = connectedName.ifBlank { getString(R.string.output_generic) }
+            setStatus(getString(R.string.status_connect_grace, name, ((left + 999) / 1000).toInt()))
+        }
+        return true
     }
 
     /** Connessione di cuffie o auto (o ingresso in modalità auto): fine delle pause che lo prevedono. */
@@ -478,6 +548,8 @@ class MusicWatchdogService : Service() {
     private fun runCheck() {
         updateWakeLock()
         val now = SystemClock.elapsedRealtime()
+        // Finestra dopo la connessione: nessun avvio, un solo controllo alla fine.
+        if (holdForConnectGrace(now)) return
         dropStaleSnooze(now)
         if (!SnoozePolicy.isActive(prefs.snoozeUntil, prefs.snoozeUntilReconnect, now) && prefs.snoozeUntil != 0L) {
             prefs.clearTimedSnooze()
@@ -485,6 +557,8 @@ class MusicWatchdogService : Service() {
         scheduleNext(nextCheckDelay(now))
         if (attemptInProgress) return
         refreshOutput()
+        // L'ingresso in modalità auto appena visto apre la finestra (aperta dopo `now`: ora nuova).
+        if (holdForConnectGrace(SystemClock.elapsedRealtime())) return
 
         if (prefs.enforceVolume) music.applyVolume(prefs.volumePercent)
         watchSelectedSession()
@@ -513,7 +587,12 @@ class MusicWatchdogService : Service() {
             else -> {
                 val decision = OutputPolicy.decide(outputKind, prefs.startOutput, lastNoisyAt, now)
                 val status = statusFor(decision, now)
-                if (status == null) startPlayback() else setStatus(status)
+                when {
+                    status != null -> setStatus(status)
+                    // Qui la musica è ferma e la finestra chiusa (sempre vero): il caso «musica già
+                    // partita da sola» è gestito dal ramo `playing` qui sopra.
+                    ConnectGrace.shouldAct(connectedAt, now, graceMs, playing) -> startPlayback()
+                }
             }
         }
     }
