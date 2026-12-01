@@ -19,7 +19,17 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
 - `AttemptBudget.kt`: tetto ai comandi per tentativo (2 PLAY, 1 apertura, 1 PLAY_PAUSE di riserva
   solo con l'opzione dell'app), scelta del metodo di play (`PlayMethods`), esito del tentativo,
   attesa di 5 min tra due aperture, blocco della riserva dopo un PLAY_PAUSE inutile
-  (`PlayPauseLock`, fino alla musica vista partire o a una connessione); pura e testata.
+  (`PlayPauseLock`, fino alla musica vista partire o a una connessione), passi del tentativo in
+  ordine (`AttemptStep`); pura e testata.
+- `MethodRanker.kt`: metodo di play ricordato per app (prima l'ultimo riuscito, dimenticato dopo 3
+  fallimenti di fila, ordine standard ogni 10 tentativi; l'apertura dell'app per prima solo dopo 2
+  successi di fila, `launchFirst`) e formato a righe delle statistiche (`MethodStatsCodec`, chiave
+  `method_stats`); pura e testata.
+- `EventLog.kt`: registro «Ultimi comandi» (ultimi 100 eventi, formato a righe, chiave `event_log`
+  nel file di preferenze a parte `alwaysmu_diag` con `method_stats` e `diag_generation`; azzeramento
+  per generazione, `DiagGeneration`, non per orario;
+  solo tipo di uscita, pacchetti, orari, durate e codici chiusi), buffer in memoria, prima nota dopo
+  la connessione e testi italiani delle righe (`EventLogFormat`); pura e testata.
 - `ReceiverPicker.kt`: tasti multimediali (`MediaKeys`) e scelta del ricevitore MEDIA_BUTTON
   esportato a cui inviare il tasto all'app; pura e testata.
 - `AfterCall.kt`: chiamate (modi audio, attesa di 4 s dopo la fine, controllo ogni 10 s in chiamata

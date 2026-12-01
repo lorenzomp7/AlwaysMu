@@ -228,4 +228,37 @@ class AttemptBudgetTest {
         lock.onMusicSeen(localActive = true)
         assertFalse(lock.locked)
     }
+
+    // ---------- Passi del tentativo (Piano N° 9) ----------
+
+    @Test
+    fun `i passi restano in ordine e l'apertura non ha metodo`() {
+        val b = AttemptBudget(startedAtMs = 100L, pkg = "com.spotify.music")
+        b.record(StartCommand.PLAY, PlayMethod.SESSION)
+        b.record(StartCommand.LAUNCH)
+        b.record(StartCommand.PLAY, PlayMethod.APP_BUTTON)
+        b.record(StartCommand.PLAY_PAUSE, PlayMethod.SYSTEM_KEY)
+        val expected = listOf(
+            AttemptStep(StartCommand.PLAY, PlayMethod.SESSION),
+            AttemptStep(StartCommand.LAUNCH, null),
+            AttemptStep(StartCommand.PLAY, PlayMethod.APP_BUTTON),
+            AttemptStep(StartCommand.PLAY_PAUSE, PlayMethod.SYSTEM_KEY),
+        )
+        assertEquals(expected, b.steps)
+        val o = b.outcome(AttemptResult.NO_MUSIC, 900L)
+        assertEquals(expected, o.steps)
+        assertEquals("com.spotify.music", o.pkg)
+        assertEquals(100L, o.startedAtMs)
+        assertEquals(900L, o.endedAtMs)
+        assertEquals(2, o.plays)
+        assertEquals(1, o.launches)
+        assertEquals(1, o.playPauses)
+    }
+
+    @Test
+    fun `senza comandi nessun passo e pacchetto vuoto di default`() {
+        val o = AttemptBudget().outcome(AttemptResult.PLAYING, 0L)
+        assertTrue(o.steps.isEmpty())
+        assertEquals("", o.pkg)
+    }
 }

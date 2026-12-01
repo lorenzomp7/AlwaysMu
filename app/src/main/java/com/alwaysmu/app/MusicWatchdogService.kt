@@ -50,6 +50,14 @@ class MusicWatchdogService : Service() {
     private var launchesSinceConnect = 0
     /** Niente PLAY_PAUSE di riserva dopo uno inutile, fino alla musica vista partire o a una connessione. */
     private val playPauseLock = PlayPauseLock()
+    /** Registro «Ultimi comandi» (Piano N° 7): in memoria, scritto solo a fine tentativo o dopo un evento. */
+    private val eventLog = EventLogBuffer()
+    /** Ordine dei metodi del tentativo in corso (Piano N° 9), statistiche lette all'inizio e generazione. */
+    private var plan = MethodRanker.DEFAULT_ORDER
+    private var attemptStats: AppMethodStats? = null
+    private var attemptGen = 0
+    /** Dopo una connessione: si annota una volta quanto ci mette la prima nota. */
+    private var awaitingFirstNote = false
 
     /**
      * Chiamate (Piano N° 36): ultima chiamata vista, quando è finita (elapsedRealtime, 0 = nessuna)
@@ -106,19 +114,25 @@ class MusicWatchdogService : Service() {
             val now = SystemClock.elapsedRealtime()
             when (intent.action) {
                 AudioManager.ACTION_AUDIO_BECOMING_NOISY -> {
+                    log(LogType.NOISY)
+                    awaitingFirstNote = false
                     lastOutputEventAt = now
                     lastNoisyAt = now
                     refreshOutput()
                     cancelAttempt(statusFor(OutputPolicy.decide(outputKind, prefs.startOutput, lastNoisyAt, now), now))
                     confirmPendingLoss(now)
+                    flushLog()
                 }
                 UiModeManager.ACTION_EXIT_CAR_MODE -> {
+                    log(LogType.OUTPUT_OFF, detail = OutputKind.CAR.name)
+                    awaitingFirstNote = false
                     lastOutputEventAt = now
                     val before = outputKind
                     refreshOutput()
                     // Come un'auto solo Bluetooth che si scollega: 5 minuti di attesa.
                     if (OutputPolicy.carExitHolds(before, outputKind)) lastNoisyAt = now
                     confirmPendingLoss(now)
+                    flushLog()
                 }
                 UiModeManager.ACTION_ENTER_CAR_MODE -> refreshOutput()
             }
@@ -194,6 +208,8 @@ class MusicWatchdogService : Service() {
             return@Runnable
         }
         prefs.setTimedSnooze(SnoozePolicy.autoSnoozeUntil(prefs.snoozeUntil, now, minutes), auto = true, boot = bootCount())
+        log(LogType.SNOOZE, detail = "AUTO", value = minutes.toLong())
+        flushLog()
         setStatus(snoozeStatus(now))
         scheduleNext(nextCheckDelay(now))
     }
@@ -225,10 +241,16 @@ class MusicWatchdogService : Service() {
                 // Senza listener (sotto Android 12): una chiamata iniziata tra due controlli.
                 // Solo la prima volta, così i cambi successivi non rimandano all'infinito il controllo.
                 if (modeListener == null && !lastSeenInCall && music.isInCall()) onCallSeen()
+                // Prima nota dopo la connessione: dopo un comando di AlwaysMu o partita da sola.
+                if (awaitingFirstNote && music.isLocalMusicActive()) {
+                    noteFirstMusic(if (attemptInProgress && budget.steps.isNotEmpty()) "CMD" else "SELF")
+                }
             }
         }
         lastSeenInCall = music.isInCall()
         modeListener = music.addModeListener(::onModeChanged)
+        log(LogType.SERVICE_ON)
+        flushLog()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -241,19 +263,28 @@ class MusicWatchdogService : Service() {
             return START_NOT_STICKY
         }
         when (intent?.action) {
-            ACTION_SNOOZE_15 -> snooze(SnoozePolicy.SHORT_MS)
-            ACTION_SNOOZE_60 -> snooze(SnoozePolicy.LONG_MS)
+            ACTION_SNOOZE_15 -> {
+                log(LogType.SNOOZE, detail = "M15", value = 15)
+                snooze(SnoozePolicy.SHORT_MS)
+            }
+            ACTION_SNOOZE_60 -> {
+                log(LogType.SNOOZE, detail = "M60", value = 60)
+                snooze(SnoozePolicy.LONG_MS)
+            }
             ACTION_SNOOZE_RECONNECT -> {
+                log(LogType.SNOOZE, detail = "RECONNECT")
                 cancelPending()
                 prefs.setReconnectSnooze()
                 pauseIfPlaying()
             }
             ACTION_RESUME -> {
+                log(LogType.RESUME)
                 cancelPauseConfirm()
                 pauseDetector.reset()
                 prefs.clearSnooze()
             }
         }
+        flushLog()
 
         startInForeground(getString(R.string.notif_starting))
         prefs.enabled = true
@@ -268,6 +299,9 @@ class MusicWatchdogService : Service() {
         destroyed = true
         // Un tentativo in corso finisce nel log come annullato.
         cancelAttempt()
+        // Qui e non solo su ACTION_STOP: anche «Ferma» dall'app (stopService).
+        log(LogType.SERVICE_OFF)
+        flushLog()
         outputCallback?.let { music.unregisterOutputCallback(it) }
         outputCallback = null
         playbackCallback?.let { music.unregisterPlaybackCallback(it) }
@@ -305,6 +339,11 @@ class MusicWatchdogService : Service() {
         knownOutputIds -= removed.map { it.id }.toSet()
         // Un ricollegamento dopo una rimozione è una connessione vera, non un doppione.
         removed.forEach { connectDedupe.forget(it.key) }
+        // Nel registro solo il tipo di uscita, mai nome o indirizzo del dispositivo.
+        removed.map { OutputPolicy.classify(it.type, Build.VERSION.SDK_INT) }.firstOrNull(OutputPolicy::isExternal)?.let {
+            log(LogType.OUTPUT_OFF, detail = it.name)
+            awaitingFirstNote = false
+        }
         val before = outputKind
         refreshOutput()
         confirmPendingLoss(now)
@@ -312,6 +351,7 @@ class MusicWatchdogService : Service() {
             handler.removeCallbacksAndMessages(ROUTING_TOKEN)
             HandlerCompat.postDelayed(handler, routingRetryRunnable, ROUTING_TOKEN, ROUTING_RETRY_MS)
         }
+        flushLog()
     }
 
     private fun refreshOutput() {
@@ -327,6 +367,7 @@ class MusicWatchdogService : Service() {
         // Android Auto: l'ingresso in modalità auto vale come una connessione (anche per la finestra).
         // Se la finestra è ancora aperta (Bluetooth dell'auto appena collegato) resta com'è.
         if (SnoozePolicy.isConnectTransition(before, outputKind)) {
+            log(LogType.OUTPUT_ON, detail = OutputKind.CAR.name)
             onConnectForSnooze()
             if (ConnectGrace.reopensOnCarMode(connectedAt, now, graceMs)) openConnectGrace("", now)
         }
@@ -408,8 +449,16 @@ class MusicWatchdogService : Service() {
         val now = SystemClock.elapsedRealtime()
         lastNoisyAt = 0L
         onConnectForSnooze()
-        if (!connectDedupe.accept(device.key, now)) return
+        // Nel registro solo il tipo di uscita, mai nome o indirizzo del dispositivo.
+        val kind = OutputPolicy.classify(device.type, Build.VERSION.SDK_INT)
+        if (!connectDedupe.accept(device.key, now)) {
+            log(LogType.OUTPUT_DUP, detail = kind.name)
+            flushLog()
+            return
+        }
+        log(LogType.OUTPUT_ON, detail = kind.name)
         openConnectGrace(device.name, now)
+        flushLog()
     }
 
     /**
@@ -427,6 +476,8 @@ class MusicWatchdogService : Service() {
         graceMs = ConnectGrace.effectiveGraceMs(
             prefs.connectGraceSeconds, prefs.selectedApp.installedOrAllPackages(packageManager)
         )
+        log(LogType.GRACE, value = graceMs)
+        awaitingFirstNote = true
         connectedName = name
         handler.removeCallbacks(checkRunnable)
         handler.post(checkRunnable)
@@ -474,15 +525,18 @@ class MusicWatchdogService : Service() {
         if (destroyed) return
         val inCall = AfterCall.isCallMode(mode)
         if (inCall) {
+            if (!lastSeenInCall) log(LogType.CALL)
             lastSeenInCall = true
             // Mai musica in chiamata: un tentativo in corso si ferma subito.
             cancelAttempt(getString(R.string.status_in_call))
         } else if (AfterCall.isCallEnd(lastSeenInCall, inCall)) {
+            log(LogType.CALL_END)
             callEndedAt = SystemClock.elapsedRealtime()
             lastSeenInCall = false
             handler.removeCallbacks(checkRunnable)
             handler.post(checkRunnable)
         }
+        flushLog()
     }
 
     /**
@@ -490,6 +544,7 @@ class MusicWatchdogService : Service() {
      * audio, controlla al massimo ogni 10 s, così la fine della chiamata si vede presto.
      */
     private fun onCallSeen() {
+        if (!lastSeenInCall) log(LogType.CALL)
         lastSeenInCall = true
         cancelAttempt(getString(R.string.status_in_call))
         if (modeListener == null) {
@@ -628,14 +683,21 @@ class MusicWatchdogService : Service() {
 
     private fun runCheck() {
         updateWakeLock()
+        // Eventi visti fuori dai momenti di scrittura (es. ingresso in modalità auto): sul disco ora.
+        flushLog()
         val now = SystemClock.elapsedRealtime()
         // Finestra dopo la connessione: nessun avvio, un solo controllo alla fine.
         if (holdForConnectGrace(now)) return
         // Chiamate (Piano N° 36): letta una volta; alla fine breve attesa, poi controllo.
         val inCall = music.isInCall()
         val wasInCall = lastSeenInCall
-        if (AfterCall.isCallEnd(wasInCall, inCall)) callEndedAt = now
+        if (inCall && !wasInCall) log(LogType.CALL)
+        if (AfterCall.isCallEnd(wasInCall, inCall)) {
+            callEndedAt = now
+            log(LogType.CALL_END)
+        }
         lastSeenInCall = inCall
+        flushLog()
         if (holdAfterCall(now)) return
         dropStaleSnooze(now)
         if (!SnoozePolicy.isActive(prefs.snoozeUntil, prefs.snoozeUntilReconnect, now) && prefs.snoozeUntil != 0L) {
@@ -671,6 +733,7 @@ class MusicWatchdogService : Service() {
             )
             snoozed -> setStatus(snoozeStatus(now))
             playing -> {
+                if (awaitingFirstNote) noteFirstMusic("SELF")
                 // Musica locale vista suonare: la riserva PLAY_PAUSE torna disponibile (non per Connect/Cast).
                 playPauseLock.onMusicSeen(music.isLocalMusicActive())
                 val who = music.playingPackage()?.let { MusicApp.labelFor(it) ?: it }
@@ -707,7 +770,13 @@ class MusicWatchdogService : Service() {
             return
         }
         attemptInProgress = true
-        budget = AttemptBudget(startedAtMs = SystemClock.elapsedRealtime())
+        // Metodo ricordato (Piano N° 9): letto una volta a inizio tentativo, scritto a fine tentativo.
+        val stats = if (prefs.methodMemory) MethodStatsCodec.parse(prefs.methodStatsRaw)[pkg] else null
+        attemptStats = stats
+        attemptGen = prefs.diagGeneration
+        plan = MethodRanker.order(stats)
+        budget = AttemptBudget(startedAtMs = SystemClock.elapsedRealtime(), pkg = pkg)
+        log(LogType.ATTEMPT, pkg, MethodRanker.codes(plan), if (MethodRanker.isExploration(stats)) 1L else 0L)
         playersAtStart = music.mediaPlayerCount()
         music.applyVolume(prefs.volumePercent)
 
@@ -724,9 +793,18 @@ class MusicWatchdogService : Service() {
         }
     }
 
-    /** Primo PLAY senza aprire nulla (o apertura subito con "Apri l'app prima di premere play"). */
+    /**
+     * Primo PLAY senza aprire nulla, nell'ordine del metodo ricordato (Piano N° 9). L'app si apre
+     * subito con "Apri l'app prima di premere play" o se l'apertura ricordata è riuscita 2 volte di
+     * fila ([MethodRanker.launchFirst]); altrimenti resta il secondo passo.
+     */
     private fun sendFirstPlay(app: MusicApp, pkg: String) {
-        if (prefs.openAppFirst && !music.hasSession(pkg)) {
+        val now = SystemClock.elapsedRealtime()
+        val noSession = !music.hasSession(pkg)
+        val canLaunchNow = noSession && music.canLaunchFromBackground() && AttemptBudget.launchCooldownOver(lastLaunchAt, now)
+        val avail = music.availablePlayMethods(pkg).map(StartMethod::of).toSet() +
+            (if (canLaunchNow) setOf(StartMethod.LAUNCH) else emptySet())
+        if (MethodRanker.launchFirst(plan, avail, noSession, prefs.openAppFirst, attemptStats)) {
             openAndPlay(app, pkg)
             return
         }
@@ -791,13 +869,14 @@ class MusicWatchdogService : Service() {
     /** Un PLAY se il tetto lo permette; restituisce il metodo usato o null se non inviato. */
     private fun sendPlay(pkg: String, avoid: Set<PlayMethod> = emptySet()): PlayMethod? {
         if (!budget.allows(StartCommand.PLAY, music.playbackPhase(), music.isInCall())) return null
-        val method = PlayMethods.pick(music.availablePlayMethods(pkg), avoid)
+        val method = PlayMethods.pick(music.availablePlayMethods(pkg), avoid, MethodRanker.playOrder(plan))
         val used = if (music.sendPlay(pkg, method)) method else {
             // Sessione o ricevitore spariti nel frattempo: tasto di sistema.
             music.sendPlay(pkg, PlayMethod.SYSTEM_KEY)
             PlayMethod.SYSTEM_KEY
         }
         budget.record(StartCommand.PLAY, used)
+        log(LogType.COMMAND, pkg, StartMethod.of(used).code.toString())
         return used
     }
 
@@ -812,6 +891,7 @@ class MusicWatchdogService : Service() {
         setStatus(getString(R.string.status_reserve_key, app.label))
         val used = music.sendPlayPause(pkg)
         budget.record(StartCommand.PLAY_PAUSE, used)
+        log(LogType.COMMAND, pkg, "PP")
         return used
     }
 
@@ -820,6 +900,7 @@ class MusicWatchdogService : Service() {
         if (!budget.allows(StartCommand.LAUNCH, music.playbackPhase(), music.isInCall())) return false
         if (!music.launchApp(pkg)) return false
         budget.record(StartCommand.LAUNCH)
+        log(LogType.COMMAND, pkg, StartMethod.LAUNCH.code.toString())
         launchesSinceConnect++
         return true
     }
@@ -894,6 +975,8 @@ class MusicWatchdogService : Service() {
         )
         watchSelectedSession()
         val warn = if (music.isCallLikeAudio()) " ⚠ audio in modalità chiamata (Bluetooth HFP)" else ""
+        // Scritta sul disco con l'esito, subito dopo.
+        if (awaitingFirstNote) noteFirstMusic(if (budget.steps.isEmpty()) "SELF" else "CMD", flush = false)
         finishAttempt("${app.label} avviata$warn", AttemptResult.PLAYING)
     }
 
@@ -903,7 +986,7 @@ class MusicWatchdogService : Service() {
         onAttemptFinished(budget.outcome(result, SystemClock.elapsedRealtime()))
     }
 
-    /** Riepilogo del tentativo: per ora solo nel log (il registro del Piano N° 7 si aggancerà qui). */
+    /** Riepilogo del tentativo: log, registro «Ultimi comandi» e metodo ricordato, scritti una volta. */
     private fun onAttemptFinished(o: AttemptOutcome) {
         playPauseLock.onAttemptFinished(o)
         Log.i(
@@ -912,6 +995,51 @@ class MusicWatchdogService : Service() {
                 "metodi=${o.methods} durata=${o.endedAtMs - o.startedAtMs} ms " +
                 "aperture dalla connessione=$launchesSinceConnect"
         )
+        log(LogType.RESULT, o.pkg, o.result.name, o.endedAtMs - o.startedAtMs)
+        learnMethod(o)
+        flushLog()
+    }
+
+    /**
+     * Piano N° 9: verdetti del tentativo nelle statistiche dell'app (una scrittura). Nella versione
+     * completa un successo conta solo se suona proprio l'app scelta; nella standard non si può sapere.
+     */
+    private fun learnMethod(o: AttemptOutcome) {
+        if (!prefs.methodMemory || o.pkg.isEmpty()) return
+        // Azzerato dall'app durante il tentativo: questo tentativo non insegna nulla.
+        if (!DiagGeneration.mayLearn(attemptGen, prefs.diagGeneration)) return
+        if (o.result != AttemptResult.PLAYING && o.result != AttemptResult.NO_MUSIC) return
+        val matches = if (o.result == AttemptResult.PLAYING && music.hasNotificationAccess()) {
+            music.playingPackage()?.let { it == o.pkg }
+        } else null
+        val verdicts = MethodRanker.judge(o, matches)
+        if (verdicts.isEmpty()) return
+        val book = MethodStatsCodec.parse(prefs.methodStatsRaw)
+        prefs.methodStatsRaw = MethodStatsCodec.write(MethodStatsCodec.put(book, o.pkg, MethodRanker.update(book[o.pkg], verdicts)))
+    }
+
+    // ---------- Registro «Ultimi comandi» (Piano N° 7) ----------
+
+    /** Solo in memoria: mai scritture sul disco qui (si chiama anche dalla verifica a passi). */
+    private fun log(type: LogType, pkg: String = "", detail: String = "", value: Long = 0L) {
+        eventLog.add(LogEvent(System.currentTimeMillis(), type, pkg, detail, value), prefs.diagGeneration)
+    }
+
+    /** Eventi nuovi sul disco (una scrittura), fusi con quelli salvati; quelli di prima di un azzeramento no. */
+    private fun flushLog() {
+        if (!eventLog.dirty) return
+        val pending = eventLog.drain(prefs.diagGeneration)
+        if (pending.isEmpty()) return
+        prefs.eventLogRaw = EventLog.write(EventLog.merge(EventLog.parse(prefs.eventLogRaw), pending))
+    }
+
+    /** Prima nota dopo la connessione ([who] CMD o SELF), una volta per connessione. */
+    private fun noteFirstMusic(who: String, flush: Boolean = true) {
+        val elapsed = FirstNote.elapsedIfDue(connectedAt, SystemClock.elapsedRealtime(), awaitingFirstNote)
+        awaitingFirstNote = false
+        if (elapsed == null) return
+        log(LogType.FIRST_NOTE, detail = who, value = elapsed)
+        if (flush) flushLog()
     }
 
     /** Passo di un tentativo di avvio: annullabile tutto insieme con [cancelAttempt]. */

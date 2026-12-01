@@ -25,6 +25,8 @@ class SettingsLogicTest {
 
     @Test
     fun `chiave dell'uscita audio fissa e diversa dalle altre`() {
+        assertEquals("selected_app", Prefs.KEY_APP)
+        assertEquals("open_app_first", Prefs.KEY_OPEN_FIRST)
         assertEquals("start_output", Prefs.KEY_START_OUTPUT)
         assertEquals("last_noisy_elapsed", Prefs.KEY_LAST_NOISY)
         assertEquals("last_noisy_boot", Prefs.KEY_LAST_NOISY_BOOT)
@@ -35,6 +37,12 @@ class SettingsLogicTest {
         assertEquals("snooze_boot", Prefs.KEY_SNOOZE_BOOT)
         assertEquals("connect_grace_seconds", Prefs.KEY_CONNECT_GRACE_S)
         assertEquals("play_pause_fallback_pkgs", Prefs.KEY_PLAY_PAUSE_FALLBACK)
+        assertEquals("event_log", Prefs.KEY_EVENT_LOG)
+        assertEquals("method_stats", Prefs.KEY_METHOD_STATS)
+        assertEquals("method_memory", Prefs.KEY_METHOD_MEMORY)
+        assertEquals("diag_generation", Prefs.KEY_DIAG_GENERATION)
+        // Registro e statistiche in un file a parte: lo stato scritto a ogni controllo non li riscrive.
+        assertEquals("alwaysmu_diag", Prefs.DIAG_NAME)
         val keys = listOf(
             Prefs.KEY_APP, Prefs.KEY_CUSTOM_LABEL, Prefs.KEY_VOLUME, Prefs.KEY_ENFORCE_VOLUME,
             Prefs.KEY_KEEP_AWAKE, Prefs.KEY_ENABLED, Prefs.KEY_STATUS, Prefs.KEY_INTERVAL,
@@ -42,6 +50,7 @@ class SettingsLogicTest {
             Prefs.KEY_LAST_NOISY_BOOT, Prefs.KEY_SNOOZE_UNTIL, Prefs.KEY_SNOOZE_RECONNECT,
             Prefs.KEY_SNOOZE_AUTO, Prefs.KEY_AUTO_PAUSE_MIN, Prefs.KEY_SNOOZE_BOOT,
             Prefs.KEY_CONNECT_GRACE_S, Prefs.KEY_PLAY_PAUSE_FALLBACK,
+            Prefs.KEY_EVENT_LOG, Prefs.KEY_METHOD_STATS, Prefs.KEY_METHOD_MEMORY, Prefs.KEY_DIAG_GENERATION,
         )
         assertEquals(keys.size, keys.toSet().size)
     }

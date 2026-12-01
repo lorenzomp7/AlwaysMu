@@ -8,7 +8,13 @@ enum class PlayMethod { SESSION, APP_BUTTON, SYSTEM_KEY }
 
 enum class AttemptResult { PLAYING, STILL_STARTING, NO_MUSIC, CANCELLED }
 
-/** Riepilogo di un tentativo (oggi solo nel log; il registro del Piano N° 7 lo userà). */
+/** Un comando dato durante un tentativo: per LAUNCH nessun metodo. */
+data class AttemptStep(val cmd: StartCommand, val method: PlayMethod?)
+
+/**
+ * Riepilogo di un tentativo: nel registro «Ultimi comandi» (Piano N° 7) e, con i passi in ordine
+ * e il pacchetto, per ricordare il metodo che funziona (Piano N° 9, [MethodRanker.judge]).
+ */
 data class AttemptOutcome(
     val result: AttemptResult,
     val plays: Int,
@@ -17,9 +23,11 @@ data class AttemptOutcome(
     val methods: List<PlayMethod>,
     val startedAtMs: Long,
     val endedAtMs: Long,
+    val steps: List<AttemptStep> = emptyList(),
+    val pkg: String = "",
 )
 
-/** Scelta del metodo di play da una lista ordinata (il Piano N° 9 passerà un altro ordine). */
+/** Scelta del metodo di play da una lista ordinata (con il Piano N° 9 l'ordine di [MethodRanker.playOrder]). */
 object PlayMethods {
     val DEFAULT_ORDER = listOf(PlayMethod.SESSION, PlayMethod.APP_BUTTON, PlayMethod.SYSTEM_KEY)
 
@@ -41,6 +49,7 @@ class AttemptBudget(
     val maxLaunches: Int = 1,
     val maxPlayPauses: Int = 1,
     val startedAtMs: Long = 0L,
+    val pkg: String = "",
 ) {
     var plays = 0
         private set
@@ -50,6 +59,9 @@ class AttemptBudget(
         private set
     private val usedMethods = mutableListOf<PlayMethod>()
     val methods: List<PlayMethod> get() = usedMethods.toList()
+    private val usedSteps = mutableListOf<AttemptStep>()
+    /** Comandi dati, nell'ordine. */
+    val steps: List<AttemptStep> get() = usedSteps.toList()
 
     /**
      * PLAY_PAUSE solo con l'opzione dell'app accesa, dopo almeno un PLAY, una volta e mai se è
@@ -77,10 +89,11 @@ class AttemptBudget(
             StartCommand.LAUNCH -> launches++
         }
         method?.let { usedMethods += it }
+        usedSteps += AttemptStep(cmd, if (cmd == StartCommand.LAUNCH) null else method)
     }
 
     fun outcome(result: AttemptResult, endedAtMs: Long): AttemptOutcome =
-        AttemptOutcome(result, plays, playPauses, launches, methods, startedAtMs, endedAtMs)
+        AttemptOutcome(result, plays, playPauses, launches, methods, startedAtMs, endedAtMs, steps, pkg)
 
     companion object {
         /** Dopo un'apertura senza musica, non riaprire l'app prima di 5 minuti. */

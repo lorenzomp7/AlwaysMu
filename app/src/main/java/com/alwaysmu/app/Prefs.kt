@@ -8,6 +8,13 @@ class Prefs(context: Context) {
     val sp: SharedPreferences =
         context.applicationContext.getSharedPreferences(NAME, Context.MODE_PRIVATE)
 
+    /**
+     * Registro e metodi ricordati in un file a parte: lo stato, salvato a ogni controllo in [sp],
+     * non riscrive anche loro.
+     */
+    val diag: SharedPreferences =
+        context.applicationContext.getSharedPreferences(DIAG_NAME, Context.MODE_PRIVATE)
+
     /** App scelta: una delle app note oppure un'app qualsiasi scelta con "Altra app…". */
     var selectedApp: MusicApp
         get() {
@@ -135,8 +142,39 @@ class Prefs(context: Context) {
         get() = sp.getString(KEY_STATUS, "") ?: ""
         set(v) = sp.edit().putString(KEY_STATUS, v).apply()
 
+    /** Registro «Ultimi comandi» (Piano N° 7), formato di [EventLog]. */
+    var eventLogRaw: String?
+        get() = diag.getString(KEY_EVENT_LOG, null)
+        set(v) = diag.edit().putString(KEY_EVENT_LOG, v).apply()
+
+    /** Metodi ricordati per app (Piano N° 9), formato di [MethodStatsCodec]. */
+    var methodStatsRaw: String?
+        get() = diag.getString(KEY_METHOD_STATS, null)
+        set(v) = diag.edit().putString(KEY_METHOD_STATS, v).apply()
+
+    /** Generazione della diagnostica, incrementata da [clearDiagnostics] ([DiagGeneration]). */
+    val diagGeneration: Int
+        get() = diag.getInt(KEY_DIAG_GENERATION, 0)
+
+    /** «Ricorda il metodo che fa partire la musica per ogni app»: acceso di default. */
+    var methodMemory: Boolean
+        get() = sp.getBoolean(KEY_METHOD_MEMORY, true)
+        set(v) = sp.edit().putBoolean(KEY_METHOD_MEMORY, v).apply()
+
+    /**
+     * «Azzera metodi ricordati e registro»: registro con la sola riga dell'azzeramento, statistiche
+     * tolte e generazione nuova (il servizio scarta gli eventi in memoria e non apprende dal tentativo in corso).
+     */
+    fun clearDiagnostics(nowWallMs: Long) = diag.edit()
+        .putString(KEY_EVENT_LOG, EventLog.write(listOf(LogEvent(nowWallMs, LogType.CLEARED))))
+        .remove(KEY_METHOD_STATS)
+        .putInt(KEY_DIAG_GENERATION, diagGeneration + 1)
+        .apply()
+
     companion object {
         private const val NAME = "alwaysmu"
+        /** File delle preferenze di registro, metodi ricordati e generazione. */
+        const val DIAG_NAME = "alwaysmu_diag"
         const val KEY_APP = "selected_app"
         const val KEY_CUSTOM_LABEL = "custom_label"
         const val KEY_VOLUME = "volume_percent"
@@ -157,6 +195,10 @@ class Prefs(context: Context) {
         const val KEY_SNOOZE_BOOT = "snooze_boot"
         const val KEY_CONNECT_GRACE_S = "connect_grace_seconds"
         const val KEY_PLAY_PAUSE_FALLBACK = "play_pause_fallback_pkgs"
+        const val KEY_EVENT_LOG = "event_log"
+        const val KEY_METHOD_STATS = "method_stats"
+        const val KEY_METHOD_MEMORY = "method_memory"
+        const val KEY_DIAG_GENERATION = "diag_generation"
         const val MIN_INTERVAL_S = 10
         const val MAX_INTERVAL_S = 3600
 

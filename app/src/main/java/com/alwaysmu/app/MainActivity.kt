@@ -3,9 +3,12 @@ package com.alwaysmu.app
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -15,6 +18,7 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.RadioGroup
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -27,6 +31,7 @@ import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.textfield.MaterialAutoCompleteTextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import java.time.ZoneId
 
 class MainActivity : AppCompatActivity() {
 
@@ -45,12 +50,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var notifAccessButton: Button
     private lateinit var overlayButton: Button
     private lateinit var batteryButton: Button
+    private lateinit var methodSummary: TextView
 
     private val requestNotifications =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == Prefs.KEY_STATUS || key == Prefs.KEY_ENABLED) runOnUiThread { refreshStatus() }
+        if (key == Prefs.KEY_METHOD_STATS) runOnUiThread { refreshMethodSummary() }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -72,6 +79,7 @@ class MainActivity : AppCompatActivity() {
         notifAccessButton = findViewById(R.id.notifAccessButton)
         overlayButton = findViewById(R.id.overlayButton)
         batteryButton = findViewById(R.id.batteryButton)
+        methodSummary = findViewById(R.id.methodSummary)
 
         setupAppChoice()
         setupVolume()
@@ -114,19 +122,24 @@ class MainActivity : AppCompatActivity() {
             openSettings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
         }
 
+        setupDiagnostics()
+
         askNotificationPermission()
     }
 
     override fun onResume() {
         super.onResume()
         prefs.sp.registerOnSharedPreferenceChangeListener(prefListener)
+        prefs.diag.registerOnSharedPreferenceChangeListener(prefListener)
         refreshAppList()
         refreshPermissions()
         refreshStatus()
+        refreshMethodSummary()
     }
 
     override fun onPause() {
         prefs.sp.unregisterOnSharedPreferenceChangeListener(prefListener)
+        prefs.diag.unregisterOnSharedPreferenceChangeListener(prefListener)
         super.onPause()
     }
 
@@ -178,6 +191,7 @@ class MainActivity : AppCompatActivity() {
         refreshPlayPauseFallback()
         // L'attesa dopo la connessione dipende dall'app scelta.
         refreshGraceLabel()
+        refreshMethodSummary()
     }
 
     /** «Tasto di riserva PLAY_PAUSE»: opzione dell'app scelta, aggiornata quando cambia l'app. */
@@ -341,6 +355,90 @@ class MainActivity : AppCompatActivity() {
         getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(field.windowToken, 0)
         field.clearFocus()
         findViewById<View>(R.id.root).requestFocus()
+    }
+
+    // ---------- Diagnostica: metodo ricordato (Piano N° 9) e «Ultimi comandi» (N° 7) ----------
+
+    private fun setupDiagnostics() {
+        findViewById<CheckBox>(R.id.methodMemory).apply {
+            isChecked = prefs.methodMemory
+            setOnCheckedChangeListener { _, checked ->
+                prefs.methodMemory = checked
+                refreshMethodSummary()
+            }
+        }
+        findViewById<Button>(R.id.logButton).setOnClickListener { showLog() }
+        findViewById<Button>(R.id.diagResetButton).setOnClickListener {
+            AlertDialog.Builder(this)
+                .setMessage(R.string.diag_reset_confirm)
+                .setPositiveButton(R.string.diag_reset_ok) { _, _ ->
+                    prefs.clearDiagnostics(System.currentTimeMillis())
+                    Toast.makeText(this, R.string.diag_reset_done, Toast.LENGTH_SHORT).show()
+                    refreshMethodSummary()
+                }
+                .setNegativeButton(R.string.diag_reset_cancel, null)
+                .show()
+        }
+    }
+
+    /** Metodo ricordato per l'app scelta, se installata. */
+    private fun refreshMethodSummary() {
+        if (!prefs.methodMemory) {
+            methodSummary.text = getString(R.string.method_summary_off)
+            return
+        }
+        val app = prefs.selectedApp
+        val summary = app.installedPackage(packageManager)?.let {
+            MethodRanker.summary(MethodStatsCodec.parse(prefs.methodStatsRaw)[it])
+        }
+        methodSummary.text = if (summary == null) getString(R.string.method_summary_none, app.label)
+        else getString(R.string.method_summary, app.label, methodName(summary.method), summary.ok, summary.total)
+    }
+
+    private fun methodName(m: StartMethod): String = getString(
+        when (m) {
+            StartMethod.SESSION -> R.string.method_session
+            StartMethod.APP_BUTTON -> R.string.method_app_button
+            StartMethod.SYSTEM_KEY -> R.string.method_system_key
+            StartMethod.LAUNCH -> R.string.method_launch
+        }
+    )
+
+    /** Registro in una finestra scorrevole, con Copia e Condividi (nessun permesso); vuoto: solo Chiudi. */
+    private fun showLog() {
+        val events = EventLog.parse(prefs.eventLogRaw)
+        val lines = EventLogFormat.lines(events, ZoneId.systemDefault())
+        val header = EventLogFormat.header(BuildConfig.VERSION_NAME, BuildConfig.FLAVOR, Build.VERSION.SDK_INT, events.size)
+        val full = header + "\n" + lines.joinToString("\n")
+        val pad = (16 * resources.displayMetrics.density).toInt()
+        val text = TextView(this).apply {
+            text = if (events.isEmpty()) getString(R.string.log_empty) else lines.joinToString("\n")
+            typeface = Typeface.MONOSPACE
+            textSize = 12f
+            setTextIsSelectable(true)
+            setPadding(pad, pad, pad, pad)
+        }
+        val scroll = ScrollView(this).apply { addView(text) }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.log_title)
+            .setView(scroll)
+            .setNegativeButton(R.string.log_close, null)
+        if (events.isNotEmpty()) {
+            dialog.setPositiveButton(R.string.log_copy) { _, _ ->
+                getSystemService(ClipboardManager::class.java)
+                    ?.setPrimaryClip(ClipData.newPlainText(getString(R.string.log_title), full))
+                // Da Android 13 la conferma della copia la mostra già il sistema.
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                    Toast.makeText(this, R.string.log_copied, Toast.LENGTH_SHORT).show()
+                }
+            }
+            dialog.setNeutralButton(getString(R.string.log_share)) { _, _ ->
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, full)
+                startActivity(Intent.createChooser(send, getString(R.string.log_share)))
+            }
+        }
+        dialog.show()
+        scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
     }
 
     // ---------- Volume ----------

@@ -24,6 +24,15 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
 - Non avvia la musica durante chiamate o con il telefono che squilla.
 - Riparte da solo dopo il riavvio del telefono, se era attivo.
 - Pulsante *Controlla ora* per un controllo immediato.
+- *Ultimi comandi*: registro degli ultimi 100 eventi (connessioni e scollegamenti per tipo di
+  uscita, attesa dopo la connessione, chiamate, pause, comandi con il metodo usato, esiti e
+  millisecondi dalla connessione alla prima nota), con *Copia* e *Condividi*. Non contiene nomi
+  né indirizzi dei dispositivi.
+- *Metodo ricordato* (acceso di default): per ogni app prova per primo il metodo che ha
+  funzionato l'ultima volta (sessione, tasto all'app, tasto di sistema o apertura dell'app);
+  lo dimentica dopo 3 fallimenti di fila e ogni 10 tentativi riprova l'ordine standard.
+  L'apertura dell'app va per prima solo dopo 2 successi di fila; prima resta il secondo passo.
+  *Azzera metodi ricordati e registro* riparte da zero.
 
 ## Come fa partire la musica
 

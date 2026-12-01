@@ -28,6 +28,19 @@ description: Procedura per modificare come AlwaysMu rileva la musica, sceglie e 
   scelta del metodo di play (`PlayMethods`), dell'attesa di 5 min tra due aperture e del blocco
   della riserva dopo un PLAY_PAUSE inutile (`PlayPauseLock`). Nel servizio
   ogni comando passa da `sendPlay` / `sendPlayPause` / `launch`, che chiedono prima `allows`.
+- `MethodRanker.kt`: logica pura del metodo di play ricordato per app (Piano N° 9): ordine dei 4
+  metodi (sessione, tasto all'app, tasto di sistema, apertura) con prima l'ultimo riuscito,
+  dimenticato dopo 3 fallimenti di fila, ordine standard ogni 10 tentativi; giudizio del
+  tentativo dai passi (`AttemptStep`) e statistiche a righe (`MethodStatsCodec`); l'apertura per prima
+  solo dopo 2 successi di fila o con «Apri l'app prima» (`launchFirst`). Nel servizio: letto
+  a inizio tentativo in `startPlayback`, aggiornato una volta in `onAttemptFinished`
+  (`learnMethod`); con l'opzione spenta l'ordine resta quello standard.
+- `EventLog.kt`: logica pura del registro «Ultimi comandi» (Piano N° 7): eventi (`LogEvent`), formato
+  a righe, fusione con l'azzeramento, buffer in memoria (`EventLogBuffer`), prima nota dopo la
+  connessione (`FirstNote`) e testi (`EventLogFormat`). Nel servizio `log(...)` scrive solo in
+  memoria, `flushLog()` sul disco. Registro e statistiche stanno nel file `alwaysmu_diag` (non in
+  `alwaysmu`, riscritto dallo stato a ogni controllo); «Azzera» incrementa `diag_generation` e il
+  servizio scarta gli eventi in memoria e non apprende dal tentativo in corso (`DiagGeneration`).
 - `ReceiverPicker.kt`: tasti (`MediaKeys`, UP 50 ms dopo il DOWN) e ricevitore MEDIA_BUTTON
   esportato; senza ricevitore esportato il tasto all'app non si invia.
 - `AfterCall.kt`: logica pura delle chiamate (modi audio, attesa di 4 s dopo la fine, controllo ogni
@@ -44,6 +57,10 @@ description: Procedura per modificare come AlwaysMu rileva la musica, sceglie e 
 - Nessun ciclo stretto: ogni riprova passa da `handler.postDelayed`, con intervallo
   minimo `Prefs.MIN_INTERVAL_S`.
 - Il wake lock va sempre rilasciato (anche in `onDestroy` e nei rami di errore).
+- Registro e statistiche dei metodi si scrivono sul disco solo a fine tentativo o dopo un evento
+  (connessione, scollegamento, chiamata, pausa, prima nota, inizio di `runCheck`, `onDestroy`),
+  mai nella verifica a passi di 500 ms né in un ciclo. Nel registro mai nomi o indirizzi dei
+  dispositivi né testo libero: solo tipo di uscita, pacchetti, orari, durate e codici chiusi.
 - Preferenze salvate: non rinominare le chiavi in `Prefs`; per cambiare formato aggiungi
   una conversione come `MusicApp.normalizeKey` e un test con il valore vecchio.
 

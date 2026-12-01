@@ -312,6 +312,37 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
             android:textSize="14sp" />
+
+        <!-- Diagnostica: metodo ricordato (Piano N° 9) e registro «Ultimi comandi» (N° 7) -->
+        <TextView
+            style="@style/SectionTitle"
+            android:text="@string/section_diag" />
+
+        <TextView
+            android:id="@+id/methodSummary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="14sp" />
+
+        <CheckBox
+            android:id="@+id/methodMemory"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/method_memory" />
+
+        <Button
+            android:id="@+id/logButton"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/log_button" />
+
+        <Button
+            android:id="@+id/diagResetButton"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/diag_reset" />
     </LinearLayout>
     </ScrollView>
 </LinearLayout>

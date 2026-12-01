@@ -1,0 +1,123 @@
+package com.alwaysmu.app
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+/** Testi italiani del registro «Ultimi comandi» (Piano N° 7). */
+class EventLogFormatTest {
+
+    private val rome = ZoneId.of("Europe/Rome")
+    private val spotify = "com.spotify.music"
+
+    private fun text(type: LogType, pkg: String = "", detail: String = "", value: Long = 0L) =
+        EventLogFormat.text(LogEvent(0L, type, pkg, detail, value))
+
+    @Test
+    fun `durate leggibili`() {
+        assertEquals("850 ms", EventLogFormat.duration(850))
+        assertEquals("3,2 s", EventLogFormat.duration(3_170))
+        assertEquals("3,2 s", EventLogFormat.duration(3_150))
+        assertEquals("60,0 s", EventLogFormat.duration(59_999))
+        assertEquals("1 min 5 s", EventLogFormat.duration(65_000))
+        assertEquals("0 ms", EventLogFormat.duration(-3))
+    }
+
+    @Test
+    fun `righe con ora al millisecondo e riga della data`() {
+        val at = 1_764_590_400_123L
+        val lines = EventLogFormat.lines(listOf(LogEvent(at, LogType.SERVICE_ON)), rome)
+        val zdt = Instant.ofEpochMilli(at).atZone(rome)
+        assertEquals(
+            listOf(
+                "— " + zdt.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) + " —",
+                zdt.format(DateTimeFormatter.ofPattern("HH:mm:ss.SSS")) + "  Controllo avviato",
+            ),
+            lines,
+        )
+    }
+
+    @Test
+    fun `cambio di giorno a mezzanotte nuova riga della data`() {
+        val midnight = java.time.LocalDate.of(2026, 12, 1).atStartOfDay(rome).toInstant().toEpochMilli()
+        val lines = EventLogFormat.lines(
+            listOf(LogEvent(midnight - 1_000, LogType.NOISY), LogEvent(midnight + 1_000, LogType.NOISY)),
+            rome,
+        )
+        assertEquals(4, lines.size)
+        assertEquals("— 30/11/2026 —", lines[0])
+        assertTrue(lines[1].startsWith("23:59:59.000  "))
+        assertEquals("— 01/12/2026 —", lines[2])
+        assertTrue(lines[3].startsWith("00:00:01.000  "))
+    }
+
+    @Test
+    fun `tentativo con ordine ed esplorazione`() {
+        val t = text(LogType.ATTEMPT, spotify, "LSBK", 1)
+        assertEquals(
+            "Musica ferma: tentativo con Spotify (ordine: apertura dell'app → sessione → tasto all'app → " +
+                "tasto di sistema) – prova dell'ordine standard",
+            t,
+        )
+        assertEquals(
+            "Musica ferma: tentativo con Spotify (ordine: sessione → tasto all'app → tasto di sistema → apertura dell'app)",
+            text(LogType.ATTEMPT, spotify, "SBKL", 0),
+        )
+    }
+
+    @Test
+    fun `comandi con app sconosciuta e tutti i metodi`() {
+        assertEquals("Comando a org.x.y: tasto all'app", text(LogType.COMMAND, "org.x.y", "B"))
+        assertEquals("Comando a Spotify: sessione", text(LogType.COMMAND, spotify, "S"))
+        assertEquals("Comando a Spotify: tasto di sistema", text(LogType.COMMAND, spotify, "K"))
+        assertEquals("Comando a Spotify: apertura dell'app", text(LogType.COMMAND, spotify, "L"))
+        assertEquals("Comando a Spotify: PLAY_PAUSE di riserva", text(LogType.COMMAND, spotify, "PP"))
+    }
+
+    @Test
+    fun `esiti dei tentativi`() {
+        assertEquals("Esito: musica partita (3,2 s)", text(LogType.RESULT, spotify, "PLAYING", 3_170))
+        assertEquals("Esito: nessuna musica (11,0 s)", text(LogType.RESULT, spotify, "NO_MUSIC", 11_000))
+        assertEquals("Esito: ancora in caricamento (8,0 s)", text(LogType.RESULT, spotify, "STILL_STARTING", 8_000))
+        assertEquals("Tentativo annullato (850 ms)", text(LogType.RESULT, spotify, "CANCELLED", 850))
+    }
+
+    @Test
+    fun `uscite attesa chiamate pause e prima nota`() {
+        assertEquals("Collegato: Bluetooth", text(LogType.OUTPUT_ON, detail = "BLUETOOTH"))
+        assertEquals("Collegato: cuffie a filo o USB", text(LogType.OUTPUT_ON, detail = "WIRED"))
+        assertEquals("Collegamento doppio ignorato: modalità auto", text(LogType.OUTPUT_DUP, detail = "CAR"))
+        assertEquals("Scollegato: altra uscita", text(LogType.OUTPUT_OFF, detail = "OTHER"))
+        assertEquals("Android: l'audio passa all'altoparlante", text(LogType.NOISY))
+        assertEquals("Attesa dopo la connessione: 10,0 s", text(LogType.GRACE, value = 10_000))
+        assertEquals("Nessuna attesa dopo la connessione", text(LogType.GRACE, value = 0))
+        assertEquals("Chiamata: niente avvii", text(LogType.CALL))
+        assertEquals("Chiamata terminata", text(LogType.CALL_END))
+        assertEquals("Pausa dalla notifica: 15 min", text(LogType.SNOOZE, detail = "M15", value = 15))
+        assertEquals("Pausa dalla notifica: 1 h", text(LogType.SNOOZE, detail = "M60", value = 60))
+        assertEquals("Pausa fino alla connessione", text(LogType.SNOOZE, detail = "RECONNECT"))
+        assertEquals("Pausa tua riconosciuta: non riavvio per 30 min", text(LogType.SNOOZE, detail = "AUTO", value = 30))
+        assertEquals("Pausa tolta", text(LogType.RESUME))
+        assertEquals(
+            "Prima nota 13,2 s dopo la connessione (dopo un comando di AlwaysMu)",
+            text(LogType.FIRST_NOTE, detail = "CMD", value = 13_200),
+        )
+        assertEquals(
+            "Prima nota 2,0 s dopo la connessione (partita da sola: autoradio o app)",
+            text(LogType.FIRST_NOTE, detail = "SELF", value = 2_000),
+        )
+        assertEquals("Registro e metodi azzerati", text(LogType.CLEARED))
+        assertEquals("Controllo fermato", text(LogType.SERVICE_OFF))
+    }
+
+    @Test
+    fun `intestazione esatta`() {
+        assertEquals(
+            "AlwaysMu 1.0.5 (completa) · Android API 34 · ultimi 37 eventi",
+            EventLogFormat.header("1.0.5", "completa", 34, 37),
+        )
+    }
+}

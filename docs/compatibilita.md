@@ -130,9 +130,18 @@ Fonte: APK analizzati il 24/11/2026 (rev. 24).
 
 ## Ordine iniziale dei metodi (`MethodRanker`, punto 9)
 
-Da decidere con i dati delle due tabelle: per ogni app il primo metodo è quello che è
-partito più spesso nelle prove; senza dati resta l'ordine attuale (sessione → tasto
-all'app → tasto di sistema → apertura).
+Implementato (Piano N° 9): l'ordine iniziale per tutte le app è `MethodRanker.DEFAULT_ORDER`,
+sessione → tasto all'app → tasto di sistema → apertura (codici `S B K L`). Sul telefono ogni app
+impara da sola: prima l'ultimo metodo riuscito, dimenticato dopo 3 fallimenti di fila, ordine
+standard ogni 10 tentativi (opzione «Ricorda il metodo…», acceso di default). Un ordine iniziale
+diverso per app resta da decidere con i dati delle due tabelle.
+
+Come riempire «Provato sul telefono» dal registro (*Ultimi comandi* → *Copia*): per ogni
+tentativo la riga «Comando a … : <metodo>» dice il metodo provato e la riga «Esito» subito dopo
+se la musica è partita. ✓ al metodo dell'ultimo comando prima di «Esito: musica partita», ✗ ai
+comandi precedenti dello stesso tentativo e a tutti quelli prima di «Esito: nessuna musica»;
+dopo «apertura dell'app» il risultato vale per la colonna «Apertura + play». Annota telefono e
+versione dell'app; righe «Tentativo annullato» o «ancora in caricamento» non contano.
 
 Proposta provvisoria dagli indizi pubblici, da confermare con le prove: per le 11 app con
 Android Auto provare il browser con `EXTRA_RECENT` subito dopo la sessione (punto 8), poi
