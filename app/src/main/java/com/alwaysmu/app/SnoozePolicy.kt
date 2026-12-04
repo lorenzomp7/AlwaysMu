@@ -27,21 +27,51 @@ object SnoozePolicy {
     fun isActive(untilElapsedMs: Long, untilReconnect: Boolean, nowElapsedMs: Long): Boolean =
         untilReconnect || nowElapsedMs < untilElapsedMs
 
+    /** Fermate fino a 5 s dopo un'azione di pausa della notifica: pausa data da AlwaysMu (pauseIfPlaying). */
+    const val OWN_PAUSE_MS = 5_000L
+
     /**
-     * true se la pausa attiva è una scelta dell'utente (a tempo dalla notifica o «fino alla
-     * connessione»): una fermata in quel momento è stata data da AlwaysMu, non va confermata.
-     * La pausa automatica invece non blocca: una nuova pausa dell'utente la rinnova.
+     * true se la fermata rilevata a [pendingAtMs] non va confermata come pausa dell'utente: con la
+     * pausa «fino alla connessione» attiva, o se segue di al massimo [OWN_PAUSE_MS] un'azione di pausa
+     * della notifica ([snoozeActionAtMs], 0 = nessuna): l'ha data AlwaysMu. Una pausa dell'utente
+     * durante una pausa a tempo (manuale o automatica) invece si conferma e la allunga ([onUserPause]).
      */
-    fun blocksUserPause(untilElapsedMs: Long, untilReconnect: Boolean, isAuto: Boolean, nowElapsedMs: Long): Boolean =
-        untilReconnect || (!isAuto && isActive(untilElapsedMs, false, nowElapsedMs))
+    fun blocksUserPause(untilReconnect: Boolean, snoozeActionAtMs: Long, pendingAtMs: Long): Boolean =
+        untilReconnect || (snoozeActionAtMs > 0 && pendingAtMs >= snoozeActionAtMs &&
+            pendingAtMs - snoozeActionAtMs <= OWN_PAUSE_MS)
+
+    /** Pausa a tempo: fine (elapsedRealtime) e se è la pausa automatica. */
+    data class TimedSnooze(val untilMs: Long, val isAuto: Boolean)
+
+    /**
+     * Pausa dell'utente confermata: fine = max(fine attuale se attiva, ora + [minutes]); resta manuale
+     * (isAuto = false) se c'era una pausa manuale a tempo attiva, altrimenti è automatica.
+     */
+    fun onUserPause(currentUntilMs: Long, currentIsAuto: Boolean, nowMs: Long, minutes: Int): TimedSnooze {
+        val manualActive = !currentIsAuto && isActive(currentUntilMs, false, nowMs)
+        return TimedSnooze(autoSnoozeUntil(currentUntilMs, nowMs, minutes), isAuto = !manualActive)
+    }
 
     /** Fine della pausa automatica: da adesso per [minutes], senza accorciare quella in corso. */
     fun autoSnoozeUntil(currentUntilElapsedMs: Long, nowElapsedMs: Long, minutes: Int): Long =
         maxOf(currentUntilElapsedMs, nowElapsedMs + minutes * 60_000L)
 
-    /** Ingresso in modalità auto (Android Auto): vale come una connessione di cuffie o auto. */
-    fun isConnectTransition(before: OutputKind, after: OutputKind): Boolean =
-        before != OutputKind.CAR && after == OutputKind.CAR
+    /**
+     * Ingresso in modalità auto (Android Auto): vale come una connessione di cuffie o auto. Conta il
+     * passaggio della modalità auto, non il tipo d'uscita: in auto l'A2DP che sparisce (Bluetooth → auto)
+     * non è una connessione.
+     */
+    fun isCarModeEntry(wasCarMode: Boolean, carMode: Boolean): Boolean = !wasCarMode && carMode
+
+    /**
+     * All'avvio del servizio con un'uscita esterna già presente: la pausa «fino alla connessione» si
+     * toglie se è di un altro boot o, con boot sconosciuto, se il telefono si è appena acceso
+     * (al massimo [ConnectGrace.STARTUP_CONNECT_MS]): l'auto si è collegata prima che partisse AlwaysMu.
+     */
+    fun clearReconnectAtStartup(
+        untilReconnect: Boolean, externalPresent: Boolean, elapsedSinceBootMs: Long, savedBoot: Int, currentBoot: Int,
+    ): Boolean = untilReconnect && externalPresent && (fromOtherBoot(savedBoot, currentBoot) ||
+        (savedBoot < 0 && elapsedSinceBootMs in 0..ConnectGrace.STARTUP_CONNECT_MS))
 
     /** Pausa salvata più lunga del massimo possibile (es. da un boot precedente): va scartata. */
     fun isStale(untilElapsedMs: Long, nowElapsedMs: Long): Boolean =
@@ -76,8 +106,9 @@ object SnoozePolicy {
 
     /**
      * true se la musica ferma va trattata come pausa voluta dall'utente.
-     * [alreadySnoozed] = [blocksUserPause] (pausa manuale o «fino alla connessione»).
-     * Mai se: pausa automatica disattivata, pausa già attiva (es. data da AlwaysMu dalla notifica),
+     * [alreadySnoozed] = [blocksUserPause] («fino alla connessione» o fermata data da AlwaysMu entro
+     * 5 s da un'azione di pausa della notifica).
+     * Mai se: pausa automatica disattivata, fermata data da AlwaysMu o pausa «fino alla connessione»,
      * tentativo di avvio in corso, chiamata, uscita non ammessa (es. pausa di AlwaysMu dopo la
      * perdita di cuffie o auto), musica ripartita, evento di uscita vicino ([outputEventNear]),
      * sessione a schermo spento.

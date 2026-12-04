@@ -66,8 +66,11 @@
     <string name="grace_invalid">Inserisci un numero di secondi tra 0 e 30</string>
     <string name="grace_saved">Attesa dopo la connessione: %1$s</string>
     <string name="grace_note">Con Spotify, YouTube Music, Amazon Music e Poweramp l\'attesa è di almeno 10 s: spesso riprendono da sole.</string>
-    <string name="output_generic">Dispositivo audio</string>
-    <string name="status_connect_grace">%1$s collegato: aspetto %2$d s se la musica parte da sola</string>
+    <string name="output_generic">dispositivo audio</string>
+    <string name="output_kind_bluetooth">Bluetooth</string>
+    <string name="output_kind_wired">cuffie a filo o USB</string>
+    <string name="output_kind_car">modalità auto</string>
+    <string name="status_connect_grace">Collegato: %1$s. Aspetto %2$d s se la musica parte da sola</string>
     <string name="status_in_call">Chiamata in corso: non avvio la musica</string>
     <string name="status_after_call">Chiamata terminata: aspetto %1$d s se la musica riparte da sola</string>
     <string name="status_starting_wait">%1$s sta caricando: aspetto senza inviare comandi…</string>
@@ -79,6 +82,8 @@
     <string name="method_app_button">tasto all\'app</string>
     <string name="method_system_key">tasto di sistema</string>
     <string name="method_launch">apertura dell\'app</string>
+    <string name="method_browser">ripresa senza aprire l\'app</string>
+    <string name="status_browser_resume">Nessuna musica: riprendo %1$s senza aprirla…</string>
     <string name="section_diag">Diagnostica</string>
     <string name="method_memory">Ricorda il metodo che fa partire la musica per ogni app (prima l\'ultimo che ha funzionato; lo dimentica dopo 3 fallimenti di fila; ogni 10 tentativi riprova l\'ordine standard)</string>
     <string name="method_summary">%1$s: parte con %2$s (riuscito %3$d su %4$d)</string>

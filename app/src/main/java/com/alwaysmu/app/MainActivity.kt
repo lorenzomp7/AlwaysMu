@@ -398,6 +398,7 @@ class MainActivity : AppCompatActivity() {
     private fun methodName(m: StartMethod): String = getString(
         when (m) {
             StartMethod.SESSION -> R.string.method_session
+            StartMethod.BROWSER -> R.string.method_browser
             StartMethod.APP_BUTTON -> R.string.method_app_button
             StartMethod.SYSTEM_KEY -> R.string.method_system_key
             StartMethod.LAUNCH -> R.string.method_launch

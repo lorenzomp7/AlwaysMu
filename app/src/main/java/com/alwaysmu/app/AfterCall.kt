@@ -17,8 +17,8 @@ object AfterCall {
 
     /** Attesa dopo la fine della chiamata (come Poweramp, il player può riprendere da solo). */
     const val SETTLE_MS = 4_000L
-    /** Controllo durante una chiamata senza listener (sotto Android 12): = Prefs.MIN_INTERVAL_S (test). */
-    const val IN_CALL_POLL_MS = 10_000L
+    /** Controllo durante una chiamata senza listener (sotto Android 12): ogni 5 s (specifica N° 36). */
+    const val IN_CALL_POLL_MS = 5_000L
 
     /** Suoneria, chiamata, comunicazione (VoIP), screening e reindirizzamenti. */
     fun isCallMode(mode: Int): Boolean = mode in MODE_RINGTONE..MODE_COMMUNICATION_REDIRECT
@@ -38,7 +38,7 @@ object AfterCall {
     }
 
     /**
-     * In chiamata senza listener del modo audio → min(intervallo, 10 s); chiamata appena finita
+     * In chiamata senza listener del modo audio → min(intervallo, 5 s); chiamata appena finita
      * → min(intervallo, 4 s); altrimenti l'intervallo.
      */
     fun nextCheckDelayMs(inCall: Boolean, wasInCall: Boolean, intervalMs: Long, hasModeListener: Boolean): Long = when {

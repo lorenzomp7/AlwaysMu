@@ -154,10 +154,55 @@ class OutputPolicyTest {
     }
 
     @Test
-    fun `scollegamento di 10 s fa con Bluetooth presente tiene ferma la musica`() {
+    fun `scollegamento di 10 s fa con Bluetooth presente non tiene ferma la musica`() {
+        // Il noisy arriva prima del cambio d'instradamento: se un'uscita esterna resta, nessuna attesa.
+        assertEquals(
+            OutputDecision.ALLOW,
+            OutputPolicy.decide(OutputKind.BLUETOOTH, OutputSetting.EXTERNAL_ONLY, tenSecondsAgo, now)
+        )
+    }
+
+    @Test
+    fun `noisy di meno di 2 s fa con uscita esterna ancora vista tiene ferma la musica`() {
+        // Tra il noisy e il cambio d'instradamento l'uscita può risultare ancora esterna.
+        for (kind in listOf(OutputKind.BLUETOOTH, OutputKind.WIRED, OutputKind.CAR)) {
+            for (set in OutputSetting.values()) {
+                assertEquals("$kind $set", OutputDecision.HOLD_AFTER_NOISY, OutputPolicy.decide(kind, set, now, now))
+                assertEquals("$kind $set", OutputDecision.HOLD_AFTER_NOISY, OutputPolicy.decide(kind, set, now - 1_999L, now))
+                assertEquals("$kind $set", OutputDecision.ALLOW, OutputPolicy.decide(kind, set, now - 2_000L, now))
+            }
+        }
+        assertEquals(2_000L, OutputPolicy.NOISY_SETTLE_MS)
+        // Noisy nel futuro (orologio indietro): ignorato.
+        assertEquals(OutputDecision.ALLOW, OutputPolicy.decide(OutputKind.BLUETOOTH, OutputSetting.EXTERNAL_ONLY, now + 1L, now))
+    }
+
+    @Test
+    fun `scollegamento recente con cuffie a filo presenti non tiene ferma la musica`() {
+        assertEquals(
+            OutputDecision.ALLOW,
+            OutputPolicy.decide(OutputKind.WIRED, OutputSetting.EXTERNAL_ONLY, tenSecondsAgo, now)
+        )
+        assertEquals(
+            OutputDecision.ALLOW,
+            OutputPolicy.decide(OutputKind.WIRED, OutputSetting.ALSO_SPEAKER, tenSecondsAgo, now)
+        )
+    }
+
+    @Test
+    fun `scollegamento recente in modalita auto non tiene ferma la musica`() {
+        assertEquals(OutputDecision.ALLOW, OutputPolicy.decide(OutputKind.CAR, OutputSetting.ALSO_SPEAKER, tenSecondsAgo, now))
+    }
+
+    @Test
+    fun `scollegamento recente con altoparlante tiene ferma o aspetta l uscita`() {
         assertEquals(
             OutputDecision.HOLD_AFTER_NOISY,
-            OutputPolicy.decide(OutputKind.BLUETOOTH, OutputSetting.EXTERNAL_ONLY, tenSecondsAgo, now)
+            OutputPolicy.decide(OutputKind.SPEAKER, OutputSetting.ALSO_SPEAKER, tenSecondsAgo, now)
+        )
+        assertEquals(
+            OutputDecision.WAIT_FOR_OUTPUT,
+            OutputPolicy.decide(OutputKind.SPEAKER, OutputSetting.EXTERNAL_ONLY, tenSecondsAgo, now)
         )
     }
 
@@ -189,6 +234,36 @@ class OutputPolicyTest {
     }
 
     // ---------- holdRemainingMs ----------
+
+    @Test
+    fun `controllo durante l'attesa alla sua fine se arriva prima dell'intervallo`() {
+        assertEquals(1_500L, OutputPolicy.checkDelayDuringHold(30_000L, 1_500L))
+        assertEquals(30_000L, OutputPolicy.checkDelayDuringHold(30_000L, 4 * 60_000L))
+        assertEquals(30_000L, OutputPolicy.checkDelayDuringHold(30_000L, 30_000L))
+        // Nessuna attesa: l'intervallo.
+        assertEquals(30_000L, OutputPolicy.checkDelayDuringHold(30_000L, 0L))
+        assertEquals(30_000L, OutputPolicy.checkDelayDuringHold(30_000L, -5L))
+    }
+
+    @Test
+    fun `attesa residua per tipo d'uscita - 2 s con uscita esterna, 5 min con altoparlante`() {
+        for (kind in listOf(OutputKind.BLUETOOTH, OutputKind.WIRED, OutputKind.CAR)) {
+            assertEquals("$kind", 2_000L, OutputPolicy.holdRemainingMs(kind, now, now))
+            assertEquals("$kind", 1L, OutputPolicy.holdRemainingMs(kind, now - 1_999L, now))
+            assertEquals("$kind", 0L, OutputPolicy.holdRemainingMs(kind, now - 2_000L, now))
+            assertEquals("$kind", 0L, OutputPolicy.holdRemainingMs(kind, tenSecondsAgo, now))
+            assertEquals("$kind", 0L, OutputPolicy.holdRemainingMs(kind, 0L, now))
+            assertEquals("$kind", 0L, OutputPolicy.holdRemainingMs(kind, now + 1L, now))
+        }
+        for (kind in listOf(OutputKind.SPEAKER, OutputKind.OTHER)) {
+            assertEquals("$kind", hold, OutputPolicy.holdRemainingMs(kind, now, now))
+            assertEquals("$kind", hold - 10_000L, OutputPolicy.holdRemainingMs(kind, tenSecondsAgo, now))
+            assertEquals("$kind", 1L, OutputPolicy.holdRemainingMs(kind, now - hold + 1, now))
+            assertEquals("$kind", 0L, OutputPolicy.holdRemainingMs(kind, now - hold, now))
+            assertEquals("$kind", 0L, OutputPolicy.holdRemainingMs(kind, 0L, now))
+            assertEquals("$kind", 0L, OutputPolicy.holdRemainingMs(kind, now + 1L, now))
+        }
+    }
 
     @Test
     fun `nessuno scollegamento nessuna attesa`() {

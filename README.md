@@ -29,7 +29,8 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
   millisecondi dalla connessione alla prima nota), con *Copia* e *Condividi*. Non contiene nomi
   né indirizzi dei dispositivi.
 - *Metodo ricordato* (acceso di default): per ogni app prova per primo il metodo che ha
-  funzionato l'ultima volta (sessione, tasto all'app, tasto di sistema o apertura dell'app);
+  funzionato l'ultima volta (sessione, ripresa senza aprire l'app, tasto all'app, tasto di
+  sistema o apertura dell'app);
   lo dimentica dopo 3 fallimenti di fila e ogni 10 tentativi riprova l'ordine standard.
   L'apertura dell'app va per prima solo dopo 2 successi di fila; prima resta il secondo passo.
   *Azzera metodi ricordati e registro* riparte da zero.
@@ -37,7 +38,9 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
 ## Come fa partire la musica
 
 1. Preme **play** senza aprire nulla: sulla sessione multimediale dell'app (versione
-   completa) o col tasto PLAY inviato all'app scelta.
+   completa); se l'app non ha una sessione attiva, prova prima a **riprenderla senza aprirla**
+   collegandosi al suo servizio multimediale (come il pulsante «riprendi» dei controlli
+   multimediali di Android), se l'app lo permette; poi col tasto PLAY inviato all'app scelta.
 2. Se dopo 3 s non suona, **apre l'app** (serve *Mostra sopra altre app*) e preme di nuovo play.
 3. Se l'app è stata aperta da meno di 5 minuti senza risultato, non la riapre ad ogni
    controllo: manda solo il tasto PLAY.
@@ -56,7 +59,8 @@ Se l'audio parte in modalità chiamata (Bluetooth HFP) lo stato lo segnala con �
 | Ignora ottimizzazione batteria | Evitare che Android fermi il servizio |
 
 L'opzione *"Controlla anche a schermo spento"* (attiva di default) tiene sveglia la CPU,
-così il controllo resta regolare anche a schermo spento. Consuma più batteria.
+così il controllo resta regolare anche a schermo spento. Consuma più batteria, tranne quando
+aspetta cuffie o auto o è in pausa fino alla connessione: si risveglia da solo al collegamento.
 
 > Nota: l'app musicale riprende l'ultima coda o playlist. Se non c'è niente da riprendere
 > (es. app appena installata o senza login), apre l'app ma potrebbe non suonare.
@@ -87,8 +91,10 @@ Ogni release contiene due APK:
 - **`AlwaysMu-1.0.N.apk` (standard, consigliata)**: non usa l'accesso alle notifiche.
   Google Play Protect blocca le app scaricate dal browser che lo chiedono
   ("App blocked to protect your device"), quindi questa si installa normalmente.
-  Rileva la musica di qualsiasi app; per far ripartire la musica apre l'app scelta e
-  manda il tasto PLAY.
+  Rileva la musica di qualsiasi app; per far ripartire la musica prova prima a riprenderla
+  senza aprire l'app, se l'app lo permette; poi manda il tasto PLAY; se ancora non suona apre
+  l'app scelta e preme di nuovo PLAY. AlwaysMu riconosce la tua pausa solo sulla musica che ha fatto partire lui o che riparte da sola
+  appena colleghi cuffie o auto.
 - **`AlwaysMu-1.0.N-completa.apk`**: in più usa l'accesso alle notifiche per vedere
   le sessioni multimediali e premere play direttamente sull'app scelta, anche senza aprirla.
   Play Protect può bloccarne l'installazione.

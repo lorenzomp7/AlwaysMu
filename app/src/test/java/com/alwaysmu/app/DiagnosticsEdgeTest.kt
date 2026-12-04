@@ -82,7 +82,7 @@ class DiagnosticsEdgeTest {
 
     // ---------- Fuzz (seme fisso): mai eccezioni, mai oltre i limiti ----------
 
-    private val alphabet = "AMLOG1METHSBKLP|;=,.-_ \n\r\t0123456789abcxyzàé€\u0000￿"
+    private val alphabet = "AMLOG1METHSRBKLP|;=,.-_ \n\r\t0123456789abcxyzàé€\u0000￿"
 
     private fun randomText(r: Random, max: Int): String =
         buildString { repeat(r.nextInt(max)) { append(alphabet[r.nextInt(alphabet.length)]) } }
@@ -95,7 +95,7 @@ class DiagnosticsEdgeTest {
         val book = LinkedHashMap<String, AppMethodStats>()
         repeat(r.nextInt(40)) {
             book["com.app.n$it"] = AppMethodStats(
-                StartMethod.entries.getOrNull(r.nextInt(5)), r.nextInt(1000),
+                StartMethod.entries.getOrNull(r.nextInt(StartMethod.entries.size + 1)), r.nextInt(1000),
                 StartMethod.entries.associateWith { MethodCount(r.nextInt(1000), r.nextInt(1000), r.nextInt(1000)) },
             )
         }
@@ -143,7 +143,7 @@ class DiagnosticsEdgeTest {
                 assertEquals(book, MethodStatsCodec.parse(MethodStatsCodec.write(book)))
                 for (s in book.values) {
                     assertEquals(MethodRanker.DEFAULT_ORDER.toSet(), MethodRanker.order(s).toSet())
-                    assertEquals(4, MethodRanker.order(s).size)
+                    assertEquals(5, MethodRanker.order(s).size)
                     MethodRanker.summary(s)
                 }
             }

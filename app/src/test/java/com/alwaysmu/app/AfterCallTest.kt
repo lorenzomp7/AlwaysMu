@@ -38,10 +38,10 @@ class AfterCallTest {
     }
 
     @Test
-    fun `in chiamata senza listener controllo ogni 10 s`() {
-        assertEquals(10_000L, AfterCall.nextCheckDelayMs(true, true, hour, hasModeListener = false))
-        assertEquals(10_000L, AfterCall.nextCheckDelayMs(true, false, 10_000L, hasModeListener = false))
-        assertEquals(10_000L, AfterCall.nextCheckDelayMs(true, false, 30_000L, hasModeListener = false))
+    fun `in chiamata senza listener controllo ogni 5 s`() {
+        assertEquals(5_000L, AfterCall.nextCheckDelayMs(true, true, hour, hasModeListener = false))
+        assertEquals(5_000L, AfterCall.nextCheckDelayMs(true, false, 10_000L, hasModeListener = false))
+        assertEquals(5_000L, AfterCall.nextCheckDelayMs(true, false, 30_000L, hasModeListener = false))
     }
 
     @Test
@@ -61,28 +61,28 @@ class AfterCallTest {
     }
 
     @Test
-    fun `controllo in chiamata mai sotto l'intervallo minimo`() {
-        assertEquals(Prefs.MIN_INTERVAL_S * 1000L, AfterCall.IN_CALL_POLL_MS)
+    fun `controllo in chiamata ogni 5 s come da specifica N° 36`() {
+        assertEquals(5_000L, AfterCall.IN_CALL_POLL_MS)
         assertEquals(4_000L, AfterCall.SETTLE_MS)
     }
 
     @Test
-    fun `proprieta in chiamata ritardo almeno 10 s per ogni intervallo`() {
+    fun `proprieta in chiamata senza listener 5 s, con listener l'intervallo`() {
         var interval = 10_000L
         while (interval <= hour) {
-            for (listener in listOf(true, false)) {
-                val d = AfterCall.nextCheckDelayMs(true, true, interval, listener)
-                assertTrue("$interval $listener: $d", d >= 10_000L)
-            }
+            assertEquals("$interval senza listener", 5_000L, AfterCall.nextCheckDelayMs(true, true, interval, false))
+            val d = AfterCall.nextCheckDelayMs(true, true, interval, true)
+            assertEquals("$interval con listener", interval, d)
+            assertTrue("$interval con listener: $d", d >= 10_000L)
             interval += 1_000L
         }
     }
 
     @Test
-    fun `controllo durante la chiamata senza listener al massimo 10 s`() {
-        assertEquals(10_000L, AfterCall.pollDuringCallMs(hour))
-        assertEquals(10_000L, AfterCall.pollDuringCallMs(30_000L))
+    fun `controllo durante la chiamata senza listener al massimo 5 s`() {
+        assertEquals(5_000L, AfterCall.pollDuringCallMs(hour))
+        assertEquals(5_000L, AfterCall.pollDuringCallMs(30_000L))
         // La fine della pausa temporanea più vicina resta.
-        assertEquals(7_000L, AfterCall.pollDuringCallMs(7_000L))
+        assertEquals(4_000L, AfterCall.pollDuringCallMs(4_000L))
     }
 }
