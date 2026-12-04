@@ -2,10 +2,13 @@ package com.alwaysmu.app
 
 /**
  * Metodi con cui un tentativo può far partire la musica, con il codice di una lettera usato nelle
- * preferenze e nel registro. LAUNCH è l'apertura dell'app (nessun metodo di play).
+ * preferenze e nel registro. LAUNCH è l'apertura dell'app e BROWSER la ripresa senza aprirla
+ * (Piano N° 8, [BrowserResume]): nessun metodo di play. R non c'è nei dati della 1.0.12, che
+ * scarta da sola una voce R=… o un preferito R.
  */
 enum class StartMethod(val code: Char, val playMethod: PlayMethod?) {
     SESSION('S', PlayMethod.SESSION),
+    BROWSER('R', null),
     APP_BUTTON('B', PlayMethod.APP_BUTTON),
     SYSTEM_KEY('K', PlayMethod.SYSTEM_KEY),
     LAUNCH('L', null);
@@ -41,7 +44,10 @@ data class MethodSummary(val method: StartMethod, val ok: Int, val total: Int)
  * Deterministico: nessun numero casuale.
  */
 object MethodRanker {
-    val DEFAULT_ORDER = listOf(StartMethod.SESSION, StartMethod.APP_BUTTON, StartMethod.SYSTEM_KEY, StartMethod.LAUNCH)
+    /** Ordine standard (anche quello di scrittura del codec): sessione, ripresa, tasto all'app, tasto di sistema, apertura. */
+    val DEFAULT_ORDER = listOf(
+        StartMethod.SESSION, StartMethod.BROWSER, StartMethod.APP_BUTTON, StartMethod.SYSTEM_KEY, StartMethod.LAUNCH,
+    )
     const val FORGET_AFTER_FAILS = 3
     const val EXPLORE_EVERY = 10
     const val HALVE_AT = 50
@@ -54,7 +60,7 @@ object MethodRanker {
     fun isExploration(s: AppMethodStats?): Boolean =
         s?.preferred != null && s.attempts % EXPLORE_EVERY == EXPLORE_EVERY - 1
 
-    /** Ordine dei 4 metodi per il prossimo tentativo (la disponibilità si applica dopo). */
+    /** Ordine dei 5 metodi per il prossimo tentativo (la disponibilità si applica dopo). */
     fun order(s: AppMethodStats?): List<StartMethod> {
         if (s == null || isExploration(s)) return DEFAULT_ORDER
         val first = listOfNotNull(s.preferred)
@@ -63,7 +69,7 @@ object MethodRanker {
         return first + good + failing
     }
 
-    /** Solo i metodi di play, nello stesso ordine (sempre 3). */
+    /** Solo i metodi di play, nello stesso ordine (sempre 3: ripresa e apertura escluse). */
     fun playOrder(order: List<StartMethod>): List<PlayMethod> = order.mapNotNull { it.playMethod }
 
     /** Primo metodo del piano disponibile ora; nessuno → tasto di sistema (sempre possibile). */
@@ -89,13 +95,25 @@ object MethodRanker {
         return first(plan, available) == StartMethod.LAUNCH && launchOks >= LAUNCH_FIRST_AFTER_OKS
     }
 
-    /** «SBKL»: l'ordine per il registro. */
+    /**
+     * Provare la ripresa senza aprire l'app prima dell'apertura? Solo se è possibile ora ([available]:
+     * nessuna sessione dell'app e un servizio esportato) e se nel piano viene prima dell'apertura
+     * (dopo 3 rifiuti di fila va in fondo; un piano senza apertura la tiene).
+     */
+    fun resumeBeforeLaunch(plan: List<StartMethod>, available: Set<StartMethod>): Boolean {
+        if (StartMethod.BROWSER !in available) return false
+        val r = plan.indexOf(StartMethod.BROWSER)
+        val l = plan.indexOf(StartMethod.LAUNCH)
+        return r >= 0 && (l < 0 || r < l)
+    }
+
+    /** «SRBKL»: l'ordine per il registro. */
     fun codes(order: List<StartMethod>): String = order.joinToString("") { it.code.toString() }
 
     /**
      * Verdetti di un tentativo, distinti, nell'ordine in cui i metodi sono stati provati.
-     * Un PLAY prima dell'apertura conta per il suo metodo; l'apertura e tutti i PLAY dopo contano
-     * come una sola apertura; il PLAY_PAUSE di riserva non è classificato. Annullato, ancora in
+     * Un PLAY o una ripresa (R) prima dell'apertura conta per il suo metodo; l'apertura e tutti i
+     * comandi dopo contano come una sola apertura; il PLAY_PAUSE di riserva non è classificato. Annullato, ancora in
      * caricamento o senza comandi: nessun verdetto. Senza musica: tutti falliti. Musica partita:
      * successo all'ultimo comando (se classificato e se non suona un'altra app, [appMatches]
      * false), falliti gli altri.
@@ -113,6 +131,7 @@ object MethodRanker {
                     entries += StartMethod.LAUNCH
                 }
                 StartCommand.PLAY -> if (!launched) step.method?.let { entries += StartMethod.of(it) }
+                StartCommand.RESUME -> if (!launched) entries += StartMethod.BROWSER
                 StartCommand.PLAY_PAUSE -> entries += null
             }
         }
@@ -124,6 +143,32 @@ object MethodRanker {
             appMatches == false -> classified.filter { it != last }.map { it to false }
             else -> classified.map { it to (it == last) }
         }
+    }
+
+    /** true se il verdetto del tentativo dà il successo alla ripresa senza aprire l'app. */
+    fun rewardsResume(o: AttemptOutcome, appMatches: Boolean?): Boolean =
+        judge(o, appMatches).contains(StartMethod.BROWSER to true)
+
+    /**
+     * Verdetto a posteriori «R ko» (Piano N° 8, correzioni 1 e 2): la musica partita con la ripresa si
+     * è fermata alla chiusura del collegamento (o l'app è rimasta a caricare). Il contatore di R torna a
+     * [rBefore] (prima del tentativo) più un fallimento, come se il tentativo l'avesse giudicata fallita.
+     * Se il preferito ora è R torna [preferredBefore] (il preferito di prima del tentativo), salvo che
+     * fosse R o sia stato dimenticato nello stesso tentativo (3 fallimenti di fila). Il numero di
+     * tentativi e gli altri metodi non cambiano.
+     */
+    fun afterDrop(s: AppMethodStats?, rBefore: MethodCount?, preferredBefore: StartMethod? = null): AppMethodStats {
+        val base = s ?: AppMethodStats()
+        val c = rBefore ?: MethodCount()
+        var next = c.copy(ko = c.ko + 1, streakKo = minOf(c.streakKo + 1, MAX_STREAK), streakOk = 0)
+        if (next.ok + next.ko >= HALVE_AT) next = next.copy(ok = next.ok / 2, ko = next.ko / 2)
+        val counts = base.counts.toMutableMap()
+        counts[StartMethod.BROWSER] = next
+        val restored = preferredBefore?.takeIf {
+            it != StartMethod.BROWSER && (counts[it]?.streakKo ?: 0) < FORGET_AFTER_FAILS
+        }
+        val preferred = if (base.preferred == StartMethod.BROWSER) restored else base.preferred
+        return base.copy(preferred = preferred, counts = counts)
     }
 
     /** Statistiche dopo i verdetti di un tentativo; verdetti vuoti → invariate. */

@@ -8,11 +8,11 @@ object MediaKeys {
     /** Distanza tra DOWN e UP (come Bluetooth Volume Manager): una pressione breve, non lunga. */
     const val UP_DELAY_MS = 50L
 
-    /** PLAY → 126 (mai 85), PLAY_PAUSE → 85, LAUNCH → nessun tasto. */
+    /** PLAY → 126 (mai 85), PLAY_PAUSE → 85, LAUNCH e RESUME (ripresa senza aprire l'app) → nessun tasto. */
     fun keyFor(cmd: StartCommand): Int? = when (cmd) {
         StartCommand.PLAY -> PLAY
         StartCommand.PLAY_PAUSE -> PLAY_PAUSE
-        StartCommand.LAUNCH -> null
+        StartCommand.LAUNCH, StartCommand.RESUME -> null
     }
 }
 

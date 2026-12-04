@@ -327,13 +327,14 @@ class QaInterazioniTest {
         val raw = EventLog.write(events)
         assertTrue("lunghezza ${raw.length}", raw.length <= EventLog.MAX_RAW_CHARS)
         assertEquals(EventLog.MAX_EVENTS, EventLog.parse(raw).size)
-        // Statistiche: 30 app con nome massimo e 4 metodi con contatori massimi.
+        // Statistiche: 30 app con nome massimo e 5 metodi (anche R) con contatori massimi.
         val c = MethodCount(999, 999, 999, 999)
         val book = (0 until 40).associate { i ->
             ("a.p$i" + "x".repeat(95 - "$i".length)) to
                 AppMethodStats(StartMethod.LAUNCH, 999, StartMethod.values().associateWith { c })
         }
         val stats = MethodStatsCodec.write(book)
+        assertTrue(stats.contains(";R=999,999,999,999;"))
         assertTrue("lunghezza ${stats.length}", stats.length <= MethodStatsCodec.MAX_RAW_CHARS)
         assertEquals(MethodStatsCodec.MAX_APPS, MethodStatsCodec.parse(stats).size)
     }
@@ -350,8 +351,8 @@ class QaInterazioniTest {
         val book = MethodStatsCodec.parse(raw)
         assertEquals(setOf("com.spotify.music", "deezer.android.app"), book.keys)
         assertEquals(MethodCount(5, 1, 0, 0), book["com.spotify.music"]!!.counts[StartMethod.APP_BUTTON])
-        // S con 3 fallimenti di fila va in fondo.
-        assertEquals(listOf(StartMethod.APP_BUTTON, StartMethod.SYSTEM_KEY, StartMethod.LAUNCH, StartMethod.SESSION),
+        // S con 3 fallimenti di fila va in fondo; R mai provato resta tra i buoni.
+        assertEquals(listOf(StartMethod.APP_BUTTON, StartMethod.BROWSER, StartMethod.SYSTEM_KEY, StartMethod.LAUNCH, StartMethod.SESSION),
             MethodRanker.order(book["com.spotify.music"]))
         assertNull(book["deezer.android.app"]!!.counts[StartMethod.SESSION])
         val updated = MethodRanker.update(book["deezer.android.app"], listOf(StartMethod.SYSTEM_KEY to true))
@@ -391,6 +392,7 @@ class QaInterazioniTest {
         b.record(StartCommand.LAUNCH)
         b.record(StartCommand.PLAY, PlayMethod.SESSION)
         b.record(StartCommand.PLAY_PAUSE, PlayMethod.SESSION)
+        b.record(StartCommand.RESUME)
         for (cmd in StartCommand.values()) assertFalse(b.allows(cmd, PlaybackPhase.STOPPED, false, playPauseEnabled = true))
         val o = b.outcome(AttemptResult.NO_MUSIC, t0 + 20_000)
         val lock = PlayPauseLock()

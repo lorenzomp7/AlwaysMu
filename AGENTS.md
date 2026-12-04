@@ -17,16 +17,26 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
 - `PlaybackPhase.kt`, `StartupVerify.kt`: fase della riproduzione (suona, sta partendo con
   caricamento o connessione, ferma) e verifica a passi di 500 ms dopo ogni comando (fino a 8 s se
   sta partendo); pure e testate.
-- `AttemptBudget.kt`: tetto ai comandi per tentativo (2 PLAY, 1 apertura, 1 PLAY_PAUSE di riserva
-  solo con l'opzione dell'app), scelta del metodo di play (`PlayMethods`), esito del tentativo,
+- `AttemptBudget.kt`: tetto ai comandi per tentativo (2 PLAY, 1 ripresa senza aprire l'app,
+  1 apertura, 1 PLAY_PAUSE di riserva solo con l'opzione dell'app: al massimo 5 comandi), scelta del metodo di play (`PlayMethods`), esito del tentativo,
   attesa di 5 min tra due aperture, blocco della riserva dopo un PLAY_PAUSE inutile
   (`PlayPauseLock`, fino alla musica vista partire o a una connessione), passi del tentativo in
   ordine (`AttemptStep`); pura e testata.
-- `MethodRanker.kt`: metodo di play ricordato per app (prima l'ultimo riuscito, dimenticato dopo 3
+- `BrowserResume.kt`: ripresa senza aprire l'app (Piano N° 8 e 50): scelta del servizio esportato
+  classico o Media3 (`BrowserPicker`, al massimo 2), decisione al collegamento, secondo servizio dopo
+  un rifiuto rapido, tetto di 4 s, codici `BRW` del registro; collegamento tenuto dopo «ancora in
+  caricamento» (tetto 35 s), controllo della fermata alla chiusura dopo 3 s (`DROP`, verdetto «R ko»
+  a posteriori con `MethodRanker.afterDrop`), due caricamenti di fila dopo la ripresa = R ko
+  (`StillStartingStreak`), fermate entro 10 s dalla chiusura non sono pause dell'utente
+  (`quietAfterClose`), snapshot della ripresa «suona» solo col flusso locale; pura e testata. Le chiamate Android
+  (MediaBrowser con `EXTRA_RECENT`, `prepare()` + `play()`) stanno in `MusicController`.
+- `MethodRanker.kt`: 5 metodi (S sessione, R ripresa, B tasto all'app, K tasto di sistema, L apertura);
+  metodo di play ricordato per app (prima l'ultimo riuscito, dimenticato dopo 3
   fallimenti di fila, ordine standard ogni 10 tentativi; l'apertura dell'app per prima solo dopo 2
   successi di fila, `launchFirst`) e formato a righe delle statistiche (`MethodStatsCodec`, chiave
-  `method_stats`); pura e testata.
-- `EventLog.kt`: registro «Ultimi comandi» (ultimi 100 eventi, formato a righe, chiave `event_log`
+  `method_stats`; i dati della 1.0.12 senza R restano validi); pura e testata.
+- `EventLog.kt`: registro «Ultimi comandi» (ultimi 100 eventi, anche le righe `BRW` della ripresa,
+  formato a righe, chiave `event_log`
   nel file di preferenze a parte `alwaysmu_diag` con `method_stats` e `diag_generation`; azzeramento
   per generazione, `DiagGeneration`, non per orario;
   solo tipo di uscita, pacchetti, orari, durate e codici chiusi), buffer in memoria, prima nota dopo

@@ -82,6 +82,8 @@
     <string name="method_app_button">tasto all\'app</string>
     <string name="method_system_key">tasto di sistema</string>
     <string name="method_launch">apertura dell\'app</string>
+    <string name="method_browser">ripresa senza aprire l\'app</string>
+    <string name="status_browser_resume">Nessuna musica: riprendo %1$s senza aprirla…</string>
     <string name="section_diag">Diagnostica</string>
     <string name="method_memory">Ricorda il metodo che fa partire la musica per ogni app (prima l\'ultimo che ha funzionato; lo dimentica dopo 3 fallimenti di fila; ogni 10 tentativi riprova l\'ordine standard)</string>
     <string name="method_summary">%1$s: parte con %2$s (riuscito %3$d su %4$d)</string>

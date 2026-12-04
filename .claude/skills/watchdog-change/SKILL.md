@@ -7,7 +7,8 @@ description: Procedura per modificare come AlwaysMu rileva la musica, sceglie e 
 
 ## 1. Dove sta cosa
 - `MusicWatchdogService.kt`: servizio in primo piano; `scheduleNext` → `runCheck` →
-  `startPlayback` → `openAndPlay` → `verifyFinal`. Un solo tentativo alla volta
+  `startPlayback` → `sendFirstPlay` (ripresa o `firstKeyPlay`) → `resumeOrOpen` → `openAndPlay` →
+  `verifyFinal`. Un solo tentativo alla volta
   (`attemptInProgress`), wake lock parziale solo quando serve.
 - `MusicController.kt`: chiamate alle API Android (audio, sessioni media, avvio app).
 - `VolumeMath.kt`, companion di `Prefs` e `MusicApp`: logica pura, testata sulla JVM.
@@ -39,19 +40,41 @@ description: Procedura per modificare come AlwaysMu rileva la musica, sceglie e 
 - `PlaybackPhase.kt`, `StartupVerify.kt`: logica pura della fase di riproduzione (PLAYING,
   STARTING con caricamento/connessione aggiornati da ≤ 30 s, STOPPED) e della verifica a passi di
   500 ms dopo ogni comando (`awaitStart` nel servizio; fino a 8 s se sta partendo), testata sulla JVM.
-- `AttemptBudget.kt`: logica pura del tetto ai comandi per tentativo (2 PLAY, 1 apertura,
-  1 PLAY_PAUSE di riserva solo con l'opzione dell'app e mai se la musica sta partendo), della
+- `AttemptBudget.kt`: logica pura del tetto ai comandi per tentativo (2 PLAY, 1 ripresa senza aprire
+  l'app, 1 apertura, 1 PLAY_PAUSE di riserva solo con l'opzione dell'app e mai se la musica sta
+  partendo; la ripresa non conta come PLAY per la riserva), della
   scelta del metodo di play (`PlayMethods`), dell'attesa di 5 min tra due aperture e del blocco
   della riserva dopo un PLAY_PAUSE inutile (`PlayPauseLock`). Nel servizio
-  ogni comando passa da `sendPlay` / `sendPlayPause` / `launch`, che chiedono prima `allows`.
-- `MethodRanker.kt`: logica pura del metodo di play ricordato per app (Piano N° 9): ordine dei 4
-  metodi (sessione, tasto all'app, tasto di sistema, apertura) con prima l'ultimo riuscito,
+  ogni comando passa da `sendPlay` / `sendPlayPause` / `launch` / `resumeThenVerify`, che chiedono
+  prima `allows`.
+- `BrowserResume.kt`: logica pura della ripresa senza aprire l'app (Piano N° 8 e 50): servizio
+  esportato e senza permesso del pacchetto (`BrowserPicker`: classico/CM, poi Media3 library, poi
+  session, al massimo 2), decisione al collegamento (chiamata, tentativo, uscita → chiudi; musica in
+  partenza → nessun comando), secondo servizio solo dopo rifiuto/errore con ≥ 1,5 s rimasti, tetto
+  di 4 s, codici `BRW`. Solo quando l'app non ha una sessione. In `MusicController`
+  (`resumeViaBrowser`) il risultato arriva sempre con un post, mai dentro un callback; il servizio
+  ignora i risultati di un tentativo finito (`attemptSeq`). La ripresa chiude sempre il collegamento
+  in `finishAttempt` (tranne «ancora in caricamento» con la ripresa come ultimo comando:
+  `keepsOpenAtEnd`, chiuso al tetto di 35 s o al tentativo successivo), `cancelAttempt` e `onDestroy`
+  (e a fine verifica). Ogni chiusura di un collegamento tenuto, anche dentro `MusicController` (tetto,
+  sospensione, nuovo collegamento: `onKeptClosed`), passa da `onKeptBrowserClosed`: niente regola
+  rapida (`pauseArming.onStopSeen()`) e 10 s di fermate silenziose (`BrowserResume.quietAfterClose`
+  nella conferma della pausa). Dopo un esito PLAYING premiato a R e la chiusura, un solo controllo a
+  3 s (`dropCheckRunnable`, tolto da `cancelAttempt`, nuovo tentativo, `onDestroy`, «Ferma»): musica
+  ferma senza altri eventi → riga `DROP`, `MethodRanker.afterDrop` (rispetta `DiagGeneration`),
+  rilevatore di pausa azzerato. Due «ancora in caricamento» di fila con R ultimo comando → R ko
+  (`StillStartingStreak`, azzerata da una connessione). `decide()` è protetta e usa
+  `OutputPolicy.decide(...) == ALLOW` come il servizio.
+- `MethodRanker.kt`: logica pura del metodo di play ricordato per app (Piano N° 9): ordine dei 5
+  metodi (sessione, ripresa R, tasto all'app, tasto di sistema, apertura) con prima l'ultimo riuscito,
   dimenticato dopo 3 fallimenti di fila, ordine standard ogni 10 tentativi; giudizio del
   tentativo dai passi (`AttemptStep`) e statistiche a righe (`MethodStatsCodec`); l'apertura per prima
-  solo dopo 2 successi di fila o con «Apri l'app prima» (`launchFirst`). Nel servizio: letto
+  solo dopo 2 successi di fila o con «Apri l'app prima» (`launchFirst`); la ripresa prima
+  dell'apertura solo se nel piano viene prima (`resumeBeforeLaunch`). Nel servizio: letto
   a inizio tentativo in `startPlayback`, aggiornato una volta in `onAttemptFinished`
   (`learnMethod`); con l'opzione spenta l'ordine resta quello standard.
-- `EventLog.kt`: logica pura del registro «Ultimi comandi» (Piano N° 7): eventi (`LogEvent`), formato
+- `EventLog.kt`: logica pura del registro «Ultimi comandi» (Piano N° 7): eventi (`LogEvent`, anche
+  `BRW` della ripresa con codici `ESITO_TIPO`, mai la classe del servizio), formato
   a righe, fusione con l'azzeramento, buffer in memoria (`EventLogBuffer`), prima nota dopo la
   connessione (`FirstNote`) e testi (`EventLogFormat`). Nel servizio `log(...)` scrive solo in
   memoria, `flushLog()` sul disco. Registro e statistiche stanno nel file `alwaysmu_diag` (non in
@@ -61,7 +84,8 @@ description: Procedura per modificare come AlwaysMu rileva la musica, sceglie e 
   esportato; senza ricevitore esportato il tasto all'app non si invia.
 - `AfterCall.kt`: logica pura delle chiamate (modi audio, attesa di 4 s dopo la fine, controllo ogni
   5 s in chiamata sotto Android 12; da Android 12 listener del modo audio).
-- `BootReceiver.kt`: riavvio dopo il boot. Manifest: permessi e tipo del servizio.
+- `BootReceiver.kt`: riavvio dopo il boot. Manifest: permessi e tipo del servizio; nelle `<queries>`
+  le tre azioni dei servizi multimediali (classica, Media3 library e session) per la ripresa.
 
 ## 2. Come scrivere la modifica
 - Ogni decisione nuova (soglie, intervalli, priorità tra app, conversioni) va in una

@@ -9,7 +9,7 @@ import java.time.format.DateTimeFormatter
 enum class LogType(val code: String) {
     SERVICE_ON("ON"), SERVICE_OFF("OFF"), OUTPUT_ON("OUT+"), OUTPUT_DUP("DUP"), OUTPUT_OFF("OUT-"), NOISY("NOISY"),
     GRACE("GRACE"), CALL("CALL"), CALL_END("CALL-"), SNOOZE("SNOOZE"), RESUME("RESUME"),
-    ATTEMPT("TRY"), COMMAND("CMD"), RESULT("RES"), FIRST_NOTE("NOTE"), CLEARED("CLR");
+    ATTEMPT("TRY"), COMMAND("CMD"), RESULT("RES"), FIRST_NOTE("NOTE"), CLEARED("CLR"), BROWSER("BRW");
 
     companion object {
         fun fromCode(c: String): LogType? = entries.firstOrNull { it.code == c }
@@ -20,7 +20,8 @@ enum class LogType(val code: String) {
  * Un evento del registro. Mai nomi o indirizzi dei dispositivi né testo libero: [pkg] è un nome di
  * pacchetto, [detail] un codice chiuso (OutputKind, metodo, esito…), [value] ms o minuti.
  * - OUT+/DUP/OUT-: detail = OutputKind; GRACE: value = ms; SNOOZE: detail M15|M60|RECONNECT|AUTO, value = minuti;
- * - TRY: pkg, detail = ordine ([MethodRanker.codes]), value 1 se esplorazione; CMD: pkg, detail S|B|K|L|PP;
+ * - TRY: pkg, detail = ordine ([MethodRanker.codes]), value 1 se esplorazione; CMD: pkg, detail S|R|B|K|L|PP;
+ * - BRW: pkg, detail = [BrowserResume.logDetail] (esito e tipo di servizio, mai la classe), value = ms;
  * - RES: pkg, detail = [AttemptResult], value = durata ms; NOTE: detail CMD|SELF, value = ms dalla connessione.
  * [atMs] è l'ora reale (solo per mostrarla); le durate vengono da elapsedRealtime.
  */
@@ -222,6 +223,30 @@ object EventLogFormat {
             "Prima nota ${duration(e.value)} dopo la connessione ($who)"
         }
         LogType.CLEARED -> "Registro e metodi azzerati"
+        LogType.BROWSER -> {
+            val parsed = BrowserResume.parseDetail(e.detail)
+            if (parsed == null) "Ripresa senza aprire l'app"
+            else "Ripresa senza aprire ${app(e.pkg)}: ${browserOutcome(parsed.first)} " +
+                "(${browserKind(parsed.second)}, ${duration(e.value)})"
+        }
+    }
+
+    private fun browserOutcome(o: BrowserOutcome): String = when (o) {
+        BrowserOutcome.PLAY_SENT -> "comando inviato"
+        BrowserOutcome.NO_PLAY_NEEDED -> "musica già in partenza"
+        BrowserOutcome.REFUSED -> "rifiutata dall'app"
+        BrowserOutcome.TIMEOUT -> "nessuna risposta"
+        BrowserOutcome.LOST -> "collegamento perso"
+        BrowserOutcome.ERROR -> "errore"
+        BrowserOutcome.CANCELLED -> "annullata"
+        BrowserOutcome.DROPPED -> "musica fermata alla chiusura del collegamento"
+    }
+
+    private fun browserKind(k: BrowserKind): String = when (k) {
+        BrowserKind.CLASSIC -> "servizio classico"
+        BrowserKind.CLASSIC_MEDIA3 -> "classico e Media3"
+        BrowserKind.MEDIA3_LIBRARY -> "Media3 library"
+        BrowserKind.MEDIA3_SESSION -> "Media3 session"
     }
 
     /** «AlwaysMu 1.0.5 (completa) · Android API 34 · ultimi 37 eventi». */
@@ -232,6 +257,7 @@ object EventLogFormat {
 
     private fun method(m: StartMethod): String = when (m) {
         StartMethod.SESSION -> "sessione"
+        StartMethod.BROWSER -> "ripresa senza aprire l'app"
         StartMethod.APP_BUTTON -> "tasto all'app"
         StartMethod.SYSTEM_KEY -> "tasto di sistema"
         StartMethod.LAUNCH -> "apertura dell'app"

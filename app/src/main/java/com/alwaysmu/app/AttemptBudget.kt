@@ -1,14 +1,17 @@
 package com.alwaysmu.app
 
-/** Comandi che un tentativo di avvio può dare. */
-enum class StartCommand { PLAY, PLAY_PAUSE, LAUNCH }
+/**
+ * Comandi che un tentativo di avvio può dare. RESUME è la ripresa senza aprire l'app con
+ * MediaBrowser ed EXTRA_RECENT (Piano N° 8, [BrowserResume]): asincrona, con un tetto proprio.
+ */
+enum class StartCommand { PLAY, PLAY_PAUSE, LAUNCH, RESUME }
 
 /** Come arriva il tasto: sessione dell'app, ricevitore MEDIA_BUTTON dell'app, tasto di sistema. */
 enum class PlayMethod { SESSION, APP_BUTTON, SYSTEM_KEY }
 
 enum class AttemptResult { PLAYING, STILL_STARTING, NO_MUSIC, CANCELLED }
 
-/** Un comando dato durante un tentativo: per LAUNCH nessun metodo. */
+/** Un comando dato durante un tentativo: per LAUNCH e RESUME nessun metodo. */
 data class AttemptStep(val cmd: StartCommand, val method: PlayMethod?)
 
 /**
@@ -25,6 +28,8 @@ data class AttemptOutcome(
     val endedAtMs: Long,
     val steps: List<AttemptStep> = emptyList(),
     val pkg: String = "",
+    /** Riprese senza aprire l'app (0 o 1). */
+    val resumes: Int = 0,
 )
 
 /** Scelta del metodo di play da una lista ordinata (con il Piano N° 9 l'ordine di [MethodRanker.playOrder]). */
@@ -40,9 +45,9 @@ object PlayMethods {
 }
 
 /**
- * Tetto ai comandi di un tentativo di avvio (Piano N° 6 e 49, logica pura): al massimo [maxPlays]
- * PLAY, [maxLaunches] aperture dell'app e [maxPlayPauses] PLAY_PAUSE di riserva. Nessun comando
- * durante una chiamata o se la musica suona o sta già partendo.
+ * Tetto ai comandi di un tentativo di avvio (Piano N° 6, 49 e 8, logica pura): al massimo [maxPlays]
+ * PLAY, [maxResumes] riprese senza aprire l'app, [maxLaunches] aperture dell'app e [maxPlayPauses]
+ * PLAY_PAUSE di riserva. Nessun comando durante una chiamata o se la musica suona o sta già partendo.
  */
 class AttemptBudget(
     val maxPlays: Int = 2,
@@ -50,8 +55,11 @@ class AttemptBudget(
     val maxPlayPauses: Int = 1,
     val startedAtMs: Long = 0L,
     val pkg: String = "",
+    val maxResumes: Int = 1,
 ) {
     var plays = 0
+        private set
+    var resumes = 0
         private set
     var playPauses = 0
         private set
@@ -64,8 +72,8 @@ class AttemptBudget(
     val steps: List<AttemptStep> get() = usedSteps.toList()
 
     /**
-     * PLAY_PAUSE solo con l'opzione dell'app accesa, dopo almeno un PLAY, una volta e mai se è
-     * comparso un nuovo player (un secondo PLAY_PAUSE o uno su musica che parte la fermerebbe).
+     * PLAY_PAUSE solo con l'opzione dell'app accesa, dopo almeno un PLAY (la ripresa non conta), una
+     * volta e mai se è comparso un nuovo player (un secondo PLAY_PAUSE o uno su musica che parte la fermerebbe).
      */
     fun allows(
         cmd: StartCommand,
@@ -78,6 +86,7 @@ class AttemptBudget(
         return when (cmd) {
             StartCommand.PLAY -> plays < maxPlays
             StartCommand.LAUNCH -> launches < maxLaunches
+            StartCommand.RESUME -> resumes < maxResumes
             StartCommand.PLAY_PAUSE -> playPauseEnabled && plays >= 1 && playPauses < maxPlayPauses && !newMediaPlayer
         }
     }
@@ -87,13 +96,16 @@ class AttemptBudget(
             StartCommand.PLAY -> plays++
             StartCommand.PLAY_PAUSE -> playPauses++
             StartCommand.LAUNCH -> launches++
+            StartCommand.RESUME -> resumes++
         }
-        method?.let { usedMethods += it }
-        usedSteps += AttemptStep(cmd, if (cmd == StartCommand.LAUNCH) null else method)
+        // La ripresa non è un metodo di play: mai tra i metodi usati.
+        val playMethod = if (cmd == StartCommand.LAUNCH || cmd == StartCommand.RESUME) null else method
+        if (cmd != StartCommand.RESUME) method?.let { usedMethods += it }
+        usedSteps += AttemptStep(cmd, playMethod)
     }
 
     fun outcome(result: AttemptResult, endedAtMs: Long): AttemptOutcome =
-        AttemptOutcome(result, plays, playPauses, launches, methods, startedAtMs, endedAtMs, steps, pkg)
+        AttemptOutcome(result, plays, playPauses, launches, methods, startedAtMs, endedAtMs, steps, pkg, resumes)
 
     companion object {
         /** Dopo un'apertura senza musica, non riaprire l'app prima di 5 minuti. */

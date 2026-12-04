@@ -160,4 +160,55 @@ class EventLogTest {
         assertEquals("CMD", FirstNote.who(commandInAttempt = true, afterStillStarting = true))
         assertEquals("SELF", FirstNote.who(commandInAttempt = false, afterStillStarting = false))
     }
+
+    // ---------- Ripresa senza aprire l'app (BRW, Piano N° 8) e compatibilità con la 1.0.12 ----------
+
+    @Test
+    fun `riga BRW andata e ritorno`() {
+        assertEquals(LogType.BROWSER, LogType.fromCode("BRW"))
+        val events = listOf(
+            LogEvent(t0, LogType.ATTEMPT, "com.spotify.music", "SRBKL"),
+            LogEvent(t0 + 1, LogType.COMMAND, "com.spotify.music", "R"),
+            LogEvent(t0 + 2, LogType.BROWSER, "com.spotify.music", BrowserResume.logDetail(BrowserOutcome.PLAY_SENT, BrowserKind.CLASSIC_MEDIA3), 412),
+        )
+        val text = EventLog.write(events)
+        assertTrue(text.endsWith("\n${t0 + 2}|BRW|com.spotify.music|PLAY_CM|412"))
+        assertEquals(events, EventLog.parse(text))
+    }
+
+    @Test
+    fun `registro della 1_0_12 letto e riscritto uguale`() {
+        val old = raw(
+            "$t0|OUT+||BLUETOOTH|0",
+            "${t0 + 1}|GRACE|||10000",
+            "${t0 + 2}|TRY|com.spotify.music|SBKL|0",
+            "${t0 + 3}|CMD|com.spotify.music|S|0",
+            "${t0 + 4}|CMD|com.spotify.music|L|0",
+            "${t0 + 5}|CMD|com.spotify.music|PP|0",
+            "${t0 + 6}|RES|com.spotify.music|PLAYING|9100",
+            "${t0 + 7}|NOTE||CMD|13200",
+        )
+        val events = EventLog.parse(old)
+        assertEquals(8, events.size)
+        assertEquals(
+            listOf(LogType.OUTPUT_ON, LogType.GRACE, LogType.ATTEMPT, LogType.COMMAND, LogType.COMMAND,
+                LogType.COMMAND, LogType.RESULT, LogType.FIRST_NOTE),
+            events.map { it.type },
+        )
+        assertEquals(old, EventLog.write(events))
+        val lines = EventLogFormat.lines(events, java.time.ZoneId.of("UTC")).map { it.substringAfter("  ") }
+        assertEquals(
+            listOf(
+                "Collegato: Bluetooth",
+                "Attesa dopo la connessione: 10,0 s",
+                "Musica ferma: tentativo con Spotify (ordine: sessione → tasto all'app → tasto di sistema → apertura dell'app)",
+                "Comando a Spotify: sessione",
+                "Comando a Spotify: apertura dell'app",
+                "Comando a Spotify: PLAY_PAUSE di riserva",
+                "Esito: musica partita (9,1 s)",
+                "Prima nota 13,2 s dopo la connessione (dopo un comando di AlwaysMu)",
+            ),
+            lines.drop(1),
+        )
+    }
 }

@@ -48,9 +48,10 @@ JADX_HELP = (
     "e imposta REA_JADX_MCP_JAR con il suo percorso assoluto."
 )
 
-# Azioni degli intent che interessano ad AlwaysMu (punti 8, 13 e 21 del Piano).
+# Azioni degli intent che interessano ad AlwaysMu (punti 8, 13, 21 e 50 del Piano).
 ACTION_MEDIA_BROWSER = "android.media.browse.MediaBrowserService"
 ACTION_MEDIA3_SESSION = "androidx.media3.session.MediaSessionService"
+ACTION_MEDIA3_LIBRARY = "androidx.media3.session.MediaLibraryService"
 ACTION_MEDIA_BUTTON = "android.intent.action.MEDIA_BUTTON"
 ACTION_PLAY_FROM_SEARCH = "android.media.action.MEDIA_PLAY_FROM_SEARCH"
 
@@ -108,11 +109,36 @@ def summarize_components(evidence: dict) -> dict:
                 })
         return out
 
+    def media3() -> list[dict]:
+        # Servizi Media3 (library e session) una volta per classe. Tipi senza doppioni nell'ordine
+        # library, session; con voci incoerenti della stessa classe vince quella esportata.
+        by_class: dict[str, list[tuple[str, dict]]] = {}
+        for action, kind in ((ACTION_MEDIA3_LIBRARY, "library"), (ACTION_MEDIA3_SESSION, "session")):
+            for entry in pick("service", action):
+                by_class.setdefault(str(entry["nome"]), []).append((kind, entry))
+        out = []
+        for name, entries in by_class.items():
+            flags = [e.get("esportato") for _, e in entries]
+            exported = [(k, e) for k, e in entries if e.get("esportato")]
+            chosen = exported or entries
+            kinds = [k for k in ("library", "session") if any(c == k for c, _ in chosen)]
+            if True in flags:
+                esportato = True
+            elif None in flags:
+                esportato = None
+            else:
+                esportato = False
+            out.append({"nome": name, "esportato": esportato, "permesso": chosen[0][1].get("permesso"),
+                        "tipo": "+".join(kinds)})
+        order = [str(i.get("name") or i.get("declared_name")) for i in _component_items(evidence)]
+        return sorted(out, key=lambda e: order.index(e["nome"]) if e["nome"] in order else len(order))
+
     items = _component_items(evidence)
     comps = evidence.get("normalized_result", {}).get("components") or {}
     return {
         "media_browser_service": pick("service", ACTION_MEDIA_BROWSER),
-        "media3_session_service": pick("service", ACTION_MEDIA3_SESSION),
+        # Nome storico della chiave: raccoglie Media3 session e library (campo "tipo").
+        "media3_session_service": media3(),
         "ricevitori_media_button": pick("receiver", ACTION_MEDIA_BUTTON),
         "attivita_play_from_search": pick("activity", ACTION_PLAY_FROM_SEARCH)
         + pick("activity-alias", ACTION_PLAY_FROM_SEARCH),
@@ -173,17 +199,35 @@ def latest_run(base: Path) -> Path | None:
     return runs[-1] if runs else None
 
 
+def yes(values: list) -> str:
+    """«sì» se c'è un componente esportato e senza permesso; altrimenti il motivo per cui non basta
+    (non esportato, esportazione sconosciuta nel manifest, permesso richiesto)."""
+    if not values:
+        return "no"
+    exported = [v for v in values if v.get("esportato")]
+    if not exported:
+        if any(v.get("esportato") is None for v in values):
+            return "sì (esportato: sconosciuto)"
+        return "sì (non esportato)"
+    if any(not v.get("permesso") for v in exported):
+        return "sì"
+    return f"sì (permesso {exported[0].get('permesso')})"
+
+
+def media3_cell(values: list) -> str:
+    """Come [yes], con i tipi Media3 (library, session) quando il servizio è raggiungibile."""
+    text = yes(values)
+    if text != "sì":
+        return text
+    kinds = [str(v.get("tipo")) for v in values if v.get("esportato") and not v.get("permesso") and v.get("tipo")]
+    return f"sì ({', '.join(kinds)})" if kinds else text
+
+
 def markdown_rows(results: list[dict]) -> str:
     """Righe per la parte «dichiarato nel manifest» di docs/compatibilita.md."""
 
-    def yes(values: list) -> str:
-        if not values:
-            return "no"
-        flags = {v.get("esportato") for v in values}
-        return "sì" if True in flags else "sì (non esportato)"
-
     lines = [
-        "| App | Pacchetto | MediaBrowserService | Media3 session | MEDIA_BUTTON | PLAY_FROM_SEARCH | Sessione (azioni) |",
+        "| App | Pacchetto | MediaBrowserService | Media3 (library, session) | MEDIA_BUTTON | PLAY_FROM_SEARCH | Sessione (azioni) |",
         "|---|---|---|---|---|---|---|",
     ]
     for r in results:
@@ -196,7 +240,7 @@ def markdown_rows(results: list[dict]) -> str:
         else:
             cells = [
                 yes(m["media_browser_service"]),
-                yes(m["media3_session_service"]),
+                media3_cell(m["media3_session_service"]),
                 yes(m["ricevitori_media_button"]),
                 yes(m["attivita_play_from_search"]),
             ]

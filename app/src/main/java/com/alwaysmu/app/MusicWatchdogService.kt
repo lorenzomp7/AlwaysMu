@@ -58,6 +58,21 @@ class MusicWatchdogService : Service() {
     private var attemptGen = 0
     /** Dopo una connessione: si annota una volta quanto ci mette la prima nota. */
     private var awaitingFirstNote = false
+    /**
+     * Ripresa senza aprire l'app (Piano N° 8): numero del tentativo (i risultati arrivati in ritardo
+     * da un tentativo finito si ignorano) e servizi dell'app letti nel tentativo in corso.
+     */
+    private var attemptSeq = 0
+    private var browserTargets: List<BrowserTarget> = emptyList()
+    /** Tipo del servizio dell'ultimo collegamento tenuto aperto (per la riga DROP del registro). */
+    private var keptKind: BrowserKind? = null
+    /** Chiusura dell'ultimo collegamento tenuto (elapsedRealtime, 0 = mai): fermate silenziose per 10 s. */
+    private var browserClosedAt = 0L
+    /** Controllo della fermata alla chiusura in attesa (correzione 1), null se nessuno. */
+    private var dropWatch: DropWatch? = null
+    private val dropCheckRunnable = Runnable { checkDrop() }
+    /** Due «ancora in caricamento» di fila dopo la ripresa valgono R ko (correzione 2). */
+    private val stillStartingStreak = StillStartingStreak()
 
     /**
      * Chiamate (Piano N° 36): ultima chiamata vista, quando è finita (elapsedRealtime, 0 = nessuna)
@@ -197,7 +212,9 @@ class MusicWatchdogService : Service() {
             // Bloccano solo «fino alla connessione» e la fermata data da AlwaysMu dopo un'azione di pausa
             // della notifica: una pausa dell'utente durante una pausa a tempo la allunga.
             alreadySnoozed = SnoozePolicy.blocksUserPause(prefs.snoozeUntilReconnect, lastSnoozeActionAt, pendingAt),
-            busy = attemptInProgress || inGrace,
+            // Fermata forse dovuta alla chiusura del collegamento della ripresa: non è dell'utente.
+            busy = attemptInProgress || inGrace ||
+                BrowserResume.quietAfterClose(browserClosedAt, pendingAt),
             // Un'app che carica o si connette non è in pausa (Piano N° 5).
             anyMusicPlaying = music.playbackPhase() != PlaybackPhase.STOPPED,
             allowedOutputPresent = OutputPolicy.isAllowedOutput(music.currentOutputKind(), prefs.startOutput),
@@ -349,6 +366,8 @@ class MusicWatchdogService : Service() {
             unregisterReceiver(noisyReceiver)
         } catch (_: IllegalArgumentException) {
         }
+        // Nessun collegamento della ripresa resta aperto (nessuna ServiceConnection persa).
+        music.closeBrowser()
         handler.removeCallbacksAndMessages(null)
         releaseWakeLock()
         super.onDestroy()
@@ -535,6 +554,7 @@ class MusicWatchdogService : Service() {
         pauseArming.disarm()
         launchesSinceConnect = 0
         playPauseLock.onConnect()
+        stillStartingStreak.reset()
         connectedAt = now
         graceMs = ConnectGrace.effectiveGraceMs(
             prefs.connectGraceSeconds, prefs.selectedApp.installedOrAllPackages(packageManager)
@@ -889,6 +909,10 @@ class MusicWatchdogService : Service() {
             return
         }
         attemptInProgress = true
+        attemptSeq++
+        browserTargets = emptyList()
+        keptKind = null
+        cancelDropCheck()
         // Metodo ricordato (Piano N° 9): letto una volta a inizio tentativo, scritto a fine tentativo.
         val stats = if (prefs.methodMemory) MethodStatsCodec.parse(prefs.methodStatsRaw)[pkg] else null
         attemptStats = stats
@@ -913,27 +937,192 @@ class MusicWatchdogService : Service() {
     }
 
     /**
-     * Primo PLAY senza aprire nulla, nell'ordine del metodo ricordato (Piano N° 9). L'app si apre
+     * Primo comando senza aprire nulla, nell'ordine del metodo ricordato (Piano N° 9). L'app si apre
      * subito con "Apri l'app prima di premere play" o se l'apertura ricordata è riuscita 2 volte di
-     * fila ([MethodRanker.launchFirst]); altrimenti resta il secondo passo.
+     * fila ([MethodRanker.launchFirst]); altrimenti resta il secondo passo. Senza sessione dell'app e
+     * con un servizio esportato la ripresa senza aprirla (Piano N° 8) è un metodo come gli altri.
      */
     private fun sendFirstPlay(app: MusicApp, pkg: String) {
         val now = SystemClock.elapsedRealtime()
         val noSession = !music.hasSession(pkg)
         val canLaunchNow = noSession && music.canLaunchFromBackground() && AttemptBudget.launchCooldownOver(lastLaunchAt, now)
+        browserTargets = if (noSession) music.browserTargets(pkg) else emptyList()
         val avail = music.availablePlayMethods(pkg).map(StartMethod::of).toSet() +
-            (if (canLaunchNow) setOf(StartMethod.LAUNCH) else emptySet())
+            (if (canLaunchNow) setOf(StartMethod.LAUNCH) else emptySet()) +
+            (if (browserTargets.isNotEmpty()) setOf(StartMethod.BROWSER) else emptySet())
         if (MethodRanker.launchFirst(plan, avail, noSession, prefs.openAppFirst, attemptStats)) {
             openAndPlay(app, pkg)
             return
         }
+        if (MethodRanker.first(plan, avail) == StartMethod.BROWSER) {
+            resumeThenVerify(app, pkg) { firstKeyPlay(app, pkg) }
+            return
+        }
+        firstKeyPlay(app, pkg)
+    }
+
+    /** Primo PLAY senza aprire nulla; se la musica resta ferma, ripresa (se prima dell'apertura nel piano) o apertura. */
+    private fun firstKeyPlay(app: MusicApp, pkg: String) {
         val method = sendPlay(pkg)
         if (method == null) {
             reserveOrFinish(app, pkg)
             return
         }
         setStatus("Nessuna musica rilevata: invio play a ${app.label} (${methodLabel(method)})…")
-        awaitStart(FIRST_VERIFY_DELAY_MS) { onVerified(it, app) { openAndPlay(app, pkg) } }
+        awaitStart(FIRST_VERIFY_DELAY_MS) { onVerified(it, app) { resumeOrOpen(app, pkg) } }
+    }
+
+    /**
+     * Prima dell'apertura la ripresa senza aprire l'app, se non è già stata provata, l'app non ha una
+     * sessione, ha un servizio esportato e nel piano la ripresa viene prima dell'apertura.
+     */
+    private fun resumeOrOpen(app: MusicApp, pkg: String) {
+        if (budget.resumes == 0 && !music.hasSession(pkg)) {
+            browserTargets = music.browserTargets(pkg)
+            val avail = if (browserTargets.isNotEmpty()) setOf(StartMethod.BROWSER) else emptySet()
+            if (MethodRanker.resumeBeforeLaunch(plan, avail)) {
+                resumeThenVerify(app, pkg) { openAndPlay(app, pkg) }
+                return
+            }
+        }
+        openAndPlay(app, pkg)
+    }
+
+    /**
+     * Ripresa senza aprire l'app (Piano N° 8): una per tentativo ([AttemptBudget]), al massimo due
+     * servizi entro [BrowserResume.CONNECT_TIMEOUT_MS]. Comando inviato o musica in partenza →
+     * verifica (il collegamento si chiude alla fine); altrimenti [next].
+     */
+    private fun resumeThenVerify(app: MusicApp, pkg: String, next: () -> Unit) {
+        val targets = browserTargets
+        if (targets.isEmpty() || !budget.allows(StartCommand.RESUME, music.playbackPhase(), music.isInCall())) {
+            next()
+            return
+        }
+        budget.record(StartCommand.RESUME)
+        log(LogType.COMMAND, pkg, StartMethod.BROWSER.code.toString())
+        setStatus(getString(R.string.status_browser_resume, app.label))
+        tryBrowser(attemptSeq, app, pkg, targets, 0, SystemClock.elapsedRealtime(), next)
+    }
+
+    private fun tryBrowser(
+        id: Int, app: MusicApp, pkg: String, targets: List<BrowserTarget>, index: Int, startedAt: Long, next: () -> Unit,
+    ) {
+        val target = targets[index]
+        music.resumeViaBrowser(
+            target,
+            BrowserResume.remainingMs(SystemClock.elapsedRealtime() - startedAt),
+            decide = {
+                // Senza effetti: solo letture (nessun log, nessun annullamento qui).
+                BrowserResume.onConnected(
+                    inCall = music.isInCall(),
+                    attemptActive = attemptInProgress && !destroyed && prefs.enabled,
+                    sameAttempt = id == attemptSeq,
+                    // Stessa regola del servizio: anche l'attesa dopo lo scollegamento (noisy) chiude.
+                    outputAllowed = OutputPolicy.decide(
+                        music.currentOutputKind(), prefs.startOutput, lastNoisyAt, SystemClock.elapsedRealtime(),
+                    ) == OutputDecision.ALLOW,
+                    phase = music.playbackPhase(),
+                )
+            },
+            onResult = { outcome, ms -> onBrowserResult(id, app, pkg, targets, index, startedAt, outcome, ms, next) },
+            // Tetto o sospensione hanno chiuso un collegamento tenuto: come la chiusura normale.
+            onKeptClosed = { if (!destroyed) onKeptBrowserClosed() },
+        )
+    }
+
+    private fun onBrowserResult(
+        id: Int, app: MusicApp, pkg: String, targets: List<BrowserTarget>, index: Int, startedAt: Long,
+        outcome: BrowserOutcome, ms: Long, next: () -> Unit,
+    ) {
+        if (destroyed || !prefs.enabled || id != attemptSeq || !attemptInProgress) {
+            // Tentativo finito nel frattempo: chiudi solo il collegamento di questo tentativo.
+            if (destroyed || id == attemptSeq) closeBrowser()
+            return
+        }
+        // Solo in memoria: sul disco a fine tentativo.
+        log(LogType.BROWSER, pkg, BrowserResume.logDetail(outcome, targets[index].kind), ms)
+        if (BrowserResume.keepsConnection(outcome)) keptKind = targets[index].kind
+        val nextIndex = BrowserResume.nextTarget(targets.size, index, outcome, SystemClock.elapsedRealtime() - startedAt)
+        if (nextIndex != null) {
+            // Stessa ripresa (nessun nuovo RESUME): secondo servizio dopo un rifiuto rapido.
+            tryBrowser(id, app, pkg, targets, nextIndex, startedAt, next)
+            return
+        }
+        when (BrowserResume.after(outcome)) {
+            AfterBrowser.VERIFY -> awaitStart(VERIFY_DELAY_MS) {
+                onVerified(it, app) {
+                    closeBrowser()
+                    next()
+                }
+            }
+            // postAttempt ricontrolla chiamata e uscita prima del passo successivo.
+            AfterBrowser.NEXT -> postAttempt(0L) { next() }
+        }
+    }
+
+    /**
+     * Chiude il collegamento della ripresa. Se era rimasto aperto dopo il comando, l'app può fermare
+     * la musica alla disconnessione: la fermata che segue non vale come pausa dell'utente con la
+     * regola rapida dei 15 s (resta la regola dei 5 s di musica).
+     */
+    private fun closeBrowser(): Boolean {
+        if (!music.closeBrowser()) return false
+        onKeptBrowserClosed()
+        return true
+    }
+
+    /** Un collegamento tenuto si è chiuso (qui o dentro MusicController): niente regola rapida, 10 s silenziosi. */
+    private fun onKeptBrowserClosed() {
+        pauseArming.onStopSeen()
+        browserClosedAt = SystemClock.elapsedRealtime()
+    }
+
+    /** Dati del tentativo per il controllo della fermata alla chiusura. */
+    private class DropWatch(
+        val pkg: String, val kind: BrowserKind, val seq: Int, val gen: Int,
+        val learned: Learned, val closedAt: Long,
+    )
+
+    /** Esito dell'apprendimento di un tentativo: contatore di R e preferito di prima, per [MethodRanker.afterDrop]. */
+    private class Learned(val done: Boolean, val rBefore: MethodCount? = null, val preferredBefore: StartMethod? = null)
+
+    /**
+     * [BrowserResume.DROP_CHECK_MS] dopo la chiusura: se la musica partita con la ripresa si è fermata
+     * senza altri eventi, riga DROP, verdetto «R ko» a posteriori e nessuna pausa dell'utente.
+     */
+    private fun checkDrop() {
+        val w = dropWatch ?: return
+        dropWatch = null
+        if (destroyed) return
+        val now = SystemClock.elapsedRealtime()
+        val confirmed = BrowserResume.dropConfirmed(
+            phase = music.playbackPhase(),
+            sameAttempt = w.seq == attemptSeq,
+            attemptActive = attemptInProgress,
+            inCall = music.isInCall(),
+            outputAllowed = OutputPolicy.decide(music.currentOutputKind(), prefs.startOutput, lastNoisyAt, now) ==
+                OutputDecision.ALLOW,
+            snoozed = SnoozePolicy.isActive(prefs.snoozeUntil, prefs.snoozeUntilReconnect, now),
+            enabled = prefs.enabled,
+        )
+        if (!confirmed) return
+        log(LogType.BROWSER, w.pkg, BrowserResume.logDetail(BrowserOutcome.DROPPED, w.kind), now - w.closedAt)
+        // Solo se il tentativo aveva insegnato il successo e nessuno ha azzerato nel frattempo.
+        if (w.learned.done && prefs.methodMemory && DiagGeneration.mayLearn(w.gen, prefs.diagGeneration)) {
+            val book = MethodStatsCodec.parse(prefs.methodStatsRaw)
+            val after = MethodRanker.afterDrop(book[w.pkg], w.learned.rBefore, w.learned.preferredBefore)
+            prefs.methodStatsRaw = MethodStatsCodec.write(MethodStatsCodec.put(book, w.pkg, after))
+        }
+        // La fermata l'ha causata la chiusura, non l'utente.
+        pauseDetector.reset()
+        cancelPauseConfirm()
+        flushLog()
+    }
+
+    private fun cancelDropCheck() {
+        handler.removeCallbacks(dropCheckRunnable)
+        dropWatch = null
     }
 
     /** Apre l'app e poi preme play. Non la riapre se è stata aperta da poco senza successo. */
@@ -1104,40 +1293,72 @@ class MusicWatchdogService : Service() {
 
     private fun finishAttempt(status: String, result: AttemptResult) {
         attemptInProgress = false
+        // Ancora in caricamento dopo la ripresa: il collegamento resta aperto fino al tetto.
+        val closedKept = if (BrowserResume.keepsOpenAtEnd(result, budget.steps.lastOrNull()?.cmd)) false else closeBrowser()
         setStatus(status)
-        onAttemptFinished(budget.outcome(result, SystemClock.elapsedRealtime()))
+        onAttemptFinished(budget.outcome(result, SystemClock.elapsedRealtime()), closedKept)
     }
 
     /** Riepilogo del tentativo: log, registro «Ultimi comandi» e metodo ricordato, scritti una volta. */
-    private fun onAttemptFinished(o: AttemptOutcome) {
+    private fun onAttemptFinished(o: AttemptOutcome, closedKept: Boolean = false) {
         playPauseLock.onAttemptFinished(o)
         Log.i(
             TAG,
-            "Tentativo ${o.result}: play=${o.plays} play_pause=${o.playPauses} aperture=${o.launches} " +
+            "Tentativo ${o.result}: play=${o.plays} play_pause=${o.playPauses} aperture=${o.launches} riprese=${o.resumes} " +
                 "metodi=${o.methods} durata=${o.endedAtMs - o.startedAtMs} ms " +
                 "aperture dalla connessione=$launchesSinceConnect"
         )
         log(LogType.RESULT, o.pkg, o.result.name, o.endedAtMs - o.startedAtMs)
-        learnMethod(o)
+        val matches = appMatches(o)
+        val learned = learnMethod(o, matches)
+        // Due «ancora in caricamento» di fila dopo la ripresa: R ko.
+        if (stillStartingStreak.onAttemptFinished(o)) learnResumeKo(o.pkg)
+        // Musica partita con la ripresa e collegamento appena chiuso: si controlla che non si fermi.
+        if (closedKept && o.result == AttemptResult.PLAYING && MethodRanker.rewardsResume(o, matches)) {
+            val kind = keptKind
+            if (kind != null) {
+                cancelDropCheck()
+                dropWatch = DropWatch(o.pkg, kind, attemptSeq, attemptGen, learned, SystemClock.elapsedRealtime())
+                handler.postDelayed(dropCheckRunnable, BrowserResume.DROP_CHECK_MS)
+            }
+        }
         flushLog()
+    }
+
+    /** Nella completa un successo conta solo se suona proprio l'app scelta; nella standard non si sa (null). */
+    private fun appMatches(o: AttemptOutcome): Boolean? =
+        if (o.result == AttemptResult.PLAYING && music.hasNotificationAccess()) {
+            music.playingPackage()?.let { it == o.pkg }
+        } else null
+
+    /** Fallimento di R senza un tentativo giudicato (due caricamenti di fila dopo la ripresa). */
+    private fun learnResumeKo(pkg: String) {
+        if (!prefs.methodMemory || pkg.isEmpty()) return
+        if (!DiagGeneration.mayLearn(attemptGen, prefs.diagGeneration)) return
+        val book = MethodStatsCodec.parse(prefs.methodStatsRaw)
+        prefs.methodStatsRaw = MethodStatsCodec.write(
+            MethodStatsCodec.put(book, pkg, MethodRanker.update(book[pkg], listOf(StartMethod.BROWSER to false)))
+        )
     }
 
     /**
      * Piano N° 9: verdetti del tentativo nelle statistiche dell'app (una scrittura). Nella versione
-     * completa un successo conta solo se suona proprio l'app scelta; nella standard non si può sapere.
+     * completa un successo conta solo se suona proprio l'app scelta ([matches]); nella standard non si
+     * può sapere. Restituisce se le statistiche sono state aggiornate, con il contatore di R e il
+     * preferito di prima del tentativo (per un eventuale verdetto a posteriori, [MethodRanker.afterDrop]).
      */
-    private fun learnMethod(o: AttemptOutcome) {
-        if (!prefs.methodMemory || o.pkg.isEmpty()) return
+    private fun learnMethod(o: AttemptOutcome, matches: Boolean?): Learned {
+        val none = Learned(false)
+        if (!prefs.methodMemory || o.pkg.isEmpty()) return none
         // Azzerato dall'app durante il tentativo: questo tentativo non insegna nulla.
-        if (!DiagGeneration.mayLearn(attemptGen, prefs.diagGeneration)) return
-        if (o.result != AttemptResult.PLAYING && o.result != AttemptResult.NO_MUSIC) return
-        val matches = if (o.result == AttemptResult.PLAYING && music.hasNotificationAccess()) {
-            music.playingPackage()?.let { it == o.pkg }
-        } else null
+        if (!DiagGeneration.mayLearn(attemptGen, prefs.diagGeneration)) return none
+        if (o.result != AttemptResult.PLAYING && o.result != AttemptResult.NO_MUSIC) return none
         val verdicts = MethodRanker.judge(o, matches)
-        if (verdicts.isEmpty()) return
+        if (verdicts.isEmpty()) return none
         val book = MethodStatsCodec.parse(prefs.methodStatsRaw)
-        prefs.methodStatsRaw = MethodStatsCodec.write(MethodStatsCodec.put(book, o.pkg, MethodRanker.update(book[o.pkg], verdicts)))
+        val before = book[o.pkg]
+        prefs.methodStatsRaw = MethodStatsCodec.write(MethodStatsCodec.put(book, o.pkg, MethodRanker.update(before, verdicts)))
+        return Learned(true, before?.counts?.get(StartMethod.BROWSER), before?.preferred)
     }
 
     // ---------- Registro «Ultimi comandi» (Piano N° 7) ----------
@@ -1192,6 +1413,10 @@ class MusicWatchdogService : Service() {
     /** Annulla il tentativo di avvio in corso (es. cuffie o auto scollegate). */
     private fun cancelAttempt(status: String? = null) {
         handler.removeCallbacksAndMessages(ATTEMPT_TOKEN)
+        // Sempre, anche senza tentativo: nessun collegamento della ripresa resta aperto e nessun
+        // controllo della fermata alla chiusura dopo una chiamata, uno scollegamento, una pausa o «Ferma».
+        closeBrowser()
+        cancelDropCheck()
         if (attemptInProgress) {
             attemptInProgress = false
             status?.let(::setStatus)

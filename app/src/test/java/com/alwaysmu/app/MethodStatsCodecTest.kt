@@ -127,4 +127,40 @@ class MethodStatsCodecTest {
         assertEquals(1, MethodStatsCodec.parse(at8000).size)
         assertTrue(MethodStatsCodec.parse(at8000 + "\n").isEmpty())
     }
+
+    // ---------- Compatibilità con la 1.0.12 (senza R) e voce R (Piano N° 8) ----------
+
+    @Test
+    fun `statistiche della 1_0_12 lette e riscritte uguali byte per byte`() {
+        val old = "AMMETH1\ncom.spotify.music;L;12;S=0,4,4,0;B=1,2,0,0;K=0,1,1,0;L=8,1,0,3"
+        val book = MethodStatsCodec.parse(old)
+        val s = book[spotify]!!
+        assertEquals(StartMethod.LAUNCH, s.preferred)
+        assertEquals(12, s.attempts)
+        assertEquals(MethodCount(0, 4, 4, 0), s.counts[StartMethod.SESSION])
+        assertEquals(MethodCount(8, 1, 0, 3), s.counts[StartMethod.LAUNCH])
+        assertNull(s.counts[StartMethod.BROWSER])
+        // Nessuna voce R aggiunta: la 1.0.12 rilegge lo stesso testo.
+        assertEquals(old, MethodStatsCodec.write(book))
+        // L ricordato; S con 3 fallimenti di fila in fondo; R mai provato resta tra i buoni.
+        assertEquals(
+            listOf(StartMethod.LAUNCH, StartMethod.BROWSER, StartMethod.APP_BUTTON, StartMethod.SYSTEM_KEY, StartMethod.SESSION),
+            MethodRanker.order(s),
+        )
+    }
+
+    @Test
+    fun `voce R e preferito R andata e ritorno`() {
+        val text = "AMMETH1\ncom.spotify.music;R;4;S=0,1,1,0;R=1,0,0,1;L=0,1,0,0"
+        val book = MethodStatsCodec.parse(text)
+        assertEquals(StartMethod.BROWSER, book[spotify]?.preferred)
+        assertEquals(MethodCount(1, 0, 0, 1), book[spotify]?.counts?.get(StartMethod.BROWSER))
+        assertEquals(text, MethodStatsCodec.write(book))
+        // Ordine di scrittura: S, R, B, K, L.
+        val all = AppMethodStats(null, 1, StartMethod.entries.associateWith { MethodCount(1, 0, 0, 0) })
+        assertEquals(
+            "AMMETH1\ncom.spotify.music;-;1;S=1,0,0,0;R=1,0,0,0;B=1,0,0,0;K=1,0,0,0;L=1,0,0,0",
+            MethodStatsCodec.write(linkedMapOf(spotify to all)),
+        )
+    }
 }
