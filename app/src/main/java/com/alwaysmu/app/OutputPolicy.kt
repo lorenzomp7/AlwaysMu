@@ -44,6 +44,12 @@ object OutputPolicy {
     /** Dopo che cuffie o auto si scollegano non si riavvia la musica per 5 minuti. */
     const val NOISY_HOLD_MS = 5 * 60_000L
 
+    /**
+     * Nei primi 2 s dopo il noisy l'uscita può risultare ancora esterna (l'instradamento cambia dopo):
+     * si aspetta anche con un'uscita esterna, così nessun PLAY finisce sull'altoparlante.
+     */
+    const val NOISY_SETTLE_MS = 2_000L
+
     /** Dopo la perdita di cuffie o auto si sorveglia per 20 s se la musica suona dall'altoparlante. */
     const val LOSS_WATCH_MS = 20_000L
 
@@ -95,18 +101,44 @@ object OutputPolicy {
     private fun inHold(lastNoisyAtMs: Long, nowMs: Long): Boolean =
         lastNoisyAtMs > 0 && nowMs >= lastNoisyAtMs && nowMs - lastNoisyAtMs < NOISY_HOLD_MS
 
-    /** In modalità auto lo scollegamento (es. A2DP che passa ad Android Auto) non fa attendere. */
+    private fun inSettle(lastNoisyAtMs: Long, nowMs: Long): Boolean =
+        lastNoisyAtMs > 0 && nowMs >= lastNoisyAtMs && nowMs - lastNoisyAtMs < NOISY_SETTLE_MS
+
+    /**
+     * L'attesa dopo lo scollegamento vale solo con la musica sull'altoparlante: se resta un'uscita
+     * esterna (altro Bluetooth, cuffie a filo, modalità auto) non fa attendere, tranne nei primi
+     * [NOISY_SETTLE_MS]. Il noisy arriva prima del cambio d'instradamento: si decide a ogni controllo
+     * con l'uscita del momento (anche dopo un riavvio).
+     */
     fun decide(kind: OutputKind, setting: OutputSetting, lastNoisyAtMs: Long, nowMs: Long): OutputDecision = when {
         !isAllowedOutput(kind, setting) -> OutputDecision.WAIT_FOR_OUTPUT
-        kind != OutputKind.CAR && inHold(lastNoisyAtMs, nowMs) -> OutputDecision.HOLD_AFTER_NOISY
+        !isExternal(kind) && inHold(lastNoisyAtMs, nowMs) -> OutputDecision.HOLD_AFTER_NOISY
+        isExternal(kind) && inSettle(lastNoisyAtMs, nowMs) -> OutputDecision.HOLD_AFTER_NOISY
         else -> OutputDecision.ALLOW
     }
 
     fun mayStart(kind: OutputKind, setting: OutputSetting, lastNoisyAtMs: Long, nowMs: Long): Boolean =
         decide(kind, setting, lastNoisyAtMs, nowMs) == OutputDecision.ALLOW
 
+    /**
+     * Attesa residua per lo stato, secondo l'uscita del momento: con un'uscita esterna ancora vista
+     * resta solo il tratto di [NOISY_SETTLE_MS] dopo il noisy; con altoparlante o altro i 5 minuti.
+     */
+    fun holdRemainingMs(kind: OutputKind, lastNoisyAtMs: Long, nowMs: Long): Long = when {
+        !isExternal(kind) -> holdRemainingMs(lastNoisyAtMs, nowMs)
+        inSettle(lastNoisyAtMs, nowMs) -> NOISY_SETTLE_MS - (nowMs - lastNoisyAtMs)
+        else -> 0L
+    }
+
     fun holdRemainingMs(lastNoisyAtMs: Long, nowMs: Long): Long =
         if (inHold(lastNoisyAtMs, nowMs)) NOISY_HOLD_MS - (nowMs - lastNoisyAtMs) else 0L
+
+    /**
+     * Ritardo del prossimo controllo durante l'attesa dopo il noisy: alla sua fine se arriva prima
+     * dell'intervallo (al massimo ~2 s con un'uscita esterna), così la musica riparte appena si può.
+     */
+    fun checkDelayDuringHold(normalDelayMs: Long, holdRemainingMs: Long): Long =
+        if (holdRemainingMs > 0) minOf(normalDelayMs, holdRemainingMs) else normalDelayMs
 
     /** Uscite esterne appena collegate: non ancora note e Bluetooth o cablate. */
     fun newExternal(added: List<OutputDevice>, knownIds: Set<Int>, sdkInt: Int): List<OutputDevice> =

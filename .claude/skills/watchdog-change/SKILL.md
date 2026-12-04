@@ -16,10 +16,26 @@ description: Procedura per modificare come AlwaysMu rileva la musica, sceglie e 
   20 s), testata sulla JVM.
 - `SnoozePolicy.kt`, `PauseDetector.kt`: logica pura della pausa temporanea (scadenza,
   «fino alla connessione», conferma della pausa dell'utente) e del riconoscimento della pausa
-  dell'utente, testata sulla JVM.
+  dell'utente, testata sulla JVM. Nella completa con una sessione seguita decide solo la sessione
+  (STOPPED, NONE ed ERROR azzerano, mai pausa); il flusso audio decide solo dopo un avvio di AlwaysMu
+  (`PauseArming`: armato all'esito PLAYING con almeno un comando o quando la musica riparte da sola
+  entro la finestra di tolleranza (almeno 10 s) più 5 s da una connessione, disarmato a perdita d'uscita, connessione e scadenza della pausa a
+  tempo con la musica ferma) e la prima fermata entro 15 s dall'avvio con un comando conta anche
+  sotto i 5 s di musica (non dopo una ripartenza da sola). Una fermata entro 5 s da un'azione di pausa della notifica è di
+  AlwaysMu; una pausa dell'utente durante una pausa a tempo la allunga (`onUserPause`).
 - `ConnectGrace.kt`: logica pura della finestra di tolleranza dopo la connessione (nessun avvio
   durante la finestra, un solo controllo alla fine, almeno 10 s con le app che riprendono da
   sole) e del filtro dei doppioni di connessione (`ConnectDedupe`, 3 s), testata sulla JVM.
+  Uscita aggiunta (`AddedOutput`): solo una connessione vera toglie le pause; un ricollegamento entro
+  5 s dalla rimozione apre solo la finestra; la stessa uscita che ricompare in modalità auto non è una
+  connessione. L'ingresso in modalità auto vale come connessione (non un'uscita e rientro entro 5 s);
+  all'avvio del servizio entro 5 min dal boot un'uscita esterna presente vale come connessione.
+  Una connessione vera (o l'ingresso in modalità auto) azzera l'attesa tra due aperture dell'app, un
+  lampo no. Nei primi 2 s dopo il noisy si aspetta anche con un'uscita esterna ancora visibile
+  (`OutputPolicy.NOISY_SETTLE_MS`, l'instradamento cambia dopo).
+- `WakePolicy.kt`: logica pura del wake lock: tenuto con lavoro in corso (tentativo, sorveglianza
+  dopo una perdita, conferma di pausa, chiamata) e con la pausa a tempo; rilasciato in attesa di
+  cuffie o auto e con la pausa «fino alla connessione» (le risveglia l'evento di sistema).
 - `PlaybackPhase.kt`, `StartupVerify.kt`: logica pura della fase di riproduzione (PLAYING,
   STARTING con caricamento/connessione aggiornati da ≤ 30 s, STOPPED) e della verifica a passi di
   500 ms dopo ogni comando (`awaitStart` nel servizio; fino a 8 s se sta partendo), testata sulla JVM.
@@ -44,7 +60,7 @@ description: Procedura per modificare come AlwaysMu rileva la musica, sceglie e 
 - `ReceiverPicker.kt`: tasti (`MediaKeys`, UP 50 ms dopo il DOWN) e ricevitore MEDIA_BUTTON
   esportato; senza ricevitore esportato il tasto all'app non si invia.
 - `AfterCall.kt`: logica pura delle chiamate (modi audio, attesa di 4 s dopo la fine, controllo ogni
-  10 s in chiamata sotto Android 12; da Android 12 listener del modo audio).
+  5 s in chiamata sotto Android 12; da Android 12 listener del modo audio).
 - `BootReceiver.kt`: riavvio dopo il boot. Manifest: permessi e tipo del servizio.
 
 ## 2. Come scrivere la modifica
@@ -55,12 +71,21 @@ description: Procedura per modificare come AlwaysMu rileva la musica, sceglie e 
 - Mai PLAY_PAUSE in chiamata, con la musica che suona o che sta partendo, né due volte nello
   stesso tentativo (`AttemptBudget`).
 - Nessun ciclo stretto: ogni riprova passa da `handler.postDelayed`, con intervallo
-  minimo `Prefs.MIN_INTERVAL_S`.
-- Il wake lock va sempre rilasciato (anche in `onDestroy` e nei rami di errore).
+  minimo `Prefs.MIN_INTERVAL_S`. Eccezioni volute: verifica a passi di 500 ms dopo un comando,
+  4 s dopo la fine di una chiamata, 5 s in chiamata sotto Android 12, controllo alla fine
+  dell'attesa dopo il noisy se arriva prima dell'intervallo (al massimo 2 s con un'uscita esterna,
+  `OutputPolicy.checkDelayDuringHold`).
+- Il wake lock va sempre rilasciato (anche in `onDestroy`, dopo «Ferma» e nei rami di errore) e anche
+  in attesa di cuffie o auto o con la pausa «fino alla connessione» (`WakePolicy`).
+- Dopo «Ferma» (`prefs.enabled` falso) nessun runnable agisce: controllo, passi del tentativo,
+  sorveglianza, secondo controllo dell'instradamento, controllo del flusso e conferma della pausa
+  controllano `destroyed || !prefs.enabled`.
 - Registro e statistiche dei metodi si scrivono sul disco solo a fine tentativo o dopo un evento
   (connessione, scollegamento, chiamata, pausa, prima nota, inizio di `runCheck`, `onDestroy`),
   mai nella verifica a passi di 500 ms né in un ciclo. Nel registro mai nomi o indirizzi dei
   dispositivi né testo libero: solo tipo di uscita, pacchetti, orari, durate e codici chiusi.
+  Anche nello stato e nella notifica mai il nome del dispositivo: solo il tipo d'uscita
+  (`output_kind_*`).
 - Preferenze salvate: non rinominare le chiavi in `Prefs`; per cambiare formato aggiungi
   una conversione come `MusicApp.normalizeKey` e un test con il valore vecchio.
 

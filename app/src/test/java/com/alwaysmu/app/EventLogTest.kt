@@ -152,4 +152,12 @@ class EventLogTest {
         assertNull(FirstNote.elapsedIfDue(1_000, 1_000 + FirstNote.MAX_MS + 1, true))
         assertEquals(FirstNote.MAX_MS, FirstNote.elapsedIfDue(1_000, 1_000 + FirstNote.MAX_MS, true))
     }
+
+    @Test
+    fun `prima nota di AlwaysMu dopo un comando o dopo un caricamento seguito a un comando`() {
+        assertEquals("CMD", FirstNote.who(commandInAttempt = true, afterStillStarting = false))
+        assertEquals("CMD", FirstNote.who(commandInAttempt = false, afterStillStarting = true))
+        assertEquals("CMD", FirstNote.who(commandInAttempt = true, afterStillStarting = true))
+        assertEquals("SELF", FirstNote.who(commandInAttempt = false, afterStillStarting = false))
+    }
 }

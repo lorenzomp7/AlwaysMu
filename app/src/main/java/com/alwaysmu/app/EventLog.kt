@@ -137,6 +137,13 @@ object FirstNote {
         val elapsed = nowMs - connectedAtMs
         return if (elapsed > MAX_MS) null else elapsed
     }
+
+    /**
+     * Chi ha fatto partire la prima nota: AlwaysMu (CMD) se nel tentativo c'è stato un comando o se
+     * segue un tentativo con un comando finito in caricamento; altrimenti è partita da sola (SELF).
+     */
+    fun who(commandInAttempt: Boolean, afterStillStarting: Boolean): String =
+        if (commandInAttempt || afterStillStarting) "CMD" else "SELF"
 }
 
 /** Testi italiani delle righe del registro (logica pura, testata). */

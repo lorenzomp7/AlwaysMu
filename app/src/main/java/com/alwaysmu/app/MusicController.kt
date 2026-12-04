@@ -187,8 +187,6 @@ class MusicController(
 
     private var watchedController: MediaController? = null
     private var watchedCallback: MediaController.Callback? = null
-    /** Ultimo `PlaybackState.STATE_*` ricevuto dalla sessione agganciata (null = nessuno). */
-    private var watchedState: Int? = null
 
     /**
      * Versione completa (accesso alle notifiche): segue lo stato della sessione dell'app [pkg]
@@ -204,10 +202,7 @@ class MusicController(
         unwatchSession()
         val callback = object : MediaController.Callback() {
             override fun onPlaybackStateChanged(state: PlaybackState?) {
-                state?.let {
-                    watchedState = it.state
-                    onState(it.state)
-                }
+                state?.let { onState(it.state) }
             }
 
             override fun onSessionDestroyed() {
@@ -218,15 +213,11 @@ class MusicController(
         watchedController = controller
         watchedCallback = callback
         // Stato attuale subito: una sessione che suona già quando viene agganciata è «vista suonare».
-        controller.playbackState?.state?.let {
-            watchedState = it
-            onState(it)
-        }
+        controller.playbackState?.state?.let(onState)
     }
 
-    /** true se la sessione agganciata sta suonando (allora la sua pausa si riconosce dalla sessione). */
-    fun isWatchedSessionPlaying(): Boolean =
-        watchedController != null && watchedState == PlaybackState.STATE_PLAYING
+    /** true se c'è una sessione agganciata (versione completa): allora la pausa la riconosce solo lei. */
+    fun hasWatchedSession(): Boolean = watchedController != null
 
     fun unwatchSession() {
         val controller = watchedController
@@ -234,7 +225,6 @@ class MusicController(
         if (controller != null && callback != null) controller.unregisterCallback(callback)
         watchedController = null
         watchedCallback = null
-        watchedState = null
     }
 
     /** Avvisa quando cambia la riproduzione audio di una qualsiasi app (nessun permesso, API 26). */

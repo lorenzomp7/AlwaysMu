@@ -56,7 +56,8 @@ Se l'audio parte in modalità chiamata (Bluetooth HFP) lo stato lo segnala con �
 | Ignora ottimizzazione batteria | Evitare che Android fermi il servizio |
 
 L'opzione *"Controlla anche a schermo spento"* (attiva di default) tiene sveglia la CPU,
-così il controllo resta regolare anche a schermo spento. Consuma più batteria.
+così il controllo resta regolare anche a schermo spento. Consuma più batteria, tranne quando
+aspetta cuffie o auto o è in pausa fino alla connessione: si risveglia da solo al collegamento.
 
 > Nota: l'app musicale riprende l'ultima coda o playlist. Se non c'è niente da riprendere
 > (es. app appena installata o senza login), apre l'app ma potrebbe non suonare.
@@ -88,7 +89,8 @@ Ogni release contiene due APK:
   Google Play Protect blocca le app scaricate dal browser che lo chiedono
   ("App blocked to protect your device"), quindi questa si installa normalmente.
   Rileva la musica di qualsiasi app; per far ripartire la musica apre l'app scelta e
-  manda il tasto PLAY.
+  manda il tasto PLAY. AlwaysMu riconosce la tua pausa solo sulla musica che ha fatto partire lui o che riparte da sola
+  appena colleghi cuffie o auto.
 - **`AlwaysMu-1.0.N-completa.apk`**: in più usa l'accesso alle notifiche per vedere
   le sessioni multimediali e premere play direttamente sull'app scelta, anche senza aprirla.
   Play Protect può bloccarne l'installazione.

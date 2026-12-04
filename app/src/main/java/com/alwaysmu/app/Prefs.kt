@@ -104,7 +104,7 @@ class Prefs(context: Context) {
         sp.edit().putStringSet(KEY_PLAY_PAUSE_FALLBACK, withPackage(saved, appKey, on)).apply()
     }
 
-    /** Numero di boot del telefono quando è stata salvata [snoozeUntil] (-1 = sconosciuto). */
+    /** Numero di boot del telefono quando è stata salvata la pausa a tempo o «fino alla connessione» (-1 = sconosciuto). */
     val snoozeBoot: Int
         get() = sp.getInt(KEY_SNOOZE_BOOT, -1)
 
@@ -115,10 +115,12 @@ class Prefs(context: Context) {
         .putInt(KEY_SNOOZE_BOOT, boot)
         .apply()
 
-    fun setReconnectSnooze() = sp.edit()
+    /** Pausa «fino alla connessione»; [boot] (anche in [snoozeBoot]) serve a toglierla dopo un riavvio. */
+    fun setReconnectSnooze(boot: Int) = sp.edit()
         .putLong(KEY_SNOOZE_UNTIL, 0L)
         .putBoolean(KEY_SNOOZE_AUTO, false)
         .putBoolean(KEY_SNOOZE_RECONNECT, true)
+        .putInt(KEY_SNOOZE_BOOT, boot)
         .apply()
 
     fun clearSnooze() = sp.edit()

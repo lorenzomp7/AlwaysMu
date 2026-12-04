@@ -139,18 +139,57 @@ class PauseDetectorTest {
         assertFalse(PauseDetector.isUserPause(true, false, true, 5_000L, true, true))
     }
 
-    // ---------- sessionSignal ----------
+    // ---------- pausa rapida dopo un avvio di AlwaysMu (decisione B) ----------
 
     @Test
-    fun `stato della sessione tradotto in suona o ferma`() {
-        assertEquals(true, PauseDetector.sessionSignal(3))
-        assertEquals(false, PauseDetector.sessionSignal(2))
+    fun `fermata dopo 3 s con la regola rapida e una pausa`() {
+        assertTrue(PauseDetector.isUserPause(true, false, true, 3_000L, true, false, quick = true))
+        val d = PauseDetector()
+        d.onPoll(true, true, false, 1_000L)
+        assertTrue(d.onPoll(false, true, false, 4_000L, quick = true))
+    }
+
+    @Test
+    fun `fermata dopo 3 s senza la regola rapida non e una pausa`() {
+        assertFalse(PauseDetector.isUserPause(true, false, true, 3_000L, true, false))
+        val d = PauseDetector()
+        d.onPoll(true, true, false, 1_000L)
+        assertFalse(d.onPoll(false, true, false, 4_000L))
+    }
+
+    @Test
+    fun `regola rapida senza musica vista suonare non e una pausa`() {
+        assertFalse(PauseDetector.isUserPause(true, false, false, 3_000L, true, false, quick = true))
+        assertFalse(PauseDetector.isUserPause(false, false, true, 3_000L, true, false, quick = true))
+    }
+
+    @Test
+    fun `regola rapida in chiamata non e una pausa`() {
+        assertFalse(PauseDetector.isUserPause(true, false, true, 3_000L, true, true, quick = true))
+    }
+
+    // ---------- sessionEvent ----------
+
+    @Test
+    fun `stato della sessione tradotto in evento`() {
+        assertEquals(SessionPauseEvent.PLAYING, PauseDetector.sessionEvent(3))
+        assertEquals(SessionPauseEvent.PAUSED, PauseDetector.sessionEvent(2))
+    }
+
+    @Test
+    fun `stopped, none ed errore azzerano e non sono mai una pausa`() {
+        for (state in listOf(0, 1, 7)) assertEquals("stato $state", SessionPauseEvent.RESET, PauseDetector.sessionEvent(state))
+        assertEquals(0, PauseDetector.STATE_NONE)
+        assertEquals(1, PauseDetector.STATE_STOPPED)
+        assertEquals(7, PauseDetector.STATE_ERROR)
     }
 
     @Test
     fun `stati intermedi della sessione ignorati`() {
-        // 6 = buffering, 1 = stopped, 0 = none, 10 = skip.
-        for (state in listOf(6, 1, 0, 10)) assertNull("stato $state", PauseDetector.sessionSignal(state))
+        // 6 buffering, 8 connecting, 9-11 skip, 4-5 avanti e indietro veloci.
+        for (state in listOf(6, 8, 9, 10, 11, 4, 5)) {
+            assertEquals("stato $state", SessionPauseEvent.IGNORE, PauseDetector.sessionEvent(state))
+        }
     }
 
     @Test
