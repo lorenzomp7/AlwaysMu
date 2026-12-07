@@ -470,10 +470,10 @@ class QaCorrezioniTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun `WakePolicy - tutte le 24 combinazioni`() {
+    fun `WakePolicy - tutte le combinazioni`() {
         for (keep in listOf(false, true)) for (busy in listOf(false, true)) for (rec in listOf(false, true))
             for (d in OutputDecision.values()) {
-                val expected = keep && (busy || (!rec && d != OutputDecision.WAIT_FOR_OUTPUT))
+                val expected = keep && (busy || (!rec && d != OutputDecision.WAIT_FOR_OUTPUT && d != OutputDecision.DEVICE_OFF))
                 assertEquals("keep=$keep busy=$busy rec=$rec $d", expected, WakePolicy.shouldHold(keep, busy, rec, d))
             }
     }

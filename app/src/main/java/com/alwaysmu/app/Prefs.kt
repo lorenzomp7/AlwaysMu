@@ -15,6 +15,13 @@ class Prefs(context: Context) {
     val diag: SharedPreferences =
         context.applicationContext.getSharedPreferences(DIAG_NAME, Context.MODE_PRIVATE)
 
+    /**
+     * Profili per dispositivo (Piano N° 10) in un terzo file, escluso dal backup (res/xml/backup_rules.xml
+     * e data_extraction_rules.xml): contiene i nomi dei dispositivi.
+     */
+    val devices: SharedPreferences =
+        context.applicationContext.getSharedPreferences(DEVICES_NAME, Context.MODE_PRIVATE)
+
     /** App scelta: una delle app note oppure un'app qualsiasi scelta con "Altra app…". */
     var selectedApp: MusicApp
         get() {
@@ -158,6 +165,11 @@ class Prefs(context: Context) {
     val diagGeneration: Int
         get() = diag.getInt(KEY_DIAG_GENERATION, 0)
 
+    /** Profili per dispositivo (Piano N° 10), formato di [DeviceProfileCodec]. */
+    var deviceProfilesRaw: String?
+        get() = devices.getString(KEY_DEVICE_PROFILES, null)
+        set(v) = devices.edit().putString(KEY_DEVICE_PROFILES, v).apply()
+
     /** «Ricorda il metodo che fa partire la musica per ogni app»: acceso di default. */
     var methodMemory: Boolean
         get() = sp.getBoolean(KEY_METHOD_MEMORY, true)
@@ -182,6 +194,9 @@ class Prefs(context: Context) {
         private const val NAME = "alwaysmu"
         /** File delle preferenze di registro, metodi ricordati e generazione. */
         const val DIAG_NAME = "alwaysmu_diag"
+        /** File dei profili per dispositivo (Piano N° 10), escluso dal backup. */
+        const val DEVICES_NAME = "alwaysmu_devices"
+        const val KEY_DEVICE_PROFILES = "device_profiles"
         const val KEY_APP = "selected_app"
         const val KEY_CUSTOM_LABEL = "custom_label"
         const val KEY_VOLUME = "volume_percent"

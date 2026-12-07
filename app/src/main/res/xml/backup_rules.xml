@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Backup fino ad Android 11: i profili per dispositivo (nomi dei dispositivi) restano fuori dal backup (Piano N° 10); il resto come prima. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="alwaysmu_devices.xml" />
+</full-backup-content>

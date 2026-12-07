@@ -189,6 +189,27 @@ class MusicController(
         return audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type }
     }
 
+    /**
+     * Uscite a cui è instradato l'audio multimediale (Piano N° 10): solo da Android 13, altrimenti
+     * (o in caso di errore) vuoto e decide l'ultima collegata ([DeviceProfiles.activeKey]).
+     */
+    private fun routedOutputs(): List<RoutedOutput> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return emptyList()
+        return try {
+            audio.getAudioDevicesForAttributes(MEDIA_ATTRIBUTES).map { RoutedOutput(it.type, it.address.orEmpty()) }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    /** Dispositivo attivo per il tipo d'uscita [kind] (chiave solo in memoria, mai nel registro). */
+    fun activeOutputKey(kind: OutputKind, lastConnected: DeviceKey?): DeviceKey? =
+        DeviceProfiles.activeKey(kind, routedOutputs(), outputDevices(), Build.VERSION.SDK_INT, lastConnected)
+
+    /** Chiave di un'uscita collegata o rimossa (null per altoparlante, SCO e simili). */
+    fun deviceKeyOf(device: OutputDevice): DeviceKey? =
+        DeviceProfiles.keyOf(device, Build.VERSION.SDK_INT, DeviceProfiles.builtinName(outputDevices()))
+
     /** true se il telefono è in modalità auto (Android Auto o simili). */
     fun isCarMode(): Boolean =
         context.getSystemService(UiModeManager::class.java)?.currentModeType == Configuration.UI_MODE_TYPE_CAR

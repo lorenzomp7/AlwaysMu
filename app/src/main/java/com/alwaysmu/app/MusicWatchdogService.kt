@@ -96,6 +96,18 @@ class MusicWatchdogService : Service() {
     private var carModeExitedAt = 0L
     private val knownOutputIds = mutableSetOf<Int>()
     /**
+     * Profili per dispositivo (Piano N° 10), solo in memoria: dispositivo attivo, ultimo collegato,
+     * dispositivo e volume del tentativo in corso. Le chiavi (col nome) mai in registro, stato o log.
+     */
+    private var activeKey: DeviceKey? = null
+    private var lastConnectedKey: DeviceKey? = null
+    private var attemptKey: DeviceKey? = null
+    private var attemptVolume = 50
+    /** Impostazioni effettive a inizio tentativo: se cambiano app, volume o attivo sì/no si annulla. */
+    private var attemptEff: EffectiveSettings? = null
+    /** Dispositivo attivo prima dell'ultima perdita di cuffie o auto: la pausa va alla sua app. */
+    private var lossKey: DeviceKey? = null
+    /**
      * Quando cuffie o auto si sono scollegate l'ultima volta (elapsedRealtime, 0 = mai).
      * Salvato nelle preferenze: l'attesa sopravvive al riavvio del servizio.
      */
@@ -142,7 +154,7 @@ class MusicWatchdogService : Service() {
                     lastOutputEventAt = now
                     lastNoisyAt = now
                     refreshOutput()
-                    cancelAttempt(statusFor(OutputPolicy.decide(outputKind, prefs.startOutput, lastNoisyAt, now), now))
+                    cancelAttempt(statusFor(startDecision(now), now))
                     confirmPendingLoss(now)
                     flushLog()
                 }
@@ -233,7 +245,7 @@ class MusicWatchdogService : Service() {
                 BrowserResume.quietAfterClose(browserClosedAt, pendingAt),
             // Un'app che carica o si connette non è in pausa (Piano N° 5).
             anyMusicPlaying = music.playbackPhase() != PlaybackPhase.STOPPED,
-            allowedOutputPresent = OutputPolicy.isAllowedOutput(music.currentOutputKind(), prefs.startOutput),
+            allowedOutputPresent = pauseOutputAllowedNow(),
             inCall = music.isInCall(),
             screenOn = pendingScreenOn,
             // Evento di uscita (noisy, rimozione, fine modalità auto) da poco prima della rilevazione
@@ -274,6 +286,9 @@ class MusicWatchdogService : Service() {
         // Le uscite presenti all'avvio non sono "nuove connessioni".
         knownOutputIds += music.outputDevices().map { it.id }
         outputKind = music.currentOutputKind()
+        // Dispositivo attivo all'avvio; uno esterno è «visto» (Piano N° 10, mai l'altoparlante).
+        activeKey = music.activeOutputKey(outputKind, null)
+        if (OutputPolicy.isExternal(outputKind)) activeKey?.let(::rememberDevice)
         lastCarMode = music.isCarMode()
         if (lastCarMode) carModeEnteredAt = SystemClock.elapsedRealtime()
         // Solo AudioDeviceCallback, nessun receiver ACL né BLUETOOTH_CONNECT (Piano N° 4): copre Bluetooth,
@@ -403,6 +418,8 @@ class MusicWatchdogService : Service() {
         if (destroyed) return
         val fresh = OutputPolicy.newExternal(added, knownOutputIds, Build.VERSION.SDK_INT)
         knownOutputIds += added.map { it.id }
+        // Ultimo dispositivo collegato: decide l'uscita attiva quando l'instradamento non si sa (Piano N° 10).
+        fresh.firstOrNull()?.let { music.deviceKeyOf(it) }?.let { lastConnectedKey = it }
         // Un'uscita nuova ferma i ricontrolli dell'instradamento: il tipo si rilegge qui.
         handler.removeCallbacksAndMessages(ROUTING_TOKEN)
         refreshOutput()
@@ -416,6 +433,10 @@ class MusicWatchdogService : Service() {
         knownOutputIds -= removed.map { it.id }.toSet()
         // Un ricollegamento dopo una rimozione non è un doppione (entro 5 s è un lampo).
         removed.forEach { connectDedupe.onRemoved(it.key, now) }
+        // Azzerata solo se nessuna uscita rimasta è lo stesso apparecchio (A2DP e LE cadono uno alla volta).
+        lastConnectedKey = DeviceProfiles.lastConnectedAfterRemoval(
+            lastConnectedKey, removed, music.outputDevices(), Build.VERSION.SDK_INT,
+        )
         // Nel registro solo il tipo di uscita, mai nome o indirizzo del dispositivo.
         removed.map { OutputPolicy.classify(it.type, Build.VERSION.SDK_INT) }.firstOrNull(OutputPolicy::isExternal)?.let {
             log(LogType.OUTPUT_OFF, detail = it.name)
@@ -436,13 +457,17 @@ class MusicWatchdogService : Service() {
 
     private fun refreshOutput(now: Long = SystemClock.elapsedRealtime()) {
         val before = outputKind
+        val beforeKey = activeKey
         outputKind = music.currentOutputKind()
+        activeKey = music.activeOutputKey(outputKind, lastConnectedKey)
         if (OutputPolicy.clearsNoisyHold(before, outputKind)) lastNoisyAt = 0L
         if (OutputPolicy.isLoss(before, outputKind)) {
             // La musica che si ferma perché cuffie o auto si scollegano non è una pausa dell'utente.
             pauseDetector.reset()
             cancelPauseConfirm()
             pauseArming.disarm()
+            // La pausa dopo la perdita va all'app del dispositivo perso (Piano N° 10).
+            lossKey = beforeKey
         }
         // Android Auto: l'ingresso in modalità auto vale come una connessione (anche per la finestra).
         // Conta il passaggio della modalità, non il tipo d'uscita (l'A2DP che sparisce in auto non è
@@ -455,15 +480,27 @@ class MusicWatchdogService : Service() {
             carModeEnteredAt = now
             log(LogType.OUTPUT_ON, detail = OutputKind.CAR.name)
             resetPauseWatch()
-            // Uscita e rientro della modalità auto entro 5 s: la pausa resta.
-            if (!ConnectGrace.withinBlip(carModeExitedAt, now)) endSnoozeOnConnect()
+            // Uscita e rientro della modalità auto entro 5 s: la pausa resta. Anche con la modalità auto (o
+            // l'autoradio rimasta in Bluetooth) disattivata: lì AlwaysMu non avvia nulla (Piano N° 10).
+            if (DeviceProfiles.connectEndsSnooze(!ConnectGrace.withinBlip(carModeExitedAt, now), effective().enabled)) {
+                endSnoozeOnConnect()
+            }
+            // Riga «Modalità auto» solo con Android Auto senza Bluetooth visibile (Piano N° 10).
+            if (outputKind == OutputKind.CAR) rememberDevice(DeviceKey.CAR)
             if (ConnectGrace.reopensOnCarMode(connectedAt, now, graceMs)) {
                 openConnectGrace(OutputKind.CAR, now, resetLaunchWait = true)
             }
         }
-        val decision = OutputPolicy.decide(outputKind, prefs.startOutput, lastNoisyAt, now)
+        val decision = startDecision(now)
         if (attemptInProgress && decision != OutputDecision.ALLOW) {
             cancelAttempt(statusFor(decision, now))
+        }
+        // Dispositivo attivo cambiato durante il tentativo con app, volume o attivo sì/no diversi (Piano N° 10):
+        // annullato e riprovato entro 2 s con le impostazioni nuove. Senza profili succede solo se l'utente
+        // cambia app o volume generali durante il tentativo (anche dalla schermata «Dispositivi»): si riparte con quelli.
+        if (DeviceProfiles.cancelsAttempt(attemptInProgress, attemptEff, effective())) {
+            cancelAttempt(getString(R.string.status_device_changed))
+            scheduleNext(DeviceProfiles.retryAfterChangeMs(prefs.intervalSeconds * 1000L))
         }
         if (OutputPolicy.isAllowedOutput(outputKind, prefs.startOutput)) {
             resetLossWatch()
@@ -514,7 +551,11 @@ class MusicWatchdogService : Service() {
         )
         if (!shouldPause) return false
         lossPaused = true
-        music.pausePlayback(prefs.selectedApp.installedPackage(packageManager))
+        // L'app avviata da AlwaysMu sul dispositivo perso, altrimenti quella scelta per lui.
+        music.pausePlayback(
+            DeviceProfiles.lossPausePackage(budget.pkg, attemptKey, lossKey)
+                ?: appFor(effectiveFor(lossKey).appKey).installedPackage(packageManager)
+        )
         setStatus(getString(R.string.status_paused_on_loss))
         return true
     }
@@ -531,6 +572,8 @@ class MusicWatchdogService : Service() {
             val leftS = ((OutputPolicy.holdRemainingMs(outputKind, lastNoisyAt, now) + 999) / 1000).toInt()
             getString(R.string.status_hold_after_noisy, Prefs.formatInterval(leftS))
         }
+        // Solo il tipo d'uscita, mai il nome del dispositivo.
+        OutputDecision.DEVICE_OFF -> getString(R.string.status_device_off, outputLabel(outputKind))
     }
 
     /**
@@ -544,6 +587,8 @@ class MusicWatchdogService : Service() {
         lastNoisyAt = 0L
         // Nel registro solo il tipo di uscita, mai nome o indirizzo del dispositivo.
         val kind = OutputPolicy.classify(device.type, Build.VERSION.SDK_INT)
+        // Chiave del dispositivo (Piano N° 10): solo in memoria e in alwaysmu_devices.
+        val key = music.deviceKeyOf(device)
         // Letti prima di accept (che segna la connessione accettata).
         // Rimozioni fino a 5 s prima dell'ingresso: l'A2DP dell'auto cade spesso nello stesso evento.
         val reappear = lastCarMode &&
@@ -551,15 +596,18 @@ class MusicWatchdogService : Service() {
         val blip = connectDedupe.isBlip(device.key, now)
         val added = ConnectGrace.classifyAdded(reappear, connectDedupe.accept(device.key, now), blip)
         resetPauseWatch()
-        if (ConnectGrace.endsSnooze(added)) endSnoozeOnConnect()
+        // Un dispositivo disattivato non toglie le pause; la finestra si apre comunque (Piano N° 10, P3).
+        if (DeviceProfiles.connectEndsSnooze(ConnectGrace.endsSnooze(added), effectiveFor(key).enabled)) endSnoozeOnConnect()
         if (!ConnectGrace.opensGrace(added)) {
             log(LogType.OUTPUT_DUP, detail = kind.name)
             flushLog()
             return
         }
         log(LogType.OUTPUT_ON, detail = kind.name)
+        key?.let(::rememberDevice)
         // Un lampo riapre la finestra ma non annulla l'attesa di 5 min tra due aperture.
-        openConnectGrace(kind, now, resetLaunchWait = ConnectGrace.resetsLaunchWait(added))
+        // Attesa del dispositivo che si collega (anche se non è ancora quello attivo).
+        openConnectGrace(kind, now, resetLaunchWait = ConnectGrace.resetsLaunchWait(added), graceKey = key)
         flushLog()
     }
 
@@ -569,9 +617,10 @@ class MusicWatchdogService : Service() {
      * subito se la finestra è 0. La pausa a tempo scelta dall'utente resta attiva.
      * Chi la chiama ha già tolto le pause che finiscono alla connessione ([endSnoozeOnConnect]).
      * Con [resetLaunchWait] (connessione vera o ingresso in modalità auto) l'app si può riaprire subito;
-     * il flusso audio torna a decidere solo dopo un avvio.
+     * il flusso audio torna a decidere solo dopo un avvio. L'attesa e l'app che riprende da sola sono
+     * quelle di [graceKey] (il dispositivo che si collega) o, senza, del dispositivo attivo (Piano N° 10).
      */
-    private fun openConnectGrace(kind: OutputKind, now: Long, resetLaunchWait: Boolean) {
+    private fun openConnectGrace(kind: OutputKind, now: Long, resetLaunchWait: Boolean, graceKey: DeviceKey? = null) {
         if (destroyed) return
         cancelAttempt()
         if (resetLaunchWait) lastLaunchAt = 0L
@@ -580,9 +629,8 @@ class MusicWatchdogService : Service() {
         playPauseLock.onConnect()
         stillStartingStreak.reset()
         connectedAt = now
-        graceMs = ConnectGrace.effectiveGraceMs(
-            prefs.connectGraceSeconds, prefs.selectedApp.installedOrAllPackages(packageManager)
-        )
+        val eff = effectiveFor(graceKey ?: activeKey)
+        graceMs = ConnectGrace.effectiveGraceMs(eff.graceSeconds, appFor(eff.appKey).installedOrAllPackages(packageManager))
         log(LogType.GRACE, value = graceMs)
         awaitingFirstNote = true
         connectedKind = kind
@@ -604,6 +652,9 @@ class MusicWatchdogService : Service() {
         if (SnoozePolicy.isActive(prefs.snoozeUntil, prefs.snoozeUntilReconnect, now)) {
             // La pausa scelta dall'utente resta: lo stato dice quella, non l'attesa.
             setStatus(snoozeStatus(now))
+        } else if (startDecision(now) == OutputDecision.DEVICE_OFF) {
+            // Dispositivo disattivato: la finestra resta aperta, ma lo stato dice che qui non si avvia.
+            setStatus(statusFor(OutputDecision.DEVICE_OFF, now)!!)
         } else {
             setStatus(getString(R.string.status_connect_grace, outputLabel(connectedKind), ((left + 999) / 1000).toInt()))
         }
@@ -712,7 +763,7 @@ class MusicWatchdogService : Service() {
     /** La pausa scelta dall'utente ferma anche la musica che sta suonando (mai durante una chiamata). */
     private fun pauseIfPlaying() {
         if (!music.isInCall() && music.isAnyMusicPlaying()) {
-            music.pausePlayback(prefs.selectedApp.installedPackage(packageManager))
+            music.pausePlayback(effectiveApp().installedPackage(packageManager))
         }
     }
 
@@ -738,7 +789,7 @@ class MusicWatchdogService : Service() {
         // Fermata entro 15 s da un avvio di AlwaysMu con un comando: conta anche sotto i 5 s di musica.
         val quick = PauseArming.quickPause(pauseArming.commandStartAtMs, now)
         val paused = pauseDetector.onPoll(
-            playing, OutputPolicy.isAllowedOutput(outputKind, prefs.startOutput), music.isInCall(), now, quick,
+            playing, pauseOutputAllowed(), music.isInCall(), now, quick,
         )
         if (!playing) pauseArming.onStopSeen()
         if (paused) schedulePauseConfirm(PauseSource.SESSION, music.isScreenOn())
@@ -759,7 +810,7 @@ class MusicWatchdogService : Service() {
         // Fermata entro 15 s da un avvio di AlwaysMu con un comando: conta anche sotto i 5 s di musica.
         val quick = PauseArming.quickPause(pauseArming.commandStartAtMs, now)
         val paused = pauseDetector.onPoll(
-            signal, OutputPolicy.isAllowedOutput(outputKind, prefs.startOutput), music.isInCall(), now, quick,
+            signal, pauseOutputAllowed(), music.isInCall(), now, quick,
         )
         if (!signal) pauseArming.onStopSeen()
         if (paused) schedulePauseConfirm(PauseSource.STREAM, music.isScreenOn())
@@ -767,7 +818,7 @@ class MusicWatchdogService : Service() {
 
     private fun watchSelectedSession() {
         if (music.hasNotificationAccess()) {
-            music.watchSession(prefs.selectedApp.installedPackage(packageManager), handler, ::onSessionState)
+            music.watchSession(effectiveApp().installedPackage(packageManager), handler, ::onSessionState)
         } else {
             // Accesso alle notifiche revocato: si torna al flusso audio.
             music.unwatchSession()
@@ -814,6 +865,71 @@ class MusicWatchdogService : Service() {
         prefs.snoozeUntil, prefs.snoozeUntilReconnect, now,
         prefs.intervalSeconds * 1000L, Prefs.MIN_INTERVAL_S * 1000L,
     )
+
+    // ------------------------------------------------------------------
+    // Profili per dispositivo (Piano N° 10)
+    // ------------------------------------------------------------------
+
+    /** Impostazioni della schermata principale: l'unico posto del servizio che legge app e volume generali. */
+    private fun globalSettings(): GlobalSettings = GlobalSettings(
+        appKey = prefs.selectedApp.key,
+        volumePercent = prefs.volumePercent,
+        enforceVolume = prefs.enforceVolume,
+        graceSeconds = prefs.connectGraceSeconds,
+        speakerEnabled = prefs.startOutput == OutputSetting.ALSO_SPEAKER,
+    )
+
+    /** Regola «per dispositivo, altrimenti globale» per [key]; rubrica riletta dal file (≤ 4 KB). */
+    private fun effectiveFor(key: DeviceKey?): EffectiveSettings = DeviceProfiles.resolve(
+        DeviceProfiles.find(DeviceProfileCodec.parse(prefs.deviceProfilesRaw), key), key, globalSettings(),
+    ) { pkg -> (MusicApp.findKnown(pkg) ?: MusicApp(pkg, listOf(pkg))).installedPackage(packageManager) != null }
+
+    /** Impostazioni del dispositivo attivo. */
+    private fun effective(): EffectiveSettings = effectiveFor(activeKey)
+
+    /**
+     * App di una chiave: l'app generale (anche «Altra app…», col suo nome) se coincide, altrimenti
+     * un'app nota o il nome dato da Android (il pacchetto se non si può leggere).
+     */
+    private fun appFor(appKey: String): MusicApp {
+        val global = prefs.selectedApp
+        if (global.key == appKey) return global
+        MusicApp.findKnown(appKey)?.let { return it }
+        val label = try {
+            packageManager.getApplicationLabel(packageManager.getApplicationInfo(appKey, 0)).toString()
+        } catch (e: Exception) {
+            appKey
+        }
+        return MusicApp(label, listOf(appKey))
+    }
+
+    private fun effectiveApp(): MusicApp = appFor(effective().appKey)
+
+    /** Decisione d'avvio: uscita ([OutputPolicy.decide]) e dispositivo [key] ([DeviceProfiles.gate]). */
+    private fun startDecision(now: Long, kind: OutputKind = outputKind, key: DeviceKey? = activeKey): OutputDecision =
+        DeviceProfiles.gate(OutputPolicy.decide(kind, prefs.startOutput, lastNoisyAt, now), effectiveFor(key).enabled)
+
+    /** Come [startDecision] con l'uscita letta ora e la chiave di quel tipo (solo letture). */
+    private fun startDecisionNow(now: Long): OutputDecision {
+        val kind = music.currentOutputKind()
+        return startDecision(now, kind, music.activeOutputKey(kind, lastConnectedKey))
+    }
+
+    /** Uscita ammessa per il rilevatore della pausa: un dispositivo disattivato conta come non ammessa. */
+    private fun pauseOutputAllowed(kind: OutputKind = outputKind, key: DeviceKey? = activeKey): Boolean =
+        OutputPolicy.isAllowedOutput(kind, prefs.startOutput) && effectiveFor(key).enabled
+
+    /** Come [pauseOutputAllowed] con l'uscita letta ora e la chiave di quel tipo. */
+    private fun pauseOutputAllowedNow(): Boolean {
+        val kind = music.currentOutputKind()
+        return pauseOutputAllowed(kind, music.activeOutputKey(kind, lastConnectedKey))
+    }
+
+    /** Dispositivo visto: scritto in alwaysmu_devices solo se nuovo, rinominato o non già l'ultimo. */
+    private fun rememberDevice(key: DeviceKey) {
+        val (book, changed) = DeviceProfiles.touch(DeviceProfileCodec.parse(prefs.deviceProfilesRaw), key)
+        if (changed) prefs.deviceProfilesRaw = DeviceProfileCodec.write(book)
+    }
 
     // ------------------------------------------------------------------
     // Ciclo di controllo
@@ -866,7 +982,9 @@ class MusicWatchdogService : Service() {
         // L'ingresso in modalità auto appena visto apre la finestra (aperta dopo `now`: ora nuova).
         if (holdForConnectGrace(SystemClock.elapsedRealtime())) return
 
-        if (prefs.enforceVolume) music.applyVolume(prefs.volumePercent)
+        val eff = effective()
+        // Mai sul dispositivo disattivato; l'altoparlante in attesa d'uscita come prima (Piano N° 10).
+        if (DeviceProfiles.enforcesVolume(startDecision(now), eff)) music.applyVolume(eff.volumePercent)
         watchSelectedSession()
         // Standard: una pausa appena fatta (prima del controllo di 1 s) porta alla conferma, non a un avvio.
         probeStream()
@@ -897,7 +1015,7 @@ class MusicWatchdogService : Service() {
             // Musica appena fermata: si aspetta di sapere se è una pausa dell'utente.
             pauseConfirmPending -> setStatus(getString(R.string.status_pause_checking))
             else -> {
-                val decision = OutputPolicy.decide(outputKind, prefs.startOutput, lastNoisyAt, now)
+                val decision = startDecision(now)
                 val status = statusFor(decision, now)
                 // Attesa dopo il noisy: prossimo controllo alla sua fine se arriva prima (2 s con le esterne).
                 if (decision == OutputDecision.HOLD_AFTER_NOISY) {
@@ -926,13 +1044,18 @@ class MusicWatchdogService : Service() {
      * ha un tetto di comandi (Piano N° 6 e 49, [AttemptBudget]).
      */
     private fun startPlayback() {
-        val app = prefs.selectedApp
+        // App e volume del dispositivo attivo, altrimenti quelli generali (Piano N° 10).
+        val eff = effective()
+        val app = appFor(eff.appKey)
         val pkg = app.installedPackage(packageManager)
         if (pkg == null) {
             setStatus("${app.label} non è installata")
             return
         }
         attemptInProgress = true
+        attemptKey = activeKey
+        attemptEff = eff
+        attemptVolume = eff.volumePercent
         attemptSeq++
         browserTargets = emptyList()
         keptKind = null
@@ -945,7 +1068,7 @@ class MusicWatchdogService : Service() {
         budget = AttemptBudget(startedAtMs = SystemClock.elapsedRealtime(), pkg = pkg)
         log(LogType.ATTEMPT, pkg, MethodRanker.codes(plan), if (MethodRanker.isExploration(stats)) 1L else 0L)
         playersAtStart = music.mediaPlayerCount()
-        music.applyVolume(prefs.volumePercent)
+        music.applyVolume(attemptVolume)
 
         when (music.playbackPhase()) {
             PlaybackPhase.PLAYING -> finishPlaying(app)
@@ -1043,9 +1166,8 @@ class MusicWatchdogService : Service() {
                     attemptActive = attemptInProgress && !destroyed && prefs.enabled,
                     sameAttempt = id == attemptSeq,
                     // Stessa regola del servizio: anche l'attesa dopo lo scollegamento (noisy) chiude.
-                    outputAllowed = OutputPolicy.decide(
-                        music.currentOutputKind(), prefs.startOutput, lastNoisyAt, SystemClock.elapsedRealtime(),
-                    ) == OutputDecision.ALLOW,
+                    // Anche il dispositivo disattivato (DEVICE_OFF) chiude.
+                    outputAllowed = startDecisionNow(SystemClock.elapsedRealtime()) == OutputDecision.ALLOW,
                     phase = music.playbackPhase(),
                 )
             },
@@ -1125,8 +1247,7 @@ class MusicWatchdogService : Service() {
             sameAttempt = w.seq == attemptSeq,
             attemptActive = attemptInProgress,
             inCall = music.isInCall(),
-            outputAllowed = OutputPolicy.decide(music.currentOutputKind(), prefs.startOutput, lastNoisyAt, now) ==
-                OutputDecision.ALLOW,
+            outputAllowed = startDecisionNow(now) == OutputDecision.ALLOW,
             snoozed = SnoozePolicy.isActive(prefs.snoozeUntil, prefs.snoozeUntilReconnect, now),
             enabled = prefs.enabled,
         )
@@ -1302,10 +1423,10 @@ class MusicWatchdogService : Service() {
 
     private fun finishPlaying(app: MusicApp) {
         lastLaunchAt = 0L
-        music.applyVolume(prefs.volumePercent)
+        music.applyVolume(attemptVolume)
         // La musica ha suonato: una fermata successiva può essere una pausa dell'utente.
         val now = SystemClock.elapsedRealtime()
-        pauseDetector.onPoll(true, OutputPolicy.isAllowedOutput(outputKind, prefs.startOutput), false, now)
+        pauseDetector.onPoll(true, pauseOutputAllowed(), false, now)
         // Avviata da AlwaysMu con un comando: il flusso audio può segnalare la pausa (fermata entro 15 s compresa).
         if (budget.steps.isNotEmpty()) pauseArming.onStartedByCommand(now)
         watchSelectedSession()
@@ -1415,7 +1536,7 @@ class MusicWatchdogService : Service() {
 
     /** Appena armato con la musica che suona: il rilevatore la vede suonare da adesso. */
     private fun showPlayingToDetector(now: Long) {
-        pauseDetector.onPoll(true, OutputPolicy.isAllowedOutput(outputKind, prefs.startOutput), music.isInCall(), now)
+        pauseDetector.onPoll(true, pauseOutputAllowed(), music.isInCall(), now)
     }
 
     /** Passo di un tentativo di avvio: annullabile tutto insieme con [cancelAttempt]. */
@@ -1464,7 +1585,7 @@ class MusicWatchdogService : Service() {
             busy = attemptInProgress || OutputPolicy.lossPauseDue(lossAt, now, lossPaused) ||
                 pauseConfirmPending || lastSeenInCall,
             reconnectSnooze = prefs.snoozeUntilReconnect,
-            decision = OutputPolicy.decide(outputKind, prefs.startOutput, lastNoisyAt, now),
+            decision = startDecision(now),
         )
         if (!hold) {
             releaseWakeLock()
@@ -1508,10 +1629,12 @@ class MusicWatchdogService : Service() {
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
+        // App e volume del dispositivo attivo (Piano N° 10); mai il suo nome.
+        val eff = effective()
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(getString(
-                R.string.notif_title, prefs.selectedApp.label, prefs.volumePercent,
+                R.string.notif_title, appFor(eff.appKey).label, eff.volumePercent,
                 Prefs.formatInterval(prefs.intervalSeconds)
             ))
             .setContentText(text)

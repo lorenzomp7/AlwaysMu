@@ -34,6 +34,13 @@ class WakePolicyTest {
     }
 
     @Test
+    fun `dispositivo disattivato rilascia`() {
+        // Piano N° 10: come l'attesa di un'uscita, lo risveglia l'evento di sistema (connessione o cambio).
+        assertFalse(WakePolicy.shouldHold(true, false, false, OutputDecision.DEVICE_OFF))
+        assertTrue(WakePolicy.shouldHold(true, true, false, OutputDecision.DEVICE_OFF))
+    }
+
+    @Test
     fun `uscita ammessa o attesa dopo lo scollegamento tiene`() {
         assertTrue(WakePolicy.shouldHold(true, false, false, OutputDecision.ALLOW))
         assertTrue(WakePolicy.shouldHold(true, false, false, OutputDecision.HOLD_AFTER_NOISY))

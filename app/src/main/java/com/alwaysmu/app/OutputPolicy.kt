@@ -9,8 +9,12 @@ enum class OutputKind { BLUETOOTH, WIRED, CAR, SPEAKER, OTHER }
 /** Impostazione «Avvia la musica su»; [key] è il valore salvato nelle preferenze. */
 enum class OutputSetting(val key: String) { EXTERNAL_ONLY("external"), ALSO_SPEAKER("any") }
 
-/** Cosa fare quando manca la musica, in base all'uscita audio. */
-enum class OutputDecision { ALLOW, WAIT_FOR_OUTPUT, HOLD_AFTER_NOISY }
+/**
+ * Cosa fare quando manca la musica, in base all'uscita audio.
+ * DEVICE_OFF: uscita ammessa ma profilo del dispositivo disattivato (solo da [DeviceProfiles.gate],
+ * mai da [OutputPolicy.decide]; Piano N° 10).
+ */
+enum class OutputDecision { ALLOW, WAIT_FOR_OUTPUT, HOLD_AFTER_NOISY, DEVICE_OFF }
 
 /** Copia senza Android di un `AudioDeviceInfo` di uscita. */
 data class OutputDevice(val id: Int, val type: Int, val name: String, val address: String) {

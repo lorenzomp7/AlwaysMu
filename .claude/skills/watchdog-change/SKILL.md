@@ -40,6 +40,20 @@ description: Procedura per modificare come AlwaysMu rileva la musica, sceglie e 
   nome, solo in memoria. Il nome del dispositivo non va mai in stato, notifica o registro.
   Dopo una rimozione con tipo invariato: ricontrolli a 0,5, 1,5 e 3 s dalla rimozione finché il tipo
   non cambia (`OutputPolicy.nextRoutingRetryDelay`, entro `LOSS_EVENT_MS`); un'uscita nuova li ferma.
+- `DeviceProfiles.kt`: logica pura dei profili per dispositivo (Piano N° 10): chiave `DeviceKey`
+  (tipo B/W/C/S, nome ripulito, ultimi 2 byte dell'indirizzo, uguali anonimizzato o no; cuffie a filo
+  col nome del telefono senza nome), uscita attiva (`activeKey`: instradata da Android 13, poi
+  `lastConnectedKey`, poi la prima; modalità auto e altoparlante chiavi fisse), rubrica (`touch` alla
+  connessione vera o lampo, all'ingresso in modalità auto e all'avvio; mai l'altoparlante solo perché
+  visto; al massimo 20, prima via quelli senza scelte), `resolve` («per dispositivo, altrimenti
+  globale»; app non installata → globale; l'altoparlante è attivo solo con «Avvia la musica su» anche
+  l'altoparlante) e `gate` (ALLOW + disattivato → `DEVICE_OFF`, effetti come WAIT_FOR_OUTPUT).
+  Formato AMDEV1 (`DeviceProfileCodec`) nel file `alwaysmu_devices`, escluso dal backup
+  (`res/xml/backup_rules.xml`, `data_extraction_rules.xml`). Un cambio del dispositivo attivo durante
+  un tentativo lo annulla solo se cambiano app, volume o attivo sì/no (`cancelsAttempt`, nuovo controllo
+  entro 2 s); «mantieni il volume» mai con `DEVICE_OFF` (`enforcesVolume`); un dispositivo disattivato
+  non toglie le pause alla connessione (`connectEndsSnooze`, la finestra si apre comunque); la pausa dopo
+  una perdita va all'app del dispositivo perso (`lossPausePackage`).
 - `WakePolicy.kt`: logica pura del wake lock: tenuto con lavoro in corso (tentativo, sorveglianza
   dopo una perdita, conferma di pausa, chiamata) e con la pausa a tempo; rilasciato in attesa di
   cuffie o auto e con la pausa «fino alla connessione» (le risveglia l'evento di sistema).
@@ -98,6 +112,11 @@ description: Procedura per modificare come AlwaysMu rileva la musica, sceglie e 
   funzione pura in Kotlin senza import `android.*`, con un test in `app/src/test/`.
   `MusicController` e il servizio restano un sottile strato che chiama Android.
 - Mai avviare la musica durante chiamate o suoneria: il controllo `isInCall()` viene prima di tutto.
+- Le decisioni d'avvio passano da `startDecision` (`OutputPolicy.decide` + `DeviceProfiles.gate`);
+  app, volume e attesa da `effective()` / `effectiveFor()`, mai da `prefs.selectedApp`/`volumePercent`
+  nel servizio (solo in `globalSettings()` e, per il nome dell'app generale, in `appFor`); ogni `when`
+  su `OutputDecision` gestisce anche `DEVICE_OFF`. Nomi dei dispositivi solo nella schermata
+  «Dispositivi» e in `alwaysmu_devices`, mai in registro, stato, notifica o log Android.
 - Mai PLAY_PAUSE in chiamata, con la musica che suona o che sta partendo, né due volte nello
   stesso tentativo (`AttemptBudget`).
 - Nessun ciclo stretto: ogni riprova passa da `handler.postDelayed`, con intervallo

@@ -53,6 +53,9 @@
     <string name="start_output_any">Anche l\'altoparlante del telefono</string>
     <string name="status_wait_output">In attesa di cuffie o auto</string>
     <string name="status_hold_after_noisy">Cuffie o auto scollegate: non riavvio la musica per %1$s</string>
+    <!-- Piano N° 10: %1$s è il tipo d'uscita (output_kind_*), mai il nome del dispositivo -->
+    <string name="status_device_off">Disattivato per questo dispositivo (%1$s): non avvio la musica</string>
+    <string name="status_device_changed">Uscita cambiata: riprovo tra poco</string>
     <string name="status_paused_on_loss">Cuffie o auto scollegate: musica messa in pausa</string>
     <string name="snooze_15">Pausa 15 min</string>
     <string name="snooze_60">Pausa 1 h</string>
