@@ -45,6 +45,8 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   esportato a cui inviare il tasto all'app; pura e testata.
 - `AfterCall.kt`: chiamate (modi audio, attesa di 4 s dopo la fine, controllo ogni 5 s in chiamata
   sotto Android 12); pura e testata.
+- `PermissionRows.kt`: righe della sezione «Per funzionare bene» (stato, contatore, impostazioni con
+  limitazioni dopo una richiesta, chiave `perm_asked`); pura e testata.
 - `Prefs.kt`, `MusicApp.kt`: impostazioni e catalogo app; la logica nel companion è testata.
 - `MainActivity.kt`: interfaccia e permessi. `BootReceiver.kt`: riavvio dopo il boot.
 - Due flavor: `standard` (senza accesso alle notifiche) e `completa`

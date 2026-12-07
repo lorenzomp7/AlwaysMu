@@ -34,6 +34,12 @@ description: Procedura per modificare come AlwaysMu rileva la musica, sceglie e 
   Una connessione vera (o l'ingresso in modalità auto) azzera l'attesa tra due aperture dell'app, un
   lampo no. Nei primi 2 s dopo il noisy si aspetta anche con un'uscita esterna ancora visibile
   (`OutputPolicy.NOISY_SETTLE_MS`, l'instradamento cambia dopo).
+  Connessioni e scollegamenti arrivano solo da `AudioDeviceCallback` (Piano N° 4): nessun receiver
+  ACL né `BLUETOOTH_CONNECT`; copre Bluetooth, jack e USB e dà tipo e productName senza permessi;
+  l'indirizzo (anonimizzato ma stabile) c'è da Android 9, sotto la chiave (`OutputDevice.key`) è tipo +
+  nome, solo in memoria. Il nome del dispositivo non va mai in stato, notifica o registro.
+  Dopo una rimozione con tipo invariato: ricontrolli a 0,5, 1,5 e 3 s dalla rimozione finché il tipo
+  non cambia (`OutputPolicy.nextRoutingRetryDelay`, entro `LOSS_EVENT_MS`); un'uscita nuova li ferma.
 - `WakePolicy.kt`: logica pura del wake lock: tenuto con lavoro in corso (tentativo, sorveglianza
   dopo una perdita, conferma di pausa, chiamata) e con la pausa a tempo; rilasciato in attesa di
   cuffie o auto e con la pausa «fino alla connessione» (le risveglia l'evento di sistema).
@@ -98,11 +104,12 @@ description: Procedura per modificare come AlwaysMu rileva la musica, sceglie e 
   minimo `Prefs.MIN_INTERVAL_S`. Eccezioni volute: verifica a passi di 500 ms dopo un comando,
   4 s dopo la fine di una chiamata, 5 s in chiamata sotto Android 12, controllo alla fine
   dell'attesa dopo il noisy se arriva prima dell'intervallo (al massimo 2 s con un'uscita esterna,
-  `OutputPolicy.checkDelayDuringHold`).
+  `OutputPolicy.checkDelayDuringHold`), ricontrolli dell'instradamento a 0,5, 1,5 e 3 s dopo una
+  rimozione (`OutputPolicy.nextRoutingRetryDelay`).
 - Il wake lock va sempre rilasciato (anche in `onDestroy`, dopo «Ferma» e nei rami di errore) e anche
   in attesa di cuffie o auto o con la pausa «fino alla connessione» (`WakePolicy`).
 - Dopo «Ferma» (`prefs.enabled` falso) nessun runnable agisce: controllo, passi del tentativo,
-  sorveglianza, secondo controllo dell'instradamento, controllo del flusso e conferma della pausa
+  sorveglianza, ricontrolli dell'instradamento, controllo del flusso e conferma della pausa
   controllano `destroyed || !prefs.enabled`.
 - Registro e statistiche dei metodi si scrivono sul disco solo a fine tentativo o dopo un evento
   (connessione, scollegamento, chiamata, pausa, prima nota, inizio di `runCheck`, `onDestroy`),

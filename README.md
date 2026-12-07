@@ -49,14 +49,18 @@ Con l'opzione *"Apri l'app musicale prima di premere play"* l'app viene aperta s
 (utile se il play "al buio" fa partire l'audio come una chiamata, suono "chiuso").
 Se l'audio parte in modalità chiamata (Bluetooth HFP) lo stato lo segnala con ⚠.
 
-## Permessi da concedere (dalla schermata principale)
+## Per funzionare bene (permessi dalla schermata principale)
 
-| Permesso | A cosa serve |
+La sezione *«Per funzionare bene»* ha una riga per permesso, con lo stato (*Fatto*, *Da fare* o
+*Facoltativo*) e il pulsante *«Concedi»* sulle righe non fatte. In alto il contatore
+*«N di M fatti»* (*«Tutto fatto»* quando non manca nulla).
+
+| Riga | A cosa serve |
 |---|---|
-| Notifiche | Mostrare la notifica del servizio (Android 13+) |
-| Accesso alle notifiche | Vedere quali app stanno suonando e premere play. Le notifiche non vengono lette |
+| Notifica di AlwaysMu | Mostrare la notifica del servizio (Android 13+). Si chiede da *«Concedi»* o da *«Avvia»*, non più all'apertura dell'app |
 | Mostra sopra altre app | Aprire l'app musicale mentre AlwaysMu è in background |
-| Ignora ottimizzazione batteria | Evitare che Android fermi il servizio |
+| Batteria senza limitazioni | Evitare che Android chiuda AlwaysMu a schermo spento |
+| Accesso alle notifiche | Solo nella versione completa: vedere quali app stanno suonando e premere play. Le notifiche non vengono lette. Facoltativo, ma contato nel totale |
 
 L'opzione *"Controlla anche a schermo spento"* (attiva di default) tiene sveglia la CPU,
 così il controllo resta regolare anche a schermo spento. Consuma più batteria, tranne quando
@@ -77,7 +81,8 @@ Gli APK si trovano in `app/build/outputs/apk/standard/debug/` e `app/build/outpu
 
 Struttura del codice (`app/src/main/java/com/alwaysmu/app/`):
 
-- `MainActivity.kt`: interfaccia (scelta app, volume, permessi, avvio/stop)
+- `MainActivity.kt`: interfaccia (scelta app, volume, sezione «Per funzionare bene», avvio/stop)
+- `PermissionRows.kt`: righe della sezione «Per funzionare bene» (stato, contatore, suggerimento sulle impostazioni con limitazioni)
 - `MusicWatchdogService.kt`: servizio in primo piano con il controllo periodico
 - `MusicController.kt`: rilevamento musica, volume, comandi play, apertura app
 - `MusicApp.kt`: elenco app supportate con i nomi dei pacchetti
@@ -114,3 +119,6 @@ non segreta), quindi una nuova versione si installa sopra la precedente.
 Android 13+ blocca *Accesso alle notifiche* e *Mostra sopra altre app* per le app
 installate da APK. Per sbloccarle: **Impostazioni → App → AlwaysMu → ⋮ (in alto a destra)
 → "Consenti impostazioni con limitazioni"**, poi attiva i due permessi.
+Se tocchi *«Concedi»* e il permesso resta negato, la riga stessa mostra questo suggerimento
+con il pulsante *«Apri Info app»*: compare solo dopo un *«Concedi»*, e sparisce quando il
+permesso è concesso.

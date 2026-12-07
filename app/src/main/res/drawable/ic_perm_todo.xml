@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Riga da fare di «Per funzionare bene»: anello con il punto esclamativo, colore d'errore del tema. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="?attr/colorError"
+        android:strokeWidth="2"
+        android:pathData="M12,3A9,9 0 1,1 12,21A9,9 0 1,1 12,3z" />
+    <path
+        android:fillColor="?attr/colorError"
+        android:pathData="M11,7h2v6h-2z" />
+    <path
+        android:fillColor="?attr/colorError"
+        android:pathData="M11,15h2v2h-2z" />
+</vector>

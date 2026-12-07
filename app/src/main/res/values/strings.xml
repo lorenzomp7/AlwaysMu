@@ -18,15 +18,27 @@
     <string name="volume_applied">Volume impostato al %1$d%%</string>
     <string name="volume_failed">Impossibile cambiare il volume (modalità Non disturbare?)</string>
 
-    <string name="section_permissions">Permessi</string>
-    <string name="restricted_hint">Se Android dice \"Impostazione con limitazioni\" o \"App was denied access\": apri Info app → tocca ⋮ in alto a destra → \"Consenti impostazioni con limitazioni\", poi attiva i permessi qui sotto.</string>
-    <string name="open_app_info">Apri Info app (per sbloccare i permessi)</string>
-    <string name="perm_notif_access">Concedi accesso alle notifiche (consigliato: serve per premere play)</string>
-    <string name="perm_notif_access_ok">✓ Accesso alle notifiche concesso</string>
-    <string name="perm_overlay">Concedi \"Mostra sopra altre app\" (serve per aprire l\'app musicale)</string>
-    <string name="perm_overlay_ok">✓ \"Mostra sopra altre app\" concesso</string>
-    <string name="perm_battery">Disattiva ottimizzazione batteria (evita che Android fermi il servizio)</string>
-    <string name="perm_battery_ok">✓ Ottimizzazione batteria disattivata</string>
+    <string name="section_permissions">Per funzionare bene</string>
+    <string name="perm_progress">%1$d di %2$d fatti</string>
+    <string name="perm_progress_required">%1$d di %2$d fatti: manca solo il facoltativo</string>
+    <string name="perm_progress_all">Tutto fatto: %1$d di %2$d</string>
+    <string name="perm_state_done">Fatto</string>
+    <string name="perm_state_todo">Da fare</string>
+    <string name="perm_state_optional">Facoltativo</string>
+    <string name="perm_grant">Concedi</string>
+    <string name="perm_grant_cd">Concedi: %1$s</string>
+    <string name="perm_row_cd">%1$s, %2$s. %3$s</string>
+    <string name="perm_notifications_title">Notifica di AlwaysMu</string>
+    <string name="perm_notifications_why">Così vedi cosa sta facendo AlwaysMu e puoi metterlo in pausa dalla notifica.</string>
+    <string name="perm_overlay_title">Mostra sopra altre app</string>
+    <string name="perm_overlay_why">Così AlwaysMu può aprire l\'app musicale quando il tasto play da solo non basta.</string>
+    <string name="perm_battery_title">Batteria senza limitazioni</string>
+    <string name="perm_battery_why">Così Android non chiude AlwaysMu quando il telefono resta a lungo a schermo spento.</string>
+    <string name="perm_notif_access_title">Accesso alle notifiche</string>
+    <string name="perm_notif_access_why">Così AlwaysMu vede le app musicali attive e preme play su quella giusta; non legge le tue notifiche.</string>
+    <string name="perm_restricted_hint">Se Android dice «Impostazione con limitazioni» («Restricted setting»), apri Info app, tocca ⋮ in alto a destra e scegli «Consenti impostazioni con limitazioni»; poi torna qui e tocca di nuovo Concedi.</string>
+    <string name="perm_restricted_open">Apri Info app</string>
+    <string name="perm_restricted_open_cd">Apri Info app: %1$s</string>
     <string name="keep_awake">Controlla anche a schermo spento (consuma più batteria)</string>
 
     <string name="section_service">Servizio</string>

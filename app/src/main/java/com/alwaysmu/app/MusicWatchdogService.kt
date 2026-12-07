@@ -162,9 +162,25 @@ class MusicWatchdogService : Service() {
         }
     }
 
-    /** Secondo controllo dell'uscita dopo una rimozione (instradamento aggiornato in ritardo). */
+    /** Rimozione che ha avviato i ricontrolli dell'instradamento e tipo d'uscita visto in quel momento. */
+    private var routingRemovedAt = 0L
+    private var routingKindAtRemoval = OutputKind.SPEAKER
+
+    /**
+     * Ricontrolli dell'uscita dopo una rimozione (instradamento aggiornato in ritardo): a 0,5, 1,5 e 3 s
+     * dalla rimozione finché il tipo non cambia ([OutputPolicy.nextRoutingRetryDelay]).
+     */
     private val routingRetryRunnable = Runnable {
-        if (!destroyed && prefs.enabled) refreshOutput()
+        if (destroyed || !prefs.enabled) return@Runnable
+        val now = SystemClock.elapsedRealtime()
+        refreshOutput(now)
+        scheduleRoutingRetry(now)
+    }
+
+    private fun scheduleRoutingRetry(now: Long) {
+        val delay = OutputPolicy.nextRoutingRetryDelay(routingRemovedAt, now, routingKindAtRemoval, outputKind)
+            ?: return
+        HandlerCompat.postDelayed(handler, routingRetryRunnable, ROUTING_TOKEN, delay)
     }
 
     /** Controllo programmato dopo una perdita: al massimo una pausa per perdita. */
@@ -260,6 +276,10 @@ class MusicWatchdogService : Service() {
         outputKind = music.currentOutputKind()
         lastCarMode = music.isCarMode()
         if (lastCarMode) carModeEnteredAt = SystemClock.elapsedRealtime()
+        // Solo AudioDeviceCallback, nessun receiver ACL né BLUETOOTH_CONNECT (Piano N° 4): copre Bluetooth,
+        // jack e USB, filtra le uscite audio e dà tipo e productName senza permessi; l'indirizzo (anonimizzato
+        // senza permesso, ma stabile per dispositivo) c'è da Android 9, sotto la chiave è tipo + nome, solo in
+        // memoria. Il nome del dispositivo non va mai in stato, notifica o registro.
         outputCallback = music.registerOutputCallback(handler, ::onOutputsAdded, ::onOutputsRemoved)
         val filter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY).apply {
             addAction(UiModeManager.ACTION_ENTER_CAR_MODE)
@@ -383,6 +403,8 @@ class MusicWatchdogService : Service() {
         if (destroyed) return
         val fresh = OutputPolicy.newExternal(added, knownOutputIds, Build.VERSION.SDK_INT)
         knownOutputIds += added.map { it.id }
+        // Un'uscita nuova ferma i ricontrolli dell'instradamento: il tipo si rilegge qui.
+        handler.removeCallbacksAndMessages(ROUTING_TOKEN)
         refreshOutput()
         if (fresh.isNotEmpty()) onOutputConnected(fresh.first())
     }
@@ -405,7 +427,9 @@ class MusicWatchdogService : Service() {
         confirmPendingLoss(now)
         if (OutputPolicy.needsRoutingRetry(removed, before, outputKind, Build.VERSION.SDK_INT)) {
             handler.removeCallbacksAndMessages(ROUTING_TOKEN)
-            HandlerCompat.postDelayed(handler, routingRetryRunnable, ROUTING_TOKEN, ROUTING_RETRY_MS)
+            routingRemovedAt = now
+            routingKindAtRemoval = outputKind
+            scheduleRoutingRetry(now)
         }
         flushLog()
     }
@@ -1537,7 +1561,6 @@ class MusicWatchdogService : Service() {
         private val LOSS_TOKEN = Any()
         /** Segna il secondo controllo dell'uscita dopo una rimozione. */
         private val ROUTING_TOKEN = Any()
-        private const val ROUTING_RETRY_MS = 500L
         /** Attesa dopo l'ultimo cambio di riproduzione prima di guardare il flusso audio. */
         private const val PAUSE_PROBE_DELAY_MS = 1_000L
 

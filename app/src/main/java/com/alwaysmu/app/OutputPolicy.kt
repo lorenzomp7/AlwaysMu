@@ -165,10 +165,27 @@ object OutputPolicy {
 
     /**
      * Rimossa un'uscita esterna ma il tipo non è cambiato (da Android 13 l'instradamento può
-     * aggiornarsi poco dopo): va ricontrollato una volta.
+     * aggiornarsi poco dopo): va ricontrollato ([nextRoutingRetryDelay]).
      */
     fun needsRoutingRetry(removed: List<OutputDevice>, before: OutputKind, after: OutputKind, sdkInt: Int): Boolean =
         before == after && removed.any { isExternal(classify(it.type, sdkInt)) }
+
+    /**
+     * Ricontrolli dell'instradamento dopo una rimozione, misurati dalla rimozione: tutti entro
+     * [LOSS_EVENT_MS], così una perdita vista lì è ancora legata all'evento e viene sorvegliata.
+     */
+    val ROUTING_RETRY_DELAYS_MS: List<Long> = listOf(500L, 1_500L, 3_000L)
+
+    /**
+     * Ritardo da adesso del prossimo ricontrollo dopo la rimozione a [removedAtMs], o null: tipo
+     * cambiato rispetto a [kindAtRemoval], ricontrolli finiti o rimozione sconosciuta/nel futuro.
+     */
+    fun nextRoutingRetryDelay(removedAtMs: Long, nowMs: Long, kindAtRemoval: OutputKind, kindNow: OutputKind): Long? {
+        if (removedAtMs <= 0L || nowMs < removedAtMs || kindNow != kindAtRemoval) return null
+        val elapsed = nowMs - removedAtMs
+        val next = ROUTING_RETRY_DELAYS_MS.firstOrNull { it > elapsed && it <= LOSS_EVENT_MS } ?: return null
+        return next - elapsed
+    }
 
     /** true se l'ultimo evento di uscita (scollegamento, noisy, fine modalità auto) è recente. */
     fun lossFromEvent(lastOutputEventAtMs: Long, nowMs: Long): Boolean =

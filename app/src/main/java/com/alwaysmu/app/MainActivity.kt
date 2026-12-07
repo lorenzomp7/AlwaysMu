@@ -13,10 +13,13 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -26,6 +29,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import androidx.appcompat.app.AlertDialog
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.textfield.MaterialAutoCompleteTextView
@@ -47,13 +51,39 @@ class MainActivity : AppCompatActivity() {
     private lateinit var keepAwake: CheckBox
     private lateinit var toggleButton: Button
     private lateinit var statusText: TextView
-    private lateinit var notifAccessButton: Button
-    private lateinit var overlayButton: Button
-    private lateinit var batteryButton: Button
     private lateinit var methodSummary: TextView
+    private lateinit var permProgress: TextView
+
+    /** Viste di una riga di «Per funzionare bene» (item_permission.xml). */
+    private class PermRowViews(
+        val icon: ImageView,
+        val text: View,
+        val grant: Button,
+        val restricted: View,
+        val restrictedButton: View,
+    )
+
+    private var permViews: Map<PermKind, PermRowViews> = emptyMap()
+
+    /** Live region del contatore attivata dopo il primo aggiornamento: niente annuncio a ogni apertura. */
+    private var permLiveRegionOn = false
+
+    /** Ora (elapsedRealtime) della richiesta delle notifiche partita da «Concedi»; 0 = da «Avvia» o nessuna. */
+    private var notifRequestFromGrantAt = 0L
 
     private val requestNotifications =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            val launchedAt = notifRequestFromGrantAt
+            notifRequestFromGrantAt = 0L
+            val rationale = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+            // Rifiutate per sempre: Android chiude la richiesta senza mostrarla → impostazioni delle notifiche.
+            val next = PermissionRows.afterNotificationResult(
+                granted, rationale, SystemClock.elapsedRealtime() - launchedAt, fromGrant = launchedAt > 0L
+            )
+            if (next == NotifGrant.OPEN_SETTINGS) openNotificationSettings()
+            refreshPermissions()
+        }
 
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == Prefs.KEY_STATUS || key == Prefs.KEY_ENABLED) runOnUiThread { refreshStatus() }
@@ -76,9 +106,6 @@ class MainActivity : AppCompatActivity() {
         keepAwake = findViewById(R.id.keepAwake)
         toggleButton = findViewById(R.id.toggleButton)
         statusText = findViewById(R.id.statusText)
-        notifAccessButton = findViewById(R.id.notifAccessButton)
-        overlayButton = findViewById(R.id.overlayButton)
-        batteryButton = findViewById(R.id.batteryButton)
         methodSummary = findViewById(R.id.methodSummary)
 
         setupAppChoice()
@@ -112,19 +139,9 @@ class MainActivity : AppCompatActivity() {
             MusicWatchdogService.start(this, MusicWatchdogService.ACTION_CHECK_NOW)
         }
 
-        if (!BuildConfig.HAS_MEDIA_LISTENER) notifAccessButton.visibility = View.GONE
-        notifAccessButton.setOnClickListener { openSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) }
-        overlayButton.setOnClickListener {
-            openSettings(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
-        }
-        batteryButton.setOnClickListener { requestIgnoreBatteryOptimizations() }
-        findViewById<Button>(R.id.appInfoButton).setOnClickListener {
-            openSettings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
-        }
-
+        setupPermissionRows()
         setupDiagnostics()
-
-        askNotificationPermission()
+        // Le notifiche non si chiedono più all'apertura (Piano N° 56): da «Concedi» o da «Avvia».
     }
 
     override fun onResume() {
@@ -475,26 +492,145 @@ class MainActivity : AppCompatActivity() {
         volumeLabel.text = getString(R.string.volume_label, p)
     }
 
-    // ---------- Permessi ----------
+    // ---------- Per funzionare bene (Piano N° 56) ----------
 
-    private fun refreshPermissions() {
-        notifAccessButton.text = getString(
-            if (music.hasNotificationAccess()) R.string.perm_notif_access_ok else R.string.perm_notif_access
-        )
-        overlayButton.text = getString(
-            if (music.canLaunchFromBackground()) R.string.perm_overlay_ok else R.string.perm_overlay
-        )
-        val pm = getSystemService(PowerManager::class.java)
-        batteryButton.text = getString(
-            if (pm.isIgnoringBatteryOptimizations(packageName)) R.string.perm_battery_ok else R.string.perm_battery
-        )
+    private fun titleRes(kind: PermKind): Int = when (kind) {
+        PermKind.NOTIFICATIONS -> R.string.perm_notifications_title
+        PermKind.OVERLAY -> R.string.perm_overlay_title
+        PermKind.BATTERY -> R.string.perm_battery_title
+        PermKind.NOTIF_ACCESS -> R.string.perm_notif_access_title
     }
 
+    private fun whyRes(kind: PermKind): Int = when (kind) {
+        PermKind.NOTIFICATIONS -> R.string.perm_notifications_why
+        PermKind.OVERLAY -> R.string.perm_overlay_why
+        PermKind.BATTERY -> R.string.perm_battery_why
+        PermKind.NOTIF_ACCESS -> R.string.perm_notif_access_why
+    }
+
+    private fun stateRes(state: PermState): Int = when (state) {
+        PermState.DONE -> R.string.perm_state_done
+        PermState.TODO -> R.string.perm_state_todo
+        PermState.OPTIONAL -> R.string.perm_state_optional
+    }
+
+    private fun iconRes(state: PermState): Int = when (state) {
+        PermState.DONE -> R.drawable.ic_perm_done
+        PermState.TODO -> R.drawable.ic_perm_todo
+        PermState.OPTIONAL -> R.drawable.ic_perm_optional
+    }
+
+    /** Righe create una volta sola, in ordine fisso; stato e visibilità li aggiorna [refreshPermissions]. */
+    private fun setupPermissionRows() {
+        ViewCompat.setAccessibilityHeading(findViewById(R.id.permSectionTitle), true)
+        permProgress = findViewById(R.id.permProgress)
+        val container = findViewById<LinearLayout>(R.id.permRows)
+        val views = LinkedHashMap<PermKind, PermRowViews>()
+        for (kind in PermissionRows.kinds(BuildConfig.HAS_MEDIA_LISTENER)) {
+            val row = layoutInflater.inflate(R.layout.item_permission, container, false)
+            row.findViewById<TextView>(R.id.permTitle).setText(titleRes(kind))
+            row.findViewById<TextView>(R.id.permReason).setText(whyRes(kind))
+            val v = PermRowViews(
+                icon = row.findViewById(R.id.permIcon),
+                text = row.findViewById(R.id.permText),
+                grant = row.findViewById(R.id.permGrant),
+                restricted = row.findViewById(R.id.permRestricted),
+                restrictedButton = row.findViewById(R.id.permRestrictedButton),
+            )
+            v.grant.setOnClickListener { onGrant(kind) }
+            v.restrictedButton.contentDescription = getString(R.string.perm_restricted_open_cd, getString(titleRes(kind)))
+            v.restrictedButton.setOnClickListener {
+                openSettings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+            }
+            container.addView(row)
+            views[kind] = v
+        }
+        permViews = views
+    }
+
+    private fun currentPermStates(): PermStates = PermStates(
+        sdkInt = Build.VERSION.SDK_INT,
+        hasMediaListener = BuildConfig.HAS_MEDIA_LISTENER,
+        notificationsEnabled = NotificationManagerCompat.from(this).areNotificationsEnabled(),
+        overlayGranted = music.canLaunchFromBackground(),
+        batteryUnrestricted = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName),
+        notifAccessGranted = music.hasNotificationAccess(),
+        asked = PermissionRows.parseAsked(prefs.permAskedRaw),
+    )
+
+    private fun refreshPermissions() {
+        val read = currentPermStates()
+        val asked = PermissionRows.prune(read.asked, read)
+        if (asked != read.asked) prefs.permAskedRaw = PermissionRows.writeAsked(asked)
+        val summary = PermissionRows.build(read.copy(asked = asked))
+        for (row in summary.rows) {
+            val v = permViews[row.kind] ?: continue
+            val title = getString(titleRes(row.kind))
+            val stateLabel = getString(stateRes(row.state))
+            v.icon.setImageResource(iconRes(row.state))
+            // Titolo, stato, perché: lo stato solo qui (niente stateDescription, TalkBack lo leggerebbe due volte).
+            v.text.contentDescription = getString(R.string.perm_row_cd, title, stateLabel, getString(whyRes(row.kind)))
+            v.grant.visibility = if (row.showGrant) View.VISIBLE else View.GONE
+            v.grant.contentDescription = getString(R.string.perm_grant_cd, title)
+            val hint = if (row.restrictedHint) View.VISIBLE else View.GONE
+            v.restricted.visibility = hint
+            v.restrictedButton.visibility = hint
+        }
+        val progress = getString(
+            when {
+                summary.allDone -> R.string.perm_progress_all
+                summary.requiredDone -> R.string.perm_progress_required
+                else -> R.string.perm_progress
+            },
+            summary.done, summary.total,
+        )
+        // Solo se cambia: la regione live lo annuncia a TalkBack (attivata dopo il primo testo).
+        if (permProgress.text.toString() != progress) permProgress.text = progress
+        if (!permLiveRegionOn) {
+            ViewCompat.setAccessibilityLiveRegion(permProgress, View.ACCESSIBILITY_LIVE_REGION_POLITE)
+            permLiveRegionOn = true
+        }
+    }
+
+    /** «Concedi»: la riga è segnata come chiesta prima di aprire la richiesta o le impostazioni. */
+    private fun onGrant(kind: PermKind) {
+        val asked = PermissionRows.parseAsked(prefs.permAskedRaw)
+        prefs.permAskedRaw = PermissionRows.writeAsked(asked + kind)
+        when (kind) {
+            PermKind.NOTIFICATIONS -> {
+                val runtimeGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                    ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+                    PackageManager.PERMISSION_GRANTED
+                val rationale = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+                val how = PermissionRows.notificationGrant(
+                    Build.VERSION.SDK_INT, runtimeGranted, PermKind.NOTIFICATIONS in asked, rationale
+                )
+                if (how == NotifGrant.RUNTIME_REQUEST) {
+                    notifRequestFromGrantAt = SystemClock.elapsedRealtime()
+                    requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    openNotificationSettings()
+                }
+            }
+            PermKind.OVERLAY ->
+                openSettings(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+            PermKind.BATTERY -> requestIgnoreBatteryOptimizations()
+            PermKind.NOTIF_ACCESS -> openSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+        }
+    }
+
+    /** Da «Avvia»: richiesta del sistema se manca il permesso (la riga risulta chiesta). */
     private fun askNotificationPermission() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
             != PackageManager.PERMISSION_GRANTED
         ) {
+            val asked = PermissionRows.parseAsked(prefs.permAskedRaw)
+            if (PermKind.NOTIFICATIONS !in asked) {
+                prefs.permAskedRaw = PermissionRows.writeAsked(asked + PermKind.NOTIFICATIONS)
+            }
+            notifRequestFromGrantAt = 0L
             requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
@@ -509,9 +645,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun openSettings(action: String, data: Uri? = null) {
+    private fun openSettings(action: String, data: Uri? = null) =
+        openIntent(Intent(action).apply { if (data != null) this.data = data })
+
+    private fun openNotificationSettings() = openIntent(
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+    )
+
+    /** Se la schermata non esiste sul telefono, le Impostazioni generali. */
+    private fun openIntent(intent: Intent) {
         try {
-            startActivity(Intent(action).apply { if (data != null) this.data = data })
+            startActivity(intent)
         } catch (e: ActivityNotFoundException) {
             startActivity(Intent(Settings.ACTION_SETTINGS))
         }

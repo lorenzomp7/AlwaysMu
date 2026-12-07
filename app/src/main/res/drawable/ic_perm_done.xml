@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Riga fatta di «Per funzionare bene»: cerchio pieno con la spunta. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="@color/brand"
+        android:pathData="M12,2A10,10 0 1,0 12,22A10,10 0 1,0 12,2z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M10,15.17L6.83,12l-1.41,1.41L10,18l8.59,-8.59L17.17,8z" />
+</vector>

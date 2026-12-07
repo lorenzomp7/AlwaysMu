@@ -163,6 +163,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_METHOD_MEMORY, true)
         set(v) = sp.edit().putBoolean(KEY_METHOD_MEMORY, v).apply()
 
+    /** Righe di «Per funzionare bene» per cui si è già toccato «Concedi» (Piano N° 56), formato di [PermissionRows.writeAsked]. */
+    var permAskedRaw: String
+        get() = sp.getString(KEY_PERM_ASKED, "") ?: ""
+        set(v) = sp.edit().putString(KEY_PERM_ASKED, v).apply()
+
     /**
      * «Azzera metodi ricordati e registro»: registro con la sola riga dell'azzeramento, statistiche
      * tolte e generazione nuova (il servizio scarta gli eventi in memoria e non apprende dal tentativo in corso).
@@ -201,6 +206,7 @@ class Prefs(context: Context) {
         const val KEY_METHOD_STATS = "method_stats"
         const val KEY_METHOD_MEMORY = "method_memory"
         const val KEY_DIAG_GENERATION = "diag_generation"
+        const val KEY_PERM_ASKED = "perm_asked"
         const val MIN_INTERVAL_S = 10
         const val MAX_INTERVAL_S = 3600
 

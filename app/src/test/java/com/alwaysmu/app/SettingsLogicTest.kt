@@ -41,6 +41,7 @@ class SettingsLogicTest {
         assertEquals("method_stats", Prefs.KEY_METHOD_STATS)
         assertEquals("method_memory", Prefs.KEY_METHOD_MEMORY)
         assertEquals("diag_generation", Prefs.KEY_DIAG_GENERATION)
+        assertEquals("perm_asked", Prefs.KEY_PERM_ASKED)
         // Registro e statistiche in un file a parte: lo stato scritto a ogni controllo non li riscrive.
         assertEquals("alwaysmu_diag", Prefs.DIAG_NAME)
         val keys = listOf(
@@ -51,6 +52,7 @@ class SettingsLogicTest {
             Prefs.KEY_SNOOZE_AUTO, Prefs.KEY_AUTO_PAUSE_MIN, Prefs.KEY_SNOOZE_BOOT,
             Prefs.KEY_CONNECT_GRACE_S, Prefs.KEY_PLAY_PAUSE_FALLBACK,
             Prefs.KEY_EVENT_LOG, Prefs.KEY_METHOD_STATS, Prefs.KEY_METHOD_MEMORY, Prefs.KEY_DIAG_GENERATION,
+            Prefs.KEY_PERM_ASKED,
         )
         assertEquals(keys.size, keys.toSet().size)
     }

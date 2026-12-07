@@ -1,5 +1,6 @@
 package com.alwaysmu.app
 
+import android.app.AppOpsManager
 import android.app.UiModeManager
 import android.content.ComponentName
 import android.content.Context
@@ -19,6 +20,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
 import android.service.media.MediaBrowserService
@@ -47,7 +49,21 @@ class MusicController(
     fun hasNotificationAccess(): Boolean =
         BuildConfig.HAS_MEDIA_LISTENER && NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
 
-    fun canLaunchFromBackground(): Boolean = Settings.canDrawOverlays(context)
+    /** «Mostra sopra altre app»; su Android 8.0/8.1 conta anche l'operazione dell'app ([PermissionRows.overlayGranted]). */
+    fun canLaunchFromBackground(): Boolean {
+        val canDraw = Settings.canDrawOverlays(context)
+        if (canDraw || Build.VERSION.SDK_INT >= PermissionRows.OVERLAY_APPOP_BELOW_SDK) return canDraw
+        return PermissionRows.overlayGranted(Build.VERSION.SDK_INT, canDraw, overlayAppOpAllowed())
+    }
+
+    @Suppress("DEPRECATION") // checkOpNoThrow: unsafeCheckOpNoThrow esiste solo da Android 10.
+    private fun overlayAppOpAllowed(): Boolean = try {
+        context.getSystemService(AppOpsManager::class.java)?.checkOpNoThrow(
+            AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, Process.myUid(), context.packageName
+        ) == AppOpsManager.MODE_ALLOWED
+    } catch (e: Exception) {
+        false
+    }
 
     // ---------- Stato riproduzione ----------
 

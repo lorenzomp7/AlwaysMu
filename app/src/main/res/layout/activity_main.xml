@@ -110,42 +110,25 @@
             android:layout_height="wrap_content"
             android:text="@string/apply_volume" />
 
-        <!-- Permessi -->
+        <!-- Per funzionare bene: righe create da MainActivity (item_permission.xml) -->
         <TextView
+            android:id="@+id/permSectionTitle"
             style="@style/SectionTitle"
             android:text="@string/section_permissions" />
 
         <TextView
+            android:id="@+id/permProgress"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="6dp"
-            android:text="@string/restricted_hint"
-            android:textSize="13sp" />
+            android:layout_marginBottom="4dp"
+            android:textSize="16sp"
+            android:textStyle="bold" />
 
-        <Button
-            android:id="@+id/appInfoButton"
-            style="@style/Widget.Material3.Button.OutlinedButton"
+        <LinearLayout
+            android:id="@+id/permRows"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/open_app_info" />
-
-        <Button
-            android:id="@+id/notifAccessButton"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content" />
-
-        <Button
-            android:id="@+id/overlayButton"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content" />
-
-        <Button
-            android:id="@+id/batteryButton"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content" />
+            android:orientation="vertical" />
 
         <CheckBox
             android:id="@+id/keepAwake"
