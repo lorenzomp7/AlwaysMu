@@ -95,6 +95,7 @@ class AttemptBudgetTest {
         assertTrue(MediaKeys.keyFor(StartCommand.PLAY) != MediaKeys.PLAY_PAUSE)
         assertEquals(85, MediaKeys.keyFor(StartCommand.PLAY_PAUSE))
         assertNull(MediaKeys.keyFor(StartCommand.LAUNCH))
+        assertNull(MediaKeys.keyFor(StartCommand.RESUME))
         assertEquals(50L, MediaKeys.UP_DELAY_MS)
         assertEquals(127, MediaKeys.PAUSE)
     }
@@ -260,5 +261,64 @@ class AttemptBudgetTest {
         val o = AttemptBudget().outcome(AttemptResult.PLAYING, 0L)
         assertTrue(o.steps.isEmpty())
         assertEquals("", o.pkg)
+    }
+
+    // ---------- RESUME (ripresa senza aprire l'app, Piano N° 8) ----------
+
+    @Test
+    fun `una sola ripresa per tentativo`() {
+        val b = AttemptBudget()
+        assertEquals(1, b.maxResumes)
+        assertTrue(b.allows(StartCommand.RESUME, stopped, inCall = false))
+        b.record(StartCommand.RESUME)
+        assertFalse(b.allows(StartCommand.RESUME, stopped, inCall = false))
+        assertEquals(1, b.resumes)
+    }
+
+    @Test
+    fun `ripresa negata in chiamata se sta partendo o se suona`() {
+        val b = AttemptBudget()
+        assertFalse(b.allows(StartCommand.RESUME, stopped, inCall = true))
+        assertFalse(b.allows(StartCommand.RESUME, PlaybackPhase.STARTING, inCall = false))
+        assertFalse(b.allows(StartCommand.RESUME, PlaybackPhase.PLAYING, inCall = false))
+    }
+
+    @Test
+    fun `la ripresa non consuma i PLAY ne l'apertura`() {
+        val b = AttemptBudget()
+        b.record(StartCommand.RESUME)
+        assertTrue(b.allows(StartCommand.PLAY, stopped, inCall = false))
+        b.record(StartCommand.PLAY, PlayMethod.SYSTEM_KEY)
+        assertTrue(b.allows(StartCommand.PLAY, stopped, inCall = false))
+        b.record(StartCommand.PLAY, PlayMethod.SYSTEM_KEY)
+        assertFalse(b.allows(StartCommand.PLAY, stopped, inCall = false))
+        assertTrue(b.allows(StartCommand.LAUNCH, stopped, inCall = false))
+        assertEquals(2, b.plays)
+    }
+
+    @Test
+    fun `la ripresa da sola non abilita il PLAY_PAUSE di riserva`() {
+        val b = AttemptBudget()
+        b.record(StartCommand.RESUME)
+        assertFalse(b.allows(StartCommand.PLAY_PAUSE, stopped, inCall = false, playPauseEnabled = true))
+        b.record(StartCommand.PLAY, PlayMethod.SYSTEM_KEY)
+        assertTrue(b.allows(StartCommand.PLAY_PAUSE, stopped, inCall = false, playPauseEnabled = true))
+    }
+
+    @Test
+    fun `passo della ripresa senza metodo e conteggio nell'esito`() {
+        val b = AttemptBudget(startedAtMs = 10L, pkg = "com.spotify.music")
+        b.record(StartCommand.RESUME, PlayMethod.SESSION)
+        b.record(StartCommand.PLAY, PlayMethod.APP_BUTTON)
+        assertEquals(
+            listOf(AttemptStep(StartCommand.RESUME, null), AttemptStep(StartCommand.PLAY, PlayMethod.APP_BUTTON)),
+            b.steps,
+        )
+        // Il metodo passato per errore con RESUME non finisce tra i metodi di play.
+        assertEquals(listOf(PlayMethod.APP_BUTTON), b.methods)
+        val o = b.outcome(AttemptResult.PLAYING, 500L)
+        assertEquals(1, o.resumes)
+        assertEquals(1, o.plays)
+        assertEquals(0, AttemptBudget().outcome(AttemptResult.NO_MUSIC, 0L).resumes)
     }
 }

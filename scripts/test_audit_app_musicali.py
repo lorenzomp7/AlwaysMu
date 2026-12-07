@@ -113,5 +113,98 @@ class MarkdownTest(unittest.TestCase):
         self.assertIn("| Tidal | com.aspiro.tidal | non installata |", rows)
 
 
+# Servizi Media3 library (Spotify) e servizi protetti da un permesso (punto 50 del Piano).
+EVIDENCE_MEDIA3 = {
+    "normalized_result": {
+        "components": {
+            "status": "complete",
+            "items": [
+                {"kind": "service", "name": "com.example.SpotifyMediaLibraryService", "exported": True,
+                 "permission": None, "actions": ["androidx.media3.session.MediaLibraryService",
+                                                 "androidx.media3.session.MediaSessionService"]},
+                {"kind": "service", "name": "com.example.Session", "exported": True,
+                 "permission": None, "actions": ["androidx.media3.session.MediaSessionService"]},
+                {"kind": "service", "name": "com.example.Protected", "exported": True,
+                 "permission": "com.example.permission.BIND",
+                 "actions": ["android.media.browse.MediaBrowserService"]},
+            ],
+        }
+    }
+}
+
+
+class Media3Test(unittest.TestCase):
+    def test_raccoglie_library_e_session_annotando_il_tipo(self):
+        s = a.summarize_components(EVIDENCE_MEDIA3)
+        m3 = s["media3_session_service"]
+        self.assertEqual([x["nome"] for x in m3], ["com.example.SpotifyMediaLibraryService", "com.example.Session"])
+        self.assertEqual(m3[0]["tipo"], "library+session")
+        self.assertEqual(m3[1]["tipo"], "session")
+        self.assertEqual(a.ACTION_MEDIA3_LIBRARY, "androidx.media3.session.MediaLibraryService")
+
+    def test_solo_library(self):
+        ev = {"normalized_result": {"components": {"items": [
+            {"kind": "service", "name": "x.Lib", "exported": True, "permission": None,
+             "actions": ["androidx.media3.session.MediaLibraryService"]}]}}}
+        m3 = a.summarize_components(ev)["media3_session_service"]
+        self.assertEqual(m3, [{"nome": "x.Lib", "esportato": True, "permesso": None, "tipo": "library"}])
+
+    def test_servizio_esportato_ma_protetto(self):
+        rows = a.markdown_rows([
+            {"app": "Prova", "pacchetto": "com.example", "installata": True,
+             "manifest": a.summarize_components(EVIDENCE_MEDIA3)},
+        ])
+        self.assertIn("| Prova | com.example | sì (permesso com.example.permission.BIND) | sì (library+session, session) | no | no | non provata |", rows)
+
+    def test_esportato_senza_permesso_vince_su_protetto(self):
+        values = [{"esportato": True, "permesso": "p.X"}, {"esportato": True, "permesso": None}]
+        self.assertEqual(a.yes(values), "sì")
+        self.assertEqual(a.yes([{"esportato": False, "permesso": None}]), "sì (non esportato)")
+        self.assertEqual(a.yes([]), "no")
+
+
+class Media3IncoerenzeTest(unittest.TestCase):
+    def _ev(self, *items):
+        return {"normalized_result": {"components": {"items": list(items)}}}
+
+    def test_tipi_senza_doppioni_in_ordine_stabile(self):
+        ev = self._ev(
+            {"kind": "service", "name": "x.S", "exported": True, "permission": None,
+             "actions": ["androidx.media3.session.MediaSessionService", "androidx.media3.session.MediaLibraryService",
+                         "androidx.media3.session.MediaSessionService"]},
+            {"kind": "service", "name": "x.S", "exported": True, "permission": None,
+             "actions": ["androidx.media3.session.MediaSessionService"]},
+        )
+        m3 = a.summarize_components(ev)["media3_session_service"]
+        self.assertEqual(len(m3), 1)
+        self.assertEqual(m3[0]["tipo"], "library+session")
+
+    def test_voci_incoerenti_della_stessa_classe_vince_quella_esportata(self):
+        ev = self._ev(
+            {"kind": "service", "name": "x.S", "exported": False, "permission": "p.X",
+             "actions": ["androidx.media3.session.MediaLibraryService"]},
+            {"kind": "service", "name": "x.S", "exported": True, "permission": None,
+             "actions": ["androidx.media3.session.MediaSessionService"]},
+        )
+        m3 = a.summarize_components(ev)["media3_session_service"]
+        self.assertEqual(m3, [{"nome": "x.S", "esportato": True, "permesso": None, "tipo": "session"}])
+        self.assertEqual(a.media3_cell(m3), "sì (session)")
+
+    def test_esportazione_sconosciuta(self):
+        self.assertEqual(a.yes([{"esportato": None, "permesso": None}]), "sì (esportato: sconosciuto)")
+        self.assertEqual(a.yes([{"esportato": None}, {"esportato": False}]), "sì (esportato: sconosciuto)")
+        self.assertEqual(a.yes([{"esportato": None}, {"esportato": True}]), "sì")
+        ev = self._ev(
+            {"kind": "service", "name": "x.S", "exported": None, "exported_default": None, "permission": None,
+             "actions": ["androidx.media3.session.MediaLibraryService"]},
+            {"kind": "service", "name": "x.S", "exported": False, "permission": None,
+             "actions": ["androidx.media3.session.MediaSessionService"]},
+        )
+        m3 = a.summarize_components(ev)["media3_session_service"]
+        self.assertIsNone(m3[0]["esportato"])
+        self.assertEqual(m3[0]["tipo"], "library+session")
+        self.assertEqual(a.media3_cell(m3), "sì (esportato: sconosciuto)")
+
+
 if __name__ == "__main__":
     unittest.main()

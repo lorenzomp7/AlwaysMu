@@ -110,42 +110,45 @@
             android:layout_height="wrap_content"
             android:text="@string/apply_volume" />
 
-        <!-- Permessi -->
+        <!-- Dispositivi (Piano N° 10): app, volume e attesa per auto, cuffie, casse e altoparlante -->
         <TextView
+            android:id="@+id/devicesSectionTitle"
+            style="@style/SectionTitle"
+            android:text="@string/section_devices" />
+
+        <TextView
+            android:id="@+id/devicesNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/devices_note"
+            android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/devicesButton"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/devices_open" />
+
+        <!-- Per funzionare bene: righe create da MainActivity (item_permission.xml) -->
+        <TextView
+            android:id="@+id/permSectionTitle"
             style="@style/SectionTitle"
             android:text="@string/section_permissions" />
 
         <TextView
+            android:id="@+id/permProgress"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="6dp"
-            android:text="@string/restricted_hint"
-            android:textSize="13sp" />
+            android:layout_marginBottom="4dp"
+            android:textSize="16sp"
+            android:textStyle="bold" />
 
-        <Button
-            android:id="@+id/appInfoButton"
-            style="@style/Widget.Material3.Button.OutlinedButton"
+        <LinearLayout
+            android:id="@+id/permRows"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/open_app_info" />
-
-        <Button
-            android:id="@+id/notifAccessButton"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content" />
-
-        <Button
-            android:id="@+id/overlayButton"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content" />
-
-        <Button
-            android:id="@+id/batteryButton"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content" />
+            android:orientation="vertical" />
 
         <CheckBox
             android:id="@+id/keepAwake"
@@ -203,6 +206,8 @@
             android:text="@string/start_output_label"
             android:textSize="16sp" />
 
+        <!-- saveEnabled=false: la scelta viene sempre da Prefs (anche l'interruttore dell'altoparlante
+             in «Dispositivi» la cambia); lo stato ripristinato non deve riscriverla. -->
         <RadioGroup
             android:id="@+id/startOutputGroup"
             android:layout_width="match_parent"
@@ -212,12 +217,14 @@
             <RadioButton
                 android:id="@+id/startOutputExternal"
                 android:layout_width="match_parent"
+                android:saveEnabled="false"
                 android:layout_height="wrap_content"
                 android:text="@string/start_output_external" />
 
             <RadioButton
                 android:id="@+id/startOutputAny"
                 android:layout_width="match_parent"
+                android:saveEnabled="false"
                 android:layout_height="wrap_content"
                 android:text="@string/start_output_any" />
         </RadioGroup>

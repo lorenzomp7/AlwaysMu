@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Da Android 12: i profili per dispositivo (nomi dei dispositivi) restano fuori dal backup e dal trasferimento (Piano N° 10); il resto come prima. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="alwaysmu_devices.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="alwaysmu_devices.xml" />
+    </device-transfer>
+</data-extraction-rules>

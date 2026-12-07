@@ -18,15 +18,27 @@
     <string name="volume_applied">Volume impostato al %1$d%%</string>
     <string name="volume_failed">Impossibile cambiare il volume (modalità Non disturbare?)</string>
 
-    <string name="section_permissions">Permessi</string>
-    <string name="restricted_hint">Se Android dice \"Impostazione con limitazioni\" o \"App was denied access\": apri Info app → tocca ⋮ in alto a destra → \"Consenti impostazioni con limitazioni\", poi attiva i permessi qui sotto.</string>
-    <string name="open_app_info">Apri Info app (per sbloccare i permessi)</string>
-    <string name="perm_notif_access">Concedi accesso alle notifiche (consigliato: serve per premere play)</string>
-    <string name="perm_notif_access_ok">✓ Accesso alle notifiche concesso</string>
-    <string name="perm_overlay">Concedi \"Mostra sopra altre app\" (serve per aprire l\'app musicale)</string>
-    <string name="perm_overlay_ok">✓ \"Mostra sopra altre app\" concesso</string>
-    <string name="perm_battery">Disattiva ottimizzazione batteria (evita che Android fermi il servizio)</string>
-    <string name="perm_battery_ok">✓ Ottimizzazione batteria disattivata</string>
+    <string name="section_permissions">Per funzionare bene</string>
+    <string name="perm_progress">%1$d di %2$d fatti</string>
+    <string name="perm_progress_required">%1$d di %2$d fatti: manca solo il facoltativo</string>
+    <string name="perm_progress_all">Tutto fatto: %1$d di %2$d</string>
+    <string name="perm_state_done">Fatto</string>
+    <string name="perm_state_todo">Da fare</string>
+    <string name="perm_state_optional">Facoltativo</string>
+    <string name="perm_grant">Concedi</string>
+    <string name="perm_grant_cd">Concedi: %1$s</string>
+    <string name="perm_row_cd">%1$s, %2$s. %3$s</string>
+    <string name="perm_notifications_title">Notifica di AlwaysMu</string>
+    <string name="perm_notifications_why">Così vedi cosa sta facendo AlwaysMu e puoi metterlo in pausa dalla notifica.</string>
+    <string name="perm_overlay_title">Mostra sopra altre app</string>
+    <string name="perm_overlay_why">Così AlwaysMu può aprire l\'app musicale quando il tasto play da solo non basta.</string>
+    <string name="perm_battery_title">Batteria senza limitazioni</string>
+    <string name="perm_battery_why">Così Android non chiude AlwaysMu quando il telefono resta a lungo a schermo spento.</string>
+    <string name="perm_notif_access_title">Accesso alle notifiche</string>
+    <string name="perm_notif_access_why">Così AlwaysMu vede le app musicali attive e preme play su quella giusta; non legge le tue notifiche.</string>
+    <string name="perm_restricted_hint">Se Android dice «Impostazione con limitazioni» («Restricted setting»), apri Info app, tocca ⋮ in alto a destra e scegli «Consenti impostazioni con limitazioni»; poi torna qui e tocca di nuovo Concedi.</string>
+    <string name="perm_restricted_open">Apri Info app</string>
+    <string name="perm_restricted_open_cd">Apri Info app: %1$s</string>
     <string name="keep_awake">Controlla anche a schermo spento (consuma più batteria)</string>
 
     <string name="section_service">Servizio</string>
@@ -41,6 +53,9 @@
     <string name="start_output_any">Anche l\'altoparlante del telefono</string>
     <string name="status_wait_output">In attesa di cuffie o auto</string>
     <string name="status_hold_after_noisy">Cuffie o auto scollegate: non riavvio la musica per %1$s</string>
+    <!-- Piano N° 10: %1$s è il tipo d'uscita (output_kind_*), mai il nome del dispositivo -->
+    <string name="status_device_off">Disattivato per questo dispositivo (%1$s): non avvio la musica</string>
+    <string name="status_device_changed">Uscita cambiata: riprovo tra poco</string>
     <string name="status_paused_on_loss">Cuffie o auto scollegate: musica messa in pausa</string>
     <string name="snooze_15">Pausa 15 min</string>
     <string name="snooze_60">Pausa 1 h</string>
@@ -66,10 +81,15 @@
     <string name="grace_invalid">Inserisci un numero di secondi tra 0 e 30</string>
     <string name="grace_saved">Attesa dopo la connessione: %1$s</string>
     <string name="grace_note">Con Spotify, YouTube Music, Amazon Music e Poweramp l\'attesa è di almeno 10 s: spesso riprendono da sole.</string>
-    <string name="output_generic">Dispositivo audio</string>
-    <string name="status_connect_grace">%1$s collegato: aspetto %2$d s se la musica parte da sola</string>
+    <string name="output_generic">dispositivo audio</string>
+    <string name="output_kind_bluetooth">Bluetooth</string>
+    <string name="output_kind_wired">cuffie a filo o USB</string>
+    <string name="output_kind_car">modalità auto</string>
+    <string name="status_connect_grace">Collegato: %1$s. Aspetto %2$d s se la musica parte da sola</string>
     <string name="status_in_call">Chiamata in corso: non avvio la musica</string>
     <string name="status_after_call">Chiamata terminata: aspetto %1$d s se la musica riparte da sola</string>
+    <string name="status_startup_boot">Telefono appena acceso: aspetto %1$d s prima di avviare la musica</string>
+    <string name="status_startup_update">AlwaysMu aggiornata: non avvio la musica per %1$s</string>
     <string name="status_starting_wait">%1$s sta caricando: aspetto senza inviare comandi…</string>
     <string name="status_still_starting">%1$s sta ancora caricando: non la apro, ricontrollo tra %2$s</string>
     <string name="status_starting_wait_other">La musica sta caricando: aspetto senza inviare comandi…</string>
@@ -79,6 +99,8 @@
     <string name="method_app_button">tasto all\'app</string>
     <string name="method_system_key">tasto di sistema</string>
     <string name="method_launch">apertura dell\'app</string>
+    <string name="method_browser">ripresa senza aprire l\'app</string>
+    <string name="status_browser_resume">Nessuna musica: riprendo %1$s senza aprirla…</string>
     <string name="section_diag">Diagnostica</string>
     <string name="method_memory">Ricorda il metodo che fa partire la musica per ogni app (prima l\'ultimo che ha funzionato; lo dimentica dopo 3 fallimenti di fila; ogni 10 tentativi riprova l\'ordine standard)</string>
     <string name="method_summary">%1$s: parte con %2$s (riuscito %3$d su %4$d)</string>
@@ -107,4 +129,53 @@
     <string name="notif_starting">Avvio controllo…</string>
     <string name="notif_title">AlwaysMu · %1$s · volume %2$d%% · ogni %3$s</string>
     <string name="stop">Ferma</string>
+
+    <!-- Schermata «Dispositivi» (Piano N° 10, passo 2): l'unico posto dove compaiono i nomi dei dispositivi -->
+    <string name="section_devices">Dispositivi</string>
+    <string name="devices_note">Auto, cuffie, casse e altoparlante del telefono possono avere app e volume propri e si possono escludere uno per uno; auto, cuffie e casse anche un\'attesa propria. Dove non scegli nulla valgono le impostazioni di questa schermata.</string>
+    <string name="devices_open">Impostazioni per dispositivo</string>
+    <string name="devices_title">Dispositivi</string>
+    <string name="devices_intro">Qui compaiono le uscite audio collegate almeno una volta con il controllo attivo. Tocca un dispositivo per scegliere app, volume e attesa; con l\'interruttore lo escludi.</string>
+    <string name="devices_empty">Nessun dispositivo visto finora: collega auto, cuffie o una cassa con il controllo attivo e comparirà qui.</string>
+    <string name="device_speaker">Altoparlante del telefono</string>
+    <string name="device_car_mode">Modalità auto (Android Auto)</string>
+    <string name="device_unnamed_bt">Dispositivo Bluetooth senza nome</string>
+    <string name="device_unnamed_wired">Cuffie a filo o USB</string>
+    <string name="device_label_addr">%1$s (…%2$s)</string>
+    <!-- Stesso nome e tipo diverso: %2$s è device_kind_* -->
+    <string name="device_label_kind">%1$s (%2$s)</string>
+    <string name="device_label_kind_addr">%1$s (%2$s, …%3$s)</string>
+    <string name="device_kind_bt">Bluetooth</string>
+    <string name="device_kind_wired">a filo</string>
+    <string name="device_kind_car">auto</string>
+    <string name="device_connected">Collegato ora</string>
+    <string name="device_summary_global">Come le impostazioni generali</string>
+    <string name="device_summary_off">Spento: AlwaysMu non avvia la musica qui</string>
+    <string name="device_summary_speaker_off">Spento: la musica parte solo su auto, cuffie e casse («Avvia la musica su»)</string>
+    <string name="device_summary_app">app %1$s</string>
+    <string name="device_summary_volume">volume %1$d%%</string>
+    <string name="device_summary_volume_keep">volume %1$d%% mantenuto</string>
+    <string name="device_summary_grace">attesa %1$s</string>
+    <string name="device_grace_none">senza attesa</string>
+    <!-- %1$s attesa scelta, %2$s attesa effettiva, %3$s app che riprende da sola -->
+    <string name="device_summary_grace_min">%1$s (almeno %2$s con %3$s)</string>
+    <string name="device_row_cd">%1$s. %2$s</string>
+    <!-- Azione di TalkBack sulla riga: «Tocca due volte per modificare» -->
+    <string name="device_edit_action">modificare</string>
+    <string name="device_switch_cd">AlwaysMu attivo su %1$s</string>
+    <string name="device_edit_app">App: %1$s</string>
+    <string name="device_app_global">Come le impostazioni generali (%1$s)</string>
+    <string name="device_volume_own">Volume proprio per questo dispositivo</string>
+    <string name="device_volume_label">Volume: %1$d%%</string>
+    <string name="device_volume_cd">Volume per %1$s</string>
+    <string name="device_enforce">Mantieni questo volume ad ogni controllo</string>
+    <string name="device_grace_label">Attesa dopo la connessione (secondi, 0 – 30)</string>
+    <string name="device_grace_empty_note">Vuoto = come le impostazioni generali (%1$s)</string>
+    <string name="device_grace_clamped">L\'attesa massima è 30 s: impostata a 30 s</string>
+    <string name="device_save">Salva</string>
+    <string name="device_cancel">Annulla</string>
+    <string name="device_forget">Dimentica</string>
+    <string name="device_reset">Ripristina</string>
+    <string name="device_forget_confirm">Dimenticare %1$s? Le sue scelte tornano quelle generali; ricomparirà alla prossima connessione.</string>
+    <string name="device_saved">Impostazioni salvate</string>
 </resources>

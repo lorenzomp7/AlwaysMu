@@ -15,6 +15,13 @@ class Prefs(context: Context) {
     val diag: SharedPreferences =
         context.applicationContext.getSharedPreferences(DIAG_NAME, Context.MODE_PRIVATE)
 
+    /**
+     * Profili per dispositivo (Piano N° 10) in un terzo file, escluso dal backup (res/xml/backup_rules.xml
+     * e data_extraction_rules.xml): contiene i nomi dei dispositivi.
+     */
+    val devices: SharedPreferences =
+        context.applicationContext.getSharedPreferences(DEVICES_NAME, Context.MODE_PRIVATE)
+
     /** App scelta: una delle app note oppure un'app qualsiasi scelta con "Altra app…". */
     var selectedApp: MusicApp
         get() {
@@ -70,6 +77,21 @@ class Prefs(context: Context) {
         get() = sp.getInt(KEY_LAST_NOISY_BOOT, -1)
         set(v) = sp.edit().putInt(KEY_LAST_NOISY_BOOT, v).apply()
 
+    /**
+     * Fine dell'attesa dopo un aggiornamento (Piano N° 37; SystemClock.elapsedRealtime, 0 = nessuna) e
+     * numero di boot quando è stata salvata (-1 = sconosciuto): l'attesa sopravvive a un riavvio del
+     * servizio; all'avvio la rilegge [StartupHold.restoreUpdate].
+     */
+    val startupUpdateUntilElapsed: Long
+        get() = sp.getLong(KEY_STARTUP_UPDATE_UNTIL, 0L)
+    val startupUpdateBoot: Int
+        get() = sp.getInt(KEY_STARTUP_UPDATE_BOOT, -1)
+
+    fun setStartupUpdate(untilElapsed: Long, boot: Int) = sp.edit()
+        .putLong(KEY_STARTUP_UPDATE_UNTIL, untilElapsed)
+        .putInt(KEY_STARTUP_UPDATE_BOOT, boot)
+        .apply()
+
     /** Fine della pausa a tempo (SystemClock.elapsedRealtime, 0 = nessuna). */
     val snoozeUntil: Long
         get() = sp.getLong(KEY_SNOOZE_UNTIL, 0L)
@@ -104,7 +126,7 @@ class Prefs(context: Context) {
         sp.edit().putStringSet(KEY_PLAY_PAUSE_FALLBACK, withPackage(saved, appKey, on)).apply()
     }
 
-    /** Numero di boot del telefono quando è stata salvata [snoozeUntil] (-1 = sconosciuto). */
+    /** Numero di boot del telefono quando è stata salvata la pausa a tempo o «fino alla connessione» (-1 = sconosciuto). */
     val snoozeBoot: Int
         get() = sp.getInt(KEY_SNOOZE_BOOT, -1)
 
@@ -115,10 +137,12 @@ class Prefs(context: Context) {
         .putInt(KEY_SNOOZE_BOOT, boot)
         .apply()
 
-    fun setReconnectSnooze() = sp.edit()
+    /** Pausa «fino alla connessione»; [boot] (anche in [snoozeBoot]) serve a toglierla dopo un riavvio. */
+    fun setReconnectSnooze(boot: Int) = sp.edit()
         .putLong(KEY_SNOOZE_UNTIL, 0L)
         .putBoolean(KEY_SNOOZE_AUTO, false)
         .putBoolean(KEY_SNOOZE_RECONNECT, true)
+        .putInt(KEY_SNOOZE_BOOT, boot)
         .apply()
 
     fun clearSnooze() = sp.edit()
@@ -156,10 +180,20 @@ class Prefs(context: Context) {
     val diagGeneration: Int
         get() = diag.getInt(KEY_DIAG_GENERATION, 0)
 
+    /** Profili per dispositivo (Piano N° 10), formato di [DeviceProfileCodec]. */
+    var deviceProfilesRaw: String?
+        get() = devices.getString(KEY_DEVICE_PROFILES, null)
+        set(v) = devices.edit().putString(KEY_DEVICE_PROFILES, v).apply()
+
     /** «Ricorda il metodo che fa partire la musica per ogni app»: acceso di default. */
     var methodMemory: Boolean
         get() = sp.getBoolean(KEY_METHOD_MEMORY, true)
         set(v) = sp.edit().putBoolean(KEY_METHOD_MEMORY, v).apply()
+
+    /** Righe di «Per funzionare bene» per cui si è già toccato «Concedi» (Piano N° 56), formato di [PermissionRows.writeAsked]. */
+    var permAskedRaw: String
+        get() = sp.getString(KEY_PERM_ASKED, "") ?: ""
+        set(v) = sp.edit().putString(KEY_PERM_ASKED, v).apply()
 
     /**
      * «Azzera metodi ricordati e registro»: registro con la sola riga dell'azzeramento, statistiche
@@ -175,6 +209,9 @@ class Prefs(context: Context) {
         private const val NAME = "alwaysmu"
         /** File delle preferenze di registro, metodi ricordati e generazione. */
         const val DIAG_NAME = "alwaysmu_diag"
+        /** File dei profili per dispositivo (Piano N° 10), escluso dal backup. */
+        const val DEVICES_NAME = "alwaysmu_devices"
+        const val KEY_DEVICE_PROFILES = "device_profiles"
         const val KEY_APP = "selected_app"
         const val KEY_CUSTOM_LABEL = "custom_label"
         const val KEY_VOLUME = "volume_percent"
@@ -199,6 +236,9 @@ class Prefs(context: Context) {
         const val KEY_METHOD_STATS = "method_stats"
         const val KEY_METHOD_MEMORY = "method_memory"
         const val KEY_DIAG_GENERATION = "diag_generation"
+        const val KEY_PERM_ASKED = "perm_asked"
+        const val KEY_STARTUP_UPDATE_UNTIL = "startup_update_until_elapsed"
+        const val KEY_STARTUP_UPDATE_BOOT = "startup_update_boot"
         const val MIN_INTERVAL_S = 10
         const val MAX_INTERVAL_S = 3600
 

@@ -61,8 +61,10 @@ Che cosa significa ogni colonna:
 - **MediaBrowserService**: servizio con l'azione `android.media.browse.MediaBrowserService`.
   Se è esportato, AlwaysMu può provare a riprendere la musica senza aprire l'app (punto 8).
   Molte app accettano solo client conosciuti: lo dice solo la prova.
-- **Media3 session**: servizio `androidx.media3.session.MediaSessionService`
-  (app costruite con Media3).
+- **Media3 (library, session)**: servizio `androidx.media3.session.MediaLibraryService` o
+  `androidx.media3.session.MediaSessionService` (app costruite con Media3). Anche questi
+  rispondono al collegamento classico usato da AlwaysMu (punto 50): conta che siano esportati e
+  senza permesso. Lo script scrive «sì (permesso X)» per un servizio esportato ma protetto.
 - **MEDIA_BUTTON**: ricevitore di `android.intent.action.MEDIA_BUTTON`, cioè il tasto PLAY
   inviato direttamente all'app. AlwaysMu lo usa solo se è esportato e senza permesso
   (`ReceiverPicker`, punto 35); altrimenti passa al tasto di sistema. Fonte di Tidal, Apple Music
@@ -73,21 +75,24 @@ Che cosa significa ogni colonna:
   che la sessione dichiara (`PLAY`, `PLAY_FROM_SEARCH`, …). Solo con un telefono
   collegato (`--sessione`); dagli APK resta «non provata».
 
-| App | Pacchetto | MediaBrowserService | Media3 session | MEDIA_BUTTON | PLAY_FROM_SEARCH | Sessione (azioni) |
+Fonte delle colonne MediaBrowserService e Media3: APK analizzati il 24/11/2026 (rev. 24). Dove
+c'è scritto «da completare con l'audit» il dato non è ancora stato letto dall'APK.
+
+| App | Pacchetto | MediaBrowserService | Media3 (library, session) | MEDIA_BUTTON | PLAY_FROM_SEARCH | Sessione (azioni) |
 |---|---|---|---|---|---|---|
-| Spotify | com.spotify.music | | | | | |
-| Amazon Music | com.amazon.mp3 | | | esportato (`MediaButtonReceiver`) | | |
-| Deezer | deezer.android.app | | | | | |
-| Tidal | com.aspiro.tidal | | | non esportato (`ExtendedMediaButtonReceiver`) | | |
-| Apple Music | com.apple.android.music | | | solo sul servizio (`MediaPlaybackService`) | | |
-| YouTube Music | com.google.android.apps.youtube.music | | | | | |
-| SoundCloud | com.soundcloud.android | | | | | |
-| Qobuz | com.qobuz.music | | | | | |
-| Idagio | com.idagio.app | | | | | |
-| Mixcloud | com.mixcloud.player | | | | | |
-| Audiomack | com.audiomack | | | | | |
-| Bandcamp | com.bandcamp.android | | | | | |
-| Brave Browser | com.brave.browser | | | | | |
+| Spotify | com.spotify.music | esportato | library, esportato (`SpotifyMediaLibraryService`) | | | |
+| Amazon Music | com.amazon.mp3 | esportato | solo interno, non esportato | esportato (`MediaButtonReceiver`) | | |
+| Deezer | deezer.android.app | esportato | da completare con l'audit | | | |
+| Tidal | com.aspiro.tidal | esportato | da completare con l'audit | non esportato (`ExtendedMediaButtonReceiver`) | | |
+| Apple Music | com.apple.android.music | esportato | dichiarato (`MediaPlaybackService`); esportazione da completare con l'audit | solo sul servizio (`MediaPlaybackService`) | | |
+| YouTube Music | com.google.android.apps.youtube.music | esportato | da completare con l'audit | | | |
+| SoundCloud | com.soundcloud.android | esportato | da completare con l'audit | | | |
+| Qobuz | com.qobuz.music | esportato | library (`MusicService`); esportazione da completare con l'audit | | | |
+| Idagio | com.idagio.app | esportato | da completare con l'audit | | | |
+| Mixcloud | com.mixcloud.player | esportato | da completare con l'audit | | | |
+| Audiomack | com.audiomack | esportato | da completare con l'audit | | | |
+| Bandcamp | com.bandcamp.android | esportato | da completare con l'audit | | | |
+| Brave Browser | com.brave.browser | no | da completare con l'audit | | | |
 
 ## Provato sul telefono
 
@@ -128,10 +133,54 @@ scadere un solo controllo: se la musica è già partita non invia nulla.
 
 Fonte: APK analizzati il 24/11/2026 (rev. 24).
 
+## Ripresa senza aprire l'app (punti 8 e 50)
+
+Implementato (`BrowserResume.kt`): quando l'app scelta non ha una sessione attiva (sempre nella
+versione standard, nella completa se l'app è chiusa) AlwaysMu si collega al suo servizio
+multimediale esportato con `EXTRA_RECENT`, come fa System UI da Android 11 per il pulsante
+«riprendi» dei controlli multimediali, e invia `prepare()` + `play()` senza aprire l'app.
+Una ripresa per tentativo: al massimo 4 s per il collegamento (anche con due servizi), poi la
+verifica della musica (fino a 8 s se sta caricando), quindi circa 12 s nel caso peggiore; se non
+suona si passa al tasto PLAY e poi all'apertura. Il collegamento resta aperto durante la verifica e
+si chiude a fine tentativo; se la musica sta ancora caricando dopo la ripresa resta aperto fino al
+controllo successivo (al massimo 35 s), per non interrompere la partenza.
+
+- **Quale servizio**: solo del pacchetto dell'app, esportato e senza permesso. Prima chi dichiara
+  il servizio classico (`MediaBrowserService`, anche insieme a Media3: tipo CM), poi Media3 library
+  (ML), poi Media3 session (MS); al massimo due. Il secondo si prova solo dopo un rifiuto, un
+  errore o un collegamento perso (il processo dell'app muore prima di rispondere), se restano
+  almeno 1,5 s dei 4 s.
+- **Perché non serve la libreria Media3**: `MediaSessionService` e `MediaLibraryService` di Media3
+  rispondono anche al collegamento classico del framework (`android.media.browse.MediaBrowser`),
+  la stessa strada di System UI. AlwaysMu non aggiunge librerie, permessi né componenti esportati:
+  dichiara solo le tre azioni nelle `<queries>` del manifest per vedere i servizi delle altre app.
+- **Righe del registro** (*Ultimi comandi*): «Comando a <app>: ripresa senza aprire l'app», poi
+  una riga per ogni servizio provato, «Ripresa senza aprire <app>: <esito> (<tipo>, <durata>)».
+  Esiti: *comando inviato* (collegato, play inviato), *musica già in partenza* (collegato, nessun
+  comando), *rifiutata dall'app* (l'app accetta solo client noti), *nessuna risposta* (4 s),
+  *collegamento perso*, *errore*, *annullata* (chiamata, uscita audio scollegata o tentativo
+  finito), *musica fermata alla chiusura del collegamento* (`DROP`: riga scritta 3 s dopo la fine
+  del tentativo, quando l'app ferma la musica appena AlwaysMu si scollega; il successo della
+  ripresa diventa un fallimento e la fermata non conta come tua pausa). Tipi: servizio classico, classico e Media3, Media3 library, Media3 session. Sul disco
+  la riga è `BRW` con il codice `ESITO_TIPO` (es. `PLAY_CM`, `REFUSED_ML`): mai nomi di classe.
+- **Come riempire la colonna «Browser `EXTRA_RECENT`»** di «Provato sul telefono»: ✓ se dopo
+  «comando inviato» o «musica già in partenza» la riga «Esito» del tentativo è «musica partita»
+  senza altri comandi nel mezzo; ✗ con «rifiutata dall'app», «nessuna risposta», «errore», o con
+  «comando inviato» seguito da altri comandi o da «nessuna musica». Annota il tipo di servizio
+  nelle note; ✗ anche con «musica fermata alla chiusura del collegamento» dopo «musica partita».
+  Un «comando inviato» senza musica su Android 12 e successivi può voler dire che l'app non può
+  partire in primo piano dallo sfondo: `MethodRanker` impara e dopo 3 fallimenti di fila prova
+  prima gli altri metodi. Due tentativi di fila finiti «ancora in caricamento» con la ripresa
+  come ultimo comando contano anch'essi come un fallimento della ripresa.
+- **Pause dopo la chiusura**: una fermata vista entro 10 s dalla chiusura di un collegamento tenuto
+  aperto non è una tua pausa; una pausa più tardi conta. Una fermata dovuta alla chiusura ma vista
+  solo più tardi la copre il controllo a 3 s (riga `DROP`), che azzera il riconoscimento della pausa.
+
 ## Ordine iniziale dei metodi (`MethodRanker`, punto 9)
 
-Implementato (Piano N° 9): l'ordine iniziale per tutte le app è `MethodRanker.DEFAULT_ORDER`,
-sessione → tasto all'app → tasto di sistema → apertura (codici `S B K L`). Sul telefono ogni app
+Implementato (Piano N° 9 e 8): l'ordine iniziale per tutte le app è `MethodRanker.DEFAULT_ORDER`,
+sessione → ripresa senza aprire l'app → tasto all'app → tasto di sistema → apertura (codici
+`S R B K L`; i dati salvati dalla 1.0.12, senza `R`, restano validi). Sul telefono ogni app
 impara da sola: prima l'ultimo metodo riuscito, dimenticato dopo 3 fallimenti di fila, ordine
 standard ogni 10 tentativi (opzione «Ricorda il metodo…», acceso di default). Un ordine iniziale
 diverso per app resta da decidere con i dati delle due tabelle.
@@ -143,7 +192,6 @@ comandi precedenti dello stesso tentativo e a tutti quelli prima di «Esito: nes
 dopo «apertura dell'app» il risultato vale per la colonna «Apertura + play». Annota telefono e
 versione dell'app; righe «Tentativo annullato» o «ancora in caricamento» non contano.
 
-Proposta provvisoria dagli indizi pubblici, da confermare con le prove: per le 11 app con
-Android Auto provare il browser con `EXTRA_RECENT` subito dopo la sessione (punto 8), poi
-l'ordine attuale; con nulla da riprendere, ricerca vuota (punto 13). Per Audiomack, finché
-mancano dati, e per Brave resta l'ordine attuale senza il browser.
+La ripresa con `EXTRA_RECENT` subito dopo la sessione è ora l'ordine standard per tutte le app
+che hanno un servizio esportato (punto 8); per Brave, senza servizio, non si prova. Con nulla da
+riprendere resta da fare la ricerca vuota (punto 13).

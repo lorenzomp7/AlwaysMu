@@ -1,0 +1,377 @@
+package com.alwaysmu.app
+
+/**
+ * Tipo di dispositivo di un profilo (Piano N° 10), con il codice di una lettera del formato AMDEV1:
+ * B tutto ciò che [OutputPolicy.classify] mette in BLUETOOTH (A2DP, apparecchio acustico, BLE),
+ * W cablato o USB, C modalità auto senza Bluetooth visibile, S altoparlante del telefono.
+ */
+enum class DeviceKind(val code: Char) {
+    BLUETOOTH('B'), WIRED('W'), CAR('C'), SPEAKER('S');
+
+    companion object {
+        fun fromCode(c: Char): DeviceKind? = entries.firstOrNull { it.code == c }
+    }
+}
+
+/**
+ * Identifica un dispositivo tra una connessione e l'altra: tipo, nome ripulito e ultimi 2 byte
+ * dell'indirizzo ("AB:CD", solo Bluetooth; uguali nella forma anonimizzata e in quella completa).
+ * Solo in memoria e nel file `alwaysmu_devices`: mai in registro, stato, notifica o log Android.
+ */
+data class DeviceKey(val kind: DeviceKind, val name: String, val addr: String) {
+    companion object {
+        val SPEAKER = DeviceKey(DeviceKind.SPEAKER, "", "")
+        val CAR = DeviceKey(DeviceKind.CAR, "", "")
+    }
+}
+
+/** Scelte per un dispositivo; null = come le impostazioni generali. */
+data class DeviceProfile(
+    val key: DeviceKey,
+    val enabled: Boolean = true,
+    val appKey: String? = null,
+    val volumePercent: Int? = null,
+    val enforceVolume: Boolean? = null,
+    val graceSec: Int? = null,
+) {
+    /** Nessuna scelta propria: il primo a essere tolto quando la rubrica è piena. */
+    val isDefault: Boolean
+        get() = enabled && appKey == null && volumePercent == null && enforceVolume == null && graceSec == null
+
+    /** Nessuna scelta salvabile, senza contare [enabled] (per l'altoparlante, che non lo usa). */
+    internal val hasNoChoices: Boolean
+        get() = appKey == null && volumePercent == null && enforceVolume == null && graceSec == null
+}
+
+/** Impostazioni generali (schermata principale); [speakerEnabled] = «Avvia la musica su» anche l'altoparlante. */
+data class GlobalSettings(
+    val appKey: String,
+    val volumePercent: Int,
+    val enforceVolume: Boolean,
+    val graceSeconds: Int,
+    val speakerEnabled: Boolean,
+)
+
+/** Impostazioni che valgono per il dispositivo attivo: per dispositivo, altrimenti globali. */
+data class EffectiveSettings(
+    val enabled: Boolean,
+    val appKey: String,
+    val volumePercent: Int,
+    val enforceVolume: Boolean,
+    val graceSeconds: Int,
+)
+
+/** Uscita a cui Android instrada l'audio multimediale (da Android 13), senza API Android. */
+data class RoutedOutput(val type: Int, val address: String)
+
+/**
+ * Profili per dispositivo (Piano N° 10, logica pura testata sulla JVM): chiave del dispositivo,
+ * uscita attiva (instradata, poi ultima collegata, poi la prima), rubrica dei dispositivi visti
+ * (al massimo [MAX_DEVICES]), regola «per dispositivo, altrimenti globale» e [gate] per DEVICE_OFF.
+ */
+object DeviceProfiles {
+    const val MAX_NAME = 40
+    const val MAX_DEVICES = 20
+
+    private val SPACES = Regex("\\s+")
+    private val ADDRESS = Regex("^([0-9A-Fa-fXx]{2}:){4}[0-9A-Fa-f]{2}:[0-9A-Fa-f]{2}$")
+
+    /**
+     * Nome sicuro per il file XML delle preferenze e per la schermata: caratteri di controllo,
+     * U+FFFE e U+FFFF diventano spazi, i surrogati isolati si tolgono, spazi multipli → uno,
+     * senza spazi ai bordi, al massimo [MAX_NAME] caratteri (mai un surrogato alto in fondo).
+     */
+    fun sanitizeName(raw: String?): String {
+        if (raw.isNullOrEmpty()) return ""
+        val sb = StringBuilder(raw.length)
+        var i = 0
+        while (i < raw.length) {
+            val c = raw[i]
+            when {
+                c.isHighSurrogate() && i + 1 < raw.length && raw[i + 1].isLowSurrogate() -> {
+                    sb.append(c).append(raw[i + 1])
+                    i++
+                }
+                c.isSurrogate() -> Unit
+                c.isISOControl() || c == '\uFFFE' || c == '\uFFFF' -> sb.append(' ')
+                else -> sb.append(c)
+            }
+            i++
+        }
+        var s = sb.toString().replace(SPACES, " ").trim()
+        if (s.length > MAX_NAME) {
+            s = s.substring(0, MAX_NAME)
+            if (s.last().isHighSurrogate()) s = s.dropLast(1)
+            s = s.trimEnd()
+        }
+        return s
+    }
+
+    /** Ultimi 2 byte dell'indirizzo Bluetooth ("AB:CD"), anche anonimizzato; "" se non è un indirizzo o è 00:00. */
+    fun addrSuffix(raw: String?): String {
+        if (raw == null || !ADDRESS.matches(raw)) return ""
+        val s = raw.takeLast(5).uppercase()
+        return if (s == "00:00") "" else s
+    }
+
+    /** B per le uscite Bluetooth, W per le cablate, null per le altre (altoparlante, SCO…). */
+    fun kindOf(type: Int, sdkInt: Int): DeviceKind? = when (OutputPolicy.classify(type, sdkInt)) {
+        OutputKind.BLUETOOTH -> DeviceKind.BLUETOOTH
+        OutputKind.WIRED -> DeviceKind.WIRED
+        else -> null
+    }
+
+    /**
+     * Chiave di un'uscita Bluetooth o cablata (null per le altre). Le cuffie a filo senza nome o col
+     * nome dell'altoparlante interno (spesso il modello del telefono) hanno nome vuoto.
+     */
+    fun keyOf(d: OutputDevice, sdkInt: Int, builtinName: String): DeviceKey? {
+        val kind = kindOf(d.type, sdkInt) ?: return null
+        var name = sanitizeName(d.name)
+        if (kind == DeviceKind.WIRED && name.equals(sanitizeName(builtinName), ignoreCase = true)) name = ""
+        val addr = if (kind == DeviceKind.BLUETOOTH) addrSuffix(d.address) else ""
+        return DeviceKey(kind, name, addr)
+    }
+
+    /** Nome dell'altoparlante interno, "" se manca. */
+    fun builtinName(present: List<OutputDevice>): String =
+        present.firstOrNull { it.type == OutputPolicy.TYPE_BUILTIN_SPEAKER }?.name.orEmpty()
+
+    /**
+     * Dispositivo attivo per il tipo d'uscita [kind] ([OutputPolicy.currentKind]): modalità auto e
+     * altoparlante hanno chiavi fisse; tra le uscite del tipo vince quella instradata (stesso tipo e
+     * ultimi 2 byte), poi [lastConnected] se presente, poi la prima. null se nessuna è del tipo.
+     */
+    fun activeKey(
+        kind: OutputKind, routed: List<RoutedOutput>, present: List<OutputDevice>, sdkInt: Int, lastConnected: DeviceKey?,
+    ): DeviceKey? {
+        when (kind) {
+            OutputKind.CAR -> return DeviceKey.CAR
+            OutputKind.SPEAKER, OutputKind.OTHER -> return DeviceKey.SPEAKER
+            OutputKind.BLUETOOTH, OutputKind.WIRED -> Unit
+        }
+        val builtin = builtinName(present)
+        val candidates = present.filter { OutputPolicy.classify(it.type, sdkInt) == kind }
+            .mapNotNull { d -> keyOf(d, sdkInt, builtin)?.let { d to it } }
+        if (candidates.isEmpty()) return null
+        val routedOnes = candidates.filter { (d, _) ->
+            routed.any { it.type == d.type && addrSuffix(it.address) == addrSuffix(d.address) }
+        }
+        val pool = routedOnes.ifEmpty { candidates }.map { it.second }
+        return lastConnected?.takeIf { it in pool } ?: pool.first()
+    }
+
+    /**
+     * Profilo di [key]: chiave esatta; se manca e l'indirizzo è noto, l'UNICO profilo con stesso tipo
+     * e stessi ultimi 2 byte (lo stesso apparecchio rinominato); se nessuno ha quell'indirizzo, l'UNICO
+     * con stesso tipo e nome ma senza indirizzo (salvato sotto Android 9, prima dell'aggiornamento).
+     */
+    fun find(book: List<DeviceProfile>, key: DeviceKey?): DeviceProfile? {
+        if (key == null) return null
+        book.firstOrNull { it.key == key }?.let { return it }
+        if (key.addr.isEmpty()) return null
+        val byAddr = book.filter { it.key.kind == key.kind && it.key.addr == key.addr }
+        if (byAddr.isNotEmpty()) return byAddr.singleOrNull()
+        return book.filter { it.key.kind == key.kind && it.key.addr.isEmpty() && it.key.name == key.name }.singleOrNull()
+    }
+
+    /**
+     * Ultima collegata dopo una rimozione: azzerata solo se nessuna uscita rimasta ha la stessa chiave
+     * (A2DP e LE dello stesso apparecchio cadono spesso uno alla volta). I rimossi ancora elencati non contano.
+     */
+    fun lastConnectedAfterRemoval(
+        last: DeviceKey?, removed: List<OutputDevice>, present: List<OutputDevice>, sdkInt: Int,
+    ): DeviceKey? {
+        if (last == null) return null
+        val removedIds = removed.map { it.id }.toSet()
+        val left = present.filter { it.id !in removedIds }
+        val builtin = builtinName(left)
+        return if (left.any { keyOf(it, sdkInt, builtin) == last }) last else null
+    }
+
+    /**
+     * Dispositivo visto: aggiunto in fondo se nuovo, spostato in fondo se no, nome aggiornato se
+     * rinominato. L'altoparlante non si salva solo perché visto. true se la rubrica è cambiata.
+     */
+    fun touch(book: List<DeviceProfile>, key: DeviceKey): Pair<List<DeviceProfile>, Boolean> {
+        if (key.kind == DeviceKind.SPEAKER) return book to false
+        val found = find(book, key)
+        if (found == null) return prune(book + DeviceProfile(key), key) to true
+        if (found.key == key && book.last() === found) return book to false
+        return (book.filter { it !== found } + found.copy(key = key)) to true
+    }
+
+    /**
+     * Scelte salvate dalla schermata: sostituite sul posto o aggiunte in fondo. Per l'altoparlante
+     * senza scelte (ignorando [DeviceProfile.enabled], che per lui è «Avvia la musica su») la riga si toglie.
+     */
+    fun put(book: List<DeviceProfile>, p: DeviceProfile): List<DeviceProfile> {
+        if (p.key.kind == DeviceKind.SPEAKER && p.hasNoChoices) return remove(book, p.key)
+        val found = find(book, p.key) ?: return prune(book + p, p.key)
+        return book.map { if (it === found) p else it }
+    }
+
+    fun remove(book: List<DeviceProfile>, key: DeviceKey): List<DeviceProfile> = book.filter { it.key != key }
+
+    /**
+     * Oltre [MAX_DEVICES]: via il più vecchio senza scelte, altrimenti il più vecchio; mai [keep] né
+     * l'altoparlante (mai «visto», resterebbe sempre il più vecchio).
+     */
+    private fun prune(book: List<DeviceProfile>, keep: DeviceKey): List<DeviceProfile> {
+        val list = book.toMutableList()
+        while (list.size > MAX_DEVICES) {
+            val removable = list.filter { it.key != keep && it.key.kind != DeviceKind.SPEAKER }
+            val victim = removable.firstOrNull { it.isDefault } ?: removable.firstOrNull() ?: break
+            list.remove(victim)
+        }
+        return list
+    }
+
+    /**
+     * Regola «per dispositivo, altrimenti globale», campo per campo. Attivo: per l'altoparlante
+     * «Avvia la musica su» ([GlobalSettings.speakerEnabled]), per gli altri il profilo (predefinito sì).
+     * App del profilo non installata → quella globale; attesa 0–30 s (l'altoparlante non ne ha una
+     * propria); volume 0–100. «Mantieni» del profilo solo insieme al suo volume: senza volume proprio
+     * valgono volume e «mantieni» generali (come mostra la schermata «Dispositivi»).
+     */
+    fun resolve(
+        p: DeviceProfile?, key: DeviceKey?, g: GlobalSettings, appInstalled: (String) -> Boolean = { true },
+    ): EffectiveSettings {
+        val speaker = key?.kind == DeviceKind.SPEAKER
+        return EffectiveSettings(
+            enabled = if (speaker) g.speakerEnabled else p?.enabled ?: true,
+            appKey = p?.appKey?.takeIf(appInstalled) ?: g.appKey,
+            volumePercent = (p?.volumePercent ?: g.volumePercent).coerceIn(0, 100),
+            enforceVolume = p?.takeIf { it.volumePercent != null }?.enforceVolume ?: g.enforceVolume,
+            graceSeconds = ConnectGrace.clampSeconds((if (speaker) null else p?.graceSec) ?: g.graceSeconds),
+        )
+    }
+
+    /** Ritardo massimo del controllo dopo un tentativo annullato per cambio di dispositivo. */
+    const val DEVICE_CHANGE_RETRY_MS = 2_000L
+
+    /**
+     * «Mantieni il volume»: mai sul dispositivo disattivato (DEVICE_OFF). Non si guarda solo
+     * [EffectiveSettings.enabled]: l'altoparlante con «solo esterne» (WAIT_FOR_OUTPUT) lo mantiene come prima.
+     */
+    fun enforcesVolume(decision: OutputDecision, eff: EffectiveSettings): Boolean =
+        eff.enforceVolume && decision != OutputDecision.DEVICE_OFF
+
+    /**
+     * Il dispositivo attivo è cambiato durante il tentativo: si annulla solo se cambiano app, volume o
+     * attivo sì/no (senza profili, o con le stesse scelte, il tentativo continua come prima).
+     */
+    fun cancelsAttempt(attemptInProgress: Boolean, attemptEff: EffectiveSettings?, nowEff: EffectiveSettings): Boolean =
+        attemptInProgress && attemptEff != null && (
+            attemptEff.appKey != nowEff.appKey || attemptEff.volumePercent != nowEff.volumePercent ||
+                attemptEff.enabled != nowEff.enabled
+            )
+
+    /** Prossimo controllo dopo l'annullamento per cambio di dispositivo: entro 2 s, mai prima dell'intervallo se è più breve. */
+    fun retryAfterChangeMs(intervalMs: Long): Long = minOf(intervalMs, DEVICE_CHANGE_RETRY_MS)
+
+    /**
+     * Una connessione vera ([ConnectGrace.endsSnooze]) o l'ingresso in modalità auto toglie le pause
+     * «fino alla connessione» e automatica solo se il dispositivo è attivo; la finestra si apre comunque.
+     */
+    fun connectEndsSnooze(realConnect: Boolean, deviceEnabled: Boolean): Boolean = realConnect && deviceEnabled
+
+    /**
+     * Pacchetto da mettere in pausa dopo la perdita di [lossKey]: quello del tentativo solo se il tentativo
+     * era su quel dispositivo; altrimenti null (il chiamante usa l'app del dispositivo perso).
+     */
+    fun lossPausePackage(budgetPkg: String, attemptKey: DeviceKey?, lossKey: DeviceKey?): String? =
+        budgetPkg.takeIf { it.isNotEmpty() && lossKey != null && attemptKey == lossKey }
+
+    /** Uscita ammessa ma dispositivo disattivato → DEVICE_OFF; le altre decisioni restano. */
+    fun gate(base: OutputDecision, enabled: Boolean): OutputDecision =
+        if (base == OutputDecision.ALLOW && !enabled) OutputDecision.DEVICE_OFF else base
+}
+
+/**
+ * Profili nelle preferenze, a righe (niente org.json): `AMDEV1`, poi dal meno al più recente
+ * `kind|addr|en|app|vol|enf|grace|name` (nome ultimo, può contenere `|`; `-` = come le generali).
+ * Righe non valide si scartano da sole; chiavi doppie: vince l'ultima nella sua posizione;
+ * al massimo [DeviceProfiles.MAX_DEVICES] righe (le ultime).
+ */
+object DeviceProfileCodec {
+    const val HEADER = "AMDEV1"
+    const val MAX_RAW_CHARS = 4_000
+
+    private val ADDR = Regex("^[0-9A-F]{2}:[0-9A-F]{2}$")
+    private val DIGITS = Regex("^[0-9]{1,3}$")
+
+    fun parse(raw: String?): List<DeviceProfile> {
+        if (raw.isNullOrEmpty() || raw.length > MAX_RAW_CHARS) return emptyList()
+        val lines = raw.split('\n')
+        if (lines.first() != HEADER) return emptyList()
+        val book = LinkedHashMap<DeviceKey, DeviceProfile>()
+        for (line in lines.drop(1)) {
+            if (line.isBlank()) continue
+            val p = parseLine(line) ?: continue
+            book.remove(p.key)
+            book[p.key] = p
+        }
+        return book.values.toList().takeLast(DeviceProfiles.MAX_DEVICES)
+    }
+
+    private fun parseLine(line: String): DeviceProfile? {
+        val f = line.split('|', limit = 8)
+        if (f.size < 8) return null
+        val kind = f[0].singleOrNull()?.let(DeviceKind::fromCode) ?: return null
+        val addr = f[1]
+        if (kind == DeviceKind.BLUETOOTH) {
+            if (addr.isNotEmpty() && !ADDR.matches(addr)) return null
+        } else if (addr.isNotEmpty()) return null
+        val enabled = when (f[2]) {
+            "1" -> true
+            "0" -> false
+            else -> return null
+        }
+        val app = if (f[3] == "-") null else f[3].takeIf(MethodStatsCodec::isValidPackage) ?: return null
+        val vol = optInt(f[4], 100) ?: return null
+        val enforce = when (f[5]) {
+            "-" -> Opt(null)
+            "1" -> Opt(true)
+            "0" -> Opt(false)
+            else -> return null
+        }
+        val grace = optInt(f[6], ConnectGrace.MAX_GRACE_S) ?: return null
+        val name = if (kind == DeviceKind.CAR || kind == DeviceKind.SPEAKER) {
+            if (f[7].isNotEmpty()) return null
+            ""
+        } else DeviceProfiles.sanitizeName(f[7])
+        return DeviceProfile(DeviceKey(kind, name, addr), enabled, app, vol.v, enforce.v, grace.v)
+    }
+
+    /** Valore facoltativo letto: [v] null = `-`. */
+    private class Opt<T>(val v: T?)
+
+    /** `-` → Opt(null); numero 0..[max] → Opt(n); altro → null (riga non valida). */
+    private fun optInt(s: String, max: Int): Opt<Int>? {
+        if (s == "-") return Opt(null)
+        if (!DIGITS.matches(s)) return null
+        val n = s.toInt()
+        return if (n in 0..max) Opt(n) else null
+    }
+
+    /** Sempre righe valide: nomi ripuliti, addr solo per B, nome vuoto per C e S, valori nei limiti. */
+    fun write(book: List<DeviceProfile>): String {
+        val sb = StringBuilder(HEADER)
+        for (p in book.takeLast(DeviceProfiles.MAX_DEVICES)) {
+            val k = p.key
+            val bt = k.kind == DeviceKind.BLUETOOTH
+            val addr = if (bt && ADDR.matches(k.addr)) k.addr else ""
+            val name = if (k.kind == DeviceKind.CAR || k.kind == DeviceKind.SPEAKER) "" else DeviceProfiles.sanitizeName(k.name)
+            sb.append('\n').append(k.kind.code)
+                .append('|').append(addr)
+                .append('|').append(if (p.enabled) '1' else '0')
+                .append('|').append(p.appKey?.takeIf(MethodStatsCodec::isValidPackage) ?: "-")
+                .append('|').append(p.volumePercent?.coerceIn(0, 100)?.toString() ?: "-")
+                .append('|').append(p.enforceVolume?.let { if (it) "1" else "0" } ?: "-")
+                .append('|').append(p.graceSec?.let(ConnectGrace::clampSeconds)?.toString() ?: "-")
+                .append('|').append(name)
+        }
+        return sb.toString()
+    }
+}

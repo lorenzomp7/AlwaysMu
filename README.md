@@ -24,12 +24,16 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
 - Non avvia la musica durante chiamate o con il telefono che squilla.
 - Riparte da solo dopo il riavvio del telefono, se era attivo.
 - Pulsante *Controlla ora* per un controllo immediato.
+- *Dispositivi*: profili per dispositivo con app, volume, attesa e attivo sì/no per auto, cuffie,
+  casse e altoparlante (dove non scegli nulla valgono le impostazioni generali). I nomi dei
+  dispositivi restano sul telefono e non vanno nel backup.
 - *Ultimi comandi*: registro degli ultimi 100 eventi (connessioni e scollegamenti per tipo di
   uscita, attesa dopo la connessione, chiamate, pause, comandi con il metodo usato, esiti e
   millisecondi dalla connessione alla prima nota), con *Copia* e *Condividi*. Non contiene nomi
   né indirizzi dei dispositivi.
 - *Metodo ricordato* (acceso di default): per ogni app prova per primo il metodo che ha
-  funzionato l'ultima volta (sessione, tasto all'app, tasto di sistema o apertura dell'app);
+  funzionato l'ultima volta (sessione, ripresa senza aprire l'app, tasto all'app, tasto di
+  sistema o apertura dell'app);
   lo dimentica dopo 3 fallimenti di fila e ogni 10 tentativi riprova l'ordine standard.
   L'apertura dell'app va per prima solo dopo 2 successi di fila; prima resta il secondo passo.
   *Azzera metodi ricordati e registro* riparte da zero.
@@ -37,7 +41,9 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
 ## Come fa partire la musica
 
 1. Preme **play** senza aprire nulla: sulla sessione multimediale dell'app (versione
-   completa) o col tasto PLAY inviato all'app scelta.
+   completa); se l'app non ha una sessione attiva, prova prima a **riprenderla senza aprirla**
+   collegandosi al suo servizio multimediale (come il pulsante «riprendi» dei controlli
+   multimediali di Android), se l'app lo permette; poi col tasto PLAY inviato all'app scelta.
 2. Se dopo 3 s non suona, **apre l'app** (serve *Mostra sopra altre app*) e preme di nuovo play.
 3. Se l'app è stata aperta da meno di 5 minuti senza risultato, non la riapre ad ogni
    controllo: manda solo il tasto PLAY.
@@ -46,17 +52,22 @@ Con l'opzione *"Apri l'app musicale prima di premere play"* l'app viene aperta s
 (utile se il play "al buio" fa partire l'audio come una chiamata, suono "chiuso").
 Se l'audio parte in modalità chiamata (Bluetooth HFP) lo stato lo segnala con ⚠.
 
-## Permessi da concedere (dalla schermata principale)
+## Per funzionare bene (permessi dalla schermata principale)
 
-| Permesso | A cosa serve |
+La sezione *«Per funzionare bene»* ha una riga per permesso, con lo stato (*Fatto*, *Da fare* o
+*Facoltativo*) e il pulsante *«Concedi»* sulle righe non fatte. In alto il contatore
+*«N di M fatti»* (*«Tutto fatto»* quando non manca nulla).
+
+| Riga | A cosa serve |
 |---|---|
-| Notifiche | Mostrare la notifica del servizio (Android 13+) |
-| Accesso alle notifiche | Vedere quali app stanno suonando e premere play. Le notifiche non vengono lette |
+| Notifica di AlwaysMu | Mostrare la notifica del servizio (Android 13+). Si chiede da *«Concedi»* o da *«Avvia»*, non più all'apertura dell'app |
 | Mostra sopra altre app | Aprire l'app musicale mentre AlwaysMu è in background |
-| Ignora ottimizzazione batteria | Evitare che Android fermi il servizio |
+| Batteria senza limitazioni | Evitare che Android chiuda AlwaysMu a schermo spento |
+| Accesso alle notifiche | Solo nella versione completa: vedere quali app stanno suonando e premere play. Le notifiche non vengono lette. Facoltativo, ma contato nel totale |
 
 L'opzione *"Controlla anche a schermo spento"* (attiva di default) tiene sveglia la CPU,
-così il controllo resta regolare anche a schermo spento. Consuma più batteria.
+così il controllo resta regolare anche a schermo spento. Consuma più batteria, tranne quando
+aspetta cuffie o auto o è in pausa fino alla connessione: si risveglia da solo al collegamento.
 
 > Nota: l'app musicale riprende l'ultima coda o playlist. Se non c'è niente da riprendere
 > (es. app appena installata o senza login), apre l'app ma potrebbe non suonare.
@@ -73,7 +84,8 @@ Gli APK si trovano in `app/build/outputs/apk/standard/debug/` e `app/build/outpu
 
 Struttura del codice (`app/src/main/java/com/alwaysmu/app/`):
 
-- `MainActivity.kt`: interfaccia (scelta app, volume, permessi, avvio/stop)
+- `MainActivity.kt`: interfaccia (scelta app, volume, sezione «Per funzionare bene», avvio/stop)
+- `PermissionRows.kt`: righe della sezione «Per funzionare bene» (stato, contatore, suggerimento sulle impostazioni con limitazioni)
 - `MusicWatchdogService.kt`: servizio in primo piano con il controllo periodico
 - `MusicController.kt`: rilevamento musica, volume, comandi play, apertura app
 - `MusicApp.kt`: elenco app supportate con i nomi dei pacchetti
@@ -87,8 +99,10 @@ Ogni release contiene due APK:
 - **`AlwaysMu-1.0.N.apk` (standard, consigliata)**: non usa l'accesso alle notifiche.
   Google Play Protect blocca le app scaricate dal browser che lo chiedono
   ("App blocked to protect your device"), quindi questa si installa normalmente.
-  Rileva la musica di qualsiasi app; per far ripartire la musica apre l'app scelta e
-  manda il tasto PLAY.
+  Rileva la musica di qualsiasi app; per far ripartire la musica prova prima a riprenderla
+  senza aprire l'app, se l'app lo permette; poi manda il tasto PLAY; se ancora non suona apre
+  l'app scelta e preme di nuovo PLAY. AlwaysMu riconosce la tua pausa solo sulla musica che ha fatto partire lui o che riparte da sola
+  appena colleghi cuffie o auto.
 - **`AlwaysMu-1.0.N-completa.apk`**: in più usa l'accesso alle notifiche per vedere
   le sessioni multimediali e premere play direttamente sull'app scelta, anche senza aprirla.
   Play Protect può bloccarne l'installazione.
@@ -108,3 +122,6 @@ non segreta), quindi una nuova versione si installa sopra la precedente.
 Android 13+ blocca *Accesso alle notifiche* e *Mostra sopra altre app* per le app
 installate da APK. Per sbloccarle: **Impostazioni → App → AlwaysMu → ⋮ (in alto a destra)
 → "Consenti impostazioni con limitazioni"**, poi attiva i due permessi.
+Se tocchi *«Concedi»* e il permesso resta negato, la riga stessa mostra questo suggerimento
+con il pulsante *«Apri Info app»*: compare solo dopo un *«Concedi»*, e sparisce quando il
+permesso è concesso.

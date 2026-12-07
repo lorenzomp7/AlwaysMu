@@ -1,0 +1,390 @@
+package com.alwaysmu.app
+
+import android.content.DialogInterface
+import android.content.SharedPreferences
+import android.media.AudioDeviceCallback
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.View
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.SeekBar
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat
+import com.google.android.material.materialswitch.MaterialSwitch
+
+/**
+ * Schermata «Dispositivi» (Piano N° 10, passo 2), non esportata: per ogni uscita vista app, volume,
+ * attesa e attivo sì/no. È l'unico posto, con il file `alwaysmu_devices`, dove compaiono i nomi dei
+ * dispositivi: mai in Toast, log, stato o notifica. La logica sta in [DeviceRows] e [DeviceProfiles];
+ * ogni scrittura rilegge il file prima (il servizio lo aggiorna alle connessioni).
+ */
+class DevicesActivity : AppCompatActivity() {
+
+    private lateinit var prefs: Prefs
+    private lateinit var music: MusicController
+    private lateinit var rowsContainer: LinearLayout
+    private lateinit var emptyText: TextView
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var outputCallback: AudioDeviceCallback? = null
+    private val refreshRunnable = Runnable { refreshRows() }
+
+    /** Dialoghi aperti: chiusi in onDestroy (rotazione), le modifiche non salvate si perdono come in MainActivity. */
+    private val openDialogs = mutableListOf<DialogInterface>()
+
+    /** Righe mostrate (chiave e vista): se le chiavi non cambiano si aggiornano sul posto e il focus resta. */
+    private var shown: List<Pair<DeviceKey, View>> = emptyList()
+
+    // Campi: SharedPreferences tiene i listener con riferimenti deboli.
+    private val devicesListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == null || key == Prefs.KEY_DEVICE_PROFILES) runOnUiThread { refreshRows() }
+    }
+
+    private val settingsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == null || key in SETTINGS_KEYS) runOnUiThread { refreshRows() }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_devices)
+        // Titolo della finestra (recenti, TalkBack): il manifest non ha label, eredita AlwaysMu.
+        setTitle(R.string.devices_title)
+        prefs = Prefs(this)
+        music = MusicController(this)
+        rowsContainer = findViewById(R.id.deviceRows)
+        emptyText = findViewById(R.id.devicesEmpty)
+        applyInsets()
+        ViewCompat.setAccessibilityHeading(findViewById(R.id.devicesTitle), true)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        prefs.devices.registerOnSharedPreferenceChangeListener(devicesListener)
+        prefs.sp.registerOnSharedPreferenceChangeListener(settingsListener)
+        // «Collegato ora» segue connessioni e scollegamenti con la schermata aperta (stesso callback del
+        // servizio); un secondo aggiornamento dopo 1,5 s perché l'instradamento cambia poco dopo.
+        outputCallback = music.registerOutputCallback(handler, { onOutputsChanged() }, { onOutputsChanged() })
+        refreshRows()
+    }
+
+    override fun onPause() {
+        prefs.devices.unregisterOnSharedPreferenceChangeListener(devicesListener)
+        prefs.sp.unregisterOnSharedPreferenceChangeListener(settingsListener)
+        outputCallback?.let { music.unregisterOutputCallback(it) }
+        outputCallback = null
+        handler.removeCallbacks(refreshRunnable)
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        openDialogs.toList().forEach { it.dismiss() }
+        openDialogs.clear()
+        super.onDestroy()
+    }
+
+    private fun onOutputsChanged() {
+        refreshRows()
+        handler.removeCallbacks(refreshRunnable)
+        handler.postDelayed(refreshRunnable, ROUTING_SETTLE_MS)
+    }
+
+    /** Android 15 disegna l'app sotto barra di stato e di navigazione: come MainActivity. */
+    private fun applyInsets() {
+        val root = findViewById<View>(R.id.devicesRoot)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            v.setPadding(bars.left, bars.top, bars.right, 0)
+            findViewById<View>(R.id.devicesScroll).setPadding(0, 0, 0, bars.bottom)
+            insets
+        }
+    }
+
+    /** Registra un dialogo aperto (show() può restituire null solo negli stub della verifica). */
+    private fun track(builder: AlertDialog.Builder) {
+        builder.setOnDismissListener { openDialogs.remove(it) }
+        val dialog: DialogInterface? = builder.show()
+        if (dialog != null) openDialogs += dialog
+    }
+
+    // ---------- Righe ----------
+
+    private fun readBook(): List<DeviceProfile> = DeviceProfileCodec.parse(prefs.deviceProfilesRaw)
+
+    private fun globalSettings(): GlobalSettings = GlobalSettings(
+        appKey = prefs.selectedApp.key,
+        volumePercent = prefs.volumePercent,
+        enforceVolume = prefs.enforceVolume,
+        graceSeconds = prefs.connectGraceSeconds,
+        speakerEnabled = prefs.startOutput == OutputSetting.ALSO_SPEAKER,
+    )
+
+    private fun isInstalled(key: String): Boolean =
+        (MusicApp.findKnown(key) ?: MusicApp(key, listOf(key))).isInstalled(packageManager)
+
+    private fun refreshRows() {
+        // lastConnected = null: il servizio ricorda l'ultima uscita collegata solo in memoria. Da Android 13
+        // vince l'uscita instradata e il risultato coincide; sotto, con due uscite dello stesso tipo
+        // collegate insieme, «Collegato ora» può indicare la prima invece dell'ultima (caso raro).
+        val active = music.activeOutputKey(music.currentOutputKind(), null)
+        val rows = DeviceRows.build(readBook(), active, prefs.startOutput == OutputSetting.ALSO_SPEAKER)
+        if (shown.map { it.first } != rows.map { it.key }) {
+            rowsContainer.removeAllViews()
+            shown = rows.map { r ->
+                val v = layoutInflater.inflate(R.layout.item_device, rowsContainer, false)
+                rowsContainer.addView(v)
+                r.key to v
+            }
+        }
+        rows.forEachIndexed { i, r -> bind(shown[i].second, r) }
+        // Solo l'altoparlante: nessun dispositivo visto finora.
+        emptyText.visibility = if (rows.size <= 1) View.VISIBLE else View.GONE
+    }
+
+    private fun bind(view: View, row: DeviceRow) {
+        val name = labelText(row)
+        val summary = summaryText(row)
+        view.findViewById<TextView>(R.id.deviceName).text = name
+        view.findViewById<View>(R.id.deviceConnected).visibility = if (row.connected) View.VISIBLE else View.GONE
+        view.findViewById<TextView>(R.id.deviceSummary).text = summary
+        view.findViewById<View>(R.id.deviceText).apply {
+            val connected = if (row.connected) getString(R.string.device_connected) + ". " else ""
+            contentDescription = getString(R.string.device_row_cd, name, connected + summary)
+            setOnClickListener { editProfile(row) }
+            // TalkBack: «Tocca due volte per modificare».
+            ViewCompat.replaceAccessibilityAction(
+                this, AccessibilityActionCompat.ACTION_CLICK, getString(R.string.device_edit_action), null
+            )
+        }
+        view.findViewById<MaterialSwitch>(R.id.deviceSwitch).apply {
+            setOnCheckedChangeListener(null)
+            isChecked = row.enabled
+            contentDescription = getString(R.string.device_switch_cd, name)
+            setOnCheckedChangeListener { _, on -> setDeviceEnabled(row.key, on) }
+        }
+    }
+
+    /**
+     * Nome della riga: «(Bluetooth)» o «(a filo)» se un dispositivo di altro tipo si chiama uguale,
+     * «(…AB:CD)» se uno dello stesso tipo si chiama uguale.
+     */
+    private fun labelText(row: DeviceRow): String {
+        val base = when (row.label) {
+            DeviceLabel.NAME -> row.name
+            DeviceLabel.UNNAMED_BT -> getString(R.string.device_unnamed_bt)
+            DeviceLabel.UNNAMED_WIRED -> getString(R.string.device_unnamed_wired)
+            DeviceLabel.CAR -> getString(R.string.device_car_mode)
+            DeviceLabel.SPEAKER -> getString(R.string.device_speaker)
+        }
+        val kind = getString(
+            when (row.key.kind) {
+                DeviceKind.BLUETOOTH -> R.string.device_kind_bt
+                DeviceKind.WIRED -> R.string.device_kind_wired
+                DeviceKind.CAR -> R.string.device_kind_car
+                DeviceKind.SPEAKER -> R.string.device_speaker
+            }
+        )
+        return when {
+            row.showKind && row.showAddr -> getString(R.string.device_label_kind_addr, base, kind, row.key.addr)
+            row.showKind -> getString(R.string.device_label_kind, base, kind)
+            row.showAddr -> getString(R.string.device_label_addr, base, row.key.addr)
+            else -> base
+        }
+    }
+
+    private fun summaryText(row: DeviceRow): String {
+        val s = DeviceRows.summary(row)
+        if (s.off) {
+            return getString(
+                if (row.key.kind == DeviceKind.SPEAKER) R.string.device_summary_speaker_off else R.string.device_summary_off
+            )
+        }
+        if (s.isGlobal) return getString(R.string.device_summary_global)
+        return listOfNotNull(
+            s.appKey?.let { getString(R.string.device_summary_app, appLabel(it)) },
+            s.volumePercent?.let {
+                getString(if (s.keepVolume) R.string.device_summary_volume_keep else R.string.device_summary_volume, it)
+            },
+            s.graceSec?.let { graceSummary(row, it) },
+        ).joinToString(" · ")
+    }
+
+    /** «senza attesa» o «attesa 5 s», più l'attesa effettiva se l'app del dispositivo riprende da sola. */
+    private fun graceSummary(row: DeviceRow, graceSec: Int): String {
+        val base = if (graceSec == 0) getString(R.string.device_grace_none)
+        else getString(R.string.device_summary_grace, Prefs.formatInterval(graceSec))
+        // App che userà il servizio: quella del profilo se installata, altrimenti la generale.
+        val app = appFor(DeviceProfiles.resolve(row.profile, row.key, globalSettings(), ::isInstalled).appKey)
+        val floor = DeviceRows.graceFloorSec(graceSec, app.installedOrAllPackages(packageManager)) ?: return base
+        return getString(R.string.device_summary_grace_min, base, Prefs.formatInterval(floor), app.label)
+    }
+
+    /** App di una chiave, come il servizio: l'app generale (anche «Altra app…») col suo nome se coincide. */
+    private fun appFor(key: String): MusicApp {
+        val global = prefs.selectedApp
+        if (global.key == key) return global
+        return MusicApp.findKnown(key) ?: MusicApp(packageLabel(key), listOf(key))
+    }
+
+    /** Nome dell'app di una chiave, con «(non installata)» se manca. */
+    private fun appLabel(key: String): String {
+        val app = appFor(key)
+        return if (app.isInstalled(packageManager)) app.label else getString(R.string.not_installed, app.label)
+    }
+
+    private fun packageLabel(pkg: String): String = try {
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+    } catch (e: Exception) {
+        pkg
+    }
+
+    private fun graceText(seconds: Int): String =
+        if (seconds == 0) getString(R.string.device_grace_none) else Prefs.formatInterval(seconds)
+
+    // ---------- Modifiche ----------
+
+    /** Interruttore: per l'altoparlante è «Avvia la musica su», per gli altri il profilo (riletto prima). */
+    private fun setDeviceEnabled(key: DeviceKey, on: Boolean) {
+        if (key.kind == DeviceKind.SPEAKER) {
+            prefs.startOutput = if (on) OutputSetting.ALSO_SPEAKER else OutputSetting.EXTERNAL_ONLY
+        } else {
+            val book = readBook()
+            val base = DeviceProfiles.find(book, key) ?: DeviceProfile(key)
+            prefs.deviceProfilesRaw = DeviceProfileCodec.write(DeviceProfiles.put(book, base.copy(enabled = on)))
+        }
+        checkNowIfRunning()
+    }
+
+    private fun editProfile(row: DeviceRow) {
+        val name = labelText(row)
+        val speaker = row.key.kind == DeviceKind.SPEAKER
+        val start = row.profile ?: DeviceProfile(row.key)
+        val view = layoutInflater.inflate(R.layout.dialog_device_profile, null)
+        val appButton = view.findViewById<Button>(R.id.profApp)
+        val volumeOwn = view.findViewById<CheckBox>(R.id.profVolumeOwn)
+        val volumeLabel = view.findViewById<TextView>(R.id.profVolumeLabel)
+        val volumeBar = view.findViewById<SeekBar>(R.id.profVolume)
+        val enforce = view.findViewById<CheckBox>(R.id.profEnforce)
+        val graceInput = view.findViewById<EditText>(R.id.profGrace)
+
+        // App: null = come le impostazioni generali.
+        var chosenApp: String? = start.appKey
+        fun appText(key: String?): String =
+            key?.let(::appLabel) ?: getString(R.string.device_app_global, prefs.selectedApp.label)
+        fun showApp() {
+            appButton.text = getString(R.string.device_edit_app, appText(chosenApp))
+        }
+        showApp()
+        appButton.setOnClickListener {
+            val installed = MusicApp.KNOWN.filter { it.isInstalled(packageManager) }.map { it.key }
+            val choices = DeviceRows.appChoices(installed, prefs.selectedApp.key, start.appKey)
+            track(
+                AlertDialog.Builder(this)
+                    .setTitle(R.string.section_app)
+                    .setSingleChoiceItems(
+                        choices.map(::appText).toTypedArray(), choices.indexOf(chosenApp).coerceAtLeast(0)
+                    ) { d, which ->
+                        chosenApp = choices[which]
+                        showApp()
+                        d.dismiss()
+                    }
+                    .setNegativeButton(R.string.device_cancel, null)
+            )
+        }
+
+        // Volume: proprio sì/no; senza volume proprio valgono volume e «mantieni» generali (come resolve).
+        val ownVolume = start.volumePercent != null
+        volumeOwn.isChecked = ownVolume
+        volumeBar.max = 100
+        volumeBar.progress = start.volumePercent ?: prefs.volumePercent
+        volumeBar.contentDescription = getString(R.string.device_volume_cd, name)
+        enforce.isChecked = (if (ownVolume) start.enforceVolume else null) ?: prefs.enforceVolume
+        fun showVolume() {
+            volumeLabel.text = getString(R.string.device_volume_label, volumeBar.progress)
+            volumeBar.isEnabled = volumeOwn.isChecked
+            enforce.isEnabled = volumeOwn.isChecked
+        }
+        showVolume()
+        volumeOwn.setOnCheckedChangeListener { _, _ -> showVolume() }
+        volumeBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar, progress: Int, fromUser: Boolean) = showVolume()
+            override fun onStartTrackingTouch(sb: SeekBar) {}
+            override fun onStopTrackingTouch(sb: SeekBar) {}
+        })
+
+        // Attesa: vuoto = come le impostazioni generali (nota sempre visibile); l'altoparlante non ne ha una propria.
+        if (speaker) {
+            for (id in listOf(R.id.profGraceLabel, R.id.profGrace, R.id.profGraceEmptyNote, R.id.profGraceNote)) {
+                view.findViewById<View>(id).visibility = View.GONE
+            }
+        } else {
+            graceInput.setText(start.graceSec?.toString().orEmpty())
+            view.findViewById<TextView>(R.id.profGraceEmptyNote).text =
+                getString(R.string.device_grace_empty_note, graceText(prefs.connectGraceSeconds))
+        }
+
+        track(
+            AlertDialog.Builder(this)
+                .setTitle(name)
+                .setView(view)
+                .setPositiveButton(R.string.device_save) { _, _ ->
+                    val (grace, clamped) = if (speaker) null to false else DeviceRows.parseGrace(graceInput.text.toString())
+                    val book = readBook()
+                    val base = DeviceProfiles.find(book, row.key) ?: start
+                    val edited = DeviceRows.edited(
+                        base, chosenApp, volumeOwn.isChecked, volumeBar.progress, enforce.isChecked, grace
+                    )
+                    prefs.deviceProfilesRaw = DeviceProfileCodec.write(DeviceProfiles.put(book, edited))
+                    // Un solo Toast, senza nome del dispositivo (può finire nelle registrazioni dello schermo).
+                    if (clamped) Toast.makeText(this, R.string.device_grace_clamped, Toast.LENGTH_LONG).show()
+                    else Toast.makeText(this, R.string.device_saved, Toast.LENGTH_SHORT).show()
+                    checkNowIfRunning()
+                }
+                .setNegativeButton(R.string.device_cancel, null)
+                .setNeutralButton(getString(if (speaker) R.string.device_reset else R.string.device_forget)) { _, _ ->
+                    if (speaker) forget(row.key) else confirmForget(row.key, name)
+                }
+        )
+    }
+
+    private fun confirmForget(key: DeviceKey, name: String) {
+        track(
+            AlertDialog.Builder(this)
+                .setMessage(getString(R.string.device_forget_confirm, name))
+                .setPositiveButton(R.string.device_forget) { _, _ -> forget(key) }
+                .setNegativeButton(R.string.device_cancel, null)
+        )
+    }
+
+    /** «Dimentica» (o «Ripristina» per l'altoparlante): la riga esce dal file, scelte come le generali. */
+    private fun forget(key: DeviceKey) {
+        val book = readBook()
+        val stored = DeviceProfiles.find(book, key)?.key ?: key
+        prefs.deviceProfilesRaw = DeviceProfileCodec.write(DeviceProfiles.remove(book, stored))
+        checkNowIfRunning()
+    }
+
+    /** Le scelte valgono dal prossimo controllo: lo anticipa se il servizio è attivo. */
+    private fun checkNowIfRunning() {
+        if (prefs.enabled) MusicWatchdogService.start(this, MusicWatchdogService.ACTION_CHECK_NOW)
+    }
+
+    companion object {
+        /** Impostazioni generali che cambiano righe o dialogo (altoparlante attivo, app, volume, attesa). */
+        private val SETTINGS_KEYS = setOf(
+            Prefs.KEY_START_OUTPUT, Prefs.KEY_APP, Prefs.KEY_CUSTOM_LABEL, Prefs.KEY_VOLUME,
+            Prefs.KEY_ENFORCE_VOLUME, Prefs.KEY_CONNECT_GRACE_S,
+        )
+
+        /** Secondo aggiornamento dopo una connessione o uno scollegamento: l'instradamento cambia poco dopo. */
+        private const val ROUTING_SETTLE_MS = 1_500L
+    }
+}

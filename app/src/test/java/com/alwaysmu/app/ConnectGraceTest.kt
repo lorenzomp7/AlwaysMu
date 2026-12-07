@@ -245,4 +245,98 @@ class ConnectGraceTest {
         assertTrue(d.accept("A", 10_000L))
         assertTrue(d.accept("A", 500L))
     }
+
+    // ---------- connessione aggiunta: lampo, doppione, rientro in modalità auto (E, K) ----------
+
+    @Test
+    fun `classificazione dell'uscita aggiunta in tutte le combinazioni`() {
+        for (accepted in listOf(true, false)) for (blip in listOf(true, false)) {
+            assertEquals(AddedOutput.IN_CAR_MODE, ConnectGrace.classifyAdded(true, accepted, blip))
+        }
+        assertEquals(AddedOutput.DUPLICATE, ConnectGrace.classifyAdded(false, accepted = false, blip = true))
+        assertEquals(AddedOutput.DUPLICATE, ConnectGrace.classifyAdded(false, accepted = false, blip = false))
+        assertEquals(AddedOutput.RECONNECT_BLIP, ConnectGrace.classifyAdded(false, accepted = true, blip = true))
+        assertEquals(AddedOutput.CONNECT, ConnectGrace.classifyAdded(false, accepted = true, blip = false))
+    }
+
+    @Test
+    fun `solo una connessione vera toglie la pausa, il lampo apre solo la finestra`() {
+        assertTrue(ConnectGrace.endsSnooze(AddedOutput.CONNECT))
+        assertFalse(ConnectGrace.endsSnooze(AddedOutput.RECONNECT_BLIP))
+        assertFalse(ConnectGrace.endsSnooze(AddedOutput.DUPLICATE))
+        assertFalse(ConnectGrace.endsSnooze(AddedOutput.IN_CAR_MODE))
+        assertTrue(ConnectGrace.opensGrace(AddedOutput.CONNECT))
+        assertTrue(ConnectGrace.opensGrace(AddedOutput.RECONNECT_BLIP))
+        assertFalse(ConnectGrace.opensGrace(AddedOutput.DUPLICATE))
+        assertFalse(ConnectGrace.opensGrace(AddedOutput.IN_CAR_MODE))
+    }
+
+    @Test
+    fun `ricollegamento entro 5 s dalla rimozione e un lampo`() {
+        assertFalse(ConnectGrace.withinBlip(0L, 10_000L))
+        assertTrue(ConnectGrace.withinBlip(10_000L, 14_999L))
+        assertFalse(ConnectGrace.withinBlip(10_000L, 15_000L))
+        assertFalse(ConnectGrace.withinBlip(10_000L, 9_000L))
+        assertEquals(5_000L, ConnectGrace.RECONNECT_BLIP_MS)
+    }
+
+    @Test
+    fun `uscita esterna presente entro 5 min dal boot conta come connessione`() {
+        assertTrue(ConnectGrace.startupConnect(true, 40_000L))
+        assertTrue(ConnectGrace.startupConnect(true, ConnectGrace.STARTUP_CONNECT_MS))
+        assertFalse(ConnectGrace.startupConnect(true, ConnectGrace.STARTUP_CONNECT_MS + 1))
+        assertFalse(ConnectGrace.startupConnect(false, 40_000L))
+        assertFalse(ConnectGrace.startupConnect(true, -1L))
+        assertEquals(5 * 60_000L, ConnectGrace.STARTUP_CONNECT_MS)
+    }
+
+    @Test
+    fun `dispositivo rimosso con onRemoved e ricollegato e accettato e lampo entro 5 s`() {
+        val d = ConnectDedupe()
+        assertTrue(d.accept("A", 1_000L))
+        d.onRemoved("A", 2_000L)
+        assertTrue(d.isBlip("A", 4_000L))
+        assertTrue(d.accept("A", 4_000L))
+        assertFalse(d.isBlip("A", 7_000L))
+        assertFalse(d.isBlip("B", 4_000L))
+    }
+
+    @Test
+    fun `rimozione dopo l'ingresso in modalita auto si vede, prima no`() {
+        val d = ConnectDedupe()
+        d.onRemoved("A", 5_000L)
+        assertTrue(d.removedSince("A", 5_000L))
+        assertTrue(d.removedSince("A", 4_000L))
+        // Rimozione prima dell'ingresso in modalità auto: non conta.
+        assertFalse(d.removedSince("A", 6_000L))
+        assertFalse(d.removedSince("B", 1_000L))
+        // Nessun ingresso (0): mai.
+        assertFalse(d.removedSince("A", 0L))
+    }
+
+    // ---------- tolleranza per la rimozione all'ingresso in modalità auto (correzione 6) ----------
+
+    @Test
+    fun `ricomparsa in modalita auto conta le rimozioni fino a 5 s prima dell'ingresso`() {
+        assertEquals(95_000L, ConnectGrace.carReappearSince(100_000L))
+        // Ingresso sconosciuto: nessuna rimozione conta.
+        assertEquals(0L, ConnectGrace.carReappearSince(0L))
+        // Ingresso nei primi 5 s di uptime: il confine resta positivo (0 vorrebbe dire «mai»).
+        assertEquals(1L, ConnectGrace.carReappearSince(3_000L))
+        val d = ConnectDedupe()
+        d.onRemoved("A", 100_000L)
+        assertTrue(d.removedSince("A", ConnectGrace.carReappearSince(100_001L)))
+        assertTrue(d.removedSince("A", ConnectGrace.carReappearSince(105_000L)))
+        assertFalse(d.removedSince("A", ConnectGrace.carReappearSince(105_001L)))
+    }
+
+    // ---------- attesa tra due aperture (correzione 7) ----------
+
+    @Test
+    fun `solo una connessione vera azzera l'attesa tra due aperture`() {
+        assertTrue(ConnectGrace.resetsLaunchWait(AddedOutput.CONNECT))
+        assertFalse(ConnectGrace.resetsLaunchWait(AddedOutput.RECONNECT_BLIP))
+        assertFalse(ConnectGrace.resetsLaunchWait(AddedOutput.DUPLICATE))
+        assertFalse(ConnectGrace.resetsLaunchWait(AddedOutput.IN_CAR_MODE))
+    }
 }

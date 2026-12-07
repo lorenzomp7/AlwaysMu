@@ -13,10 +13,12 @@ class MethodRankerTest {
     private val B = StartMethod.APP_BUTTON
     private val K = StartMethod.SYSTEM_KEY
     private val L = StartMethod.LAUNCH
+    private val R = StartMethod.BROWSER
 
     private fun play(m: PlayMethod) = AttemptStep(StartCommand.PLAY, m)
     private val launch = AttemptStep(StartCommand.LAUNCH, null)
     private fun playPause(m: PlayMethod) = AttemptStep(StartCommand.PLAY_PAUSE, m)
+    private val resume = AttemptStep(StartCommand.RESUME, null)
 
     private fun outcome(result: AttemptResult, vararg steps: AttemptStep) = AttemptOutcome(
         result, plays = 0, playPauses = 0, launches = 0, methods = emptyList(),
@@ -31,7 +33,7 @@ class MethodRankerTest {
 
     @Test
     fun `senza statistiche ordine standard`() {
-        assertEquals(listOf(S, B, K, L), MethodRanker.order(null))
+        assertEquals(listOf(S, R, B, K, L), MethodRanker.order(null))
         assertEquals(MethodRanker.DEFAULT_ORDER, MethodRanker.order(null))
         assertFalse(MethodRanker.isExploration(null))
     }
@@ -44,14 +46,14 @@ class MethodRankerTest {
         assertEquals(L, st.preferred)
         assertEquals(3, st.counts[S]?.streakKo)
         assertEquals(3, st.counts[L]?.ok)
-        assertEquals(listOf(L, B, K, S), MethodRanker.order(st))
+        assertEquals(listOf(L, R, B, K, S), MethodRanker.order(st))
     }
 
     @Test
     fun `ogni 10 tentativi l'ordine standard`() {
         val st = AppMethodStats(preferred = L, attempts = 9, counts = mapOf(L to MethodCount(ok = 5)))
         assertTrue(MethodRanker.isExploration(st))
-        assertEquals(listOf(S, B, K, L), MethodRanker.order(st))
+        assertEquals(listOf(S, R, B, K, L), MethodRanker.order(st))
     }
 
     @Test
@@ -61,14 +63,14 @@ class MethodRankerTest {
         assertEquals(L, MethodRanker.order(st10).first())
         val st19 = AppMethodStats(preferred = L, attempts = 19)
         assertTrue(MethodRanker.isExploration(st19))
-        assertEquals(listOf(S, B, K, L), MethodRanker.order(st19))
+        assertEquals(listOf(S, R, B, K, L), MethodRanker.order(st19))
     }
 
     @Test
     fun `senza preferito nessuna esplorazione e falliti in fondo`() {
         val st = AppMethodStats(preferred = null, attempts = 9, counts = mapOf(S to MethodCount(ko = 3, streakKo = 3)))
         assertFalse(MethodRanker.isExploration(st))
-        assertEquals(listOf(B, K, L, S), MethodRanker.order(st))
+        assertEquals(listOf(R, B, K, L, S), MethodRanker.order(st))
     }
 
     @Test
@@ -80,7 +82,7 @@ class MethodRankerTest {
         assertEquals(K, s.preferred)
         s = learn(s, outcome(AttemptResult.NO_MUSIC, play(PlayMethod.SYSTEM_KEY)))
         assertNull(s.preferred)
-        assertEquals(listOf(S, B, L, K), MethodRanker.order(s))
+        assertEquals(listOf(S, R, B, L, K), MethodRanker.order(s))
     }
 
     @Test
@@ -240,7 +242,9 @@ class MethodRankerTest {
 
     @Test
     fun `codici dell'ordine e dei metodi`() {
-        assertEquals("SBKL", MethodRanker.codes(MethodRanker.DEFAULT_ORDER))
+        assertEquals("SRBKL", MethodRanker.codes(MethodRanker.DEFAULT_ORDER))
+        assertEquals(R, StartMethod.fromCode('R'))
+        assertNull(R.playMethod)
         assertEquals("LSBK", MethodRanker.codes(listOf(L, S, B, K)))
         assertEquals(L, StartMethod.fromCode('L'))
         assertNull(StartMethod.fromCode('Z'))
@@ -255,5 +259,127 @@ class MethodRankerTest {
         assertEquals(MethodSummary(L, 5, 6), MethodRanker.summary(s))
         assertNull(MethodRanker.summary(AppMethodStats(counts = mapOf(L to MethodCount(ok = 5, ko = 1)))))
         assertNull(MethodRanker.summary(null))
+    }
+
+    // ---------- Ripresa senza aprire l'app (R, Piano N° 8) ----------
+
+    @Test
+    fun `ripresa riuscita merito a R`() {
+        assertEquals(listOf(R to true), MethodRanker.judge(outcome(AttemptResult.PLAYING, resume), null))
+    }
+
+    @Test
+    fun `ripresa fallita poi PLAY apertura e PLAY merito all'apertura`() {
+        val o = outcome(AttemptResult.PLAYING, resume, play(PlayMethod.APP_BUTTON), launch, play(PlayMethod.APP_BUTTON))
+        assertEquals(listOf(R to false, B to false, L to true), MethodRanker.judge(o, null))
+    }
+
+    @Test
+    fun `PLAY fallito poi ripresa riuscita`() {
+        val o = outcome(AttemptResult.PLAYING, play(PlayMethod.APP_BUTTON), resume)
+        assertEquals(listOf(B to false, R to true), MethodRanker.judge(o, null))
+    }
+
+    @Test
+    fun `ripresa senza musica fallita`() {
+        assertEquals(listOf(R to false), MethodRanker.judge(outcome(AttemptResult.NO_MUSIC, resume), null))
+    }
+
+    @Test
+    fun `ripresa poi PLAY_PAUSE nessun successo`() {
+        val o = outcome(AttemptResult.PLAYING, resume, playPause(PlayMethod.SYSTEM_KEY))
+        assertEquals(listOf(R to false), MethodRanker.judge(o, null))
+    }
+
+    @Test
+    fun `ripresa dopo l'apertura ignorata`() {
+        val o = outcome(AttemptResult.PLAYING, launch, resume)
+        assertEquals(listOf(L to true), MethodRanker.judge(o, null))
+    }
+
+    @Test
+    fun `ripresa prima dell'apertura secondo il piano`() {
+        val avail = setOf(R, K, L)
+        assertTrue(MethodRanker.resumeBeforeLaunch(MethodRanker.DEFAULT_ORDER, avail))
+        // R non disponibile (nessun servizio o sessione dell'app presente).
+        assertFalse(MethodRanker.resumeBeforeLaunch(MethodRanker.DEFAULT_ORDER, setOf(K, L)))
+        // Apertura ricordata prima di R.
+        assertFalse(MethodRanker.resumeBeforeLaunch(listOf(L, S, R, B, K), avail))
+        // Apertura non nel piano (non succede): la ripresa vale.
+        assertTrue(MethodRanker.resumeBeforeLaunch(listOf(S, R, B, K), avail))
+    }
+
+    @Test
+    fun `tre rifiuti di fila R dopo l'apertura e l'esplorazione la riporta prima`() {
+        var s: AppMethodStats? = null
+        repeat(3) { s = learn(s, outcome(AttemptResult.NO_MUSIC, resume, play(PlayMethod.SYSTEM_KEY))) }
+        val st = s!!
+        assertEquals(3, st.counts[R]?.streakKo)
+        val plan = MethodRanker.order(st)
+        assertEquals(listOf(S, B, L, R, K), plan)
+        assertFalse(MethodRanker.resumeBeforeLaunch(plan, setOf(R, K, L)))
+        // Esplorazione (ogni 10 tentativi, con un preferito): ordine standard, R prima dell'apertura.
+        val explore = st.copy(preferred = L, attempts = 9)
+        assertTrue(MethodRanker.resumeBeforeLaunch(MethodRanker.order(explore), setOf(R, K, L)))
+    }
+
+    @Test
+    fun `con R disponibile e piano standard niente apertura per prima`() {
+        val s = AppMethodStats(counts = mapOf(L to MethodCount(ok = 5, streakOk = 5)))
+        assertFalse(MethodRanker.launchFirst(MethodRanker.DEFAULT_ORDER, setOf(R, K, L), noSession = true, openAppFirst = false, stats = s))
+        assertEquals(R, MethodRanker.first(MethodRanker.DEFAULT_ORDER, setOf(R, K, L)))
+    }
+
+    // ---------- Verdetto a posteriori di R (correzioni 1 e 2) ----------
+
+    @Test
+    fun `afterDrop sostituisce il successo di R con un fallimento e toglie R da preferito`() {
+        val before = MethodCount(ok = 4, ko = 1, streakKo = 1, streakOk = 0)
+        val s0 = AppMethodStats(preferred = B, attempts = 5, counts = mapOf(R to before, B to MethodCount(ok = 2)))
+        val s1 = learn(s0, outcome(AttemptResult.PLAYING, resume))
+        assertEquals(R, s1.preferred)
+        val s2 = MethodRanker.afterDrop(s1, before)
+        assertNull(s2.preferred)
+        assertEquals(MethodCount(ok = 4, ko = 2, streakKo = 2, streakOk = 0), s2.counts[R])
+        // Gli altri contatori e il numero di tentativi restano quelli del tentativo.
+        assertEquals(s1.attempts, s2.attempts)
+        assertEquals(s1.counts[B], s2.counts[B])
+        // Senza contatore precedente: un fallimento da zero.
+        assertEquals(MethodCount(ko = 1, streakKo = 1), MethodRanker.afterDrop(AppMethodStats(), null).counts[R])
+        assertEquals(MethodCount(ko = 1, streakKo = 1), MethodRanker.afterDrop(null, null).counts[R])
+        // Preferito diverso da R: resta.
+        assertEquals(L, MethodRanker.afterDrop(AppMethodStats(preferred = L), null).preferred)
+        // Dimezzamento a 50 come negli aggiornamenti normali.
+        assertEquals(MethodCount(ok = 15, ko = 25, streakKo = 1), MethodRanker.afterDrop(null, MethodCount(ok = 30, ko = 49)).counts[R])
+    }
+
+    @Test
+    fun `afterDrop rimette il preferito di prima del tentativo se non era R`() {
+        val s0 = AppMethodStats(preferred = B, attempts = 5, counts = mapOf(B to MethodCount(ok = 2, streakOk = 2)))
+        val s1 = learn(s0, outcome(AttemptResult.PLAYING, resume))
+        assertEquals(R, s1.preferred)
+        assertEquals(B, MethodRanker.afterDrop(s1, null, preferredBefore = B).preferred)
+        // Era già R prima del tentativo: nessun preferito.
+        assertNull(MethodRanker.afterDrop(s1, null, preferredBefore = R).preferred)
+        assertNull(MethodRanker.afterDrop(s1, null, preferredBefore = null).preferred)
+        // Il preferito di prima è stato dimenticato nello stesso tentativo (3 fallimenti di fila): non torna.
+        val s2 = learn(
+            AppMethodStats(preferred = B, counts = mapOf(B to MethodCount(ko = 2, streakKo = 2))),
+            outcome(AttemptResult.PLAYING, play(PlayMethod.APP_BUTTON), resume),
+        )
+        assertEquals(3, s2.counts[B]?.streakKo)
+        assertNull(MethodRanker.afterDrop(s2, null, preferredBefore = B).preferred)
+        // Se nel frattempo il preferito non è più R (non succede), resta quello attuale.
+        assertEquals(K, MethodRanker.afterDrop(AppMethodStats(preferred = K), null, preferredBefore = B).preferred)
+    }
+
+    @Test
+    fun `R premiata solo se il verdetto le da il successo`() {
+        assertTrue(MethodRanker.rewardsResume(outcome(AttemptResult.PLAYING, resume), null))
+        assertTrue(MethodRanker.rewardsResume(outcome(AttemptResult.PLAYING, play(PlayMethod.APP_BUTTON), resume), null))
+        assertFalse(MethodRanker.rewardsResume(outcome(AttemptResult.PLAYING, resume, play(PlayMethod.APP_BUTTON)), null))
+        assertFalse(MethodRanker.rewardsResume(outcome(AttemptResult.PLAYING, resume), false))
+        assertFalse(MethodRanker.rewardsResume(outcome(AttemptResult.NO_MUSIC, resume), null))
+        assertFalse(MethodRanker.rewardsResume(outcome(AttemptResult.PLAYING, launch, resume), null))
     }
 }

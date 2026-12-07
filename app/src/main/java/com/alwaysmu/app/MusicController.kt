@@ -1,5 +1,6 @@
 package com.alwaysmu.app
 
+import android.app.AppOpsManager
 import android.app.UiModeManager
 import android.content.ComponentName
 import android.content.Context
@@ -10,17 +11,22 @@ import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.AudioPlaybackConfiguration
+import android.media.browse.MediaBrowser
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
+import android.service.media.MediaBrowserService
 import android.view.KeyEvent
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.os.HandlerCompat
 
 /**
  * Tutte le operazioni "a basso livello": capire se c'è musica, impostare il volume,
@@ -43,7 +49,21 @@ class MusicController(
     fun hasNotificationAccess(): Boolean =
         BuildConfig.HAS_MEDIA_LISTENER && NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
 
-    fun canLaunchFromBackground(): Boolean = Settings.canDrawOverlays(context)
+    /** «Mostra sopra altre app»; su Android 8.0/8.1 conta anche l'operazione dell'app ([PermissionRows.overlayGranted]). */
+    fun canLaunchFromBackground(): Boolean {
+        val canDraw = Settings.canDrawOverlays(context)
+        if (canDraw || Build.VERSION.SDK_INT >= PermissionRows.OVERLAY_APPOP_BELOW_SDK) return canDraw
+        return PermissionRows.overlayGranted(Build.VERSION.SDK_INT, canDraw, overlayAppOpAllowed())
+    }
+
+    @Suppress("DEPRECATION") // checkOpNoThrow: unsafeCheckOpNoThrow esiste solo da Android 10.
+    private fun overlayAppOpAllowed(): Boolean = try {
+        context.getSystemService(AppOpsManager::class.java)?.checkOpNoThrow(
+            AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, Process.myUid(), context.packageName
+        ) == AppOpsManager.MODE_ALLOWED
+    } catch (e: Exception) {
+        false
+    }
 
     // ---------- Stato riproduzione ----------
 
@@ -62,9 +82,28 @@ class MusicController(
         return activeControllers().any { it.playbackState?.state == PlaybackState.STATE_PLAYING }
     }
 
-    /** Stato delle sessioni attive (versione completa), senza API Android. */
-    fun sessionSnapshots(): List<SessionSnapshot> = activeControllers().mapNotNull { c ->
-        c.playbackState?.let { SessionSnapshot(c.packageName, it.state, it.lastPositionUpdateTime) }
+    /**
+     * Stato delle sessioni attive (versione completa), senza API Android, più quello del controller
+     * della ripresa senza aprire l'app se collegato (Piano N° 8): così anche la standard vede
+     * «sta partendo» dopo la ripresa.
+     */
+    fun sessionSnapshots(): List<SessionSnapshot> {
+        val list = activeControllers().mapNotNull { c ->
+            c.playbackState?.let { SessionSnapshot(c.packageName, it.state, it.lastPositionUpdateTime) }
+        }
+        val extra = resumeSnapshot()?.takeIf { r -> list.none { it.pkg == r.pkg } } ?: return list
+        return list + extra
+    }
+
+    /** Snapshot del controller della ripresa: «suona» solo con il flusso locale ([BrowserResume.resumeSnapshot]). */
+    private fun resumeSnapshot(): SessionSnapshot? = try {
+        resume?.controller?.let { c ->
+            c.playbackState?.let {
+                BrowserResume.resumeSnapshot(SessionSnapshot(c.packageName, it.state, it.lastPositionUpdateTime), audio.isMusicActive)
+            }
+        }
+    } catch (e: Exception) {
+        null
     }
 
     /**
@@ -150,6 +189,27 @@ class MusicController(
         return audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type }
     }
 
+    /**
+     * Uscite a cui è instradato l'audio multimediale (Piano N° 10): solo da Android 13, altrimenti
+     * (o in caso di errore) vuoto e decide l'ultima collegata ([DeviceProfiles.activeKey]).
+     */
+    private fun routedOutputs(): List<RoutedOutput> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return emptyList()
+        return try {
+            audio.getAudioDevicesForAttributes(MEDIA_ATTRIBUTES).map { RoutedOutput(it.type, it.address.orEmpty()) }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    /** Dispositivo attivo per il tipo d'uscita [kind] (chiave solo in memoria, mai nel registro). */
+    fun activeOutputKey(kind: OutputKind, lastConnected: DeviceKey?): DeviceKey? =
+        DeviceProfiles.activeKey(kind, routedOutputs(), outputDevices(), Build.VERSION.SDK_INT, lastConnected)
+
+    /** Chiave di un'uscita collegata o rimossa (null per altoparlante, SCO e simili). */
+    fun deviceKeyOf(device: OutputDevice): DeviceKey? =
+        DeviceProfiles.keyOf(device, Build.VERSION.SDK_INT, DeviceProfiles.builtinName(outputDevices()))
+
     /** true se il telefono è in modalità auto (Android Auto o simili). */
     fun isCarMode(): Boolean =
         context.getSystemService(UiModeManager::class.java)?.currentModeType == Configuration.UI_MODE_TYPE_CAR
@@ -187,8 +247,6 @@ class MusicController(
 
     private var watchedController: MediaController? = null
     private var watchedCallback: MediaController.Callback? = null
-    /** Ultimo `PlaybackState.STATE_*` ricevuto dalla sessione agganciata (null = nessuno). */
-    private var watchedState: Int? = null
 
     /**
      * Versione completa (accesso alle notifiche): segue lo stato della sessione dell'app [pkg]
@@ -204,10 +262,7 @@ class MusicController(
         unwatchSession()
         val callback = object : MediaController.Callback() {
             override fun onPlaybackStateChanged(state: PlaybackState?) {
-                state?.let {
-                    watchedState = it.state
-                    onState(it.state)
-                }
+                state?.let { onState(it.state) }
             }
 
             override fun onSessionDestroyed() {
@@ -218,15 +273,11 @@ class MusicController(
         watchedController = controller
         watchedCallback = callback
         // Stato attuale subito: una sessione che suona già quando viene agganciata è «vista suonare».
-        controller.playbackState?.state?.let {
-            watchedState = it
-            onState(it)
-        }
+        controller.playbackState?.state?.let(onState)
     }
 
-    /** true se la sessione agganciata sta suonando (allora la sua pausa si riconosce dalla sessione). */
-    fun isWatchedSessionPlaying(): Boolean =
-        watchedController != null && watchedState == PlaybackState.STATE_PLAYING
+    /** true se c'è una sessione agganciata (versione completa): allora la pausa la riconosce solo lei. */
+    fun hasWatchedSession(): Boolean = watchedController != null
 
     fun unwatchSession() {
         val controller = watchedController
@@ -234,7 +285,6 @@ class MusicController(
         if (controller != null && callback != null) controller.unregisterCallback(callback)
         watchedController = null
         watchedCallback = null
-        watchedState = null
     }
 
     /** Avvisa quando cambia la riproduzione audio di una qualsiasi app (nessun permesso, API 26). */
@@ -397,6 +447,150 @@ class MusicController(
         dispatchSystemKey(MediaKeys.PAUSE)
     }
 
+    // ---------- Ripresa senza aprire l'app (Piano N° 8 e 50) ----------
+
+    /** Collegamento della ripresa in corso o tenuto aperto dopo il comando (al massimo uno). */
+    private class ResumeLink(val target: BrowserTarget, val startedAt: Long, val onKeptClosed: () -> Unit) {
+        var browser: MediaBrowser? = null
+        var controller: MediaController? = null
+        /** Esito già dato: i callback successivi non fanno nulla. */
+        var done = false
+    }
+
+    private var resume: ResumeLink? = null
+
+    /**
+     * Servizi esportati e senza permesso dell'app [pkg] per le azioni classica e Media3
+     * ([BrowserPicker]); visibili grazie alle `<queries>` del manifest.
+     */
+    fun browserTargets(pkg: String): List<BrowserTarget> {
+        val pm = context.packageManager
+        val candidates = BrowserPicker.ACTIONS.flatMap { action ->
+            val found = try {
+                pm.queryIntentServices(Intent(action).setPackage(pkg), 0)
+            } catch (e: Exception) {
+                emptyList()
+            }
+            found.mapNotNull { r ->
+                r.serviceInfo?.let { BrowserCandidate(it.packageName, it.name, it.exported, it.permission, action) }
+            }
+        }
+        return BrowserPicker.pick(candidates, pkg)
+    }
+
+    /**
+     * Collegamento al servizio [target] con EXTRA_RECENT (come System UI per la ripresa da Android 11).
+     * Al collegamento [decide] (senza effetti) sceglie: `prepare()` + `play()`, nessun comando o
+     * chiusura. Senza risposta entro [timeoutMs] → TIMEOUT. [onResult] arriva SEMPRE con un post su
+     * [keyHandler], mai dentro questa chiamata o un callback. Dopo PLAY_SENT e NO_PLAY_NEEDED il
+     * collegamento resta aperto fino a [closeBrowser], al massimo [BrowserResume.HOLD_MAX_MS].
+     * [onKeptClosed] arriva (con un post) quando un collegamento tenuto si chiude qui dentro: tetto,
+     * sospensione o nuovo collegamento; la chiusura chiesta con [closeBrowser] la gestisce chi la chiede.
+     */
+    fun resumeViaBrowser(
+        target: BrowserTarget,
+        timeoutMs: Long,
+        decide: () -> ConnectDecision,
+        onResult: (BrowserOutcome, Long) -> Unit,
+        onKeptClosed: () -> Unit = {},
+    ) {
+        closeKeptHere()
+        val link = ResumeLink(target, SystemClock.elapsedRealtime(), onKeptClosed)
+        resume = link
+        val callback = object : MediaBrowser.ConnectionCallback() {
+            override fun onConnected() {
+                onBrowserConnected(link, decide, onResult)
+            }
+
+            override fun onConnectionFailed() {
+                if (!link.done && resume === link) finishResume(link, BrowserOutcome.REFUSED, true, onResult)
+            }
+
+            override fun onConnectionSuspended() {
+                if (resume !== link) return
+                // Anche durante il collegamento (processo dell'app morto prima della risposta): LOST.
+                if (!link.done) finishResume(link, BrowserOutcome.LOST, true, onResult) else closeKeptHere()
+            }
+        }
+        try {
+            val hints = Bundle().apply { putBoolean(MediaBrowserService.BrowserRoot.EXTRA_RECENT, true) }
+            val browser = MediaBrowser(context, ComponentName(target.pkg, target.className), callback, hints)
+            link.browser = browser
+            HandlerCompat.postDelayed(keyHandler, {
+                if (!link.done && resume === link) finishResume(link, BrowserOutcome.TIMEOUT, true, onResult)
+            }, RESUME_TOKEN, timeoutMs)
+            browser.connect()
+        } catch (e: Exception) {
+            if (!link.done) finishResume(link, BrowserOutcome.ERROR, true, onResult)
+        }
+    }
+
+    private fun onBrowserConnected(link: ResumeLink, decide: () -> ConnectDecision, onResult: (BrowserOutcome, Long) -> Unit) {
+        if (link.done || resume !== link) return
+        // Niente più timeout.
+        keyHandler.removeCallbacksAndMessages(RESUME_TOKEN)
+        val controller = try {
+            link.browser?.sessionToken?.let { MediaController(context, it) }
+        } catch (e: Exception) {
+            null
+        }
+        if (controller == null) {
+            finishResume(link, BrowserOutcome.ERROR, true, onResult)
+            return
+        }
+        link.controller = controller
+        // Una decisione che lancia un'eccezione non deve lasciare il collegamento a metà.
+        when (runCatching(decide).getOrDefault(ConnectDecision.CLOSE)) {
+            ConnectDecision.PLAY -> {
+                try {
+                    controller.transportControls.prepare()
+                    controller.transportControls.play()
+                } catch (e: Exception) {
+                    finishResume(link, BrowserOutcome.ERROR, true, onResult)
+                    return
+                }
+                finishResume(link, BrowserOutcome.PLAY_SENT, false, onResult)
+            }
+            ConnectDecision.SKIP_PLAY -> finishResume(link, BrowserOutcome.NO_PLAY_NEEDED, false, onResult)
+            ConnectDecision.CLOSE -> {
+                finishResume(link, BrowserOutcome.CANCELLED, true, onResult)
+                return
+            }
+        }
+        // Tenuto aperto per la verifica: tetto di sicurezza.
+        val left = (BrowserResume.HOLD_MAX_MS - (SystemClock.elapsedRealtime() - link.startedAt)).coerceAtLeast(0L)
+        HandlerCompat.postDelayed(keyHandler, { if (resume === link) closeKeptHere() }, RESUME_TOKEN, left)
+    }
+
+    /** Chiusura decisa qui dentro: se il collegamento era tenuto, il servizio lo sa ([ResumeLink.onKeptClosed]). */
+    private fun closeKeptHere() {
+        val link = resume ?: return
+        if (closeBrowser()) keyHandler.post { link.onKeptClosed() }
+    }
+
+    private fun finishResume(link: ResumeLink, outcome: BrowserOutcome, close: Boolean, onResult: (BrowserOutcome, Long) -> Unit) {
+        link.done = true
+        if (close && resume === link) closeBrowser()
+        val elapsed = SystemClock.elapsedRealtime() - link.startedAt
+        keyHandler.post { onResult(outcome, elapsed) }
+    }
+
+    /**
+     * Chiude il collegamento della ripresa (idempotente). true se era collegato e tenuto aperto dopo
+     * il comando o con la musica in partenza: l'app potrebbe fermare la musica alla disconnessione.
+     */
+    fun closeBrowser(): Boolean {
+        keyHandler.removeCallbacksAndMessages(RESUME_TOKEN)
+        val link = resume ?: return false
+        resume = null
+        link.done = true
+        try {
+            link.browser?.disconnect()
+        } catch (e: Exception) {
+        }
+        return link.controller != null
+    }
+
     /** Apre l'app musicale. Da background funziona solo con il permesso "mostra sopra altre app". */
     fun launchApp(pkg: String): Boolean {
         val intent = context.packageManager.getLaunchIntentForPackage(pkg) ?: return false
@@ -410,6 +604,8 @@ class MusicController(
     }
 
     private companion object {
+        /** Segna timeout e tetto del collegamento della ripresa su [keyHandler]. */
+        val RESUME_TOKEN = Any()
         val MEDIA_ATTRIBUTES: AudioAttributes =
             AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()
     }

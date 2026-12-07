@@ -1,0 +1,268 @@
+package com.alwaysmu.app
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Schermata «Dispositivi» (Piano N° 10, passo 2): righe, scelte dell'app, attesa, profilo modificato, riassunto. */
+class DeviceRowsTest {
+
+    private val ytm = "com.google.android.apps.youtube.music"
+    private val spotify = "com.spotify.music"
+    private val tidal = "com.aspiro.tidal"
+    private val other = "com.example.radio"
+
+    private fun b(name: String, addr: String) = DeviceKey(DeviceKind.BLUETOOTH, name, addr)
+    private fun w(name: String) = DeviceKey(DeviceKind.WIRED, name, "")
+    private fun p(key: DeviceKey) = DeviceProfile(key)
+
+    // ---------- build ----------
+
+    @Test
+    fun `build - altoparlante sempre primo, poi dal più recente`() {
+        val cuffie = b("WH-1000XM4", "12:34")
+        val auto = b("Autoradio VW", "AB:CD")
+        val book = listOf(p(w("USB-C")), p(DeviceKey.CAR), p(cuffie), p(auto))
+        val rows = DeviceRows.build(book, null, speakerEnabled = false)
+        assertEquals(
+            listOf(DeviceKey.SPEAKER, auto, cuffie, DeviceKey.CAR, w("USB-C")),
+            rows.map { it.key },
+        )
+    }
+
+    @Test
+    fun `build - riga dell'altoparlante anche con il file vuoto, senza profilo`() {
+        val rows = DeviceRows.build(emptyList(), null, speakerEnabled = true)
+        assertEquals(1, rows.size)
+        assertEquals(DeviceKey.SPEAKER, rows[0].key)
+        assertEquals(DeviceLabel.SPEAKER, rows[0].label)
+        assertNull(rows[0].profile)
+    }
+
+    @Test
+    fun `build - profilo dell'altoparlante salvato in mezzo usato nella prima riga, mai doppio`() {
+        val sp = DeviceProfile(DeviceKey.SPEAKER, appKey = ytm, volumePercent = 20)
+        val book = listOf(p(b("A", "11:11")), sp, p(b("B", "22:22")))
+        val rows = DeviceRows.build(book, null, speakerEnabled = true)
+        assertEquals(3, rows.size)
+        assertEquals(DeviceKey.SPEAKER, rows[0].key)
+        assertEquals(sp, rows[0].profile)
+        assertEquals(1, rows.count { it.key.kind == DeviceKind.SPEAKER })
+    }
+
+    @Test
+    fun `build - enabled dell'altoparlante = «Avvia la musica su», degli altri il profilo`() {
+        val off = DeviceProfile(b("Cassa", "33:33"), enabled = false)
+        // Il campo en della riga S è ignorato: conta l'impostazione.
+        val sp = DeviceProfile(DeviceKey.SPEAKER, enabled = false, appKey = ytm)
+        val on = DeviceRows.build(listOf(off, sp), null, speakerEnabled = true)
+        assertTrue(on[0].enabled)
+        assertFalse(on.first { it.key == off.key }.enabled)
+        val offRows = DeviceRows.build(listOf(off), null, speakerEnabled = false)
+        assertFalse(offRows[0].enabled)
+    }
+
+    @Test
+    fun `build - collegato solo il dispositivo attivo`() {
+        val cuffie = b("WH-1000XM4", "12:34")
+        val auto = b("Autoradio VW", "AB:CD")
+        val rows = DeviceRows.build(listOf(p(cuffie), p(auto)), cuffie, speakerEnabled = false)
+        assertEquals(listOf(false, false, true), rows.map { it.connected })
+        val spk = DeviceRows.build(listOf(p(cuffie)), DeviceKey.SPEAKER, speakerEnabled = false)
+        assertEquals(listOf(true, false), spk.map { it.connected })
+        val none = DeviceRows.build(listOf(p(cuffie)), null, speakerEnabled = false)
+        assertTrue(none.none { it.connected })
+    }
+
+    @Test
+    fun `build - collegato anche se rinominato (stesso indirizzo)`() {
+        val old = b("Vecchio nome", "AB:CD")
+        val rows = DeviceRows.build(listOf(p(old)), b("Nuovo nome", "AB:CD"), speakerEnabled = false)
+        assertTrue(rows.first { it.key == old }.connected)
+    }
+
+    @Test
+    fun `build - etichette per nomi vuoti e modalità auto`() {
+        val book = listOf(p(b("", "11:22")), p(w("")), p(DeviceKey.CAR), p(b("JBL", "33:44")))
+        val rows = DeviceRows.build(book, null, speakerEnabled = false).associateBy { it.key }
+        assertEquals(DeviceLabel.UNNAMED_BT, rows.getValue(b("", "11:22")).label)
+        assertEquals(DeviceLabel.UNNAMED_WIRED, rows.getValue(w("")).label)
+        assertEquals(DeviceLabel.CAR, rows.getValue(DeviceKey.CAR).label)
+        assertEquals(DeviceLabel.NAME, rows.getValue(b("JBL", "33:44")).label)
+        assertEquals("JBL", rows.getValue(b("JBL", "33:44")).name)
+        assertEquals(DeviceLabel.SPEAKER, rows.getValue(DeviceKey.SPEAKER).label)
+    }
+
+    @Test
+    fun `build - due casse con lo stesso nome mostrano il suffisso, le altre no`() {
+        val c1 = b("JBL Flip 5", "11:11")
+        val c2 = b("JBL Flip 5", "22:22")
+        val solo = b("WH-1000XM4", "33:33")
+        val rows = DeviceRows.build(listOf(p(c1), p(c2), p(solo)), null, speakerEnabled = false).associateBy { it.key }
+        assertTrue(rows.getValue(c1).showAddr)
+        assertTrue(rows.getValue(c2).showAddr)
+        assertFalse(rows.getValue(solo).showAddr)
+        assertFalse(rows.getValue(DeviceKey.SPEAKER).showAddr)
+    }
+
+    @Test
+    fun `build - suffisso anche per due Bluetooth senza nome, mai senza indirizzo`() {
+        val n1 = b("", "11:11")
+        val n2 = b("", "22:22")
+        val w1 = w("USB")
+        val w2 = w("usb-dup")
+        val rows = DeviceRows.build(listOf(p(n1), p(n2), p(w1), p(w2)), null, speakerEnabled = false)
+            .associateBy { it.key }
+        assertTrue(rows.getValue(n1).showAddr)
+        assertTrue(rows.getValue(n2).showAddr)
+        // Senza indirizzo (cablate) niente suffisso, anche con nomi uguali.
+        val same = DeviceRows.build(listOf(p(w("")), p(b("", ""))), null, speakerEnabled = false)
+        assertTrue(same.none { it.showAddr })
+    }
+
+    @Test
+    fun `build - stesso nome e tipo diverso mostrano il tipo, non l'indirizzo`() {
+        val bt = b("JBL", "AB:CD")
+        val wired = w("JBL")
+        val rows = DeviceRows.build(listOf(p(bt), p(wired), p(b("Altro", "11:11"))), null, speakerEnabled = false)
+            .associateBy { it.key }
+        assertTrue(rows.getValue(bt).showKind)
+        assertTrue(rows.getValue(wired).showKind)
+        assertFalse(rows.getValue(bt).showAddr)
+        assertFalse(rows.getValue(b("Altro", "11:11")).showKind)
+        assertFalse(rows.getValue(DeviceKey.SPEAKER).showKind)
+        // Due Bluetooth «JBL» e un cablato «JBL»: i Bluetooth hanno tipo e indirizzo.
+        val bt2 = b("JBL", "12:34")
+        val three = DeviceRows.build(listOf(p(bt), p(bt2), p(wired)), null, speakerEnabled = false).associateBy { it.key }
+        assertTrue(three.getValue(bt).showKind && three.getValue(bt).showAddr)
+        assertTrue(three.getValue(bt2).showKind && three.getValue(bt2).showAddr)
+        assertTrue(three.getValue(wired).showKind)
+        assertFalse(three.getValue(wired).showAddr)
+    }
+
+    // ---------- appChoices ----------
+
+    @Test
+    fun `appChoices - prima la generale (null), poi le note installate, senza doppioni`() {
+        assertEquals(listOf(null, spotify, ytm), DeviceRows.appChoices(listOf(spotify, ytm), ytm, null))
+        assertEquals(listOf(null, spotify, ytm), DeviceRows.appChoices(listOf(spotify, ytm), ytm, spotify))
+        assertEquals(listOf(null, spotify, ytm), DeviceRows.appChoices(listOf(spotify, ytm, spotify), spotify, ytm))
+    }
+
+    @Test
+    fun `appChoices - generale fuori elenco («Altra app») e app del profilo fuori elenco`() {
+        assertEquals(listOf(null, spotify, other), DeviceRows.appChoices(listOf(spotify), other, null))
+        // App del profilo non più installata: resta scelta, in fondo.
+        assertEquals(listOf(null, spotify, other, tidal), DeviceRows.appChoices(listOf(spotify), other, tidal))
+        assertEquals(listOf(null, tidal), DeviceRows.appChoices(emptyList(), tidal, tidal))
+    }
+
+    // ---------- parseGrace ----------
+
+    @Test
+    fun `parseGrace - vuoto, numero, oltre il massimo, non numero`() {
+        assertEquals(Pair(null, false), DeviceRows.parseGrace(""))
+        assertEquals(Pair(null, false), DeviceRows.parseGrace("   "))
+        assertEquals(Pair(12, false), DeviceRows.parseGrace("12"))
+        assertEquals(Pair(0, false), DeviceRows.parseGrace("0"))
+        assertEquals(Pair(30, false), DeviceRows.parseGrace("30"))
+        assertEquals(Pair(30, true), DeviceRows.parseGrace("45"))
+        assertEquals(Pair(7, false), DeviceRows.parseGrace(" 7 "))
+        assertEquals(Pair(null, false), DeviceRows.parseGrace("a"))
+        // Solo cifre ma oltre Int: limitato a 30 (correzione QA M4).
+        assertEquals(Pair(30, true), DeviceRows.parseGrace("99999999999999"))
+    }
+
+    @Test
+    fun `parseGrace - segni e caratteri non cifre come testo non valido, limitato solo sopra 30`() {
+        for (t in listOf("-5", "-0", "+5", "-", "+", "1 2", "12a", "1.5", "1e1")) {
+            assertEquals(t, Pair(null, false), DeviceRows.parseGrace(t))
+        }
+        assertEquals(Pair(0, false), DeviceRows.parseGrace("00"))
+        assertEquals(Pair(30, true), DeviceRows.parseGrace("31"))
+        assertEquals(Pair(30, true), DeviceRows.parseGrace("2147483648"))
+    }
+
+    // ---------- graceFloorSec ----------
+
+    @Test
+    fun `graceFloorSec - minimo di 10 s solo con le app che riprendono da sole`() {
+        assertEquals(10, DeviceRows.graceFloorSec(0, listOf(spotify)))
+        assertEquals(10, DeviceRows.graceFloorSec(4, listOf(ytm)))
+        assertNull(DeviceRows.graceFloorSec(10, listOf(spotify)))
+        assertNull(DeviceRows.graceFloorSec(25, listOf(spotify)))
+        assertNull(DeviceRows.graceFloorSec(0, listOf(tidal)))
+        assertNull(DeviceRows.graceFloorSec(0, emptyList()))
+    }
+
+    // ---------- edited ----------
+
+    @Test
+    fun `edited - volume proprio con mantieni, app e attesa`() {
+        val base = DeviceProfile(b("Auto", "AB:CD"), enabled = false)
+        val e = DeviceRows.edited(base, spotify, volumeOwn = true, volume = 80, enforce = true, grace = 5)
+        assertEquals(DeviceProfile(b("Auto", "AB:CD"), false, spotify, 80, true, 5), e)
+    }
+
+    @Test
+    fun `edited - senza volume proprio azzera volume e mantieni`() {
+        val base = DeviceProfile(b("Auto", "AB:CD"), appKey = spotify, volumePercent = 80, enforceVolume = true, graceSec = 5)
+        val e = DeviceRows.edited(base, null, volumeOwn = false, volume = 40, enforce = true, grace = null)
+        assertNull(e.appKey)
+        assertNull(e.volumePercent)
+        assertNull(e.enforceVolume)
+        assertNull(e.graceSec)
+        assertTrue(e.isDefault)
+    }
+
+    @Test
+    fun `edited - volume oltre i limiti e altoparlante senza attesa`() {
+        val e = DeviceRows.edited(p(w("USB")), null, volumeOwn = true, volume = 150, enforce = false, grace = 50)
+        assertEquals(100, e.volumePercent)
+        assertEquals(false, e.enforceVolume)
+        assertEquals(30, e.graceSec)
+        val s = DeviceRows.edited(DeviceProfile(DeviceKey.SPEAKER), ytm, volumeOwn = true, volume = 20, enforce = false, grace = 10)
+        assertNull(s.graceSec)
+        assertEquals(ytm, s.appKey)
+    }
+
+    @Test
+    fun `edited e put - altoparlante senza scelte toglie la riga`() {
+        val book = listOf(DeviceProfile(DeviceKey.SPEAKER, appKey = ytm, volumePercent = 20))
+        val e = DeviceRows.edited(book[0], null, volumeOwn = false, volume = 20, enforce = false, grace = null)
+        assertEquals(emptyList<DeviceProfile>(), DeviceProfiles.put(book, e))
+    }
+
+    // ---------- summary ----------
+
+    @Test
+    fun `summary - disattivato prima di tutto, poi le scelte, altrimenti come le generali`() {
+        val auto = b("Auto", "AB:CD")
+        val rows = DeviceRows.build(
+            listOf(
+                DeviceProfile(auto, enabled = false, appKey = spotify, volumePercent = 80),
+                DeviceProfile(w("USB"), appKey = tidal, volumePercent = 30, enforceVolume = true, graceSec = 0),
+                p(b("JBL", "11:11")),
+            ),
+            null, speakerEnabled = true,
+        ).associateBy { it.key }
+        val off = DeviceRows.summary(rows.getValue(auto))
+        assertTrue(off.off)
+        assertFalse(off.isGlobal)
+        val own = DeviceRows.summary(rows.getValue(w("USB")))
+        assertEquals(RowSummary(off = false, appKey = tidal, volumePercent = 30, keepVolume = true, graceSec = 0), own)
+        assertTrue(DeviceRows.summary(rows.getValue(b("JBL", "11:11"))).isGlobal)
+        assertTrue(DeviceRows.summary(rows.getValue(DeviceKey.SPEAKER)).isGlobal)
+    }
+
+    @Test
+    fun `summary - altoparlante spento e senza attesa propria`() {
+        val sp = DeviceProfile(DeviceKey.SPEAKER, appKey = ytm, volumePercent = 20, graceSec = 9)
+        val on = DeviceRows.summary(DeviceRows.build(listOf(sp), null, speakerEnabled = true)[0])
+        assertEquals(RowSummary(off = false, appKey = ytm, volumePercent = 20, keepVolume = false, graceSec = null), on)
+        val off = DeviceRows.summary(DeviceRows.build(listOf(sp), null, speakerEnabled = false)[0])
+        assertTrue(off.off)
+    }
+}

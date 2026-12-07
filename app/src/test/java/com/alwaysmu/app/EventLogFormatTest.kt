@@ -120,4 +120,54 @@ class EventLogFormatTest {
             EventLogFormat.header("1.0.5", "completa", 34, 37),
         )
     }
+
+    // ---------- Ripresa senza aprire l'app (Piano N° 8) ----------
+
+    @Test
+    fun `tentativo e comando con la ripresa`() {
+        assertEquals(
+            "Musica ferma: tentativo con Spotify (ordine: sessione → ripresa senza aprire l'app → tasto all'app → " +
+                "tasto di sistema → apertura dell'app)",
+            text(LogType.ATTEMPT, spotify, "SRBKL", 0),
+        )
+        assertEquals("Comando a Spotify: ripresa senza aprire l'app", text(LogType.COMMAND, spotify, "R"))
+    }
+
+    @Test
+    fun `righe BRW con esito e tipo di servizio`() {
+        assertEquals(
+            "Ripresa senza aprire Spotify: comando inviato (classico e Media3, 412 ms)",
+            text(LogType.BROWSER, spotify, "PLAY_CM", 412),
+        )
+        assertEquals(
+            "Ripresa senza aprire Spotify: rifiutata dall'app (Media3 library, 1,2 s)",
+            text(LogType.BROWSER, spotify, "REFUSED_ML", 1_200),
+        )
+        assertEquals("Ripresa senza aprire org.x.y: nessuna risposta (servizio classico, 4,0 s)", text(LogType.BROWSER, "org.x.y", "TIMEOUT_C", 4_000))
+        assertEquals("Ripresa senza aprire Spotify: musica già in partenza (Media3 session, 300 ms)", text(LogType.BROWSER, spotify, "SKIP_MS", 300))
+        assertEquals("Ripresa senza aprire Spotify: collegamento perso (servizio classico, 0 ms)", text(LogType.BROWSER, spotify, "LOST_C", 0))
+        assertEquals("Ripresa senza aprire Spotify: errore (servizio classico, 5 ms)", text(LogType.BROWSER, spotify, "ERROR_C", 5))
+        assertEquals("Ripresa senza aprire Spotify: annullata (servizio classico, 5 ms)", text(LogType.BROWSER, spotify, "CANCEL_C", 5))
+        assertEquals("Ripresa senza aprire l'app", text(LogType.BROWSER, spotify, "BOH_C", 5))
+        assertEquals("Ripresa senza aprire l'app", text(LogType.BROWSER, spotify, "", 5))
+    }
+
+    @Test
+    fun `righe HOLD dell'attesa all'avvio`() {
+        assertEquals("Telefono acceso: nessun avvio per 12 s", text(LogType.HOLD, detail = "BOOT", value = 12_000))
+        assertEquals("AlwaysMu aggiornata: nessun avvio per 30 s", text(LogType.HOLD, detail = "UPDATE", value = 30_000))
+        assertEquals("AlwaysMu aggiornata: nessun avvio per 1 h", text(LogType.HOLD, detail = "UPDATE", value = 3_600_000))
+        assertEquals("AlwaysMu aggiornata: nessun avvio per 1 min 30 s", text(LogType.HOLD, detail = "UPDATE", value = 89_001))
+        // Secondi arrotondati per eccesso, come nello stato; mai un testo vuoto.
+        assertEquals("Telefono acceso: nessun avvio per 12 s", text(LogType.HOLD, detail = "BOOT", value = 11_001))
+        assertEquals("Telefono acceso: nessun avvio per 1 s", text(LogType.HOLD, detail = "BOOT", value = 1))
+        assertEquals("Telefono acceso: nessun avvio per 0 s", text(LogType.HOLD, detail = "BOOT", value = 0))
+        assertEquals("0 s", EventLogFormat.wholeSeconds(-5))
+        assertEquals(Prefs.formatInterval(Int.MAX_VALUE), EventLogFormat.wholeSeconds(Long.MAX_VALUE))
+        assertEquals("Attesa all'avvio", text(LogType.HOLD, detail = "USER", value = 5_000))
+        assertEquals("Attesa all'avvio", text(LogType.HOLD, detail = "", value = 0))
+        // Riga scritta e riletta: il codice HOLD si conserva.
+        val raw = EventLog.write(listOf(LogEvent(1_764_590_400_000L, LogType.HOLD, "", "BOOT", 12_000)))
+        assertEquals(listOf(LogEvent(1_764_590_400_000L, LogType.HOLD, "", "BOOT", 12_000)), EventLog.parse(raw))
+    }
 }
