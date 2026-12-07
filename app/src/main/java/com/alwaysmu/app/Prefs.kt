@@ -77,6 +77,21 @@ class Prefs(context: Context) {
         get() = sp.getInt(KEY_LAST_NOISY_BOOT, -1)
         set(v) = sp.edit().putInt(KEY_LAST_NOISY_BOOT, v).apply()
 
+    /**
+     * Fine dell'attesa dopo un aggiornamento (Piano N° 37; SystemClock.elapsedRealtime, 0 = nessuna) e
+     * numero di boot quando è stata salvata (-1 = sconosciuto): l'attesa sopravvive a un riavvio del
+     * servizio; all'avvio la rilegge [StartupHold.restoreUpdate].
+     */
+    val startupUpdateUntilElapsed: Long
+        get() = sp.getLong(KEY_STARTUP_UPDATE_UNTIL, 0L)
+    val startupUpdateBoot: Int
+        get() = sp.getInt(KEY_STARTUP_UPDATE_BOOT, -1)
+
+    fun setStartupUpdate(untilElapsed: Long, boot: Int) = sp.edit()
+        .putLong(KEY_STARTUP_UPDATE_UNTIL, untilElapsed)
+        .putInt(KEY_STARTUP_UPDATE_BOOT, boot)
+        .apply()
+
     /** Fine della pausa a tempo (SystemClock.elapsedRealtime, 0 = nessuna). */
     val snoozeUntil: Long
         get() = sp.getLong(KEY_SNOOZE_UNTIL, 0L)
@@ -222,6 +237,8 @@ class Prefs(context: Context) {
         const val KEY_METHOD_MEMORY = "method_memory"
         const val KEY_DIAG_GENERATION = "diag_generation"
         const val KEY_PERM_ASKED = "perm_asked"
+        const val KEY_STARTUP_UPDATE_UNTIL = "startup_update_until_elapsed"
+        const val KEY_STARTUP_UPDATE_BOOT = "startup_update_boot"
         const val MIN_INTERVAL_S = 10
         const val MAX_INTERVAL_S = 3600
 

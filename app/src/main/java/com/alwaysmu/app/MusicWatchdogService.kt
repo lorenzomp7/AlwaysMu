@@ -122,6 +122,16 @@ class MusicWatchdogService : Service() {
     private var lastOutputEventAt = 0L
     /** true dopo onDestroy: callback e runnable arrivati in ritardo non fanno nulla. */
     private var destroyed = false
+    /**
+     * Attesa all'avvio (Piano N° 37): dopo il boot 12 s (solo in memoria), dopo un aggiornamento un
+     * intervallo (fine salvata col numero di boot, riletta in onCreate). Si cambia con [updateStartupHold].
+     */
+    private var startupHold = StartupHold()
+    /**
+     * true dopo il primo onStartCommand: un controllo postato da onCreate (finestra di startupConnect)
+     * non gira prima di sapere perché il servizio è partito; onStartCommand ne posta sempre uno.
+     */
+    private var startCommandSeen = false
 
     /**
      * Finestra di tolleranza dopo l'ultima connessione di cuffie o auto (Piano N° 3 e 47):
@@ -283,6 +293,14 @@ class MusicWatchdogService : Service() {
         )
         if (!keepNoisy) prefs.lastNoisyElapsed = 0L
         dropStaleSnooze(SystemClock.elapsedRealtime())
+        // Attesa dopo un aggiornamento salvata da un servizio precedente (Piano N° 37): solo dello stesso
+        // boot, non finita e non oltre un intervallo massimo; altrimenti tolta anche dal disco.
+        val restoredUpdate = StartupHold.restoreUpdate(
+            prefs.startupUpdateUntilElapsed, prefs.startupUpdateBoot, bootCount(),
+            SystemClock.elapsedRealtime(), Prefs.MAX_INTERVAL_S * 1000L,
+        )
+        startupHold = StartupHold(updateUntilMs = restoredUpdate)
+        if (restoredUpdate == 0L && prefs.startupUpdateUntilElapsed != 0L) prefs.setStartupUpdate(0L, -1)
         // Le uscite presenti all'avvio non sono "nuove connessioni".
         knownOutputIds += music.outputDevices().map { it.id }
         outputKind = music.currentOutputKind()
@@ -372,6 +390,16 @@ class MusicWatchdogService : Service() {
                 prefs.clearSnooze()
             }
         }
+        // Perché è partito (Piano N° 37): boot e aggiornamento aspettano, l'utente e le azioni della
+        // notifica (senza extra = USER) tolgono l'attesa, un riavvio di Android la lascia com'è.
+        val now = SystemClock.elapsedRealtime()
+        val reason = StartReason.parse(intent?.getStringExtra(EXTRA_REASON), intent != null)
+        updateStartupHold(StartupHold.onStart(startupHold, reason, now, prefs.intervalSeconds * 1000L))
+        // Nella riga l'attesa del solo motivo arrivato, non quella complessiva.
+        if (reason == StartReason.BOOT || reason == StartReason.UPDATE) {
+            log(LogType.HOLD, detail = reason.name, value = StartupHold.remainingFor(startupHold, reason, now))
+        }
+        startCommandSeen = true
         flushLog()
 
         startInForeground(getString(R.string.notif_starting))
@@ -482,8 +510,10 @@ class MusicWatchdogService : Service() {
             resetPauseWatch()
             // Uscita e rientro della modalità auto entro 5 s: la pausa resta. Anche con la modalità auto (o
             // l'autoradio rimasta in Bluetooth) disattivata: lì AlwaysMu non avvia nulla (Piano N° 10).
+            // Alle stesse condizioni finisce l'attesa dopo un aggiornamento (Piano N° 37).
             if (DeviceProfiles.connectEndsSnooze(!ConnectGrace.withinBlip(carModeExitedAt, now), effective().enabled)) {
                 endSnoozeOnConnect()
+                updateStartupHold(StartupHold.onConnect(startupHold))
             }
             // Riga «Modalità auto» solo con Android Auto senza Bluetooth visibile (Piano N° 10).
             if (outputKind == OutputKind.CAR) rememberDevice(DeviceKey.CAR)
@@ -577,6 +607,24 @@ class MusicWatchdogService : Service() {
     }
 
     /**
+     * Nuova attesa all'avvio (Piano N° 37): la fine dell'attesa dopo un aggiornamento, se cambia, si salva
+     * col numero di boot (anche 0 per USER e per una connessione vera); quella del boot resta in memoria.
+     */
+    private fun updateStartupHold(h: StartupHold) {
+        if (h.updateUntilMs != startupHold.updateUntilMs) prefs.setStartupUpdate(h.updateUntilMs, bootCount())
+        startupHold = h
+    }
+
+    /** Testo di stato dell'attesa all'avvio (Piano N° 37) con [leftMs] che restano. */
+    private fun startupStatus(leftMs: Long): String {
+        val leftS = ((leftMs + 999) / 1000).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        return when (startupHold.reason) {
+            StartReason.UPDATE -> getString(R.string.status_startup_update, Prefs.formatInterval(leftS))
+            else -> getString(R.string.status_startup_boot, leftS)
+        }
+    }
+
+    /**
      * Cuffie o auto appena collegate: l'attesa dopo lo scollegamento non serve più. Solo una
      * connessione vera ([ConnectGrace.endsSnooze]) toglie la pausa «fino alla connessione» e quella
      * automatica; un ricollegamento entro 5 s dalla rimozione apre solo la finestra; un doppione dello
@@ -597,7 +645,11 @@ class MusicWatchdogService : Service() {
         val added = ConnectGrace.classifyAdded(reappear, connectDedupe.accept(device.key, now), blip)
         resetPauseWatch()
         // Un dispositivo disattivato non toglie le pause; la finestra si apre comunque (Piano N° 10, P3).
-        if (DeviceProfiles.connectEndsSnooze(ConnectGrace.endsSnooze(added), effectiveFor(key).enabled)) endSnoozeOnConnect()
+        // Alle stesse condizioni finisce l'attesa dopo un aggiornamento; quella del boot resta (Piano N° 37).
+        if (DeviceProfiles.connectEndsSnooze(ConnectGrace.endsSnooze(added), effectiveFor(key).enabled)) {
+            endSnoozeOnConnect()
+            updateStartupHold(StartupHold.onConnect(startupHold))
+        }
         if (!ConnectGrace.opensGrace(added)) {
             log(LogType.OUTPUT_DUP, detail = kind.name)
             flushLog()
@@ -946,6 +998,8 @@ class MusicWatchdogService : Service() {
             releaseWakeLock()
             return
         }
+        // Postato da onCreate prima di onStartCommand: il motivo dell'avvio non si sa ancora (ne arriva un altro).
+        if (!startCommandSeen) return
         updateWakeLock()
         // Eventi visti fuori dai momenti di scrittura (es. ingresso in modalità auto): sul disco ora.
         flushLog()
@@ -1029,7 +1083,17 @@ class MusicWatchdogService : Service() {
                     status != null -> setStatus(status)
                     // Qui la musica è ferma e la finestra chiusa (sempre vero): il caso «musica già
                     // partita da sola» è gestito dal ramo `playing` qui sopra.
-                    ConnectGrace.shouldAct(connectedAt, now, graceMs, playing) -> startPlayback()
+                    ConnectGrace.shouldAct(connectedAt, now, graceMs, playing) -> {
+                        // Attesa all'avvio (Piano N° 37): si blocca solo l'avvio, il resto del controllo gira.
+                        val startupLeft = StartupHold.remainingMs(startupHold, now)
+                        when (StartGate.block(startupLeft, 0L, false)) {
+                            StartBlock.STARTUP -> {
+                                setStatus(startupStatus(startupLeft))
+                                scheduleNext(StartGate.recheckDelayMs(plannedDelay, startupLeft))
+                            }
+                            else -> startPlayback()
+                        }
+                    }
                 }
             }
         }
@@ -1701,8 +1765,12 @@ class MusicWatchdogService : Service() {
         const val ACTION_SNOOZE_RECONNECT = "com.alwaysmu.app.SNOOZE_RECONNECT"
         const val ACTION_RESUME = "com.alwaysmu.app.RESUME"
 
-        fun start(context: Context, action: String? = null) {
+        /** Motivo dell'avvio ([StartReason.code]); mancante = dall'app o dalla notifica. */
+        const val EXTRA_REASON = "com.alwaysmu.app.extra.START_REASON"
+
+        fun start(context: Context, action: String? = null, reason: StartReason = StartReason.USER) {
             val intent = Intent(context, MusicWatchdogService::class.java).setAction(action)
+                .putExtra(EXTRA_REASON, reason.code)
             ContextCompat.startForegroundService(context, intent)
         }
 

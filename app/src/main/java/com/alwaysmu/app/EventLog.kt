@@ -9,7 +9,8 @@ import java.time.format.DateTimeFormatter
 enum class LogType(val code: String) {
     SERVICE_ON("ON"), SERVICE_OFF("OFF"), OUTPUT_ON("OUT+"), OUTPUT_DUP("DUP"), OUTPUT_OFF("OUT-"), NOISY("NOISY"),
     GRACE("GRACE"), CALL("CALL"), CALL_END("CALL-"), SNOOZE("SNOOZE"), RESUME("RESUME"),
-    ATTEMPT("TRY"), COMMAND("CMD"), RESULT("RES"), FIRST_NOTE("NOTE"), CLEARED("CLR"), BROWSER("BRW");
+    ATTEMPT("TRY"), COMMAND("CMD"), RESULT("RES"), FIRST_NOTE("NOTE"), CLEARED("CLR"), BROWSER("BRW"),
+    HOLD("HOLD");
 
     companion object {
         fun fromCode(c: String): LogType? = entries.firstOrNull { it.code == c }
@@ -23,6 +24,7 @@ enum class LogType(val code: String) {
  * - TRY: pkg, detail = ordine ([MethodRanker.codes]), value 1 se esplorazione; CMD: pkg, detail S|R|B|K|L|PP;
  * - BRW: pkg, detail = [BrowserResume.logDetail] (esito e tipo di servizio, mai la classe), value = ms;
  * - RES: pkg, detail = [AttemptResult], value = durata ms; NOTE: detail CMD|SELF, value = ms dalla connessione.
+ * - HOLD: detail = [StartReason] arrivato BOOT|UPDATE, value = ms dell'attesa del solo motivo arrivato (Piano N° 37).
  * [atMs] è l'ora reale (solo per mostrarla); le durate vengono da elapsedRealtime.
  */
 data class LogEvent(
@@ -163,6 +165,13 @@ object EventLogFormat {
         return Prefs.formatInterval((v / 1000).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
     }
 
+    /** Secondi interi arrotondati per eccesso, come nello stato: «12 s», «30 s», «1 h»; mai vuoto. */
+    fun wholeSeconds(ms: Long): String {
+        val v = ms.coerceAtLeast(0L)
+        val sec = (v / 1000 + if (v % 1000 > 0) 1 else 0).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        return if (sec == 0) "0 s" else Prefs.formatInterval(sec)
+    }
+
     /** «HH:mm:ss.SSS  testo», con «— dd/MM/yyyy —» prima del primo evento e a ogni cambio di giorno. */
     fun lines(events: List<LogEvent>, zone: ZoneId): List<String> {
         val out = mutableListOf<String>()
@@ -228,6 +237,11 @@ object EventLogFormat {
             if (parsed == null) "Ripresa senza aprire l'app"
             else "Ripresa senza aprire ${app(e.pkg)}: ${browserOutcome(parsed.first)} " +
                 "(${browserKind(parsed.second)}, ${duration(e.value)})"
+        }
+        LogType.HOLD -> when (e.detail) {
+            StartReason.BOOT.name -> "Telefono acceso: nessun avvio per ${wholeSeconds(e.value)}"
+            StartReason.UPDATE.name -> "AlwaysMu aggiornata: nessun avvio per ${wholeSeconds(e.value)}"
+            else -> "Attesa all'avvio"
         }
     }
 

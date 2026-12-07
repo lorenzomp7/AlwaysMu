@@ -4,16 +4,16 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 
-/** Riavvia il controllo dopo un riavvio del telefono o un aggiornamento dell'app. */
+/**
+ * Riavvia il controllo dopo un riavvio del telefono o un aggiornamento dell'app, col motivo
+ * ([StartReason]): dopo il boot 12 s senza avvii, dopo un aggiornamento un intervallo (Piano N° 37).
+ */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        when (intent.action) {
-            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
-                val prefs = Prefs(context)
-                // La pausa a tempo è in elapsedRealtime, che riparte da zero al boot: non vale più.
-                if (intent.action == Intent.ACTION_BOOT_COMPLETED) prefs.clearTimedSnooze()
-                if (prefs.enabled) MusicWatchdogService.start(context)
-            }
-        }
+        val reason = StartReason.forBroadcast(intent.action) ?: return
+        val prefs = Prefs(context)
+        // La pausa a tempo è in elapsedRealtime, che riparte da zero al boot: non vale più.
+        if (reason == StartReason.BOOT) prefs.clearTimedSnooze()
+        if (prefs.enabled) MusicWatchdogService.start(context, reason = reason)
     }
 }

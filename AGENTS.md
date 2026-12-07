@@ -53,10 +53,17 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   esportato a cui inviare il tasto all'app; pura e testata.
 - `AfterCall.kt`: chiamate (modi audio, attesa di 4 s dopo la fine, controllo ogni 5 s in chiamata
   sotto Android 12); pura e testata.
+- `StartupHold.kt`: attesa all'avvio del servizio (Piano N° 37): motivo dell'avvio (`StartReason`
+  nell'extra `EXTRA_REASON`: utente, boot, aggiornamento, riavvio di Android), due fini separate:
+  nessun avvio per 12 s dopo il boot (solo in memoria) e per un intervallo dopo un aggiornamento (una
+  connessione che toglie le pause toglie solo questa; salvata col numero di boot nelle chiavi
+  `startup_update_until_elapsed` e `startup_update_boot`, `restoreUpdate`), cancello d'avvio dopo la
+  finestra di tolleranza (`StartGate`, `StartBlock`) e ricontrollo alla fine dell'attesa (almeno 1 s);
+  pura e testata.
 - `PermissionRows.kt`: righe della sezione «Per funzionare bene» (stato, contatore, impostazioni con
   limitazioni dopo una richiesta, chiave `perm_asked`); pura e testata.
 - `Prefs.kt`, `MusicApp.kt`: impostazioni e catalogo app; la logica nel companion è testata.
-- `MainActivity.kt`: interfaccia e permessi. `BootReceiver.kt`: riavvio dopo il boot.
+- `MainActivity.kt`: interfaccia e permessi. `BootReceiver.kt`: riavvio dopo il boot o un aggiornamento, col motivo.
 - Due flavor: `standard` (senza accesso alle notifiche) e `completa`
   (`HAS_MEDIA_LISTENER`, manifest in `app/src/completa/`).
 

@@ -151,4 +151,23 @@ class EventLogFormatTest {
         assertEquals("Ripresa senza aprire l'app", text(LogType.BROWSER, spotify, "BOH_C", 5))
         assertEquals("Ripresa senza aprire l'app", text(LogType.BROWSER, spotify, "", 5))
     }
+
+    @Test
+    fun `righe HOLD dell'attesa all'avvio`() {
+        assertEquals("Telefono acceso: nessun avvio per 12 s", text(LogType.HOLD, detail = "BOOT", value = 12_000))
+        assertEquals("AlwaysMu aggiornata: nessun avvio per 30 s", text(LogType.HOLD, detail = "UPDATE", value = 30_000))
+        assertEquals("AlwaysMu aggiornata: nessun avvio per 1 h", text(LogType.HOLD, detail = "UPDATE", value = 3_600_000))
+        assertEquals("AlwaysMu aggiornata: nessun avvio per 1 min 30 s", text(LogType.HOLD, detail = "UPDATE", value = 89_001))
+        // Secondi arrotondati per eccesso, come nello stato; mai un testo vuoto.
+        assertEquals("Telefono acceso: nessun avvio per 12 s", text(LogType.HOLD, detail = "BOOT", value = 11_001))
+        assertEquals("Telefono acceso: nessun avvio per 1 s", text(LogType.HOLD, detail = "BOOT", value = 1))
+        assertEquals("Telefono acceso: nessun avvio per 0 s", text(LogType.HOLD, detail = "BOOT", value = 0))
+        assertEquals("0 s", EventLogFormat.wholeSeconds(-5))
+        assertEquals(Prefs.formatInterval(Int.MAX_VALUE), EventLogFormat.wholeSeconds(Long.MAX_VALUE))
+        assertEquals("Attesa all'avvio", text(LogType.HOLD, detail = "USER", value = 5_000))
+        assertEquals("Attesa all'avvio", text(LogType.HOLD, detail = "", value = 0))
+        // Riga scritta e riletta: il codice HOLD si conserva.
+        val raw = EventLog.write(listOf(LogEvent(1_764_590_400_000L, LogType.HOLD, "", "BOOT", 12_000)))
+        assertEquals(listOf(LogEvent(1_764_590_400_000L, LogType.HOLD, "", "BOOT", 12_000)), EventLog.parse(raw))
+    }
 }

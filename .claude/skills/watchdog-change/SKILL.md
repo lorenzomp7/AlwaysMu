@@ -110,7 +110,22 @@ description: Procedura per modificare come AlwaysMu rileva la musica, sceglie e 
   esportato; senza ricevitore esportato il tasto all'app non si invia.
 - `AfterCall.kt`: logica pura delle chiamate (modi audio, attesa di 4 s dopo la fine, controllo ogni
   5 s in chiamata sotto Android 12; da Android 12 listener del modo audio).
-- `BootReceiver.kt`: riavvio dopo il boot. Manifest: permessi e tipo del servizio; nelle `<queries>`
+- `StartupHold.kt`: logica pura dell'attesa all'avvio (Piano N° 37), testata sulla JVM. Il motivo
+  (`StartReason`) arriva nell'extra `EXTRA_REASON` di `MusicWatchdogService.start` (BootReceiver: BOOT
+  o UPDATE; app e azioni della notifica senza extra = USER; intent nullo = RESTART). Due fini separate:
+  dopo il boot 12 s senza avvii (solo in memoria), dopo un aggiornamento un intervallo; USER toglie
+  tutte e due, RESTART nessuna; vale la fine più lontana e lo stato dice il suo motivo. La fine
+  dell'aggiornamento si cambia solo con `updateStartupHold`, che la salva col numero di boot
+  (`Prefs.setStartupUpdate`); `onCreate` la rilegge con `StartupHold.restoreUpdate` (stesso boot, non
+  finita, al massimo un intervallo massimo) e scarta il resto. La toglie (`StartupHold.onConnect`) solo
+  una connessione che toglie anche le pause: stesse condizioni `DeviceProfiles.connectEndsSnooze`
+  (connessione vera o ingresso in modalità auto non lampo, profilo attivo); mai in `openConnectGrace`,
+  dove passa anche `startupConnect`. In `runCheck` si blocca solo l'avvio, dopo la finestra di
+  tolleranza (`StartGate.block`, stato «Telefono appena acceso…» / «AlwaysMu aggiornata…»); un
+  controllo postato da `onCreate` prima di `onStartCommand` non gira (`startCommandSeen`). Riga `HOLD`
+  nel registro: detail = motivo arrivato (BOOT|UPDATE), value = ms del solo motivo arrivato
+  (`remainingFor`), testo in secondi interi.
+- `BootReceiver.kt`: riavvio dopo il boot o un aggiornamento, col motivo (`StartReason.forBroadcast`). Manifest: permessi e tipo del servizio; nelle `<queries>`
   le tre azioni dei servizi multimediali (classica, Media3 library e session) per la ripresa.
 
 ## 2. Come scrivere la modifica
@@ -130,7 +145,8 @@ description: Procedura per modificare come AlwaysMu rileva la musica, sceglie e 
   4 s dopo la fine di una chiamata, 5 s in chiamata sotto Android 12, controllo alla fine
   dell'attesa dopo il noisy se arriva prima dell'intervallo (al massimo 2 s con un'uscita esterna,
   `OutputPolicy.checkDelayDuringHold`), ricontrolli dell'instradamento a 0,5, 1,5 e 3 s dopo una
-  rimozione (`OutputPolicy.nextRoutingRetryDelay`).
+  rimozione (`OutputPolicy.nextRoutingRetryDelay`), ricontrollo alla fine dell'attesa all'avvio se
+  arriva prima dell'intervallo, mai prima di 1 s (`StartGate.recheckDelayMs`).
 - Il wake lock va sempre rilasciato (anche in `onDestroy`, dopo «Ferma» e nei rami di errore) e anche
   in attesa di cuffie o auto o con la pausa «fino alla connessione» (`WakePolicy`).
 - Dopo «Ferma» (`prefs.enabled` falso) nessun runnable agisce: controllo, passi del tentativo,

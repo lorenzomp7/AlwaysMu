@@ -88,6 +88,8 @@
     <string name="status_connect_grace">Collegato: %1$s. Aspetto %2$d s se la musica parte da sola</string>
     <string name="status_in_call">Chiamata in corso: non avvio la musica</string>
     <string name="status_after_call">Chiamata terminata: aspetto %1$d s se la musica riparte da sola</string>
+    <string name="status_startup_boot">Telefono appena acceso: aspetto %1$d s prima di avviare la musica</string>
+    <string name="status_startup_update">AlwaysMu aggiornata: non avvio la musica per %1$s</string>
     <string name="status_starting_wait">%1$s sta caricando: aspetto senza inviare comandi…</string>
     <string name="status_still_starting">%1$s sta ancora caricando: non la apro, ricontrollo tra %2$s</string>
     <string name="status_starting_wait_other">La musica sta caricando: aspetto senza inviare comandi…</string>
