@@ -68,6 +68,13 @@
             </intent-filter>
         </activity>
 
+        <!-- Schermata «Dispositivi» (Piano N° 10): solo dall'app, nome e icona quelli di AlwaysMu -->
+        <activity
+            android:name=".DevicesActivity"
+            android:exported="false"
+            android:parentActivityName=".MainActivity"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
+
         <service
             android:name=".MusicWatchdogService"
             android:exported="false"

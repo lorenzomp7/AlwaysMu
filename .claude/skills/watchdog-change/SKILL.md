@@ -54,6 +54,12 @@ description: Procedura per modificare come AlwaysMu rileva la musica, sceglie e 
   entro 2 s); «mantieni il volume» mai con `DEVICE_OFF` (`enforcesVolume`); un dispositivo disattivato
   non toglie le pause alla connessione (`connectEndsSnooze`, la finestra si apre comunque); la pausa dopo
   una perdita va all'app del dispositivo perso (`lossPausePackage`).
+- `DeviceRows.kt` (puro, testato) e `DevicesActivity.kt` (non esportata): schermata «Dispositivi», l'unico
+  posto dove compaiono i nomi dei dispositivi. Righe con l'altoparlante sempre primo (il suo interruttore
+  è «Avvia la musica su»), poi dal più recente; nomi uguali distinti dal tipo o dagli ultimi 2 byte
+  dell'indirizzo; campo dell'attesa (`parseGrace`) e attesa effettiva con le app che riprendono da sole
+  (`graceFloorSec`). Ogni scrittura rilegge il file e anticipa il controllo (ACTION_CHECK_NOW); Toast
+  senza nomi.
 - `WakePolicy.kt`: logica pura del wake lock: tenuto con lavoro in corso (tentativo, sorveglianza
   dopo una perdita, conferma di pausa, chiamata) e con la pausa a tempo; rilasciato in attesa di
   cuffie o auto e con la pausa «fino alla connessione» (le risveglia l'evento di sistema).

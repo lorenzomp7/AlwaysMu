@@ -127,4 +127,53 @@
     <string name="notif_starting">Avvio controllo…</string>
     <string name="notif_title">AlwaysMu · %1$s · volume %2$d%% · ogni %3$s</string>
     <string name="stop">Ferma</string>
+
+    <!-- Schermata «Dispositivi» (Piano N° 10, passo 2): l'unico posto dove compaiono i nomi dei dispositivi -->
+    <string name="section_devices">Dispositivi</string>
+    <string name="devices_note">Auto, cuffie, casse e altoparlante del telefono possono avere app e volume propri e si possono escludere uno per uno; auto, cuffie e casse anche un\'attesa propria. Dove non scegli nulla valgono le impostazioni di questa schermata.</string>
+    <string name="devices_open">Impostazioni per dispositivo</string>
+    <string name="devices_title">Dispositivi</string>
+    <string name="devices_intro">Qui compaiono le uscite audio collegate almeno una volta con il controllo attivo. Tocca un dispositivo per scegliere app, volume e attesa; con l\'interruttore lo escludi.</string>
+    <string name="devices_empty">Nessun dispositivo visto finora: collega auto, cuffie o una cassa con il controllo attivo e comparirà qui.</string>
+    <string name="device_speaker">Altoparlante del telefono</string>
+    <string name="device_car_mode">Modalità auto (Android Auto)</string>
+    <string name="device_unnamed_bt">Dispositivo Bluetooth senza nome</string>
+    <string name="device_unnamed_wired">Cuffie a filo o USB</string>
+    <string name="device_label_addr">%1$s (…%2$s)</string>
+    <!-- Stesso nome e tipo diverso: %2$s è device_kind_* -->
+    <string name="device_label_kind">%1$s (%2$s)</string>
+    <string name="device_label_kind_addr">%1$s (%2$s, …%3$s)</string>
+    <string name="device_kind_bt">Bluetooth</string>
+    <string name="device_kind_wired">a filo</string>
+    <string name="device_kind_car">auto</string>
+    <string name="device_connected">Collegato ora</string>
+    <string name="device_summary_global">Come le impostazioni generali</string>
+    <string name="device_summary_off">Spento: AlwaysMu non avvia la musica qui</string>
+    <string name="device_summary_speaker_off">Spento: la musica parte solo su auto, cuffie e casse («Avvia la musica su»)</string>
+    <string name="device_summary_app">app %1$s</string>
+    <string name="device_summary_volume">volume %1$d%%</string>
+    <string name="device_summary_volume_keep">volume %1$d%% mantenuto</string>
+    <string name="device_summary_grace">attesa %1$s</string>
+    <string name="device_grace_none">senza attesa</string>
+    <!-- %1$s attesa scelta, %2$s attesa effettiva, %3$s app che riprende da sola -->
+    <string name="device_summary_grace_min">%1$s (almeno %2$s con %3$s)</string>
+    <string name="device_row_cd">%1$s. %2$s</string>
+    <!-- Azione di TalkBack sulla riga: «Tocca due volte per modificare» -->
+    <string name="device_edit_action">modificare</string>
+    <string name="device_switch_cd">AlwaysMu attivo su %1$s</string>
+    <string name="device_edit_app">App: %1$s</string>
+    <string name="device_app_global">Come le impostazioni generali (%1$s)</string>
+    <string name="device_volume_own">Volume proprio per questo dispositivo</string>
+    <string name="device_volume_label">Volume: %1$d%%</string>
+    <string name="device_volume_cd">Volume per %1$s</string>
+    <string name="device_enforce">Mantieni questo volume ad ogni controllo</string>
+    <string name="device_grace_label">Attesa dopo la connessione (secondi, 0 – 30)</string>
+    <string name="device_grace_empty_note">Vuoto = come le impostazioni generali (%1$s)</string>
+    <string name="device_grace_clamped">L\'attesa massima è 30 s: impostata a 30 s</string>
+    <string name="device_save">Salva</string>
+    <string name="device_cancel">Annulla</string>
+    <string name="device_forget">Dimentica</string>
+    <string name="device_reset">Ripristina</string>
+    <string name="device_forget_confirm">Dimenticare %1$s? Le sue scelte tornano quelle generali; ricomparirà alla prossima connessione.</string>
+    <string name="device_saved">Impostazioni salvate</string>
 </resources>

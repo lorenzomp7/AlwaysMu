@@ -231,7 +231,8 @@ object DeviceProfiles {
      * Regola «per dispositivo, altrimenti globale», campo per campo. Attivo: per l'altoparlante
      * «Avvia la musica su» ([GlobalSettings.speakerEnabled]), per gli altri il profilo (predefinito sì).
      * App del profilo non installata → quella globale; attesa 0–30 s (l'altoparlante non ne ha una
-     * propria); volume 0–100.
+     * propria); volume 0–100. «Mantieni» del profilo solo insieme al suo volume: senza volume proprio
+     * valgono volume e «mantieni» generali (come mostra la schermata «Dispositivi»).
      */
     fun resolve(
         p: DeviceProfile?, key: DeviceKey?, g: GlobalSettings, appInstalled: (String) -> Boolean = { true },
@@ -241,7 +242,7 @@ object DeviceProfiles {
             enabled = if (speaker) g.speakerEnabled else p?.enabled ?: true,
             appKey = p?.appKey?.takeIf(appInstalled) ?: g.appKey,
             volumePercent = (p?.volumePercent ?: g.volumePercent).coerceIn(0, 100),
-            enforceVolume = p?.enforceVolume ?: g.enforceVolume,
+            enforceVolume = p?.takeIf { it.volumePercent != null }?.enforceVolume ?: g.enforceVolume,
             graceSeconds = ConnectGrace.clampSeconds((if (speaker) null else p?.graceSec) ?: g.graceSeconds),
         )
     }

@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dialogo di un dispositivo (Piano N° 10, passo 2): app, volume proprio, «mantieni», attesa.
+     Per l'altoparlante DevicesActivity nasconde l'attesa (non ne ha una propria). -->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <Button
+            android:id="@+id/profApp"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <CheckBox
+            android:id="@+id/profVolumeOwn"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/device_volume_own" />
+
+        <TextView
+            android:id="@+id/profVolumeLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="16sp" />
+
+        <SeekBar
+            android:id="@+id/profVolume"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="100"
+            android:paddingVertical="12dp" />
+
+        <CheckBox
+            android:id="@+id/profEnforce"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/device_enforce" />
+
+        <TextView
+            android:id="@+id/profGraceLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:labelFor="@+id/profGrace"
+            android:text="@string/device_grace_label"
+            android:textSize="16sp" />
+
+        <EditText
+            android:id="@+id/profGrace"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:importantForAutofill="no"
+            android:imeOptions="actionDone"
+            android:inputType="number"
+            android:maxLength="2" />
+
+        <!-- Sempre visibile (non un suggerimento nel campo, che sparisce scrivendo) -->
+        <TextView
+            android:id="@+id/profGraceEmptyNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/profGraceNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/grace_note"
+            android:textSize="12sp" />
+    </LinearLayout>
+</ScrollView>

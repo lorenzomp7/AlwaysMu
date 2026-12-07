@@ -53,6 +53,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var statusText: TextView
     private lateinit var methodSummary: TextView
     private lateinit var permProgress: TextView
+    private lateinit var startOutputGroup: RadioGroup
 
     /** Viste di una riga di «Per funzionare bene» (item_permission.xml). */
     private class PermRowViews(
@@ -139,6 +140,7 @@ class MainActivity : AppCompatActivity() {
             MusicWatchdogService.start(this, MusicWatchdogService.ACTION_CHECK_NOW)
         }
 
+        setupDevices()
         setupPermissionRows()
         setupDiagnostics()
         // Le notifiche non si chiedono più all'apertura (Piano N° 56): da «Concedi» o da «Avvia».
@@ -149,6 +151,8 @@ class MainActivity : AppCompatActivity() {
         prefs.sp.registerOnSharedPreferenceChangeListener(prefListener)
         prefs.diag.registerOnSharedPreferenceChangeListener(prefListener)
         refreshAppList()
+        // «Avvia la musica su» cambia anche dall'interruttore dell'altoparlante in «Dispositivi».
+        refreshStartOutput()
         refreshPermissions()
         refreshStatus()
         refreshMethodSummary()
@@ -281,16 +285,36 @@ class MainActivity : AppCompatActivity() {
 
     // ---------- Uscita audio ----------
 
+    private val startOutputListener = RadioGroup.OnCheckedChangeListener { _, checkedId ->
+        prefs.startOutput =
+            if (checkedId == R.id.startOutputAny) OutputSetting.ALSO_SPEAKER else OutputSetting.EXTERNAL_ONLY
+        restartIfRunning()
+    }
+
+    /**
+     * Il listener si attacca solo in [refreshStartOutput] (onResume), dopo il ripristino dello stato:
+     * i RadioButton hanno anche saveEnabled=false, così una MainActivity ricreata non riscrive la
+     * scelta vecchia sopra quella cambiata da «Dispositivi».
+     */
     private fun setupStartOutput() {
-        val group = findViewById<RadioGroup>(R.id.startOutputGroup)
-        // Stato iniziale prima del listener, così non riavvia il servizio all'apertura.
-        group.check(
+        startOutputGroup = findViewById(R.id.startOutputGroup)
+    }
+
+    /** Scelta salvata senza listener, così non riavvia il servizio all'apertura né al ritorno da «Dispositivi». */
+    private fun refreshStartOutput() {
+        startOutputGroup.setOnCheckedChangeListener(null)
+        startOutputGroup.check(
             if (prefs.startOutput == OutputSetting.ALSO_SPEAKER) R.id.startOutputAny else R.id.startOutputExternal
         )
-        group.setOnCheckedChangeListener { _, checkedId ->
-            prefs.startOutput =
-                if (checkedId == R.id.startOutputAny) OutputSetting.ALSO_SPEAKER else OutputSetting.EXTERNAL_ONLY
-            restartIfRunning()
+        startOutputGroup.setOnCheckedChangeListener(startOutputListener)
+    }
+
+    // ---------- Dispositivi (Piano N° 10) ----------
+
+    private fun setupDevices() {
+        ViewCompat.setAccessibilityHeading(findViewById(R.id.devicesSectionTitle), true)
+        findViewById<Button>(R.id.devicesButton).setOnClickListener {
+            startActivity(Intent(this, DevicesActivity::class.java))
         }
     }
 

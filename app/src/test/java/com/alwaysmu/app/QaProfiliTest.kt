@@ -523,7 +523,8 @@ class QaProfiliTest {
             assertEquals(ctx, if (speaker) sp else p?.enabled ?: true, e.enabled)
             assertEquals(ctx, if (p?.appKey != null && inst) ytm else tidal, e.appKey)
             assertEquals(ctx, if (p?.volumePercent != null) 100 else 40, e.volumePercent)
-            assertEquals(ctx, p?.enforceVolume ?: false, e.enforceVolume)
+            // «Mantieni» del profilo solo con il suo volume (correzione QA M2 del passo 2).
+            assertEquals(ctx, if (p?.volumePercent != null) p.enforceVolume ?: false else false, e.enforceVolume)
             assertEquals(ctx, if (p?.graceSec != null && !speaker) 30 else 7, e.graceSeconds)
         }
         // Limiti bassi.

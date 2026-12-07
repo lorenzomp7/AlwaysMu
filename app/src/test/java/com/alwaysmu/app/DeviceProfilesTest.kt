@@ -364,8 +364,20 @@ class DeviceProfilesTest {
 
     @Test
     fun `resolve 3 - mantieni falso del profilo vince sul globale vero`() {
-        val p = DeviceProfile(carKey, enforceVolume = false)
+        val p = DeviceProfile(carKey, volumePercent = 40, enforceVolume = false)
         assertFalse(DeviceProfiles.resolve(p, carKey, g.copy(enforceVolume = true)).enforceVolume)
+    }
+
+    @Test
+    fun `resolve 3b - mantieni del profilo senza volume proprio ignorato, valgono le generali`() {
+        // Riga valida per AMDEV1 (enf senza vol): la schermata la mostra «come le generali».
+        assertFalse(DeviceProfiles.resolve(DeviceProfile(carKey, enforceVolume = true), carKey, g).enforceVolume)
+        assertTrue(
+            DeviceProfiles.resolve(DeviceProfile(carKey, enforceVolume = false), carKey, g.copy(enforceVolume = true)).enforceVolume
+        )
+        val eff = DeviceProfiles.resolve(DeviceProfile(carKey, enforceVolume = true), carKey, g)
+        assertEquals(DeviceProfiles.resolve(null, carKey, g), eff)
+        assertFalse(DeviceProfiles.enforcesVolume(OutputDecision.ALLOW, eff))
     }
 
     @Test

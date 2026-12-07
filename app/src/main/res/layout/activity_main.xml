@@ -110,6 +110,26 @@
             android:layout_height="wrap_content"
             android:text="@string/apply_volume" />
 
+        <!-- Dispositivi (Piano N° 10): app, volume e attesa per auto, cuffie, casse e altoparlante -->
+        <TextView
+            android:id="@+id/devicesSectionTitle"
+            style="@style/SectionTitle"
+            android:text="@string/section_devices" />
+
+        <TextView
+            android:id="@+id/devicesNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/devices_note"
+            android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/devicesButton"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/devices_open" />
+
         <!-- Per funzionare bene: righe create da MainActivity (item_permission.xml) -->
         <TextView
             android:id="@+id/permSectionTitle"
@@ -186,6 +206,8 @@
             android:text="@string/start_output_label"
             android:textSize="16sp" />
 
+        <!-- saveEnabled=false: la scelta viene sempre da Prefs (anche l'interruttore dell'altoparlante
+             in «Dispositivi» la cambia); lo stato ripristinato non deve riscriverla. -->
         <RadioGroup
             android:id="@+id/startOutputGroup"
             android:layout_width="match_parent"
@@ -195,12 +217,14 @@
             <RadioButton
                 android:id="@+id/startOutputExternal"
                 android:layout_width="match_parent"
+                android:saveEnabled="false"
                 android:layout_height="wrap_content"
                 android:text="@string/start_output_external" />
 
             <RadioButton
                 android:id="@+id/startOutputAny"
                 android:layout_width="match_parent"
+                android:saveEnabled="false"
                 android:layout_height="wrap_content"
                 android:text="@string/start_output_any" />
         </RadioGroup>

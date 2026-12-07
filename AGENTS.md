@@ -18,6 +18,9 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   dal backup, al massimo 20 dispositivi e nomi di 40 caratteri); uscita attiva (instradata, poi ultima
   collegata); regola «per dispositivo, altrimenti globale»; `DEVICE_OFF`; l'altoparlante attivo =
   «Avvia la musica su»; pura e testata.
+- `DeviceRows.kt` e `DevicesActivity.kt` (non esportata): schermata «Dispositivi», l'unico posto dove
+  compaiono i nomi dei dispositivi (righe con l'altoparlante sempre primo, app, volume, attesa,
+  interruttore attivo sì/no; per l'altoparlante è «Avvia la musica su»); `DeviceRows` pura e testata.
 - `WakePolicy.kt`: quando tenere il wake lock (rilasciato in attesa di cuffie o auto e con la pausa «fino alla connessione»); pura e testata.
 - `PlaybackPhase.kt`, `StartupVerify.kt`: fase della riproduzione (suona, sta partendo con
   caricamento o connessione, ferma) e verifica a passi di 500 ms dopo ogni comando (fino a 8 s se

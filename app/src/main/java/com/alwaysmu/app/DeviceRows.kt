@@ -1,0 +1,146 @@
+package com.alwaysmu.app
+
+/** Come si chiama una riga della schermata «Dispositivi»: il nome salvato o un testo di riserva. */
+enum class DeviceLabel { NAME, UNNAMED_BT, UNNAMED_WIRED, CAR, SPEAKER }
+
+/**
+ * Una riga della schermata «Dispositivi» (Piano N° 10, passo 2). [profile] null solo per l'altoparlante
+ * senza scelte; [showAddr] quando un'altra riga dello stesso tipo si chiamerebbe uguale (suffisso
+ * «…AB:CD»); [showKind] quando si chiamerebbe uguale una riga di tipo diverso (es. «JBL (Bluetooth)» e
+ * «JBL (a filo)»); [enabled] per l'altoparlante è «Avvia la musica su» anche l'altoparlante.
+ */
+data class DeviceRow(
+    val key: DeviceKey,
+    val profile: DeviceProfile?,
+    val label: DeviceLabel,
+    val name: String,
+    val showAddr: Boolean,
+    val connected: Boolean,
+    val enabled: Boolean,
+    val showKind: Boolean = false,
+)
+
+/**
+ * Riassunto di una riga: spento, oppure le scelte proprie (null = come le impostazioni generali).
+ * L'altoparlante non ha un'attesa propria.
+ */
+data class RowSummary(
+    val off: Boolean,
+    val appKey: String?,
+    val volumePercent: Int?,
+    val keepVolume: Boolean,
+    val graceSec: Int?,
+) {
+    val isGlobal: Boolean get() = !off && appKey == null && volumePercent == null && graceSec == null
+}
+
+/**
+ * Logica pura della schermata «Dispositivi» (Piano N° 10, passo 2): righe in ordine, scelte dell'app,
+ * campo dell'attesa, profilo modificato dal dialogo e riassunto. I testi li mette la schermata.
+ */
+object DeviceRows {
+
+    /**
+     * Altoparlante sempre primo (anche senza profilo), poi i dispositivi dal più recente. Collegato
+     * solo il dispositivo attivo (anche rinominato: [DeviceProfiles.find]).
+     */
+    fun build(book: List<DeviceProfile>, activeKey: DeviceKey?, speakerEnabled: Boolean): List<DeviceRow> {
+        val activeProfile = activeKey?.takeIf { it.kind != DeviceKind.SPEAKER }?.let { DeviceProfiles.find(book, it) }
+        val speaker = DeviceRow(
+            key = DeviceKey.SPEAKER,
+            profile = DeviceProfiles.find(book, DeviceKey.SPEAKER),
+            label = DeviceLabel.SPEAKER,
+            name = "",
+            showAddr = false,
+            connected = activeKey == DeviceKey.SPEAKER,
+            enabled = speakerEnabled,
+        )
+        val others = book.filter { it.key.kind != DeviceKind.SPEAKER }.asReversed().map { p ->
+            DeviceRow(
+                key = p.key,
+                profile = p,
+                label = labelOf(p.key),
+                name = p.key.name,
+                showAddr = false,
+                connected = activeProfile != null && p === activeProfile,
+                enabled = p.enabled,
+            )
+        }
+        // Stesso testo visibile (etichetta e nome): tipo diverso → tipo; stesso tipo → indirizzo.
+        val rows = others.map { r ->
+            val same = others.filter { it !== r && it.label == r.label && it.name == r.name }
+            r.copy(
+                showAddr = r.key.addr.isNotEmpty() && same.any { it.key.kind == r.key.kind },
+                showKind = same.any { it.key.kind != r.key.kind },
+            )
+        }
+        return listOf(speaker) + rows
+    }
+
+    private fun labelOf(key: DeviceKey): DeviceLabel = when {
+        key.kind == DeviceKind.SPEAKER -> DeviceLabel.SPEAKER
+        key.kind == DeviceKind.CAR -> DeviceLabel.CAR
+        key.name.isNotEmpty() -> DeviceLabel.NAME
+        key.kind == DeviceKind.BLUETOOTH -> DeviceLabel.UNNAMED_BT
+        else -> DeviceLabel.UNNAMED_WIRED
+    }
+
+    /**
+     * Voci del pulsante «App»: null (come le impostazioni generali), le app note installate, l'app
+     * generale se fuori elenco («Altra app…») e quella del profilo se fuori elenco (es. disinstallata).
+     * Nessun «Altra app…» per dispositivo.
+     */
+    fun appChoices(installedKnown: List<String>, globalKey: String, profileKey: String?): List<String?> {
+        val keys = LinkedHashSet<String>()
+        keys += installedKnown
+        keys += globalKey
+        if (profileKey != null) keys += profileKey
+        return listOf<String?>(null) + keys
+    }
+
+    /**
+     * Campo dell'attesa: vuoto o non valido (qualsiasi carattere che non sia una cifra, segni compresi)
+     * → null, come le impostazioni generali. Solo cifre (anche di altre scritture, come la tastiera
+     * numerica del telefono) → al massimo 30 s, con second = true solo se il valore superava 30
+     * (anche oltre Int).
+     */
+    fun parseGrace(text: String): Pair<Int?, Boolean> {
+        val t = text.trim()
+        if (t.isEmpty() || !t.all { it.isDigit() }) return null to false
+        val n = t.toIntOrNull() ?: return ConnectGrace.MAX_GRACE_S to true
+        return if (n > ConnectGrace.MAX_GRACE_S) ConnectGrace.MAX_GRACE_S to true else n to false
+    }
+
+    /**
+     * Attesa effettiva quando supera quella scelta: con le app che riprendono da sole il servizio aspetta
+     * almeno 10 s ([ConnectGrace.effectiveGraceMs]). null se coincide con [graceSec].
+     */
+    fun graceFloorSec(graceSec: Int, appPackages: Collection<String>): Int? {
+        val effective = (ConnectGrace.effectiveGraceMs(ConnectGrace.clampSeconds(graceSec), appPackages) / 1000).toInt()
+        return effective.takeIf { it > graceSec }
+    }
+
+    /**
+     * Profilo dopo «Salva»: [enabled] e chiave invariati; «mantieni» solo con il volume proprio;
+     * l'altoparlante non ha attesa propria.
+     */
+    fun edited(p: DeviceProfile, appKey: String?, volumeOwn: Boolean, volume: Int, enforce: Boolean, grace: Int?): DeviceProfile =
+        p.copy(
+            appKey = appKey,
+            volumePercent = if (volumeOwn) volume.coerceIn(0, 100) else null,
+            enforceVolume = if (volumeOwn) enforce else null,
+            graceSec = if (p.key.kind == DeviceKind.SPEAKER) null else grace?.let(ConnectGrace::clampSeconds),
+        )
+
+    /** Riassunto della riga: spento prima di tutto, poi le scelte proprie. */
+    fun summary(row: DeviceRow): RowSummary {
+        val p = row.profile
+        return RowSummary(
+            off = !row.enabled,
+            appKey = p?.appKey,
+            volumePercent = p?.volumePercent,
+            keepVolume = p?.volumePercent != null && p.enforceVolume == true,
+            graceSec = if (row.key.kind == DeviceKind.SPEAKER) null else p?.graceSec,
+        )
+    }
+}
