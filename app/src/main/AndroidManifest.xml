@@ -81,7 +81,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Controlla ogni 30 secondi che ci sia musica in riproduzione e, se non c'è, avvia l'app musicale scelta dall'utente." />
+                android:value="A intervalli regolari (da 10 secondi a 1 ora) controlla che ci sia musica in riproduzione e, se non c'è, avvia l'app musicale scelta dall'utente." />
         </service>
 
 
