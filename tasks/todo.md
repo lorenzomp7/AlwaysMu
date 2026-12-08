@@ -1,0 +1,79 @@
+# AlwaysMu backlog
+
+## Phase 1 — Critical and release safety
+
+- [ ] #2 Screen-off session pause recognition is committed as `147eb09`; implementation and regression tests cover session pauses with screen on/off and stream pauses with screen off. Calls, disallowed outputs, service-issued pauses, active/starting playback, and recent output events remain guarded. Gradle verification is blocked until Android SDK setup can reach `dl.google.com`.
+- [ ] #68 Scanner and push/PR workflow are committed as `7e895aa`; focused scanner tests and all script tests pass. The security settings page/API is inaccessible, and `windows/usageai/sanifica.py` is absent locally and in accessible GitHub search, so settings and additional signatures remain unverified.
+- [ ] #34 Updated and committed the three stale “30 seconds” descriptions as `9a2a5f7 [skip ci]`; PR #1 is open against `main` and unmerged. `git diff --check` passes; Android manifest build remains blocked by SDK setup.
+
+## Phase 2 — Reliability and output timing
+
+- [ ] #20 Persistent retry backoff is committed as `365e3b7` on `lmainetti002-literate-guide` (1/2/5/15/30 min, reset on success/connection, one notification after repeated failure); diff review and XML parsing pass. Gradle tests remain blocked by Android SDK setup.
+- [ ] #18 Avoid holding wake lock and polling while no allowed output is connected or while snoozed.
+- [ ] #11 Apply per-device volume after routing stabilizes; stop enforcement when the user changes it.
+- [ ] #19 CompanionDeviceManager wake-up for associated devices when supported.
+- [ ] #52 Per-app initial timing within the attempt command budget.
+- [ ] #17 Adapt connection grace from measured connection-to-first-note data.
+
+## Phase 3 — Playback state and command methods
+
+- [ ] #14 Standard flavor AudioPlaybackCallback filtering for media/game usage.
+- [ ] #15 Complete flavor event-driven media-session callbacks.
+- [ ] #41 Handle session STATE_ERROR without repeated launches.
+- [ ] #27 Optional Spotify playback broadcasts in standard flavor.
+- [ ] #51 Recover notification MediaSession token.
+- [ ] #12 Notification Play fallback.
+- [ ] #22 Compare resumed track and position.
+
+## Phase 4 — App compatibility and offline behavior
+
+- [ ] #42 Discover commandable apps and default music app.
+- [ ] #54 Fill manifest compatibility table from audited APK data.
+- [ ] #21 App/method compatibility trial and results table.
+- [ ] #33 Browser-specific URL fallback.
+- [ ] #26 Network-aware retry suppression and reconnect handling.
+- [ ] #13 Opt-in play-from-search when no queue exists.
+
+## Phase 5 — Per-device behavior
+
+- [ ] #24 Remember open-app-first for call-like audio per output.
+- [ ] #25 Ask-on-connect notification mode per output.
+- [ ] #29 Per-output maximum volume.
+- [ ] #28 Optional gradual volume increase.
+- [ ] #30 Restore/learn volume on disconnect.
+- [ ] #43 Optional nudge for absolute-volume devices.
+- [ ] #31 Per-device EQ, only if supported on target devices.
+- [ ] #53 Call-stream volume for call-like playback; never alter real calls/ringing.
+
+## Phase 6 — Launch behavior and platform UX
+
+- [ ] #23 Authorized background-start PendingIntent for Android 14+.
+- [ ] #38 Opt-in keyguard launch bridge; preserve authentication.
+- [ ] #39 Notification fallback when background launch is blocked.
+- [ ] #40 Optional Home return after playback succeeds.
+- [ ] #16 Quiet hours by weekday/time.
+- [ ] #32 Quick Settings tile.
+- [ ] #64 Launcher shortcuts.
+- [ ] #44 Evaluate accessibility fallback; no implementation until reviewed.
+
+## Phase 7 — Interface, accessibility, and performance
+
+- [ ] #61 Italian UI writing rules and string rewrite.
+- [ ] #55 Fixed top status and primary action.
+- [ ] #57 First-run setup.
+- [ ] #58 Interval presets and stepper.
+- [ ] #59 Collapsible advanced options.
+- [ ] #60 Undo/retry snackbars.
+- [ ] #63 Searchable app picker.
+- [ ] #62 TalkBack/accessibility and large-text checks.
+- [ ] #66 Predictive back, dark theme, and landscape layout.
+- [ ] #67 Subtle success animation/haptics.
+- [ ] #65 Baseline Profile after UI stabilization.
+
+## Checkpoints
+
+- [ ] A: #2 regression test fails before the code fix, then both relevant flavor test suites pass.
+- [ ] B: Reliability slices pass focused tests before the next dependent slice starts.
+- [ ] C: Playback and compatibility contracts are reviewed before dependent implementations.
+- [ ] D: Android launch and audio-routing behavior is verified on-device where JVM tests cannot prove it.
+- [ ] E: Both flavors pass tests/build and device acceptance checks before any release branch is advanced.
