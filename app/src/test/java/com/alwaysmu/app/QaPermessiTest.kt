@@ -413,7 +413,7 @@ class QaPermessiTest {
         assertEquals(AddedOutput.RECONNECT_BLIP, added)
         assertTrue(ConnectGrace.opensGrace(added))
         assertFalse(ConnectGrace.endsSnooze(added))
-        assertFalse(ConnectGrace.resetsLaunchWait(added))
+        assertFalse(ConnectGrace.resetsRelaunchBackoff(added))
         // Ritorno dopo 6 s: connessione vera.
         val d2 = ConnectDedupe(); d2.accept("A", t0); d2.onRemoved("A", removedAt)
         assertEquals(AddedOutput.CONNECT, ConnectGrace.classifyAdded(false, d2.accept("A", removedAt + 6_000), d2.isBlip("A", removedAt + 6_000)))

@@ -27,10 +27,10 @@ class AvvioCasiLimiteTest {
     }
 
     @Test
-    fun `mai aperta si puo aprire anche nei primi 5 minuti dopo il boot`() {
+    fun `mai aperta si puo aprire subito anche dopo il boot`() {
         // BootReceiver avvia il servizio quando elapsedRealtime è ancora sotto i 5 minuti.
-        assertTrue(AttemptBudget.launchCooldownOver(0L, 60_000L))
-        assertTrue(AttemptBudget.launchCooldownOver(0L, 0L))
+        assertTrue(RelaunchBackoff.canLaunch(RelaunchBackoff.State(), 60_000L))
+        assertTrue(RelaunchBackoff.canLaunch(RelaunchBackoff.State(), 0L))
     }
 
     @Test

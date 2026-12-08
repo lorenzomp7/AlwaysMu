@@ -330,13 +330,13 @@ class ConnectGraceTest {
         assertFalse(d.removedSince("A", ConnectGrace.carReappearSince(105_001L)))
     }
 
-    // ---------- attesa tra due aperture (correzione 7) ----------
+    // ---------- backoff tra due aperture ----------
 
     @Test
-    fun `solo una connessione vera azzera l'attesa tra due aperture`() {
-        assertTrue(ConnectGrace.resetsLaunchWait(AddedOutput.CONNECT))
-        assertFalse(ConnectGrace.resetsLaunchWait(AddedOutput.RECONNECT_BLIP))
-        assertFalse(ConnectGrace.resetsLaunchWait(AddedOutput.DUPLICATE))
-        assertFalse(ConnectGrace.resetsLaunchWait(AddedOutput.IN_CAR_MODE))
+    fun `solo una connessione vera azzera il backoff`() {
+        assertTrue(ConnectGrace.resetsRelaunchBackoff(AddedOutput.CONNECT))
+        assertFalse(ConnectGrace.resetsRelaunchBackoff(AddedOutput.RECONNECT_BLIP))
+        assertFalse(ConnectGrace.resetsRelaunchBackoff(AddedOutput.DUPLICATE))
+        assertFalse(ConnectGrace.resetsRelaunchBackoff(AddedOutput.IN_CAR_MODE))
     }
 }
