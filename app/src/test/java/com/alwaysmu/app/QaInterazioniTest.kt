@@ -33,10 +33,12 @@ class QaInterazioniTest {
         busy: Boolean = false, playing: Boolean = false, reconnect: Boolean = false, snoozeActionAt: Long = 0L,
         source: PauseSource = PauseSource.STREAM, screenOn: Boolean = true,
     ) = SnoozePolicy.confirmAutoSnooze(
-        source = source, autoMinutes = SnoozePolicy.AUTO_DEFAULT_MIN,
+        source = source,
+        autoMinutes = SnoozePolicy.AUTO_DEFAULT_MIN,
         alreadySnoozed = SnoozePolicy.blocksUserPause(reconnect, snoozeActionAt, pendingAt),
         busy = busy, anyMusicPlaying = playing, allowedOutputPresent = allowedOutput, inCall = inCall,
-        screenOn = screenOn, eventAtMs = eventAt, pendingAtMs = pendingAt, nowMs = now,
+        screenOn = screenOn,
+        eventAtMs = eventAt, pendingAtMs = pendingAt, nowMs = now,
     )
 
     // ------------------------------------------------------------------

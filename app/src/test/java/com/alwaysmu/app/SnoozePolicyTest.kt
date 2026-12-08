@@ -102,7 +102,8 @@ class SnoozePolicyTest {
         pendingAtMs: Long = now,
         nowMs: Long = pendingAtMs + SnoozePolicy.CONFIRM_MS,
     ): Boolean = SnoozePolicy.confirmAutoSnooze(
-        source, autoMinutes, alreadySnoozed, busy, anyMusicPlaying, allowedOutputPresent,
+        source,
+        autoMinutes, alreadySnoozed, busy, anyMusicPlaying, allowedOutputPresent,
         inCall, screenOn, eventAtMs, pendingAtMs, nowMs,
     )
 
@@ -168,14 +169,13 @@ class SnoozePolicyTest {
     }
 
     @Test
-    fun `pausa della sessione a schermo spento ignorata`() {
-        assertFalse(confirm(source = PauseSource.SESSION, screenOn = false))
+    fun `pausa della sessione viene confermata a schermo spento`() {
+        assertTrue(confirm(source = PauseSource.SESSION, screenOn = false))
         assertTrue(confirm(source = PauseSource.SESSION, screenOn = true))
     }
 
     @Test
-    fun `pausa del flusso audio vale anche a schermo spento`() {
-        // Tasto pausa delle cuffie: lo schermo resta spento.
+    fun `pausa del flusso audio viene confermata a schermo spento`() {
         assertTrue(confirm(source = PauseSource.STREAM, screenOn = false))
     }
 
