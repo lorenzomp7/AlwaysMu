@@ -66,6 +66,10 @@ MERGED = """<?xml version="1.0" encoding="utf-8"?>
     <receiver android:name=".BootReceiver" android:exported="true">
       <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter>
     </receiver>
+    <service android:name=".CompanionWakeService" android:exported="true"
+        android:permission="android.permission.BIND_COMPANION_DEVICE_SERVICE">
+      <intent-filter><action android:name="android.companion.CompanionDeviceService"/></intent-filter>
+    </service>
     <provider android:name="androidx.startup.InitializationProvider" android:exported="false"/>
     <receiver android:name="androidx.profileinstaller.ProfileInstallReceiver" android:exported="true"
         android:permission="android.permission.DUMP">
@@ -87,6 +91,7 @@ class ComponentiTest(unittest.TestCase):
             {
                 "com.alwaysmu.app.MainActivity",
                 "com.alwaysmu.app.BootReceiver",
+                "com.alwaysmu.app.CompanionWakeService",
                 "androidx.profileinstaller.ProfileInstallReceiver",
             },
         )
@@ -110,10 +115,24 @@ class ComponentiTest(unittest.TestCase):
         self.assertEqual(len(c.check_components("standard", found, ALLOWED)), 1)
 
     def test_componente_sparito_viene_segnalato(self):
-        found = {"com.alwaysmu.app.MainActivity", "androidx.profileinstaller.ProfileInstallReceiver"}
+        found = {
+            "com.alwaysmu.app.MainActivity",
+            "com.alwaysmu.app.CompanionWakeService",
+            "androidx.profileinstaller.ProfileInstallReceiver",
+        }
         errors = c.check_components("standard", found, ALLOWED)
         self.assertEqual(len(errors), 1)
         self.assertIn("BootReceiver", errors[0])
+
+    def test_manifest_del_sorgente_corrisponde_all_elenco(self):
+        # Manifest veri della repo: main per la standard, main + completa per la completa.
+        app = Path(__file__).parent.parent / "app" / "src"
+        main = c.exported_components((app / "main" / "AndroidManifest.xml").read_text(encoding="utf-8"), "com.alwaysmu.app")
+        extra = c.exported_components((app / "completa" / "AndroidManifest.xml").read_text(encoding="utf-8"), "com.alwaysmu.app")
+        lib = {"androidx.profileinstaller.ProfileInstallReceiver"}  # aggiunto dal manifest unito di androidx
+        self.assertIn("com.alwaysmu.app.CompanionWakeService", main)
+        self.assertEqual(c.check_components("standard", main | lib, ALLOWED), [])
+        self.assertEqual(c.check_components("completa", main | extra | lib, ALLOWED), [])
 
 
 if __name__ == "__main__":
