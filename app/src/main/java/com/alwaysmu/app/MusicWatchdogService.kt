@@ -840,8 +840,9 @@ class MusicWatchdogService : Service() {
      * di rete) azzerano il rilevatore e annullano la conferma: non sono mai una pausa dell'utente.
      */
     private fun onSessionState(state: Int) {
-        // Durante un tentativo di avvio gli stati della sessione sono di AlwaysMu, non dell'utente.
-        if (destroyed || attemptInProgress) return
+        if (!SessionCheckPolicy.shouldCheckImmediately(prefs.enabled, destroyed, attemptInProgress)) return
+        handler.removeCallbacks(checkRunnable)
+        handler.post(checkRunnable)
         val playing = when (PauseDetector.sessionEvent(state)) {
             SessionPauseEvent.RESET -> {
                 pauseDetector.reset()
