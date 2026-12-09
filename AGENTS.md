@@ -9,10 +9,25 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
 
 - `MusicWatchdogService.kt`: servizio in primo piano, controllo periodico, tentativi di avvio.
 - `MusicController.kt`: rilevamento musica, volume, comandi play, apertura app (API Android).
+- `PlaybackUsagePolicy.kt`: usage dei player attivi (solo standard, `getActivePlaybackConfigurations`,
+  che riporta anche i player in pausa o fermi): servono solo ad attribuire a media o giochi l'audio che
+  suona davvero (`isMediaOrGameAudio`, solo con `isMusicActive`); con la fase STOPPED non bloccano mai
+  l'avvio, non annullano un tentativo e non fermano `probeStream`; pura e testata.
+- `SpotifyBroadcastPolicy.kt`: broadcast `playbackstatechanged` di Spotify (solo standard, ricevitore
+  esportato registrato dal servizio): vale «suona» solo entro 60 s dall'ultimo `playing=true`, col
+  flusso musica attivo e con Spotify installato, altrimenti lo stato scade; serve solo ad attribuire
+  l'audio locale a Spotify, mai a bloccare un avvio né ad anticipare il controllo; pura e testata.
+- `NotificationSessionRegistry.kt`: sessioni multimediali recuperate dalle notifiche (solo completa,
+  `MediaListenerService`): token per chiave della notifica, aggiunti, tolti e sostituiti in blocco,
+  aggiunti alle sessioni attive in `MusicController`; pura e testata.
 - `VolumeMath.kt`: conversione percentuale ↔ indice volume, pura e testata.
 - `OutputPolicy.kt`: uscita audio (Bluetooth, cablata, modalità auto/Android Auto, altoparlante), quando avviare o mettere in pausa, sorveglianza di 20 s dopo la perdita di cuffie o auto; pura e testata.
 - `SnoozePolicy.kt`, `PauseDetector.kt`: pausa temporanea dalla notifica (15 min, 1 h, fino alla connessione) e riconoscimento della pausa dell'utente con pausa automatica (nella completa dalla sessione seguita; il flusso audio solo dopo un avvio di AlwaysMu o una ripartenza da sola dopo la connessione, `PauseArming`, con la prima fermata entro 15 s dall'avvio con un comando; una pausa dell'utente durante una pausa a tempo la allunga); pure e testate.
 - `ConnectGrace.kt`: finestra di tolleranza dopo la connessione di cuffie o auto (0–30 s, almeno 10 s con le app che riprendono da sole), filtro dei doppioni di connessione (3 s), ingresso in modalità auto come connessione, ricollegamento entro 5 s che non toglie la pausa (`AddedOutput`), avvio del servizio entro 5 min dal boot con un'uscita esterna come connessione di avvio (non azzera il backoff); una connessione vera azzera il backoff delle aperture; pura e testata.
+- `SessionCheckPolicy.kt`, `SessionErrorPolicy.kt` (completa, sessione dell'app scelta): solo ERROR e
+  il cambio della sessione o dell'app seguita anticipano il controllo (STOPPED, NONE, pausa e PLAYING
+  seguono l'intervallo); ERROR annulla il tentativo in corso e blocca i nuovi avvii al massimo 3 min da
+  quando è visto (`errorSince`, solo in memoria), poi tentativi normali col backoff; pure e testate.
 - `ConnectionTimingPolicy.kt`: apprendimento della finestra di connessione per app dalle ultime 3–5 ripartenze autonome tempestive, percentile 80° con margine di 1 s e tetto di 30 s; misura esclusa se la sessione identifica un'altra app o il pacchetto non è noto, senza allargare la soglia di armamento della pausa; attesa scelta dall'utente come minimo, app non auto-riprendenti invariate; pura e testata.
 - `DeviceProfiles.kt`: profili per dispositivo (Piano N° 10). Chiave tipo B/W/C/S + nome + ultimi
   2 byte dell'indirizzo; formato AMDEV1 nel file `alwaysmu_devices` (chiave `device_profiles`, escluso
@@ -23,18 +38,30 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   compaiono i nomi dei dispositivi (righe con l'altoparlante sempre primo, app, volume, attesa,
   interruttore attivo sì/no; per l'altoparlante è «Avvia la musica su»); `DeviceRows` pura e testata.
 - `WakePolicy.kt`: quando tenere il wake lock (rilasciato in attesa di cuffie o auto e con la pausa «fino alla connessione»); pura e testata.
+- `IdleCheckPolicy.kt`: prossimo controllo a riposo: nessuno con la pausa «fino alla connessione»
+  (lo risveglia l'evento di sistema), controllo lento (60 s) in attesa d'uscita o con `DEVICE_OFF`,
+  invariato in chiamata sotto Android 12 e con la pausa a tempo (ogni intervallo, l'ultimo alla
+  scadenza: `SnoozePolicy.nextCheckDelayMs`); pura e testata.
+- `VolumeOverridePolicy.kt`: con «Mantieni questo volume ad ogni controllo» il volume si impone
+  sempre; spento, un volume cambiato a mano resta fino al cambio di uscita, connessione o volume
+  scelto (il volume si imposta solo all'avvio della musica); pura e testata.
 - `PlaybackPhase.kt`, `StartupVerify.kt`: fase della riproduzione (suona, sta partendo con
   caricamento o connessione, ferma) e verifica a passi di 500 ms dopo ogni comando (fino a 8 s se
   sta partendo), attesa iniziale di 6 s per le app note auto-riprendenti e 3 s per le altre; pure
   e testate.
 - `AttemptBudget.kt`: tetto ai comandi per tentativo (2 PLAY, 1 ripresa senza aprire l'app,
-  1 apertura, 1 PLAY_PAUSE di riserva solo con l'opzione dell'app: al massimo 5 comandi), scelta del metodo di play (`PlayMethods`), esito del tentativo,
+  1 apertura, 1 PLAY_PAUSE di riserva solo con l'opzione dell'app: al massimo 5 comandi), scelta del metodo di play (`PlayMethods`), esito del tentativo
+  (l'attesa tra due aperture è in `RelaunchBackoff`),
   blocco della riserva dopo un PLAY_PAUSE inutile
   (`PlayPauseLock`, fino alla musica vista partire o a una connessione), passi del tentativo in
   ordine (`AttemptStep`); pura e testata.
-- `RelaunchBackoff.kt`: attesa persistente tra aperture fallite (1, 2, 5, 15 e poi 30 min),
-  azzerata quando la musica parte o a una nuova connessione; dopo 5 fallimenti mostra un'azione
-  consigliata e invia una sola notifica per serie di fallimenti; pura e testata.
+- `RelaunchBackoff.kt`: attesa persistente tra due aperture dell'app (chiavi `relaunch_failures`,
+  `last_relaunch_attempt_at`, `relaunch_failure_notice_sent`): mai prima di 5 min dalla precedente,
+  anche con 0 fallimenti e dopo un'apertura finita in caricamento o annullata (come la 1.0.13); sopra,
+  il backoff dopo le aperture senza musica (1, 2, 5, 15, 30 min, quindi 5, 5, 5, 15, 30 min effettivi).
+  Azzerata solo da un tentativo riuscito, quando suona l'app scelta (`resetsOnMusicSeen`, non un
+  video o un vocale) o da una connessione vera; dopo 5 fallimenti mostra un'azione consigliata e
+  invia una sola notifica per serie di fallimenti; pura e testata.
 - `BrowserResume.kt`: ripresa senza aprire l'app (Piano N° 8 e 50): scelta del servizio esportato
   classico o Media3 (`BrowserPicker`, al massimo 2), decisione al collegamento, secondo servizio dopo
   un rifiuto rapido, tetto di 4 s, codici `BRW` del registro; collegamento tenuto dopo «ancora in
@@ -68,7 +95,15 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
 - `PermissionRows.kt`: righe della sezione «Per funzionare bene» (stato, contatore, impostazioni con
   limitazioni dopo una richiesta, chiave `perm_asked`); pura e testata.
 - `Prefs.kt`, `MusicApp.kt`: impostazioni e catalogo app; la logica nel companion è testata.
-- `MainActivity.kt`: interfaccia e permessi. `BootReceiver.kt`: riavvio dopo il boot o un aggiornamento, col motivo.
+- `MainActivity.kt`: interfaccia e permessi. `BootReceiver.kt`: riavvio dopo il boot o un aggiornamento, col
+  motivo; avvia prima il servizio, poi ripristina il risveglio companion (ogni eccezione solo registrata).
+- `CompanionWakePolicy.kt` (pura e testata), `CompanionWakeManager.kt`, `CompanionWakeService.kt`:
+  risveglio opzionale quando un dispositivo Bluetooth associato con Android (CompanionDeviceManager,
+  da Android 12) è vicino (chiave `companion_wake_enabled` in `alwaysmu_devices`): solo con servizio e
+  opzione attivi, `ACTION_CHECK_NOW` col motivo RESTART (non toglie l'attesa all'avvio). Permessi
+  `REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE` e `REQUEST_COMPANION_START_FOREGROUND_SERVICES_FROM_BACKGROUND`.
+  `CompanionWakeService` è esportato (in `scripts/componenti-esportati.json` per entrambi i flavor) ma
+  protetto da `BIND_COMPANION_DEVICE_SERVICE`: solo il sistema può collegarsi.
 - Due flavor: `standard` (senza accesso alle notifiche) e `completa`
   (`HAS_MEDIA_LISTENER`, manifest in `app/src/completa/`).
 
