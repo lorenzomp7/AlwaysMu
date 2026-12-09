@@ -185,6 +185,10 @@ class Prefs(context: Context) {
         get() = devices.getString(KEY_DEVICE_PROFILES, null)
         set(v) = devices.edit().putString(KEY_DEVICE_PROFILES, v).apply()
 
+    var companionWakeEnabled: Boolean
+        get() = devices.getBoolean(KEY_COMPANION_WAKE_ENABLED, false)
+        set(v) = devices.edit().putBoolean(KEY_COMPANION_WAKE_ENABLED, v).apply()
+
     /** «Ricorda il metodo che fa partire la musica per ogni app»: acceso di default. */
     var methodMemory: Boolean
         get() = sp.getBoolean(KEY_METHOD_MEMORY, true)
@@ -212,6 +216,7 @@ class Prefs(context: Context) {
         /** File dei profili per dispositivo (Piano N° 10), escluso dal backup. */
         const val DEVICES_NAME = "alwaysmu_devices"
         const val KEY_DEVICE_PROFILES = "device_profiles"
+        const val KEY_COMPANION_WAKE_ENABLED = "companion_wake_enabled"
         const val KEY_APP = "selected_app"
         const val KEY_CUSTOM_LABEL = "custom_label"
         const val KEY_VOLUME = "volume_percent"

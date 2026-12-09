@@ -1,0 +1,64 @@
+package com.alwaysmu.app
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class IdleCheckPolicyTest {
+
+    @Test
+    fun `attesa di uscita o dispositivo spento usa un controllo lento`() {
+        for (decision in listOf(OutputDecision.WAIT_FOR_OUTPUT, OutputDecision.DEVICE_OFF)) {
+            assertEquals(
+                IdleCheckPolicy.WAIT_POLL_INTERVAL_MS,
+                IdleCheckPolicy.nextCheckDelayMs(decision, false, false, false, 30_000L),
+            )
+        }
+    }
+
+    @Test
+    fun `pausa fino alla connessione non programma controlli periodici`() {
+        assertNull(IdleCheckPolicy.nextCheckDelayMs(OutputDecision.ALLOW, true, false, false, 30_000L))
+        assertNull(IdleCheckPolicy.nextCheckDelayMs(OutputDecision.WAIT_FOR_OUTPUT, true, false, true, 30_000L))
+    }
+
+    @Test
+    fun `pausa a tempo mantiene il singolo controllo alla scadenza`() {
+        assertEquals(
+            300_000L,
+            IdleCheckPolicy.nextCheckDelayMs(OutputDecision.WAIT_FOR_OUTPUT, false, true, false, 300_000L),
+        )
+    }
+
+    @Test
+    fun `chiamata senza listener mantiene il controllo necessario a rilevarne la fine`() {
+        assertEquals(
+            30_000L,
+            IdleCheckPolicy.nextCheckDelayMs(OutputDecision.WAIT_FOR_OUTPUT, false, false, true, 30_000L),
+        )
+        assertEquals(
+            30_000L,
+            IdleCheckPolicy.nextCheckDelayMs(OutputDecision.DEVICE_OFF, false, false, true, 30_000L),
+        )
+    }
+
+    @Test
+    fun `uscita ammessa e attesa dopo noisy continuano a essere controllate`() {
+        assertEquals(
+            30_000L,
+            IdleCheckPolicy.nextCheckDelayMs(OutputDecision.ALLOW, false, false, false, 30_000L),
+        )
+        assertEquals(
+            30_000L,
+            IdleCheckPolicy.nextCheckDelayMs(OutputDecision.HOLD_AFTER_NOISY, false, false, false, 30_000L),
+        )
+    }
+
+    @Test
+    fun `controllo lento non accorcia l'intervallo scelto dall'utente`() {
+        assertEquals(
+            120_000L,
+            IdleCheckPolicy.nextCheckDelayMs(OutputDecision.WAIT_FOR_OUTPUT, false, false, false, 120_000L),
+        )
+    }
+}

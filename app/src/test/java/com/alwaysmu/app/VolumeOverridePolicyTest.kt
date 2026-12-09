@@ -1,0 +1,75 @@
+package com.alwaysmu.app
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class VolumeOverridePolicyTest {
+
+    private val output = DeviceKey.CAR
+    private val connectionId = 1L
+    private val target = 8
+
+    @Test
+    fun `prima osservazione applica il target e memorizza l'indice solo dopo il successo`() {
+        val plan = VolumeOverridePolicy.plan(VolumeOverrideState(), output, connectionId, target, 4)
+
+        assertTrue(plan.shouldApply)
+        assertNull(plan.state.expectedIndex)
+
+        val applied = VolumeOverridePolicy.onApplied(plan.state)
+        assertEquals(target, applied.expectedIndex)
+        assertFalse(VolumeOverridePolicy.plan(applied, output, connectionId, target, target).shouldApply)
+    }
+
+    @Test
+    fun `cambio manuale del volume interrompe il mantenimento per la connessione attiva`() {
+        val applied = VolumeOverridePolicy.onApplied(
+            VolumeOverridePolicy.plan(VolumeOverrideState(), output, connectionId, target, 4).state
+        )
+
+        val changed = VolumeOverridePolicy.plan(applied, output, connectionId, target, 5)
+        assertFalse(changed.shouldApply)
+        assertTrue(changed.state.userOverride)
+        assertFalse(VolumeOverridePolicy.plan(changed.state, output, connectionId, target, 6).shouldApply)
+    }
+
+    @Test
+    fun `volume gia al target viene osservato e il successivo cambio manuale e rispettato`() {
+        val observed = VolumeOverridePolicy.plan(VolumeOverrideState(), output, connectionId, target, target)
+        assertFalse(observed.shouldApply)
+        assertEquals(target, observed.state.expectedIndex)
+
+        val changed = VolumeOverridePolicy.plan(observed.state, output, connectionId, target, 3)
+        assertFalse(changed.shouldApply)
+        assertTrue(changed.state.userOverride)
+    }
+
+    @Test
+    fun `nuova connessione o nuovo target riabilita il mantenimento`() {
+        val applied = VolumeOverridePolicy.onApplied(
+            VolumeOverridePolicy.plan(VolumeOverrideState(), output, connectionId, target, 4).state
+        )
+        val overridden = VolumeOverridePolicy.plan(applied, output, connectionId, target, 5)
+
+        val reconnected = VolumeOverridePolicy.plan(overridden.state, output, connectionId + 1, target, 5)
+        assertTrue(reconnected.shouldApply)
+        assertFalse(reconnected.state.userOverride)
+
+        val changedOutput = VolumeOverridePolicy.plan(
+            overridden.state,
+            DeviceKey(DeviceKind.WIRED, "USB", ""),
+            connectionId,
+            target,
+            5,
+        )
+        assertTrue(changedOutput.shouldApply)
+        assertFalse(changedOutput.state.userOverride)
+
+        val changedTarget = VolumeOverridePolicy.plan(applied, output, connectionId, target + 1, target)
+        assertTrue(changedTarget.shouldApply)
+        assertFalse(changedTarget.state.userOverride)
+    }
+}

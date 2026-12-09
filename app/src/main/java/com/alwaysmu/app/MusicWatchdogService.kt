@@ -105,6 +105,8 @@ class MusicWatchdogService : Service() {
     private var attemptVolume = 50
     /** Impostazioni effettive a inizio tentativo: se cambiano app, volume o attivo sì/no si annulla. */
     private var attemptEff: EffectiveSettings? = null
+    private var volumeOverride = VolumeOverrideState()
+    private var volumeConnectionId = 0L
     /** Dispositivo attivo prima dell'ultima perdita di cuffie o auto: la pausa va alla sua app. */
     private var lossKey: DeviceKey? = null
     /**
@@ -675,7 +677,10 @@ class MusicWatchdogService : Service() {
     private fun openConnectGrace(kind: OutputKind, now: Long, resetLaunchWait: Boolean, graceKey: DeviceKey? = null) {
         if (destroyed) return
         cancelAttempt()
-        if (resetLaunchWait) lastLaunchAt = 0L
+        if (resetLaunchWait) {
+            lastLaunchAt = 0L
+            volumeConnectionId++
+        }
         pauseArming.disarm()
         launchesSinceConnect = 0
         playPauseLock.onConnect()
@@ -992,6 +997,27 @@ class MusicWatchdogService : Service() {
         handler.postDelayed(checkRunnable, delayMs)
     }
 
+    private fun applyVolumeWithOverride(percent: Int) {
+        val targetIndex = music.volumeIndexFor(percent)
+        val plan = VolumeOverridePolicy.plan(
+            state = volumeOverride,
+            outputKey = activeKey,
+            connectionId = volumeConnectionId,
+            targetIndex = targetIndex,
+            currentIndex = music.currentVolumeIndex(),
+        )
+        volumeOverride = plan.state
+        if (plan.shouldApply && music.applyVolume(percent)) {
+            volumeOverride = VolumeOverridePolicy.onApplied(volumeOverride)
+        }
+    }
+
+    private fun applyAttemptVolume() {
+        val eff = checkNotNull(attemptEff)
+        if (eff.enforceVolume && startDecision(SystemClock.elapsedRealtime()) == OutputDecision.DEVICE_OFF) return
+        applyVolumeWithOverride(attemptVolume)
+    }
+
     private fun runCheck() {
         // Servizio fermato (o «Ferma» arrivato prima di onDestroy): nessun controllo né wake lock.
         if (destroyed || !prefs.enabled) {
@@ -1024,10 +1050,15 @@ class MusicWatchdogService : Service() {
             // Se l'utente l'ha ripresa a mano resta armato: la sua pausa successiva va riconosciuta.
             if (PauseArming.disarmsAtSnoozeEnd(music.isAnyMusicPlaying())) pauseArming.disarm()
         }
-        val plannedDelay = minOf(
-            nextCheckDelay(now),
-            AfterCall.nextCheckDelayMs(inCall, wasInCall, prefs.intervalSeconds * 1000L, modeListener != null),
-        )
+        val snoozeDelay = nextCheckDelay(now)
+        val plannedDelay = if (inCall) {
+            minOf(
+                snoozeDelay,
+                AfterCall.nextCheckDelayMs(inCall, wasInCall, prefs.intervalSeconds * 1000L, modeListener != null),
+            )
+        } else {
+            snoozeDelay
+        }
         scheduleNext(plannedDelay)
         if (attemptInProgress) return
         refreshOutput()
@@ -1038,7 +1069,9 @@ class MusicWatchdogService : Service() {
 
         val eff = effective()
         // Mai sul dispositivo disattivato; l'altoparlante in attesa d'uscita come prima (Piano N° 10).
-        if (DeviceProfiles.enforcesVolume(startDecision(now), eff)) music.applyVolume(eff.volumePercent)
+        if (DeviceProfiles.enforcesVolume(startDecision(now), eff)) {
+            applyVolumeWithOverride(eff.volumePercent)
+        }
         watchSelectedSession()
         // Standard: una pausa appena fatta (prima del controllo di 1 s) porta alla conferma, non a un avvio.
         probeStream()
@@ -1097,6 +1130,18 @@ class MusicWatchdogService : Service() {
                 }
             }
         }
+        val idleCheckDelay = IdleCheckPolicy.nextCheckDelayMs(
+                decision = startDecision(now),
+                snoozedUntilReconnect = prefs.snoozeUntilReconnect,
+                timedSnoozeActive = !prefs.snoozeUntilReconnect && prefs.snoozeUntil > now,
+                callRequiresPolling = inCall && modeListener == null,
+                plannedDelayMs = plannedDelay,
+            )
+        if (idleCheckDelay == null) {
+            handler.removeCallbacks(checkRunnable)
+        } else if (idleCheckDelay != plannedDelay) {
+            scheduleNext(idleCheckDelay)
+        }
     }
 
     /**
@@ -1132,7 +1177,7 @@ class MusicWatchdogService : Service() {
         budget = AttemptBudget(startedAtMs = SystemClock.elapsedRealtime(), pkg = pkg)
         log(LogType.ATTEMPT, pkg, MethodRanker.codes(plan), if (MethodRanker.isExploration(stats)) 1L else 0L)
         playersAtStart = music.mediaPlayerCount()
-        music.applyVolume(attemptVolume)
+        applyAttemptVolume()
 
         when (music.playbackPhase()) {
             PlaybackPhase.PLAYING -> finishPlaying(app)
@@ -1487,7 +1532,7 @@ class MusicWatchdogService : Service() {
 
     private fun finishPlaying(app: MusicApp) {
         lastLaunchAt = 0L
-        music.applyVolume(attemptVolume)
+        applyAttemptVolume()
         // La musica ha suonato: una fermata successiva può essere una pausa dell'utente.
         val now = SystemClock.elapsedRealtime()
         pauseDetector.onPoll(true, pauseOutputAllowed(), false, now)
