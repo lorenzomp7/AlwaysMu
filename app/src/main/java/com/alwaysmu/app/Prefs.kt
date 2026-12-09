@@ -44,7 +44,7 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_ENFORCE_VOLUME, false)
         set(v) = sp.edit().putBoolean(KEY_ENFORCE_VOLUME, v).apply()
 
-    /** Tiene la CPU sveglia per controllare ogni 30 s anche a schermo spento. */
+    /** Tiene la CPU sveglia per controllare a intervalli regolari (da 10 s a 1 ora) anche a schermo spento. */
     var keepAwake: Boolean
         get() = sp.getBoolean(KEY_KEEP_AWAKE, true)
         set(v) = sp.edit().putBoolean(KEY_KEEP_AWAKE, v).apply()

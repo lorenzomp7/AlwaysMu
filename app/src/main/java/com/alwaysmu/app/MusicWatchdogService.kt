@@ -30,7 +30,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Servizio in primo piano: ogni 30 secondi controlla se c'è musica in riproduzione.
+ * Servizio in primo piano: a intervalli regolari (da 10 secondi a 1 ora) controlla se c'è musica in riproduzione.
  * Se non c'è, avvia l'app musicale scelta, manda "play" e imposta il volume scelto.
  */
 class MusicWatchdogService : Service() {
