@@ -11,6 +11,23 @@ description: Procedura per modificare come AlwaysMu rileva la musica, sceglie e 
   `verifyFinal`. Un solo tentativo alla volta
   (`attemptInProgress`), wake lock parziale solo quando serve.
 - `MusicController.kt`: chiamate alle API Android (audio, sessioni media, avvio app).
+- `PlaybackUsagePolicy.kt` (solo standard): gli usage di `getActivePlaybackConfigurations` includono i
+  player in pausa o fermi, quindi servono solo ad attribuire a media o giochi l'audio che suona davvero
+  (`isMediaOrGameAudio`, solo con `isMusicActive`). Con la fase STOPPED mai un blocco dell'avvio, mai
+  l'annullo di un tentativo (`postAttempt`), mai uno stop di `probeStream`.
+- `SpotifyBroadcastPolicy.kt` (solo standard): il broadcast di Spotify arriva a un ricevitore esportato
+  (chiunque può mandarlo) e Spotify chiuso non manda `playing=false`. `MusicController` salva l'istante
+  (`SpotifyBroadcast`); vale «suona» solo entro 60 s dall'ultimo `playing=true`, col flusso musica attivo
+  e con Spotify installato (`isPlaying`/`retain`, altrimenti lo stato scade). Serve solo a
+  `playingPackage`: `isAnyMusicPlaying` e `playbackPhase` dipendono solo dal flusso; nessun controllo
+  anticipato al broadcast.
+- `NotificationSessionRegistry.kt` (completa): token delle sessioni dalle notifiche di
+  `MediaListenerService`, aggiunti alle sessioni attive.
+- `SessionCheckPolicy.kt`, `SessionErrorPolicy.kt` (completa, sessione dell'app scelta in
+  `onSessionState`): anticipano il controllo solo ERROR e il cambio della sessione o dell'app seguita
+  (`watchSession` passa `attached = true`); STOPPED, NONE, pausa (anche scartata) e PLAYING seguono
+  l'intervallo. ERROR annulla il tentativo e blocca gli avvii al massimo 3 min da quando è visto
+  (`sessionErrorSince`, solo in memoria); poi tentativi normali, col backoff delle aperture.
 - `VolumeMath.kt`, companion di `Prefs` e `MusicApp`: logica pura, testata sulla JVM.
 - `OutputPolicy.kt`: logica pura dell'uscita audio (tipo di uscita, anche modalità auto/Android
   Auto, attesa dopo lo scollegamento, pausa alla perdita di cuffie o auto con sorveglianza di
@@ -31,8 +48,8 @@ description: Procedura per modificare come AlwaysMu rileva la musica, sceglie e 
   5 s dalla rimozione apre solo la finestra; la stessa uscita che ricompare in modalità auto non è una
   connessione. L'ingresso in modalità auto vale come connessione (non un'uscita e rientro entro 5 s);
   all'avvio del servizio entro 5 min dal boot un'uscita esterna presente vale come connessione.
-  Una connessione vera (o l'ingresso in modalità auto) azzera l'attesa tra due aperture dell'app, un
-  lampo no. Nei primi 2 s dopo il noisy si aspetta anche con un'uscita esterna ancora visibile
+  Una connessione vera (o l'ingresso in modalità auto) azzera l'attesa tra due aperture dell'app
+  (`RelaunchBackoff`), un lampo no. Nei primi 2 s dopo il noisy si aspetta anche con un'uscita esterna ancora visibile
   (`OutputPolicy.NOISY_SETTLE_MS`, l'instradamento cambia dopo).
   Connessioni e scollegamenti arrivano solo da `AudioDeviceCallback` (Piano N° 4): nessun receiver
   ACL né `BLUETOOTH_CONNECT`; copre Bluetooth, jack e USB e dà tipo e productName senza permessi;
@@ -63,16 +80,29 @@ description: Procedura per modificare come AlwaysMu rileva la musica, sceglie e 
 - `WakePolicy.kt`: logica pura del wake lock: tenuto con lavoro in corso (tentativo, sorveglianza
   dopo una perdita, conferma di pausa, chiamata) e con la pausa a tempo; rilasciato in attesa di
   cuffie o auto e con la pausa «fino alla connessione» (le risveglia l'evento di sistema).
+  Con la pausa a tempo si controlla a ogni intervallo e l'ultima volta alla scadenza
+  (`SnoozePolicy.nextCheckDelayMs` = `minOf(intervallo, maxOf(minimo, rimasto))`): mai un solo controllo
+  lontano, il wake lock (timeout intervallo × 2 + 60 s) scadrebbe prima.
+- `IdleCheckPolicy.kt`: prossimo controllo a riposo (nessuno con la pausa «fino alla connessione»,
+  60 s in attesa d'uscita o con `DEVICE_OFF`, invariato in chiamata sotto Android 12 e con la pausa a tempo).
+- `VolumeOverridePolicy.kt`: con «Mantieni questo volume» (`enforceVolume`) il volume si impone sempre;
+  spento, un volume cambiato a mano resta fino al cambio di uscita, connessione o volume scelto.
 - `PlaybackPhase.kt`, `StartupVerify.kt`: logica pura della fase di riproduzione (PLAYING,
   STARTING con caricamento/connessione aggiornati da ≤ 30 s, STOPPED) e della verifica a passi di
   500 ms dopo ogni comando (`awaitStart` nel servizio; fino a 8 s se sta partendo), testata sulla JVM.
 - `AttemptBudget.kt`: logica pura del tetto ai comandi per tentativo (2 PLAY, 1 ripresa senza aprire
   l'app, 1 apertura, 1 PLAY_PAUSE di riserva solo con l'opzione dell'app e mai se la musica sta
   partendo; la ripresa non conta come PLAY per la riserva), della
-  scelta del metodo di play (`PlayMethods`), dell'attesa di 5 min tra due aperture e del blocco
+  scelta del metodo di play (`PlayMethods`) e del blocco
   della riserva dopo un PLAY_PAUSE inutile (`PlayPauseLock`). Nel servizio
   ogni comando passa da `sendPlay` / `sendPlayPause` / `launch` / `resumeThenVerify`, che chiedono
   prima `allows`.
+- `RelaunchBackoff.kt`: logica pura dell'attesa tra due aperture dell'app (persistente, orologio di
+  sistema): mai prima di 5 min dalla precedente (`MIN_GAP_MS`), anche con 0 fallimenti e dopo un
+  tentativo finito STILL_STARTING o CANCELLED; sopra, il backoff delle aperture senza musica (1, 2, 5,
+  15, 30 min, cioè 5, 5, 5, 15, 30 effettivi). Si azzera solo con un esito PLAYING, quando suona l'app
+  scelta (`resetsOnMusicSeen`: mai per un video, un vocale o audio senza pacchetto) o con una connessione
+  vera. Il servizio chiede `canLaunch` sia nel piano dei metodi sia in `openAndPlay`; `launch` salva l'istante.
 - `BrowserResume.kt`: logica pura della ripresa senza aprire l'app (Piano N° 8 e 50): servizio
   esportato e senza permesso del pacchetto (`BrowserPicker`: classico/CM, poi Media3 library, poi
   session, al massimo 2), decisione al collegamento (chiamata, tentativo, uscita → chiudi; musica in
@@ -125,8 +155,16 @@ description: Procedura per modificare come AlwaysMu rileva la musica, sceglie e 
   controllo postato da `onCreate` prima di `onStartCommand` non gira (`startCommandSeen`). Riga `HOLD`
   nel registro: detail = motivo arrivato (BOOT|UPDATE), value = ms del solo motivo arrivato
   (`remainingFor`), testo in secondi interi.
-- `BootReceiver.kt`: riavvio dopo il boot o un aggiornamento, col motivo (`StartReason.forBroadcast`). Manifest: permessi e tipo del servizio; nelle `<queries>`
+- `BootReceiver.kt`: riavvio dopo il boot o un aggiornamento, col motivo (`StartReason.forBroadcast`);
+  prima avvia il servizio, poi ripristina il risveglio companion in `try/catch (e: Exception)`
+  (`startObservingDevicePresence` può lanciare `DeviceNotAssociatedException`). Manifest: permessi e tipo del servizio; nelle `<queries>`
   le tre azioni dei servizi multimediali (classica, Media3 library e session) per la ripresa.
+- `CompanionWakePolicy.kt` (pura), `CompanionWakeManager.kt`, `CompanionWakeService.kt`: risveglio
+  opzionale quando un dispositivo Bluetooth associato con Android è vicino (da Android 12; permessi
+  `REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE` e `REQUEST_COMPANION_START_FOREGROUND_SERVICES_FROM_BACKGROUND`):
+  `ACTION_CHECK_NOW` col motivo RESTART, solo con servizio e opzione attivi. Il servizio è esportato e
+  protetto da `BIND_COMPANION_DEVICE_SERVICE`; ogni componente esportato va anche in
+  `scripts/componenti-esportati.json`, altrimenti la release si ferma.
 
 ## 2. Come scrivere la modifica
 - Ogni decisione nuova (soglie, intervalli, priorità tra app, conversioni) va in una

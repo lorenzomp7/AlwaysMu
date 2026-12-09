@@ -5,6 +5,7 @@ import android.app.UiModeManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
@@ -43,6 +44,8 @@ class MusicController(
     private val audio = context.getSystemService(AudioManager::class.java)
     private val sessionManager = context.getSystemService(MediaSessionManager::class.java)
     private val listenerComponent = ComponentName(context, MediaListenerService::class.java)
+    private var playbackUsages: Set<Int> = emptySet()
+    private var spotifyBroadcast: SpotifyBroadcast? = null
 
     // ---------- Permessi ----------
 
@@ -69,11 +72,16 @@ class MusicController(
 
     private fun activeControllers(): List<MediaController> {
         if (!hasNotificationAccess()) return emptyList()
-        return try {
+        val active = try {
             sessionManager.getActiveSessions(listenerComponent)
         } catch (e: SecurityException) {
             emptyList()
         }
+        val knownTokens = active.mapTo(mutableSetOf()) { it.sessionToken }
+        val recovered = MediaListenerService.activeSessionTokens()
+            .filterNot { it in knownTokens }
+            .map { MediaController(context, it) }
+        return active + recovered
     }
 
     /** true se una qualsiasi app sta riproducendo audio multimediale. */
@@ -107,11 +115,14 @@ class MusicController(
     }
 
     /**
-     * Suona, sta partendo (caricamento, connessione) o è ferma (Piano N° 5). Nella versione standard,
-     * senza sessioni, solo il flusso audio: PLAYING o STOPPED.
+     * Suona, sta partendo (caricamento, connessione) o è ferma (Piano N° 5). Nello standard,
+     * senza sessioni, decide il flusso audio (il segnale di Spotify serve solo ad attribuirlo).
      */
-    fun playbackPhase(): PlaybackPhase =
-        PlaybackPhases.of(audio.isMusicActive, sessionSnapshots(), SystemClock.elapsedRealtime())
+    fun playbackPhase(): PlaybackPhase = PlaybackPhases.of(
+        audio.isMusicActive,
+        sessionSnapshots(),
+        SystemClock.elapsedRealtime(),
+    )
 
     /** true se a stare partendo è proprio l'app [pkg] (solo per i testi di stato). */
     fun isStartingFor(pkg: String): Boolean =
@@ -127,10 +138,40 @@ class MusicController(
     /** true se il telefono stesso sta riproducendo musica (esclude Cast e Spotify Connect). */
     fun isLocalMusicActive(): Boolean = audio.isMusicActive
 
-    /** Nome dell'app che sta suonando, se ricavabile dalle sessioni multimediali. */
+    /** Nome dell'app che suona, ricavato dalle sessioni o dal segnale Spotify nello standard. */
     fun playingPackage(): String? =
         activeControllers().firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
             ?.packageName
+            ?: if (spotifyPlaying()) SpotifyBroadcastPolicy.SPOTIFY_PACKAGE else null
+
+    /**
+     * Broadcast di Spotify ancora valido ([SpotifyBroadcastPolicy]): entro 60 s da playing=true,
+     * col flusso musica attivo e con Spotify installato. L'ultimo broadcast non viene cancellato:
+     * una pausa di un istante del flusso (tra due brani) non deve far perdere l'attribuzione, e
+     * dopo 60 s non conta più comunque.
+     */
+    private fun spotifyPlaying(): Boolean {
+        val last = spotifyBroadcast ?: return false
+        val kept = SpotifyBroadcastPolicy.retain(
+            last, SystemClock.elapsedRealtime(), audio.isMusicActive, isInstalled(SpotifyBroadcastPolicy.SPOTIFY_PACKAGE),
+        )
+        return kept?.playing == true
+    }
+
+    private fun isInstalled(pkg: String): Boolean = try {
+        context.packageManager.getPackageInfo(pkg, 0)
+        true
+    } catch (e: PackageManager.NameNotFoundException) {
+        false
+    }
+
+    fun updateSpotifyBroadcastState(playing: Boolean) {
+        spotifyBroadcast = SpotifyBroadcast(playing, SystemClock.elapsedRealtime())
+    }
+
+    fun clearSpotifyBroadcastState() {
+        spotifyBroadcast = null
+    }
 
     /** true se l'app ha già una sessione multimediale (cioè è aperta e pronta a suonare). */
     fun hasSession(pkg: String): Boolean = activeControllers().any { it.packageName == pkg }
@@ -252,7 +293,7 @@ class MusicController(
      * Versione completa (accesso alle notifiche): segue lo stato della sessione dell'app [pkg]
      * e passa a [onState] i `PlaybackState.STATE_*`. Senza accesso non trova sessioni e non segue nulla.
      */
-    fun watchSession(pkg: String?, handler: Handler, onState: (Int) -> Unit) {
+    fun watchSession(pkg: String?, handler: Handler, onState: (state: Int, attached: Boolean) -> Unit) {
         val controller = pkg?.let { p -> activeControllers().firstOrNull { it.packageName == p } }
         if (controller == null) {
             unwatchSession()
@@ -262,7 +303,7 @@ class MusicController(
         unwatchSession()
         val callback = object : MediaController.Callback() {
             override fun onPlaybackStateChanged(state: PlaybackState?) {
-                state?.let { onState(it.state) }
+                state?.let { onState(it.state, false) }
             }
 
             override fun onSessionDestroyed() {
@@ -273,7 +314,8 @@ class MusicController(
         watchedController = controller
         watchedCallback = callback
         // Stato attuale subito: una sessione che suona già quando viene agganciata è «vista suonare».
-        controller.playbackState?.state?.let(onState)
+        // attached = true: sessione (o app seguita) appena cambiata.
+        controller.playbackState?.state?.let { onState(it, true) }
     }
 
     /** true se c'è una sessione agganciata (versione completa): allora la pausa la riconosce solo lei. */
@@ -288,15 +330,37 @@ class MusicController(
     }
 
     /** Avvisa quando cambia la riproduzione audio di una qualsiasi app (nessun permesso, API 26). */
-    fun registerPlaybackCallback(handler: Handler, onChange: () -> Unit): AudioManager.AudioPlaybackCallback {
+    fun registerPlaybackCallback(
+        handler: Handler,
+        onChange: (relevantPlaybackChanged: Boolean) -> Unit,
+    ): AudioManager.AudioPlaybackCallback {
+        playbackUsages = activePlaybackUsages()
         val callback = object : AudioManager.AudioPlaybackCallback() {
             override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>?) {
-                onChange()
+                val wasRelevant = hasMediaOrGamePlayback()
+                playbackUsages = configs.orEmpty()
+                    .map { it.audioAttributes.usage }
+                    .toSet()
+                onChange(wasRelevant != hasMediaOrGamePlayback())
             }
         }
         audio.registerAudioPlaybackCallback(callback, handler)
         return callback
     }
+
+    /**
+     * Solo standard: audio di media o giochi che suona davvero (flusso musica attivo). Un player in
+     * pausa resta tra le configurazioni attive, quindi senza flusso attivo è sempre false
+     * ([PlaybackUsagePolicy]); la completa usa le sessioni.
+     */
+    fun hasMediaOrGamePlayback(): Boolean =
+        PlaybackUsagePolicy.isMediaOrGameAudio(
+            PlaybackUsagePolicy.hasMediaOrGameUsage(playbackUsages, standardFlavor = !BuildConfig.HAS_MEDIA_LISTENER),
+            audio.isMusicActive,
+        )
+
+    private fun activePlaybackUsages(): Set<Int> =
+        audio.activePlaybackConfigurations.map { it.audioAttributes.usage }.toSet()
 
     fun unregisterPlaybackCallback(callback: AudioManager.AudioPlaybackCallback) {
         audio.unregisterAudioPlaybackCallback(callback)
@@ -324,6 +388,11 @@ class MusicController(
         val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
         return VolumeMath.percentFor(audio.getStreamVolume(AudioManager.STREAM_MUSIC), max)
     }
+
+    fun currentVolumeIndex(): Int = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+
+    fun volumeIndexFor(percent: Int): Int =
+        VolumeMath.indexFor(percent, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC))
 
     // ---------- Avvio riproduzione ----------
 

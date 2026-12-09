@@ -128,6 +128,29 @@ class StartupVerifyTest {
     }
 
     @Test
+    fun `verifica iniziale usa un'attesa prudente per app che riprendono da sole`() {
+        assertEquals(6_000L, StartupVerify.initialDelayMs("com.spotify.music"))
+        assertEquals(6_000L, StartupVerify.initialDelayMs("com.amazon.mp3"))
+        assertEquals(3_000L, StartupVerify.initialDelayMs("deezer.android.app"))
+    }
+
+    @Test
+    fun `verifica iniziale riconosce pacchetti alternativi dell'app`() {
+        assertEquals(6_000L, StartupVerify.initialDelayMs(listOf("org.variant", "com.spotify.music")))
+        assertEquals(3_000L, StartupVerify.initialDelayMs(emptyList()))
+    }
+
+    @Test
+    fun `le app lente restano in verifica piu a lungo prima del passo successivo`() {
+        val slowAppDelay = StartupVerify.initialDelayMs("com.spotify.music")
+        val defaultAppDelay = StartupVerify.initialDelayMs("deezer.android.app")
+
+        assertNull(StartupVerify.next(PlaybackPhase.STOPPED, 3_000L, slowAppDelay).result)
+        assertEquals(VerifyResult.STOPPED, StartupVerify.next(PlaybackPhase.STOPPED, 6_000L, slowAppDelay).result)
+        assertEquals(VerifyResult.STOPPED, StartupVerify.next(PlaybackPhase.STOPPED, 3_000L, defaultAppDelay).result)
+    }
+
+    @Test
     fun `costanti`() {
         assertEquals(500L, StartupVerify.STEP_MS)
         assertEquals(8_000L, StartupVerify.MAX_MS)

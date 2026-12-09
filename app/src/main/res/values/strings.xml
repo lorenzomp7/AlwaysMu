@@ -13,7 +13,7 @@
 
     <string name="section_volume">Volume</string>
     <string name="volume_label">Volume musica: %1$d%%</string>
-    <string name="enforce_volume">Mantieni questo volume ad ogni controllo (altrimenti viene impostato solo quando AlwaysMu avvia la musica)</string>
+    <string name="enforce_volume">Mantieni questo volume ad ogni controllo (altrimenti viene impostato solo quando AlwaysMu avvia la musica e, se lo cambi a mano, resta il tuo fino alla prossima connessione)</string>
     <string name="apply_volume">Applica volume ora</string>
     <string name="volume_applied">Volume impostato al %1$d%%</string>
     <string name="volume_failed">Impossibile cambiare il volume (modalità Non disturbare?)</string>
@@ -66,6 +66,7 @@
     <string name="status_snoozed_reconnect">In pausa fino alla prossima connessione di cuffie o auto</string>
     <string name="status_playing_snoozed_until">Musica in riproduzione (pausa di AlwaysMu fino alle %1$s)</string>
     <string name="status_playing_snoozed_reconnect">Musica in riproduzione (pausa di AlwaysMu fino alla connessione)</string>
+    <string name="status_session_error">Errore segnalato da %1$s: non riavvio per %2$s, poi riprovo</string>
     <string name="status_snooze_cleared">Cuffie o auto collegate: pausa terminata</string>
     <string name="status_pause_checking">Musica fermata: controllo se è una tua pausa…</string>
     <string name="auto_pause_label">Se metti in pausa tu, AlwaysMu aspetta: %1$s</string>
@@ -95,6 +96,10 @@
     <string name="status_starting_wait_other">La musica sta caricando: aspetto senza inviare comandi…</string>
     <string name="status_still_starting_other">La musica sta ancora caricando: non apro %1$s, ricontrollo tra %2$s</string>
     <string name="status_reserve_key">Il tasto PLAY non basta: provo una volta PLAY_PAUSE su %1$s…</string>
+    <string name="status_relaunch_failures">Nessuna musica dopo %1$d tentativi: controlla i permessi di avvio in background</string>
+    <string name="status_relaunch_wait">Riprovo ad aprire %1$s tra %2$s</string>
+    <string name="notif_relaunch_title">AlwaysMu non riesce ad avviare la musica</string>
+    <string name="notif_relaunch_text">Apri AlwaysMu e controlla i permessi di avvio in background e quelli dell\'app musicale.</string>
     <string name="method_session">sessione</string>
     <string name="method_app_button">tasto all\'app</string>
     <string name="method_system_key">tasto di sistema</string>
@@ -126,6 +131,8 @@
     <string name="no_status">Nessun controllo ancora eseguito</string>
 
     <string name="channel_name">Controllo musica</string>
+    <string name="channel_relaunch_name">Problemi di avvio musica</string>
+    <string name="channel_relaunch_description">Avvisi dopo ripetuti tentativi non riusciti di avviare la musica.</string>
     <string name="notif_starting">Avvio controllo…</string>
     <string name="notif_title">AlwaysMu · %1$s · volume %2$d%% · ogni %3$s</string>
     <string name="stop">Ferma</string>
@@ -137,6 +144,17 @@
     <string name="devices_title">Dispositivi</string>
     <string name="devices_intro">Qui compaiono le uscite audio collegate almeno una volta con il controllo attivo. Tocca un dispositivo per scegliere app, volume e attesa; con l\'interruttore lo escludi.</string>
     <string name="devices_empty">Nessun dispositivo visto finora: collega auto, cuffie o una cassa con il controllo attivo e comparirà qui.</string>
+    <string name="section_companion_wake">Risveglio con dispositivo associato</string>
+    <string name="companion_wake_description">L\'associazione è gestita da Android. Se attivo, AlwaysMu può riavviare il controllo quando il dispositivo è vicino.</string>
+    <string name="companion_unavailable">Richiede Android 12 o successivo e il supporto del telefono.</string>
+    <string name="companion_status">Associazioni Android: %1$d</string>
+    <string name="companion_wake_opt_in">Risveglia AlwaysMu quando il dispositivo è vicino</string>
+    <string name="companion_associate">Associa dispositivo Bluetooth</string>
+    <string name="companion_remove">Rimuovi associazioni</string>
+    <string name="companion_remove_confirm">Rimuovere tutte le associazioni di AlwaysMu? Potrai associarle di nuovo in seguito.</string>
+    <string name="companion_added">Associazione aggiunta.</string>
+    <string name="companion_removed">Associazioni rimosse.</string>
+    <string name="companion_error">Impossibile gestire l\'associazione o la presenza del dispositivo.</string>
     <string name="device_speaker">Altoparlante del telefono</string>
     <string name="device_car_mode">Modalità auto (Android Auto)</string>
     <string name="device_unnamed_bt">Dispositivo Bluetooth senza nome</string>

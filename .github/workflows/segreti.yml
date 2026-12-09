@@ -1,0 +1,22 @@
+name: Controllo segreti
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  controllo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Test del controllo
+        run: python3 -m unittest discover -s scripts -p 'test_controlla_segreti.py'
+      - name: Cerca credenziali tracciate
+        run: python3 scripts/controlla_segreti.py

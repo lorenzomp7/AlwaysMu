@@ -44,7 +44,7 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_ENFORCE_VOLUME, false)
         set(v) = sp.edit().putBoolean(KEY_ENFORCE_VOLUME, v).apply()
 
-    /** Tiene la CPU sveglia per controllare ogni 30 s anche a schermo spento. */
+    /** Tiene la CPU sveglia per controllare a intervalli regolari (da 10 s a 1 ora) anche a schermo spento. */
     var keepAwake: Boolean
         get() = sp.getBoolean(KEY_KEEP_AWAKE, true)
         set(v) = sp.edit().putBoolean(KEY_KEEP_AWAKE, v).apply()
@@ -76,6 +76,22 @@ class Prefs(context: Context) {
     var lastNoisyBoot: Int
         get() = sp.getInt(KEY_LAST_NOISY_BOOT, -1)
         set(v) = sp.edit().putInt(KEY_LAST_NOISY_BOOT, v).apply()
+
+    /** Tentativi di apertura dell'app falliti consecutivamente e ultimo avvio (ora reale). */
+    val relaunchFailureCount: Int
+        get() = sp.getInt(KEY_RELAUNCH_FAILURES, 0).coerceIn(0, RelaunchBackoff.MAX_FAILURES)
+
+    val lastRelaunchAttemptAtMs: Long
+        get() = sp.getLong(KEY_LAST_RELAUNCH_ATTEMPT, 0L).coerceAtLeast(0L)
+
+    val relaunchFailureNoticeSent: Boolean
+        get() = sp.getBoolean(KEY_RELAUNCH_NOTICE_SENT, false)
+
+    fun setRelaunchBackoff(failures: Int, lastAttemptAtMs: Long, noticeSent: Boolean) = sp.edit()
+        .putInt(KEY_RELAUNCH_FAILURES, failures.coerceIn(0, RelaunchBackoff.MAX_FAILURES))
+        .putLong(KEY_LAST_RELAUNCH_ATTEMPT, lastAttemptAtMs.coerceAtLeast(0L))
+        .putBoolean(KEY_RELAUNCH_NOTICE_SENT, noticeSent)
+        .apply()
 
     /**
      * Fine dell'attesa dopo un aggiornamento (Piano N° 37; SystemClock.elapsedRealtime, 0 = nessuna) e
@@ -185,6 +201,10 @@ class Prefs(context: Context) {
         get() = devices.getString(KEY_DEVICE_PROFILES, null)
         set(v) = devices.edit().putString(KEY_DEVICE_PROFILES, v).apply()
 
+    var companionWakeEnabled: Boolean
+        get() = devices.getBoolean(KEY_COMPANION_WAKE_ENABLED, false)
+        set(v) = devices.edit().putBoolean(KEY_COMPANION_WAKE_ENABLED, v).apply()
+
     /** «Ricorda il metodo che fa partire la musica per ogni app»: acceso di default. */
     var methodMemory: Boolean
         get() = sp.getBoolean(KEY_METHOD_MEMORY, true)
@@ -212,6 +232,7 @@ class Prefs(context: Context) {
         /** File dei profili per dispositivo (Piano N° 10), escluso dal backup. */
         const val DEVICES_NAME = "alwaysmu_devices"
         const val KEY_DEVICE_PROFILES = "device_profiles"
+        const val KEY_COMPANION_WAKE_ENABLED = "companion_wake_enabled"
         const val KEY_APP = "selected_app"
         const val KEY_CUSTOM_LABEL = "custom_label"
         const val KEY_VOLUME = "volume_percent"
@@ -225,6 +246,9 @@ class Prefs(context: Context) {
         const val KEY_START_OUTPUT = "start_output"
         const val KEY_LAST_NOISY = "last_noisy_elapsed"
         const val KEY_LAST_NOISY_BOOT = "last_noisy_boot"
+        const val KEY_RELAUNCH_FAILURES = "relaunch_failures"
+        const val KEY_LAST_RELAUNCH_ATTEMPT = "last_relaunch_attempt_at"
+        const val KEY_RELAUNCH_NOTICE_SENT = "relaunch_failure_notice_sent"
         const val KEY_SNOOZE_UNTIL = "snooze_until_elapsed"
         const val KEY_SNOOZE_RECONNECT = "snooze_until_reconnect"
         const val KEY_SNOOZE_AUTO = "snooze_is_auto"

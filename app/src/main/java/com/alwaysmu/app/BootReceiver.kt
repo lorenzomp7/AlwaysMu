@@ -3,6 +3,7 @@ package com.alwaysmu.app
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 
 /**
  * Riavvia il controllo dopo un riavvio del telefono o un aggiornamento dell'app, col motivo
@@ -14,6 +15,20 @@ class BootReceiver : BroadcastReceiver() {
         val prefs = Prefs(context)
         // La pausa a tempo è in elapsedRealtime, che riparte da zero al boot: non vale più.
         if (reason == StartReason.BOOT) prefs.clearTimedSnooze()
+        // Prima il servizio: un errore del risveglio companion non deve impedirne l'avvio.
         if (prefs.enabled) MusicWatchdogService.start(context, reason = reason)
+        if (prefs.companionWakeEnabled) {
+            // startObservingDevicePresence può lanciare anche DeviceNotAssociatedException
+            // (associazione tolta da Android): qualunque errore è solo registrato.
+            try {
+                CompanionWakeManager.setObserving(context, true)
+            } catch (e: Exception) {
+                Log.w(TAG, "COMPANION_OBSERVE_RESTORE_FAILED ${e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    private companion object {
+        const val TAG = "AlwaysMuBoot"
     }
 }

@@ -18,8 +18,10 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
 
 - Scelta dell'app musicale (le app non installate compaiono disattivate).
 - Volume musica in percentuale (0–100%):
-  - viene impostato ogni volta che AlwaysMu fa partire la musica;
-  - con l'opzione *"Mantieni questo volume ad ogni controllo"* viene reimpostato ad ogni controllo.
+  - viene impostato ogni volta che AlwaysMu fa partire la musica; se lo cambi a mano, AlwaysMu
+    rispetta il tuo volume fino alla prossima connessione (o al cambio di uscita o di volume scelto);
+  - con l'opzione *"Mantieni questo volume ad ogni controllo"* viene reimpostato ad ogni controllo,
+    anche dopo un cambio a mano.
 - Controllo periodico (intervallo impostabile da 10 s a 1 ora) con un servizio in primo piano (notifica fissa con stato e pulsante *Ferma*).
 - Non avvia la musica durante chiamate o con il telefono che squilla.
 - Riparte da solo dopo il riavvio del telefono, se era attivo.
@@ -45,8 +47,10 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
    collegandosi al suo servizio multimediale (come il pulsante «riprendi» dei controlli
    multimediali di Android), se l'app lo permette; poi col tasto PLAY inviato all'app scelta.
 2. Se dopo 3 s non suona, **apre l'app** (serve *Mostra sopra altre app*) e preme di nuovo play.
-3. Se l'app è stata aperta da meno di 5 minuti senza risultato, non la riapre ad ogni
-   controllo: manda solo il tasto PLAY.
+3. Non riapre l'app prima di 5 minuti dall'apertura precedente, anche se quella è finita ancora
+   in caricamento: nel frattempo manda solo il tasto PLAY. Dopo ogni apertura senza musica l'attesa
+   cresce (5, 5, 5, 15 e poi 30 minuti); si azzera quando la musica parte con l'app scelta o
+   quando colleghi cuffie o auto.
 
 Con l'opzione *"Apri l'app musicale prima di premere play"* l'app viene aperta subito
 (utile se il play "al buio" fa partire l'audio come una chiamata, suono "chiuso").

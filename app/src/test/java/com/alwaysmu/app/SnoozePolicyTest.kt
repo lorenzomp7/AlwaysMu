@@ -37,8 +37,18 @@ class SnoozePolicyTest {
     }
 
     @Test
-    fun `pausa lunga con intervallo breve segue l'intervallo`() {
+    fun `pausa lunga con intervallo breve controlla a ogni intervallo`() {
+        // Mai un solo controllo alla scadenza: il wake lock (intervallo × 2 + 60 s) scadrebbe prima.
         assertEquals(30_000L, SnoozePolicy.nextCheckDelayMs(now + 5 * 60_000L, false, now, 30_000L, 10_000L))
+        assertEquals(30_000L, SnoozePolicy.nextCheckDelayMs(now + SnoozePolicy.MAX_SNOOZE_MS, false, now, 30_000L, 10_000L))
+    }
+
+    @Test
+    fun `pausa lunga il ritardo resta sotto il timeout del wake lock`() {
+        for (interval in listOf(10_000L, 30_000L, 60_000L, 3_600_000L)) {
+            val d = SnoozePolicy.nextCheckDelayMs(now + SnoozePolicy.MAX_SNOOZE_MS, false, now, interval, 10_000L)
+            assertTrue(d <= interval * 2 + 60_000L)
+        }
     }
 
     @Test
@@ -102,7 +112,8 @@ class SnoozePolicyTest {
         pendingAtMs: Long = now,
         nowMs: Long = pendingAtMs + SnoozePolicy.CONFIRM_MS,
     ): Boolean = SnoozePolicy.confirmAutoSnooze(
-        source, autoMinutes, alreadySnoozed, busy, anyMusicPlaying, allowedOutputPresent,
+        source,
+        autoMinutes, alreadySnoozed, busy, anyMusicPlaying, allowedOutputPresent,
         inCall, screenOn, eventAtMs, pendingAtMs, nowMs,
     )
 
@@ -168,14 +179,13 @@ class SnoozePolicyTest {
     }
 
     @Test
-    fun `pausa della sessione a schermo spento ignorata`() {
-        assertFalse(confirm(source = PauseSource.SESSION, screenOn = false))
+    fun `pausa della sessione viene confermata a schermo spento`() {
+        assertTrue(confirm(source = PauseSource.SESSION, screenOn = false))
         assertTrue(confirm(source = PauseSource.SESSION, screenOn = true))
     }
 
     @Test
-    fun `pausa del flusso audio vale anche a schermo spento`() {
-        // Tasto pausa delle cuffie: lo schermo resta spento.
+    fun `pausa del flusso audio viene confermata a schermo spento`() {
         assertTrue(confirm(source = PauseSource.STREAM, screenOn = false))
     }
 

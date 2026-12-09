@@ -122,41 +122,43 @@ class AttemptBudgetTest {
     // ---------- Attesa tra due aperture ----------
 
     @Test
-    fun `attesa di 5 minuti tra due aperture`() {
+    fun `attesa tra aperture cresce dopo ogni apertura fallita`() {
         val t = 1_000_000L
-        assertEquals(5 * 60_000L, AttemptBudget.RELAUNCH_COOLDOWN_MS)
-        assertTrue(AttemptBudget.launchCooldownOver(0L, t))
-        assertFalse(AttemptBudget.launchCooldownOver(t, t + 4 * 60_000L + 59_000L))
-        assertTrue(AttemptBudget.launchCooldownOver(t, t + 5 * 60_000L))
-        assertTrue(AttemptBudget.launchCooldownOver(t + 1_000L, t))
+        var state = RelaunchBackoff.State()
+        assertTrue(RelaunchBackoff.canLaunch(state, t))
+        state = RelaunchBackoff.onLaunch(state, t)
+        state = RelaunchBackoff.onAttemptFinished(state, AttemptResult.NO_MUSIC, launches = 1).state
+        // Primo fallimento: il backoff (1 min) resta sotto il minimo di 5 min tra due aperture.
+        assertFalse(RelaunchBackoff.canLaunch(state, t + 5 * 60_000L - 1))
+        assertTrue(RelaunchBackoff.canLaunch(state, t + 5 * 60_000L))
     }
 
     // ---------- Scenario ----------
 
     @Test
-    fun `dieci riconnessioni con musica ferma al massimo una apertura per tentativo e nessuna entro 5 minuti`() {
-        var lastLaunchAt = 0L
+    fun `aperture per tentativo rispettano attese crescenti`() {
+        var state = RelaunchBackoff.State()
         var now = 10_000_000L
         val launchTimes = mutableListOf<Long>()
-        repeat(10) {
+        while (launchTimes.size < 10) {
             val b = AttemptBudget(startedAtMs = now)
             // Il servizio tenta l'apertura più volte: il budget e l'attesa la limitano.
             repeat(3) {
-                if (AttemptBudget.launchCooldownOver(lastLaunchAt, now) &&
+                if (RelaunchBackoff.canLaunch(state, now) &&
                     b.allows(StartCommand.LAUNCH, stopped, inCall = false)
                 ) {
                     b.record(StartCommand.LAUNCH)
-                    lastLaunchAt = now
                     launchTimes += now
+                    state = RelaunchBackoff.onLaunch(state, now)
+                    state = RelaunchBackoff.onAttemptFinished(state, AttemptResult.NO_MUSIC, launches = 1).state
                 }
             }
             assertTrue(b.outcome(AttemptResult.NO_MUSIC, now).launches <= 1)
             now += 60_000L
         }
         for (i in 1 until launchTimes.size) {
-            assertTrue(launchTimes[i] - launchTimes[i - 1] >= AttemptBudget.RELAUNCH_COOLDOWN_MS)
+            assertTrue(launchTimes[i] - launchTimes[i - 1] >= RelaunchBackoff.delayMs(i))
         }
-        assertEquals(2, launchTimes.size)
     }
 
     // ---------- Blocco del PLAY_PAUSE dopo un tentativo inutile (Spotify Connect, Cast) ----------
