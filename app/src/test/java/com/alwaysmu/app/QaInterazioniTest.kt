@@ -398,20 +398,18 @@ class QaInterazioniTest {
         val lock = PlayPauseLock()
         lock.onAttemptFinished(o)
         assertFalse(lock.allows(true))
-        var lastLaunchAt = t0 + 4_000
-        // Nuova connessione 2 minuti dopo: openConnectGrace → onConnect sblocca, il tentativo nuovo ha un tetto nuovo.
-        val reconnect = t0 + 2 * min
+        var retry = RelaunchBackoff.onLaunch(RelaunchBackoff.State(), t0 + 4_000)
+        retry = RelaunchBackoff.onAttemptFinished(retry, AttemptResult.NO_MUSIC, launches = 1).state
+        // Nuova connessione dopo 30 s: openConnectGrace azzera il backoff e il tentativo ha un tetto nuovo.
+        val reconnect = t0 + 30_000L
         lock.onConnect()
         assertTrue(lock.allows(true))
         val b2 = AttemptBudget(startedAtMs = reconnect, pkg = pkg)
         assertTrue(b2.allows(StartCommand.PLAY, PlaybackPhase.STOPPED, false))
         assertTrue(b2.allows(StartCommand.LAUNCH, PlaybackPhase.STOPPED, false))
-        // Senza connessione l'app non si riapre prima di 5 min dall'ultima apertura.
-        assertFalse(AttemptBudget.launchCooldownOver(lastLaunchAt, reconnect))
-        assertTrue(AttemptBudget.launchCooldownOver(lastLaunchAt, lastLaunchAt + AttemptBudget.RELAUNCH_COOLDOWN_MS))
-        // K: openConnectGrace azzera lastLaunchAt, quindi alla nuova connessione l'app si può riaprire subito.
-        lastLaunchAt = 0L
-        assertTrue(AttemptBudget.launchCooldownOver(lastLaunchAt, reconnect))
+        // Il primo fallimento attende un minuto; una connessione vera azzera ogni retry.
+        assertFalse(RelaunchBackoff.canLaunch(retry, reconnect))
+        assertTrue(RelaunchBackoff.canLaunch(RelaunchBackoff.onConnection(), reconnect))
         // Tutti i metodi falliti: nessuno resta ricordato dopo 3 tentativi così.
         var s: AppMethodStats? = null
         repeat(3) { s = MethodRanker.update(s, MethodRanker.judge(o, null)) }

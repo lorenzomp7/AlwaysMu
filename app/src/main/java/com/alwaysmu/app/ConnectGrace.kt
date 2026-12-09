@@ -85,11 +85,8 @@ object ConnectGrace {
 
     fun opensGrace(a: AddedOutput): Boolean = a == AddedOutput.CONNECT || a == AddedOutput.RECONNECT_BLIP
 
-    /**
-     * Solo una connessione vera azzera l'attesa di 5 min tra due aperture dell'app (anche l'ingresso
-     * in modalità auto, nel servizio): un'autoradio che si ricollega ogni pochi secondi no.
-     */
-    fun resetsLaunchWait(a: AddedOutput): Boolean = a == AddedOutput.CONNECT
+    /** Solo una connessione vera azzera il backoff; un lampo o un doppione non lo azzera. */
+    fun resetsRelaunchBackoff(a: AddedOutput): Boolean = a == AddedOutput.CONNECT
 
     /**
      * Da quando contano le rimozioni per una ricomparsa in modalità auto: fino a [RECONNECT_BLIP_MS]

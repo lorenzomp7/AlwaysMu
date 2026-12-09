@@ -63,6 +63,7 @@ class AttemptBudget(
         private set
     var playPauses = 0
         private set
+    /** Comandi di apertura tentati, anche se Android rifiuta l'intent. */
     var launches = 0
         private set
     private val usedMethods = mutableListOf<PlayMethod>()
@@ -107,14 +108,6 @@ class AttemptBudget(
     fun outcome(result: AttemptResult, endedAtMs: Long): AttemptOutcome =
         AttemptOutcome(result, plays, playPauses, launches, methods, startedAtMs, endedAtMs, steps, pkg, resumes)
 
-    companion object {
-        /** Dopo un'apertura senza musica, non riaprire l'app prima di 5 minuti. */
-        const val RELAUNCH_COOLDOWN_MS = 5 * 60_000L
-
-        /** true se si può riaprire l'app: mai aperta (0), attesa finita o orologio indietro. */
-        fun launchCooldownOver(lastLaunchAtMs: Long, nowMs: Long): Boolean =
-            lastLaunchAtMs <= 0L || nowMs < lastLaunchAtMs || nowMs - lastLaunchAtMs >= RELAUNCH_COOLDOWN_MS
-    }
 }
 
 /**

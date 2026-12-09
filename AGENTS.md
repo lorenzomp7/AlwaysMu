@@ -12,7 +12,7 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
 - `VolumeMath.kt`: conversione percentuale ↔ indice volume, pura e testata.
 - `OutputPolicy.kt`: uscita audio (Bluetooth, cablata, modalità auto/Android Auto, altoparlante), quando avviare o mettere in pausa, sorveglianza di 20 s dopo la perdita di cuffie o auto; pura e testata.
 - `SnoozePolicy.kt`, `PauseDetector.kt`: pausa temporanea dalla notifica (15 min, 1 h, fino alla connessione) e riconoscimento della pausa dell'utente con pausa automatica (nella completa dalla sessione seguita; il flusso audio solo dopo un avvio di AlwaysMu o una ripartenza da sola dopo la connessione, `PauseArming`, con la prima fermata entro 15 s dall'avvio con un comando; una pausa dell'utente durante una pausa a tempo la allunga); pure e testate.
-- `ConnectGrace.kt`: finestra di tolleranza dopo la connessione di cuffie o auto (0–30 s, almeno 10 s con le app che riprendono da sole), filtro dei doppioni di connessione (3 s), ingresso in modalità auto come connessione, ricollegamento entro 5 s che non toglie la pausa (`AddedOutput`), avvio del servizio entro 5 min dal boot con un'uscita esterna come connessione; pura e testata.
+- `ConnectGrace.kt`: finestra di tolleranza dopo la connessione di cuffie o auto (0–30 s, almeno 10 s con le app che riprendono da sole), filtro dei doppioni di connessione (3 s), ingresso in modalità auto come connessione, ricollegamento entro 5 s che non toglie la pausa (`AddedOutput`), avvio del servizio entro 5 min dal boot con un'uscita esterna come connessione di avvio (non azzera il backoff); una connessione vera azzera il backoff delle aperture; pura e testata.
 - `DeviceProfiles.kt`: profili per dispositivo (Piano N° 10). Chiave tipo B/W/C/S + nome + ultimi
   2 byte dell'indirizzo; formato AMDEV1 nel file `alwaysmu_devices` (chiave `device_profiles`, escluso
   dal backup, al massimo 20 dispositivi e nomi di 40 caratteri); uscita attiva (instradata, poi ultima
@@ -27,9 +27,12 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   sta partendo); pure e testate.
 - `AttemptBudget.kt`: tetto ai comandi per tentativo (2 PLAY, 1 ripresa senza aprire l'app,
   1 apertura, 1 PLAY_PAUSE di riserva solo con l'opzione dell'app: al massimo 5 comandi), scelta del metodo di play (`PlayMethods`), esito del tentativo,
-  attesa di 5 min tra due aperture, blocco della riserva dopo un PLAY_PAUSE inutile
+  blocco della riserva dopo un PLAY_PAUSE inutile
   (`PlayPauseLock`, fino alla musica vista partire o a una connessione), passi del tentativo in
   ordine (`AttemptStep`); pura e testata.
+- `RelaunchBackoff.kt`: attesa persistente tra aperture fallite (1, 2, 5, 15 e poi 30 min),
+  azzerata quando la musica parte o a una nuova connessione; dopo 5 fallimenti mostra un'azione
+  consigliata e invia una sola notifica per serie di fallimenti; pura e testata.
 - `BrowserResume.kt`: ripresa senza aprire l'app (Piano N° 8 e 50): scelta del servizio esportato
   classico o Media3 (`BrowserPicker`, al massimo 2), decisione al collegamento, secondo servizio dopo
   un rifiuto rapido, tetto di 4 s, codici `BRW` del registro; collegamento tenuto dopo «ancora in

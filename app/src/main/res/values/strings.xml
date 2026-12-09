@@ -95,6 +95,10 @@
     <string name="status_starting_wait_other">La musica sta caricando: aspetto senza inviare comandi…</string>
     <string name="status_still_starting_other">La musica sta ancora caricando: non apro %1$s, ricontrollo tra %2$s</string>
     <string name="status_reserve_key">Il tasto PLAY non basta: provo una volta PLAY_PAUSE su %1$s…</string>
+    <string name="status_relaunch_failures">Nessuna musica dopo %1$d tentativi: controlla i permessi di avvio in background</string>
+    <string name="status_relaunch_wait">Riprovo ad aprire %1$s tra %2$s</string>
+    <string name="notif_relaunch_title">AlwaysMu non riesce ad avviare la musica</string>
+    <string name="notif_relaunch_text">Apri AlwaysMu e controlla i permessi di avvio in background e quelli dell\'app musicale.</string>
     <string name="method_session">sessione</string>
     <string name="method_app_button">tasto all\'app</string>
     <string name="method_system_key">tasto di sistema</string>
@@ -126,6 +130,8 @@
     <string name="no_status">Nessun controllo ancora eseguito</string>
 
     <string name="channel_name">Controllo musica</string>
+    <string name="channel_relaunch_name">Problemi di avvio musica</string>
+    <string name="channel_relaunch_description">Avvisi dopo ripetuti tentativi non riusciti di avviare la musica.</string>
     <string name="notif_starting">Avvio controllo…</string>
     <string name="notif_title">AlwaysMu · %1$s · volume %2$d%% · ogni %3$s</string>
     <string name="stop">Ferma</string>
