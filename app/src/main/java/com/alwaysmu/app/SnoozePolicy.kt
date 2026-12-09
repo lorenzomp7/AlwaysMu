@@ -111,8 +111,10 @@ object SnoozePolicy {
      * Mai se: pausa automatica disattivata, fermata data da AlwaysMu o pausa «fino alla connessione»,
      * tentativo di avvio in corso, chiamata, uscita non ammessa (es. pausa di AlwaysMu dopo la
      * perdita di cuffie o auto), musica ripartita, evento di uscita vicino ([outputEventNear]),
-     * sessione a schermo spento.
+     * indipendentemente dalla provenienza del segnale e dallo stato dello schermo. [source] e
+     * [screenOn] restano parametri espliciti per verificare questa indipendenza nei test.
      */
+    @Suppress("UNUSED_PARAMETER")
     fun confirmAutoSnooze(
         source: PauseSource,
         autoMinutes: Int,
@@ -133,7 +135,6 @@ object SnoozePolicy {
         !allowedOutputPresent -> false
         anyMusicPlaying -> false
         outputEventNear(eventAtMs, pendingAtMs, nowMs) -> false
-        source == PauseSource.SESSION && !screenOn -> false
         else -> true
     }
 }

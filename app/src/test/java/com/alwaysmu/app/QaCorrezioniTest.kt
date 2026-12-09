@@ -64,10 +64,12 @@ class QaCorrezioniTest {
             pending = false
             val inGrace = ConnectGrace.coversPause(connectedAt, graceMs, pendingAt, now, 1_000L)
             val ok = SnoozePolicy.confirmAutoSnooze(
-                source = PauseSource.STREAM, autoMinutes = autoMin,
+                source = PauseSource.STREAM,
+                autoMinutes = autoMin,
                 alreadySnoozed = SnoozePolicy.blocksUserPause(reconnect, lastSnoozeActionAt, pendingAt),
                 busy = inGrace, anyMusicPlaying = false, allowedOutputPresent = true, inCall = inCall,
-                screenOn = true, eventAtMs = 0L, pendingAtMs = pendingAt, nowMs = now,
+                screenOn = true,
+                eventAtMs = 0L, pendingAtMs = pendingAt, nowMs = now,
             )
             if (ok) {
                 val sn = SnoozePolicy.onUserPause(snoozeUntil, snoozeIsAuto, now, autoMin)
