@@ -325,6 +325,11 @@ class MusicController(
         return VolumeMath.percentFor(audio.getStreamVolume(AudioManager.STREAM_MUSIC), max)
     }
 
+    fun currentVolumeIndex(): Int = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+
+    fun volumeIndexFor(percent: Int): Int =
+        VolumeMath.indexFor(percent, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC))
+
     // ---------- Avvio riproduzione ----------
 
     /** Play tramite la sessione multimediale dell'app (richiede accesso alle notifiche). */
