@@ -22,8 +22,9 @@ enum class LogType(val code: String) {
  * pacchetto, [detail] un codice chiuso (OutputKind, metodo, esito…), [value] ms o minuti.
  * - OUT+/DUP/OUT-: detail = OutputKind; GRACE: value = ms; SNOOZE: detail M15|M60|RECONNECT|AUTO, value = minuti;
  * - TRY: pkg, detail = ordine ([MethodRanker.codes]), value 1 se esplorazione; CMD: pkg, detail S|R|B|K|L|PP;
+ * - NOTE: pkg = app selezionata, detail CMD|SELF|LATE|OTHER|UNKNOWN, value = ms dalla connessione;
  * - BRW: pkg, detail = [BrowserResume.logDetail] (esito e tipo di servizio, mai la classe), value = ms;
- * - RES: pkg, detail = [AttemptResult], value = durata ms; NOTE: detail CMD|SELF, value = ms dalla connessione.
+ * - RES: pkg, detail = [AttemptResult], value = durata ms.
  * - HOLD: detail = [StartReason] arrivato BOOT|UPDATE, value = ms dell'attesa del solo motivo arrivato (Piano N° 37).
  * [atMs] è l'ora reale (solo per mostrarla); le durate vengono da elapsedRealtime.
  */
@@ -228,7 +229,13 @@ object EventLogFormat {
             }
         }
         LogType.FIRST_NOTE -> {
-            val who = if (e.detail == "CMD") "dopo un comando di AlwaysMu" else "partita da sola: autoradio o app"
+            val who = when (e.detail) {
+                "CMD" -> "dopo un comando di AlwaysMu"
+                "LATE" -> "rilevata oltre la finestra iniziale"
+                "OTHER" -> "rilevata da un'altra app"
+                "UNKNOWN" -> "app non identificata"
+                else -> "partita da sola: autoradio o app"
+            }
             "Prima nota ${duration(e.value)} dopo la connessione ($who)"
         }
         LogType.CLEARED -> "Registro e metodi azzerati"
