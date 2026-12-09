@@ -292,7 +292,7 @@ class MusicController(
      * Versione completa (accesso alle notifiche): segue lo stato della sessione dell'app [pkg]
      * e passa a [onState] i `PlaybackState.STATE_*`. Senza accesso non trova sessioni e non segue nulla.
      */
-    fun watchSession(pkg: String?, handler: Handler, onState: (Int) -> Unit) {
+    fun watchSession(pkg: String?, handler: Handler, onState: (state: Int, attached: Boolean) -> Unit) {
         val controller = pkg?.let { p -> activeControllers().firstOrNull { it.packageName == p } }
         if (controller == null) {
             unwatchSession()
@@ -302,7 +302,7 @@ class MusicController(
         unwatchSession()
         val callback = object : MediaController.Callback() {
             override fun onPlaybackStateChanged(state: PlaybackState?) {
-                state?.let { onState(it.state) }
+                state?.let { onState(it.state, false) }
             }
 
             override fun onSessionDestroyed() {
@@ -313,7 +313,8 @@ class MusicController(
         watchedController = controller
         watchedCallback = callback
         // Stato attuale subito: una sessione che suona già quando viene agganciata è «vista suonare».
-        controller.playbackState?.state?.let(onState)
+        // attached = true: sessione (o app seguita) appena cambiata.
+        controller.playbackState?.state?.let { onState(it, true) }
     }
 
     /** true se c'è una sessione agganciata (versione completa): allora la pausa la riconosce solo lei. */

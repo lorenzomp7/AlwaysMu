@@ -259,9 +259,12 @@ class QaForkTest {
 
     @Test
     fun `controllo immediato tabella di verità`() {
-        for (en in listOf(true, false)) for (d in listOf(true, false)) for (a in listOf(true, false)) {
-            assertEquals(en && !d && !a, SessionCheckPolicy.shouldCheckImmediately(en, d, a))
-        }
+        // M2: solo ERROR o il cambio della sessione o dell'app seguita, mai STOPPED/NONE/pausa.
+        for (en in listOf(true, false)) for (d in listOf(true, false)) for (a in listOf(true, false))
+            for (st in 0..11) for (changed in listOf(true, false)) {
+                val expected = en && !d && !a && (st == PauseDetector.STATE_ERROR || changed)
+                assertEquals(expected, SessionCheckPolicy.shouldCheckImmediately(en, d, a, st, changed))
+            }
     }
 
     // =====================================================================

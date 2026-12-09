@@ -884,10 +884,11 @@ class MusicWatchdogService : Service() {
     }
 
     /**
-     * Versione completa: lo stato della sessione scelta anticipa il controllo; ERROR annulla il
-     * tentativo attivo e impedisce nuovi avvii per al massimo 3 minuti ([SessionErrorPolicy]).
+     * Versione completa: stato della sessione scelta. ERROR annulla il tentativo attivo e impedisce
+     * nuovi avvii per al massimo 3 minuti ([SessionErrorPolicy]); anticipano il controllo solo ERROR
+     * e il cambio della sessione o dell'app seguita ([sessionChanged], [SessionCheckPolicy]).
      */
-    private fun onSessionState(sessionPackage: String?, state: Int) {
+    private fun onSessionState(sessionPackage: String?, state: Int, sessionChanged: Boolean) {
         if (!prefs.enabled || destroyed) return
         val selectedPackage = effectiveApp().installedPackage(packageManager)
         if (sessionPackage != selectedPackage) return
@@ -900,9 +901,13 @@ class MusicWatchdogService : Service() {
         ) {
             cancelAttempt()
         }
-        if (!SessionCheckPolicy.shouldCheckImmediately(prefs.enabled, destroyed, attemptInProgress)) return
-        handler.removeCallbacks(checkRunnable)
-        handler.post(checkRunnable)
+        // Durante un tentativo di avvio gli stati della sessione sono di AlwaysMu, non dell'utente.
+        if (attemptInProgress) return
+        // STOPPED, NONE, una pausa o un PLAYING seguono l'intervallo scelto (mai una ripartenza immediata).
+        if (SessionCheckPolicy.shouldCheckImmediately(prefs.enabled, destroyed, attemptInProgress, state, sessionChanged)) {
+            handler.removeCallbacks(checkRunnable)
+            handler.post(checkRunnable)
+        }
         val playing = when (PauseDetector.sessionEvent(state)) {
             SessionPauseEvent.RESET -> {
                 pauseDetector.reset()
@@ -948,8 +953,8 @@ class MusicWatchdogService : Service() {
 
     private fun watchSelectedSession(selectedPackage: String? = effectiveApp().installedPackage(packageManager)) {
         if (music.hasNotificationAccess()) {
-            music.watchSession(selectedPackage, handler) { state ->
-                onSessionState(selectedPackage, state)
+            music.watchSession(selectedPackage, handler) { state, attached ->
+                onSessionState(selectedPackage, state, attached)
             }
         } else {
             // Accesso alle notifiche revocato: si torna al flusso audio.
