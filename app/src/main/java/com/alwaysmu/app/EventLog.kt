@@ -22,7 +22,7 @@ enum class LogType(val code: String) {
  * pacchetto, [detail] un codice chiuso (OutputKind, metodo, esito…), [value] ms o minuti.
  * - OUT+/DUP/OUT-: detail = OutputKind; GRACE: value = ms; SNOOZE: detail M15|M60|RECONNECT|AUTO, value = minuti;
  * - TRY: pkg, detail = ordine ([MethodRanker.codes]), value 1 se esplorazione; CMD: pkg, detail S|R|B|K|L|PP;
- * - NOTE: pkg = app selezionata, detail CMD|SELF|LATE|OTHER, value = ms dalla connessione;
+ * - NOTE: pkg = app selezionata, detail CMD|SELF|LATE|OTHER|UNKNOWN, value = ms dalla connessione;
  * - BRW: pkg, detail = [BrowserResume.logDetail] (esito e tipo di servizio, mai la classe), value = ms;
  * - RES: pkg, detail = [AttemptResult], value = durata ms.
  * - HOLD: detail = [StartReason] arrivato BOOT|UPDATE, value = ms dell'attesa del solo motivo arrivato (Piano N° 37).
@@ -233,6 +233,7 @@ object EventLogFormat {
                 "CMD" -> "dopo un comando di AlwaysMu"
                 "LATE" -> "rilevata oltre la finestra iniziale"
                 "OTHER" -> "rilevata da un'altra app"
+                "UNKNOWN" -> "app non identificata"
                 else -> "partita da sola: autoradio o app"
             }
             "Prima nota ${duration(e.value)} dopo la connessione ($who)"

@@ -17,7 +17,7 @@ class ConnectionTimingPolicyTest {
 
         assertEquals(
             10_000L,
-            ConnectionTimingPolicy.effectiveGraceMs(0, listOf(spotify), spotify, events),
+            ConnectionTimingPolicy.timings(0, listOf(spotify), spotify, events).connectionGraceMs,
         )
     }
 
@@ -34,7 +34,11 @@ class ConnectionTimingPolicyTest {
 
         assertEquals(
             17_000L,
-            ConnectionTimingPolicy.effectiveGraceMs(0, listOf(spotify), spotify, events),
+            ConnectionTimingPolicy.timings(0, listOf(spotify), spotify, events).connectionGraceMs,
+        )
+        assertEquals(
+            10_000L,
+            ConnectionTimingPolicy.timings(0, listOf(spotify), spotify, events).pauseArmingGraceMs,
         )
     }
 
@@ -48,7 +52,7 @@ class ConnectionTimingPolicyTest {
 
         assertEquals(
             0L,
-            ConnectionTimingPolicy.effectiveGraceMs(0, listOf(otherApp), otherApp, events),
+            ConnectionTimingPolicy.timings(0, listOf(otherApp), otherApp, events).connectionGraceMs,
         )
     }
 
@@ -65,7 +69,7 @@ class ConnectionTimingPolicyTest {
 
         assertEquals(
             16_000L,
-            ConnectionTimingPolicy.effectiveGraceMs(0, listOf(spotify), spotify, events),
+            ConnectionTimingPolicy.timings(0, listOf(spotify), spotify, events).connectionGraceMs,
         )
     }
 
@@ -73,19 +77,33 @@ class ConnectionTimingPolicyTest {
     fun `classifica solo la ripartenza autonoma tempestiva come misura valida`() {
         assertEquals(
             "CMD",
-            ConnectionTimingPolicy.noteDetail(commanded = true, timelySelfResume = true, selectedPackageMatches = true),
+            ConnectionTimingPolicy.noteDetail(
+                commanded = true, timelySelfResume = true, selectedPackageMatches = true,
+            ),
         )
         assertEquals(
             "SELF",
-            ConnectionTimingPolicy.noteDetail(commanded = false, timelySelfResume = true, selectedPackageMatches = true),
+            ConnectionTimingPolicy.noteDetail(
+                commanded = false, timelySelfResume = true, selectedPackageMatches = true,
+            ),
         )
         assertEquals(
             "OTHER",
-            ConnectionTimingPolicy.noteDetail(commanded = false, timelySelfResume = true, selectedPackageMatches = false),
+            ConnectionTimingPolicy.noteDetail(
+                commanded = false, timelySelfResume = true, selectedPackageMatches = false,
+            ),
+        )
+        assertEquals(
+            "UNKNOWN",
+            ConnectionTimingPolicy.noteDetail(
+                commanded = false, timelySelfResume = true, selectedPackageMatches = null,
+            ),
         )
         assertEquals(
             "LATE",
-            ConnectionTimingPolicy.noteDetail(commanded = false, timelySelfResume = false, selectedPackageMatches = true),
+            ConnectionTimingPolicy.noteDetail(
+                commanded = false, timelySelfResume = false, selectedPackageMatches = true,
+            ),
         )
     }
 
@@ -99,12 +117,12 @@ class ConnectionTimingPolicyTest {
 
         assertEquals(
             20_000L,
-            ConnectionTimingPolicy.effectiveGraceMs(20, listOf(spotify), spotify, events),
+            ConnectionTimingPolicy.timings(20, listOf(spotify), spotify, events).connectionGraceMs,
         )
         val slowEvents = events.map { it.copy(value = 40_000L) }
         assertEquals(
             30_000L,
-            ConnectionTimingPolicy.effectiveGraceMs(0, listOf(spotify), spotify, slowEvents),
+            ConnectionTimingPolicy.timings(0, listOf(spotify), spotify, slowEvents).connectionGraceMs,
         )
     }
 

@@ -141,6 +141,7 @@ class MusicWatchdogService : Service() {
     private val connectDedupe = ConnectDedupe()
     private var connectedAt = 0L
     private var graceMs = 0L
+    private var pauseArmingGraceMs = 0L
     private var connectedKind = OutputKind.SPEAKER
     private var connectedAppKey = ""
     private var connectedAppPackages: List<String> = emptyList()
@@ -687,9 +688,11 @@ class MusicWatchdogService : Service() {
         val packages = appFor(eff.appKey).installedOrAllPackages(packageManager)
         connectedAppKey = eff.appKey
         connectedAppPackages = packages
-        graceMs = ConnectionTimingPolicy.effectiveGraceMs(
+        val timings = ConnectionTimingPolicy.timings(
             eff.graceSeconds, packages, connectedAppKey, EventLog.parse(prefs.eventLogRaw),
         )
+        graceMs = timings.connectionGraceMs
+        pauseArmingGraceMs = timings.pauseArmingGraceMs
         log(LogType.GRACE, value = graceMs)
         awaitingFirstNote = true
         connectedKind = kind
@@ -1605,10 +1608,9 @@ class MusicWatchdogService : Service() {
         // Ripartita da sola subito dopo la connessione (es. Spotify alle cuffie; non un vocale aperto
         // dopo): il flusso può segnalare la pausa dell'utente, senza la regola rapida dei 15 s.
         val timelySelfResume = who == "SELF" &&
-            pauseArming.onSelfResumeAfterConnect(connectedAt, now, graceMs)
+            pauseArming.onSelfResumeAfterConnect(connectedAt, now, pauseArmingGraceMs)
         if (timelySelfResume) showPlayingToDetector(now)
-        val observedPackage = music.playingPackage()
-        val selectedPackageMatches = observedPackage == null || observedPackage in connectedAppPackages
+        val selectedPackageMatches = music.playingPackage()?.let { it in connectedAppPackages }
         val detail = ConnectionTimingPolicy.noteDetail(who == "CMD", timelySelfResume, selectedPackageMatches)
         log(LogType.FIRST_NOTE, pkg = connectedAppKey, detail = detail, value = elapsed)
         connectedAppKey = ""

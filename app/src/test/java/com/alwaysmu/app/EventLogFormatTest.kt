@@ -117,6 +117,10 @@ class EventLogFormatTest {
             "Prima nota 12,0 s dopo la connessione (rilevata da un'altra app)",
             text(LogType.FIRST_NOTE, detail = "OTHER", value = 12_000),
         )
+        assertEquals(
+            "Prima nota 12,0 s dopo la connessione (app non identificata)",
+            text(LogType.FIRST_NOTE, detail = "UNKNOWN", value = 12_000),
+        )
         assertEquals("Registro e metodi azzerati", text(LogType.CLEARED))
         assertEquals("Controllo fermato", text(LogType.SERVICE_OFF))
     }
