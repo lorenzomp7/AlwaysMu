@@ -142,6 +142,8 @@ class MusicWatchdogService : Service() {
     private var connectedAt = 0L
     private var graceMs = 0L
     private var connectedKind = OutputKind.SPEAKER
+    private var connectedAppKey = ""
+    private var connectedAppPackages: List<String> = emptyList()
 
     /** Ultima perdita di cuffie o auto (elapsedRealtime, 0 = nessuna) e se la pausa è già stata data. */
     private var lossAt = 0L
@@ -682,7 +684,12 @@ class MusicWatchdogService : Service() {
         stillStartingStreak.reset()
         connectedAt = now
         val eff = effectiveFor(graceKey ?: activeKey)
-        graceMs = ConnectGrace.effectiveGraceMs(eff.graceSeconds, appFor(eff.appKey).installedOrAllPackages(packageManager))
+        val packages = appFor(eff.appKey).installedOrAllPackages(packageManager)
+        connectedAppKey = eff.appKey
+        connectedAppPackages = packages
+        graceMs = ConnectionTimingPolicy.effectiveGraceMs(
+            eff.graceSeconds, packages, connectedAppKey, EventLog.parse(prefs.eventLogRaw),
+        )
         log(LogType.GRACE, value = graceMs)
         awaitingFirstNote = true
         connectedKind = kind
@@ -1590,11 +1597,22 @@ class MusicWatchdogService : Service() {
         val now = SystemClock.elapsedRealtime()
         val elapsed = FirstNote.elapsedIfDue(connectedAt, now, awaitingFirstNote)
         awaitingFirstNote = false
-        if (elapsed == null) return
+        if (elapsed == null) {
+            connectedAppKey = ""
+            connectedAppPackages = emptyList()
+            return
+        }
         // Ripartita da sola subito dopo la connessione (es. Spotify alle cuffie; non un vocale aperto
         // dopo): il flusso può segnalare la pausa dell'utente, senza la regola rapida dei 15 s.
-        if (who == "SELF" && pauseArming.onSelfResumeAfterConnect(connectedAt, now, graceMs)) showPlayingToDetector(now)
-        log(LogType.FIRST_NOTE, detail = who, value = elapsed)
+        val timelySelfResume = who == "SELF" &&
+            pauseArming.onSelfResumeAfterConnect(connectedAt, now, graceMs)
+        if (timelySelfResume) showPlayingToDetector(now)
+        val observedPackage = music.playingPackage()
+        val selectedPackageMatches = observedPackage == null || observedPackage in connectedAppPackages
+        val detail = ConnectionTimingPolicy.noteDetail(who == "CMD", timelySelfResume, selectedPackageMatches)
+        log(LogType.FIRST_NOTE, pkg = connectedAppKey, detail = detail, value = elapsed)
+        connectedAppKey = ""
+        connectedAppPackages = emptyList()
         if (flush) flushLog()
     }
 
