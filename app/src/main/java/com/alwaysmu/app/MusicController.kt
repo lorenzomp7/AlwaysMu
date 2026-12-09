@@ -43,6 +43,7 @@ class MusicController(
     private val audio = context.getSystemService(AudioManager::class.java)
     private val sessionManager = context.getSystemService(MediaSessionManager::class.java)
     private val listenerComponent = ComponentName(context, MediaListenerService::class.java)
+    private var spotifyBroadcastPlaying: Boolean? = null
 
     // ---------- Permessi ----------
 
@@ -78,7 +79,7 @@ class MusicController(
 
     /** true se una qualsiasi app sta riproducendo audio multimediale. */
     fun isAnyMusicPlaying(): Boolean {
-        if (audio.isMusicActive) return true
+        if (SpotifyBroadcastPolicy.countsAsPlaying(audio.isMusicActive, spotifyBroadcastPlaying)) return true
         return activeControllers().any { it.playbackState?.state == PlaybackState.STATE_PLAYING }
     }
 
@@ -107,11 +108,14 @@ class MusicController(
     }
 
     /**
-     * Suona, sta partendo (caricamento, connessione) o è ferma (Piano N° 5). Nella versione standard,
-     * senza sessioni, solo il flusso audio: PLAYING o STOPPED.
+     * Suona, sta partendo (caricamento, connessione) o è ferma (Piano N° 5). Nello standard,
+     * senza sessioni, il flusso audio e l'eventuale segnale di Spotify determinano PLAYING o STOPPED.
      */
-    fun playbackPhase(): PlaybackPhase =
-        PlaybackPhases.of(audio.isMusicActive, sessionSnapshots(), SystemClock.elapsedRealtime())
+    fun playbackPhase(): PlaybackPhase = PlaybackPhases.of(
+        SpotifyBroadcastPolicy.countsAsPlaying(audio.isMusicActive, spotifyBroadcastPlaying),
+        sessionSnapshots(),
+        SystemClock.elapsedRealtime(),
+    )
 
     /** true se a stare partendo è proprio l'app [pkg] (solo per i testi di stato). */
     fun isStartingFor(pkg: String): Boolean =
@@ -127,10 +131,23 @@ class MusicController(
     /** true se il telefono stesso sta riproducendo musica (esclude Cast e Spotify Connect). */
     fun isLocalMusicActive(): Boolean = audio.isMusicActive
 
-    /** Nome dell'app che sta suonando, se ricavabile dalle sessioni multimediali. */
+    /** Nome dell'app che suona, ricavato dalle sessioni o dal segnale Spotify nello standard. */
     fun playingPackage(): String? =
         activeControllers().firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
             ?.packageName
+            ?: if (SpotifyBroadcastPolicy.countsAsPlaying(false, spotifyBroadcastPlaying)) {
+                SpotifyBroadcastPolicy.SPOTIFY_PACKAGE
+            } else {
+                null
+            }
+
+    fun updateSpotifyBroadcastState(playing: Boolean) {
+        spotifyBroadcastPlaying = playing
+    }
+
+    fun clearSpotifyBroadcastState() {
+        spotifyBroadcastPlaying = null
+    }
 
     /** true se l'app ha già una sessione multimediale (cioè è aperta e pronta a suonare). */
     fun hasSession(pkg: String): Boolean = activeControllers().any { it.packageName == pkg }

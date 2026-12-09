@@ -224,6 +224,7 @@ class MusicWatchdogService : Service() {
     /** Quando è stata rilevata la fermata in attesa di conferma (elapsedRealtime). */
     private var pendingAt = 0L
     private var playbackCallback: AudioManager.AudioPlaybackCallback? = null
+    private var spotifyBroadcastRegistered = false
 
     /** La riproduzione è cambiata da un secondo: si guarda il flusso audio. */
     private val pauseProbeRunnable = Runnable {
@@ -231,6 +232,25 @@ class MusicWatchdogService : Service() {
         // Sotto Android 12: il modo audio può cambiare dopo il callback (chiamata rifiutata subito).
         if (modeListener == null && !lastSeenInCall && music.isInCall()) onCallSeen()
         probeStream()
+    }
+
+    private val spotifyBroadcastReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (destroyed) return
+            val playing = SpotifyBroadcastPolicy.playingState(
+                action = intent.action,
+                hasPlayingExtra = intent.hasExtra(SpotifyBroadcastPolicy.EXTRA_PLAYING),
+                playing = intent.getBooleanExtra(SpotifyBroadcastPolicy.EXTRA_PLAYING, false),
+            ) ?: return
+            music.updateSpotifyBroadcastState(playing)
+            handler.removeCallbacks(pauseProbeRunnable)
+            handler.postDelayed(pauseProbeRunnable, PAUSE_PROBE_DELAY_MS)
+            if (playing) {
+                // Aggiorna subito lo stato; una pausa resta soggetta alla conferma del rilevatore.
+                handler.removeCallbacks(checkRunnable)
+                handler.post(checkRunnable)
+            }
+        }
     }
 
     /** Musica ancora ferma dopo [SnoozePolicy.CONFIRM_MS]: se è una pausa dell'utente, pausa automatica. */
@@ -319,6 +339,15 @@ class MusicWatchdogService : Service() {
             addAction(UiModeManager.ACTION_EXIT_CAR_MODE)
         }
         ContextCompat.registerReceiver(this, noisyReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        if (!BuildConfig.HAS_MEDIA_LISTENER) {
+            // Spotify invia il broadcast implicitamente; resta registrato solo per la durata del servizio.
+            val spotifyFilter = IntentFilter(SpotifyBroadcastPolicy.ACTION_PLAYBACK_STATE_CHANGED)
+            val sticky = ContextCompat.registerReceiver(
+                this, spotifyBroadcastReceiver, spotifyFilter, ContextCompat.RECEIVER_EXPORTED,
+            )
+            spotifyBroadcastRegistered = true
+            sticky?.let { spotifyBroadcastReceiver.onReceive(this, it) }
+        }
         playbackCallback = music.registerPlaybackCallback(handler) {
             if (!destroyed) {
                 handler.removeCallbacks(pauseProbeRunnable)
@@ -429,6 +458,11 @@ class MusicWatchdogService : Service() {
             unregisterReceiver(noisyReceiver)
         } catch (_: IllegalArgumentException) {
         }
+        if (spotifyBroadcastRegistered) {
+            unregisterReceiver(spotifyBroadcastReceiver)
+            spotifyBroadcastRegistered = false
+        }
+        music.clearSpotifyBroadcastState()
         // Nessun collegamento della ripresa resta aperto (nessuna ServiceConnection persa).
         music.closeBrowser()
         handler.removeCallbacksAndMessages(null)
