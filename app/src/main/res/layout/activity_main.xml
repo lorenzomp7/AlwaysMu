@@ -130,6 +130,57 @@
             android:layout_height="wrap_content"
             android:text="@string/devices_open" />
 
+        <TextView
+            style="@style/SectionTitle"
+            android:text="@string/section_companion_wake" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/companion_wake_description"
+            android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/companionUnavailable"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/companion_unavailable"
+            android:textSize="14sp"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/companionControls"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/companionStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textSize="14sp" />
+
+            <CheckBox
+                android:id="@+id/companionWake"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/companion_wake_opt_in" />
+
+            <Button
+                android:id="@+id/companionAssociate"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/companion_associate" />
+
+            <Button
+                android:id="@+id/companionRemove"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/companion_remove" />
+        </LinearLayout>
+
         <!-- Per funzionare bene: righe create da MainActivity (item_permission.xml) -->
         <TextView
             android:id="@+id/permSectionTitle"

@@ -81,15 +81,12 @@ object SnoozePolicy {
     fun fromOtherBoot(savedBoot: Int, currentBoot: Int): Boolean =
         savedBoot >= 0 && currentBoot >= 0 && savedBoot != currentBoot
 
-    /**
-     * Ritardo del prossimo controllo: con una pausa a tempo attiva si controlla alla scadenza
-     * (non prima di [minMs], non dopo l'intervallo), altrimenti si segue l'intervallo.
-     */
+    /** Con una pausa a tempo, programma un solo controllo alla scadenza, mai prima di [minMs]. */
     fun nextCheckDelayMs(
         untilElapsedMs: Long, untilReconnect: Boolean, nowElapsedMs: Long, intervalMs: Long, minMs: Long,
     ): Long {
         if (untilReconnect || nowElapsedMs >= untilElapsedMs) return intervalMs
-        return minOf(intervalMs, maxOf(minMs, untilElapsedMs - nowElapsedMs))
+        return maxOf(minMs, untilElapsedMs - nowElapsedMs)
     }
 
     /** Alla connessione di cuffie o auto si toglie la pausa «fino alla connessione» e quella automatica. */

@@ -2,6 +2,7 @@ package com.alwaysmu.app
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -25,6 +26,7 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import android.view.View
 import android.view.inputmethod.InputMethodManager
@@ -54,6 +56,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var methodSummary: TextView
     private lateinit var permProgress: TextView
     private lateinit var startOutputGroup: RadioGroup
+    private lateinit var companionUnavailable: TextView
+    private lateinit var companionControls: View
+    private lateinit var companionStatus: TextView
+    private lateinit var companionWake: CheckBox
+    private lateinit var companionAssociate: Button
+    private lateinit var companionRemove: Button
+    private var updatingCompanionControls = false
+    private var restoredCompanionObservation = false
 
     /** Viste di una riga di «Per funzionare bene» (item_permission.xml). */
     private class PermRowViews(
@@ -84,6 +94,16 @@ class MainActivity : AppCompatActivity() {
             )
             if (next == NotifGrant.OPEN_SETTINGS) openNotificationSettings()
             refreshPermissions()
+        }
+
+    private val companionPicker =
+        registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && result.resultCode == Activity.RESULT_OK) {
+                val count = companionAssociationCount() ?: return@registerForActivityResult
+                if (count > 0) onCompanionAssociationAdded() else showCompanionError()
+            } else {
+                refreshCompanionWake()
+            }
         }
 
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -141,6 +161,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         setupDevices()
+        setupCompanionWake()
         setupPermissionRows()
         setupDiagnostics()
         // Le notifiche non si chiedono più all'apertura (Piano N° 56): da «Concedi» o da «Avvia».
@@ -153,6 +174,8 @@ class MainActivity : AppCompatActivity() {
         refreshAppList()
         // «Avvia la musica su» cambia anche dall'interruttore dell'altoparlante in «Dispositivi».
         refreshStartOutput()
+        refreshCompanionWake()
+        restoreCompanionObservation()
         refreshPermissions()
         refreshStatus()
         refreshMethodSummary()
@@ -316,6 +339,148 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.devicesButton).setOnClickListener {
             startActivity(Intent(this, DevicesActivity::class.java))
         }
+    }
+
+    private fun setupCompanionWake() {
+        companionUnavailable = findViewById(R.id.companionUnavailable)
+        companionControls = findViewById(R.id.companionControls)
+        companionStatus = findViewById(R.id.companionStatus)
+        companionWake = findViewById(R.id.companionWake)
+        companionAssociate = findViewById(R.id.companionAssociate)
+        companionRemove = findViewById(R.id.companionRemove)
+
+        companionWake.setOnCheckedChangeListener { _, checked ->
+            if (!updatingCompanionControls) setCompanionWake(checked)
+        }
+        companionAssociate.setOnClickListener { requestCompanionAssociation() }
+        companionRemove.setOnClickListener {
+            AlertDialog.Builder(this)
+                .setTitle(R.string.companion_remove)
+                .setMessage(R.string.companion_remove_confirm)
+                .setNegativeButton(R.string.device_cancel, null)
+                .setPositiveButton(android.R.string.ok) { _, _ -> removeCompanionAssociations() }
+                .show()
+        }
+        refreshCompanionWake()
+    }
+
+    private fun requestCompanionAssociation() {
+        if (!CompanionWakeManager.isSupported(this)) {
+            showCompanionError()
+            return
+        }
+        val count = companionAssociationCount() ?: return
+        if (count > 0) {
+            refreshCompanionWake()
+            return
+        }
+        CompanionWakeManager.associate(
+            activity = this,
+            launcher = companionPicker,
+            onAssociationAdded = ::onCompanionAssociationAdded,
+            onFailure = ::showCompanionError,
+        )
+    }
+
+    private fun onCompanionAssociationAdded() {
+        Toast.makeText(this, R.string.companion_added, Toast.LENGTH_SHORT).show()
+        refreshCompanionWake()
+        if (prefs.companionWakeEnabled) restoreCompanionObservation(force = true)
+    }
+
+    private fun setCompanionWake(enabled: Boolean) {
+        if (enabled) {
+            try {
+                CompanionWakeManager.setObserving(this, true)
+                prefs.companionWakeEnabled = true
+                restoredCompanionObservation = true
+            } catch (_: SecurityException) {
+                prefs.companionWakeEnabled = false
+                showCompanionError()
+            } catch (_: IllegalArgumentException) {
+                prefs.companionWakeEnabled = false
+                showCompanionError()
+            } catch (_: IllegalStateException) {
+                prefs.companionWakeEnabled = false
+                showCompanionError()
+            }
+        } else {
+            prefs.companionWakeEnabled = false
+            try {
+                CompanionWakeManager.setObserving(this, false)
+            } catch (_: SecurityException) {
+                showCompanionError()
+            } catch (_: IllegalArgumentException) {
+                showCompanionError()
+            } catch (_: IllegalStateException) {
+                showCompanionError()
+            }
+        }
+        refreshCompanionWake()
+    }
+
+    private fun removeCompanionAssociations() {
+        prefs.companionWakeEnabled = false
+        try {
+            CompanionWakeManager.removeAll(this)
+            restoredCompanionObservation = false
+            Toast.makeText(this, R.string.companion_removed, Toast.LENGTH_SHORT).show()
+        } catch (_: SecurityException) {
+            showCompanionError()
+        } catch (_: IllegalArgumentException) {
+            showCompanionError()
+        } catch (_: IllegalStateException) {
+            showCompanionError()
+        }
+        refreshCompanionWake()
+    }
+
+    private fun restoreCompanionObservation(force: Boolean = false) {
+        if (!prefs.companionWakeEnabled || (!force && restoredCompanionObservation)) return
+        try {
+            CompanionWakeManager.setObserving(this, true)
+            restoredCompanionObservation = true
+        } catch (_: SecurityException) {
+            prefs.companionWakeEnabled = false
+            showCompanionError()
+            refreshCompanionWake()
+        } catch (_: IllegalArgumentException) {
+            prefs.companionWakeEnabled = false
+            showCompanionError()
+            refreshCompanionWake()
+        } catch (_: IllegalStateException) {
+            prefs.companionWakeEnabled = false
+            showCompanionError()
+            refreshCompanionWake()
+        }
+    }
+
+    private fun refreshCompanionWake() {
+        val supported = CompanionWakeManager.isSupported(this)
+        companionControls.visibility = if (supported) View.VISIBLE else View.GONE
+        companionUnavailable.visibility = if (supported) View.GONE else View.VISIBLE
+        if (!supported) return
+
+        val count = companionAssociationCount() ?: return
+        if (count == 0 && prefs.companionWakeEnabled) prefs.companionWakeEnabled = false
+        updatingCompanionControls = true
+        companionStatus.text = getString(R.string.companion_status, count)
+        companionWake.isChecked = count > 0 && prefs.companionWakeEnabled
+        companionWake.isEnabled = count > 0
+        companionAssociate.visibility = if (count == 0) View.VISIBLE else View.GONE
+        companionRemove.visibility = if (count == 0) View.GONE else View.VISIBLE
+        updatingCompanionControls = false
+    }
+
+    private fun companionAssociationCount(): Int? = try {
+        CompanionWakeManager.associatedCount(this)
+    } catch (_: SecurityException) {
+        showCompanionError()
+        null
+    }
+
+    private fun showCompanionError() {
+        Toast.makeText(this, R.string.companion_error, Toast.LENGTH_LONG).show()
     }
 
     // ---------- Pausa dell'utente ----------

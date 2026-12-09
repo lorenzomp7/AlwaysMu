@@ -37,8 +37,8 @@ class SnoozePolicyTest {
     }
 
     @Test
-    fun `pausa lunga con intervallo breve segue l'intervallo`() {
-        assertEquals(30_000L, SnoozePolicy.nextCheckDelayMs(now + 5 * 60_000L, false, now, 30_000L, 10_000L))
+    fun `pausa lunga con intervallo breve pianifica un solo controllo alla scadenza`() {
+        assertEquals(5 * 60_000L, SnoozePolicy.nextCheckDelayMs(now + 5 * 60_000L, false, now, 30_000L, 10_000L))
     }
 
     @Test
