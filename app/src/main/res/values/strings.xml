@@ -66,6 +66,8 @@
     <string name="status_snoozed_reconnect">In pausa fino alla prossima connessione di cuffie o auto</string>
     <string name="status_playing_snoozed_until">Musica in riproduzione (pausa di AlwaysMu fino alle %1$s)</string>
     <string name="status_playing_snoozed_reconnect">Musica in riproduzione (pausa di AlwaysMu fino alla connessione)</string>
+    <string name="status_session_error">Errore segnalato da %1$s: non riavvio finché resta in errore</string>
+    <string name="status_unattributed_playback">Riproduzione audio rilevata (non avvio la musica)</string>
     <string name="status_snooze_cleared">Cuffie o auto collegate: pausa terminata</string>
     <string name="status_pause_checking">Musica fermata: controllo se è una tua pausa…</string>
     <string name="auto_pause_label">Se metti in pausa tu, AlwaysMu aspetta: %1$s</string>

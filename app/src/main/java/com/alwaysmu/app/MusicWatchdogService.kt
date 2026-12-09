@@ -319,10 +319,18 @@ class MusicWatchdogService : Service() {
             addAction(UiModeManager.ACTION_EXIT_CAR_MODE)
         }
         ContextCompat.registerReceiver(this, noisyReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
-        playbackCallback = music.registerPlaybackCallback(handler) {
+        playbackCallback = music.registerPlaybackCallback(handler) { relevantPlaybackChanged ->
             if (!destroyed) {
                 handler.removeCallbacks(pauseProbeRunnable)
                 handler.postDelayed(pauseProbeRunnable, PAUSE_PROBE_DELAY_MS)
+                if (relevantPlaybackChanged) {
+                    if (music.hasMediaOrGamePlayback()) {
+                        cancelPauseConfirm()
+                        pauseDetector.reset()
+                    }
+                    handler.removeCallbacks(checkRunnable)
+                    handler.post(checkRunnable)
+                }
                 // Senza listener (sotto Android 12): una chiamata iniziata tra due controlli.
                 // Solo la prima volta, così i cambi successivi non rimandano all'infinito il controllo.
                 if (modeListener == null && !lastSeenInCall && music.isInCall()) onCallSeen()
@@ -820,12 +828,22 @@ class MusicWatchdogService : Service() {
     }
 
     /**
-     * Versione completa: stato della sessione dell'app scelta. STOPPED, NONE ed ERROR (es. errore
-     * di rete) azzerano il rilevatore e annullano la conferma: non sono mai una pausa dell'utente.
+     * Versione completa: lo stato della sessione scelta anticipa il controllo; ERROR annulla il
+     * tentativo attivo e impedisce nuovi avvii finché la sessione resta in errore.
      */
-    private fun onSessionState(state: Int) {
-        // Durante un tentativo di avvio gli stati della sessione sono di AlwaysMu, non dell'utente.
-        if (destroyed || attemptInProgress) return
+    private fun onSessionState(sessionPackage: String?, state: Int) {
+        if (!prefs.enabled || destroyed) return
+        val selectedPackage = effectiveApp().installedPackage(packageManager)
+        if (sessionPackage != selectedPackage) return
+        if (SessionErrorPolicy.shouldCancelAttempt(
+                sessionPackage, selectedPackage, state, attemptInProgress,
+            )
+        ) {
+            cancelAttempt()
+        }
+        if (!SessionCheckPolicy.shouldCheckImmediately(prefs.enabled, destroyed, attemptInProgress)) return
+        handler.removeCallbacks(checkRunnable)
+        handler.post(checkRunnable)
         val playing = when (PauseDetector.sessionEvent(state)) {
             SessionPauseEvent.RESET -> {
                 pauseDetector.reset()
@@ -857,7 +875,9 @@ class MusicWatchdogService : Service() {
         if (attemptInProgress || !PauseArming.streamAllowed(music.hasWatchedSession(), pauseArming.armed)) return
         // Mentre la musica sta partendo (caricamento, connessione) nessun segnale: un caricamento
         // mai partito che poi si ferma non è una pausa dell'utente (Piano N° 5).
-        val signal = PauseDetector.phaseSignal(music.playbackPhase()) ?: return
+        val phase = music.playbackPhase()
+        if (PlaybackUsagePolicy.isUnattributedPlayback(music.hasMediaOrGamePlayback(), phase)) return
+        val signal = PauseDetector.phaseSignal(phase) ?: return
         val now = SystemClock.elapsedRealtime()
         // Fermata entro 15 s da un avvio di AlwaysMu con un comando: conta anche sotto i 5 s di musica.
         val quick = PauseArming.quickPause(pauseArming.commandStartAtMs, now)
@@ -868,9 +888,11 @@ class MusicWatchdogService : Service() {
         if (paused) schedulePauseConfirm(PauseSource.STREAM, music.isScreenOn())
     }
 
-    private fun watchSelectedSession() {
+    private fun watchSelectedSession(selectedPackage: String? = effectiveApp().installedPackage(packageManager)) {
         if (music.hasNotificationAccess()) {
-            music.watchSession(effectiveApp().installedPackage(packageManager), handler, ::onSessionState)
+            music.watchSession(selectedPackage, handler) { state ->
+                onSessionState(selectedPackage, state)
+            }
         } else {
             // Accesso alle notifiche revocato: si torna al flusso audio.
             music.unwatchSession()
@@ -1037,15 +1059,25 @@ class MusicWatchdogService : Service() {
         if (holdForConnectGrace(SystemClock.elapsedRealtime())) return
 
         val eff = effective()
+        val selectedApp = appFor(eff.appKey)
+        val selectedPackage = selectedApp.installedPackage(packageManager)
         // Mai sul dispositivo disattivato; l'altoparlante in attesa d'uscita come prima (Piano N° 10).
         if (DeviceProfiles.enforcesVolume(startDecision(now), eff)) music.applyVolume(eff.volumePercent)
-        watchSelectedSession()
+        watchSelectedSession(selectedPackage)
         // Standard: una pausa appena fatta (prima del controllo di 1 s) porta alla conferma, non a un avvio.
         probeStream()
 
         // Dopo refreshOutput: una connessione appena vista può aver tolto la pausa.
         val snoozed = SnoozePolicy.isActive(prefs.snoozeUntil, prefs.snoozeUntilReconnect, now)
         val playing = music.isAnyMusicPlaying()
+        val relevantPlayback = music.hasMediaOrGamePlayback()
+        val sessionErrorStatus = if (
+            SessionErrorPolicy.isSelectedSessionInError(selectedPackage, music.sessionSnapshots())
+        ) {
+            getString(R.string.status_session_error, selectedApp.label)
+        } else {
+            null
+        }
         when {
             inCall -> setStatus(getString(R.string.status_in_call))
             // La pausa dopo la perdita di cuffie o auto vale anche durante una pausa temporanea.
@@ -1064,10 +1096,15 @@ class MusicWatchdogService : Service() {
                 // Musica locale vista suonare: la riserva PLAY_PAUSE torna disponibile (non per Connect/Cast).
                 playPauseLock.onMusicSeen(music.isLocalMusicActive())
                 val who = music.playingPackage()?.let { MusicApp.labelFor(it) ?: it }
-                setStatus(if (who != null) "Musica in riproduzione ($who)" else "Musica in riproduzione")
+                setStatus(
+                    sessionErrorStatus
+                        ?: if (who != null) "Musica in riproduzione ($who)" else "Musica in riproduzione"
+                )
             }
+            sessionErrorStatus != null -> setStatus(sessionErrorStatus)
             // Musica appena fermata: si aspetta di sapere se è una pausa dell'utente.
             pauseConfirmPending -> setStatus(getString(R.string.status_pause_checking))
+            relevantPlayback -> setStatus(getString(R.string.status_unattributed_playback))
             else -> {
                 val decision = startDecision(now)
                 val status = statusFor(decision, now)
@@ -1486,6 +1523,8 @@ class MusicWatchdogService : Service() {
     }
 
     private fun finishPlaying(app: MusicApp) {
+        watchSelectedSession()
+        if (!attemptInProgress) return
         lastLaunchAt = 0L
         music.applyVolume(attemptVolume)
         // La musica ha suonato: una fermata successiva può essere una pausa dell'utente.
@@ -1493,7 +1532,6 @@ class MusicWatchdogService : Service() {
         pauseDetector.onPoll(true, pauseOutputAllowed(), false, now)
         // Avviata da AlwaysMu con un comando: il flusso audio può segnalare la pausa (fermata entro 15 s compresa).
         if (budget.steps.isNotEmpty()) pauseArming.onStartedByCommand(now)
-        watchSelectedSession()
         val warn = if (music.isCallLikeAudio()) " ⚠ audio in modalità chiamata (Bluetooth HFP)" else ""
         // Scritta sul disco con l'esito, subito dopo.
         if (awaitingFirstNote) noteFirstMusic(FirstNote.who(budget.steps.isNotEmpty(), false), flush = false)
@@ -1613,7 +1651,17 @@ class MusicWatchdogService : Service() {
                 } else {
                     // Annulla il tentativo se nel frattempo l'uscita non è più ammessa.
                     refreshOutput()
-                    if (attemptInProgress) block()
+                    if (attemptInProgress) {
+                        if (PlaybackUsagePolicy.isUnattributedPlayback(
+                                music.hasMediaOrGamePlayback(),
+                                music.playbackPhase(),
+                            )
+                        ) {
+                            cancelAttempt(getString(R.string.status_unattributed_playback))
+                        } else {
+                            block()
+                        }
+                    }
                 }
             }
         }, ATTEMPT_TOKEN, delayMs)
