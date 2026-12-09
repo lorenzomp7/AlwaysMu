@@ -13,7 +13,11 @@ data class VolumeOverridePlan(
     val shouldApply: Boolean,
 )
 
-/** Rileva le modifiche manuali al volume e le rispetta fino al cambio di uscita o di target. */
+/**
+ * Rileva le modifiche manuali al volume e le rispetta fino al cambio di uscita, connessione o
+ * target, ma solo con «Mantieni questo volume ad ogni controllo» spento (il volume si imposta
+ * all'avvio della musica). Con [enforceVolume] il volume si impone sempre, come prima.
+ */
 object VolumeOverridePolicy {
     fun plan(
         state: VolumeOverrideState,
@@ -21,7 +25,18 @@ object VolumeOverridePolicy {
         connectionId: Long,
         targetIndex: Int,
         currentIndex: Int,
+        enforceVolume: Boolean = false,
     ): VolumeOverridePlan {
+        if (enforceVolume) {
+            // «Mantieni»: nessun cambio a mano rispettato, il volume torna al target a ogni controllo.
+            val kept = VolumeOverrideState(
+                outputKey = outputKey,
+                connectionId = connectionId,
+                targetIndex = targetIndex,
+                expectedIndex = targetIndex.takeIf { currentIndex == it },
+            )
+            return VolumeOverridePlan(kept, shouldApply = currentIndex != targetIndex)
+        }
         val scopeChanged = state.outputKey != outputKey ||
             state.connectionId != connectionId ||
             state.targetIndex != targetIndex

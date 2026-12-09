@@ -13,7 +13,7 @@
 
     <string name="section_volume">Volume</string>
     <string name="volume_label">Volume musica: %1$d%%</string>
-    <string name="enforce_volume">Mantieni questo volume ad ogni controllo (altrimenti viene impostato solo quando AlwaysMu avvia la musica)</string>
+    <string name="enforce_volume">Mantieni questo volume ad ogni controllo (altrimenti viene impostato solo quando AlwaysMu avvia la musica e, se lo cambi a mano, resta il tuo fino alla prossima connessione)</string>
     <string name="apply_volume">Applica volume ora</string>
     <string name="volume_applied">Volume impostato al %1$d%%</string>
     <string name="volume_failed">Impossibile cambiare il volume (modalità Non disturbare?)</string>

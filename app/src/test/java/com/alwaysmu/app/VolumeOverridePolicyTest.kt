@@ -72,4 +72,21 @@ class VolumeOverridePolicyTest {
         assertTrue(changedTarget.shouldApply)
         assertFalse(changedTarget.state.userOverride)
     }
+
+    @Test
+    fun `con Mantieni il volume viene imposto sempre anche dopo un cambio a mano`() {
+        var st = VolumeOverridePolicy.onApplied(
+            VolumeOverridePolicy.plan(VolumeOverrideState(), output, connectionId, target, 4, enforceVolume = true).state
+        )
+        // L'utente abbassa a 5: al controllo successivo si torna a 8.
+        val p = VolumeOverridePolicy.plan(st, output, connectionId, target, 5, enforceVolume = true)
+        assertTrue(p.shouldApply)
+        assertFalse(p.state.userOverride)
+        st = VolumeOverridePolicy.onApplied(p.state)
+        assertFalse(VolumeOverridePolicy.plan(st, output, connectionId, target, target, enforceVolume = true).shouldApply)
+        // Anche uno stato già in override (Mantieni appena acceso) torna a imporre il volume.
+        val overridden = VolumeOverrideState(output, connectionId, target, target, userOverride = true)
+        assertTrue(VolumeOverridePolicy.plan(overridden, output, connectionId, target, 3, enforceVolume = true).shouldApply)
+        assertFalse(VolumeOverridePolicy.plan(overridden, output, connectionId, target, 3, enforceVolume = false).shouldApply)
+    }
 }

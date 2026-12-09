@@ -553,12 +553,16 @@ class QaForkTest {
     @Test
     fun `volume documenta cambio di volume del sistema preso per manuale`() {
         // Rischio: il volume assoluto Bluetooth o il «volume sicuro» cambiano l'indice dopo che
-        // AlwaysMu l'ha impostato; la policy non distingue e smette di mantenere il volume.
+        // AlwaysMu l'ha impostato; senza «Mantieni» la policy non distingue e rispetta il nuovo indice.
         var st = VolumeOverridePolicy.plan(VolumeOverrideState(), bt, 1L, 12, 5).state
         st = VolumeOverridePolicy.onApplied(st)
         val p = VolumeOverridePolicy.plan(st, bt, 1L, 12, 9) // il sistema riporta a 9
         assertTrue(p.state.userOverride)
         assertFalse(p.shouldApply)
+        // Con «Mantieni» acceso (I5) il volume si impone sempre: il 9 torna a 12.
+        val kept = VolumeOverridePolicy.plan(st, bt, 1L, 12, 9, enforceVolume = true)
+        assertTrue(kept.shouldApply)
+        assertFalse(kept.state.userOverride)
     }
 
     @Test

@@ -18,8 +18,10 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
 
 - Scelta dell'app musicale (le app non installate compaiono disattivate).
 - Volume musica in percentuale (0–100%):
-  - viene impostato ogni volta che AlwaysMu fa partire la musica;
-  - con l'opzione *"Mantieni questo volume ad ogni controllo"* viene reimpostato ad ogni controllo.
+  - viene impostato ogni volta che AlwaysMu fa partire la musica; se lo cambi a mano, AlwaysMu
+    rispetta il tuo volume fino alla prossima connessione (o al cambio di uscita o di volume scelto);
+  - con l'opzione *"Mantieni questo volume ad ogni controllo"* viene reimpostato ad ogni controllo,
+    anche dopo un cambio a mano.
 - Controllo periodico (intervallo impostabile da 10 s a 1 ora) con un servizio in primo piano (notifica fissa con stato e pulsante *Ferma*).
 - Non avvia la musica durante chiamate o con il telefono che squilla.
 - Riparte da solo dopo il riavvio del telefono, se era attivo.

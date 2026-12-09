@@ -1072,7 +1072,8 @@ class MusicWatchdogService : Service() {
         handler.postDelayed(checkRunnable, delayMs)
     }
 
-    private fun applyVolumeWithOverride(percent: Int) {
+    /** Con [enforce] («Mantieni») il volume si impone sempre; senza, un cambio a mano resta ([VolumeOverridePolicy]). */
+    private fun applyVolumeWithOverride(percent: Int, enforce: Boolean) {
         val targetIndex = music.volumeIndexFor(percent)
         val plan = VolumeOverridePolicy.plan(
             state = volumeOverride,
@@ -1080,6 +1081,7 @@ class MusicWatchdogService : Service() {
             connectionId = volumeConnectionId,
             targetIndex = targetIndex,
             currentIndex = music.currentVolumeIndex(),
+            enforceVolume = enforce,
         )
         volumeOverride = plan.state
         if (plan.shouldApply && music.applyVolume(percent)) {
@@ -1090,7 +1092,7 @@ class MusicWatchdogService : Service() {
     private fun applyAttemptVolume() {
         val eff = checkNotNull(attemptEff)
         if (eff.enforceVolume && startDecision(SystemClock.elapsedRealtime()) == OutputDecision.DEVICE_OFF) return
-        applyVolumeWithOverride(attemptVolume)
+        applyVolumeWithOverride(attemptVolume, enforce = eff.enforceVolume)
     }
 
     private fun runCheck() {
@@ -1150,7 +1152,7 @@ class MusicWatchdogService : Service() {
         val selectedPackage = selectedApp.installedPackage(packageManager)
         // Mai sul dispositivo disattivato; l'altoparlante in attesa d'uscita come prima (Piano N° 10).
         if (DeviceProfiles.enforcesVolume(startDecision(now), eff)) {
-            applyVolumeWithOverride(eff.volumePercent)
+            applyVolumeWithOverride(eff.volumePercent, enforce = true)
         }
         watchSelectedSession(selectedPackage)
         // Standard: una pausa appena fatta (prima del controllo di 1 s) porta alla conferma, non a un avvio.
