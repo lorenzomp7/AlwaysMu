@@ -767,25 +767,26 @@ class QaCorrezioniTest {
     }
 
     // ------------------------------------------------------------------
-    // K – lastLaunchAt azzerato solo da una connessione vera (o dall'ingresso in modalità auto)
+    // K – il backoff si azzera solo da una connessione vera (o dall'ingresso in modalità auto)
     // ------------------------------------------------------------------
 
     /**
      * Un'autoradio che si ricollega ogni pochi secondi (RECONNECT_BLIP) riapre la finestra ma non
-     * annulla l'attesa di 5 min tra due aperture dell'app; una connessione vera sì.
+     * annulla il backoff; una connessione vera sì.
      */
     @Test
-    fun `K - un lampo riapre la finestra ma non annulla l'attesa tra due aperture`() {
-        val lastLaunchAt = t0
+    fun `K - un lampo riapre la finestra ma non azzera il backoff`() {
+        var retry = RelaunchBackoff.onLaunch(RelaunchBackoff.State(), t0)
+        retry = RelaunchBackoff.onAttemptFinished(retry, AttemptResult.NO_MUSIC, launches = 1).state
         val now = t0 + 30 * s
-        assertFalse(AttemptBudget.launchCooldownOver(lastLaunchAt, now))
+        assertFalse(RelaunchBackoff.canLaunch(retry, now))
         val a = ConnectGrace.classifyAdded(false, true, true)
         assertTrue(ConnectGrace.opensGrace(a))
-        val afterGrace = if (ConnectGrace.resetsLaunchWait(a)) 0L else lastLaunchAt
-        assertFalse(AttemptBudget.launchCooldownOver(afterGrace, now + 10 * s))
+        val afterGrace = if (ConnectGrace.resetsRelaunchBackoff(a)) RelaunchBackoff.onConnection() else retry
+        assertFalse(RelaunchBackoff.canLaunch(afterGrace, now + 10 * s))
         val c = ConnectGrace.classifyAdded(false, true, false)
-        val afterConnect = if (ConnectGrace.resetsLaunchWait(c)) 0L else lastLaunchAt
-        assertTrue(AttemptBudget.launchCooldownOver(afterConnect, now + 10 * s))
+        val afterConnect = if (ConnectGrace.resetsRelaunchBackoff(c)) RelaunchBackoff.onConnection() else retry
+        assertTrue(RelaunchBackoff.canLaunch(afterConnect, now + 10 * s))
     }
 
     // ------------------------------------------------------------------

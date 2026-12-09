@@ -22,6 +22,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.core.os.HandlerCompat
@@ -40,8 +41,6 @@ class MusicWatchdogService : Service() {
     private lateinit var music: MusicController
     private var wakeLock: PowerManager.WakeLock? = null
     private var attemptInProgress = false
-    /** Quando AlwaysMu ha aperto l'app l'ultima volta (0 = mai / musica partita). */
-    private var lastLaunchAt = 0L
     /** Tetto ai comandi del tentativo in corso (Piano N° 6 e 49). */
     private var budget = AttemptBudget()
     /** Player multimediali attivi all'inizio del tentativo (guardia del PLAY_PAUSE di riserva). */
@@ -327,6 +326,7 @@ class MusicWatchdogService : Service() {
                 // Solo la prima volta, così i cambi successivi non rimandano all'infinito il controllo.
                 if (modeListener == null && !lastSeenInCall && music.isInCall()) onCallSeen()
                 if (music.isLocalMusicActive()) {
+                    clearRelaunchBackoff()
                     // Musica partita entro 30 s da un tentativo finito in caricamento dopo un comando: arma.
                     val afterStillStarting = pauseArming.onPlayingSeen(SystemClock.elapsedRealtime())
                     if (afterStillStarting) showPlayingToDetector(SystemClock.elapsedRealtime())
@@ -349,7 +349,7 @@ class MusicWatchdogService : Service() {
         }
         if (ConnectGrace.startupConnect(external, now)) {
             log(LogType.OUTPUT_ON, detail = outputKind.name)
-            openConnectGrace(outputKind, now, resetLaunchWait = true)
+            openConnectGrace(outputKind, now, resetRelaunchBackoff = false)
         }
         flushLog()
     }
@@ -357,6 +357,7 @@ class MusicWatchdogService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             prefs.enabled = false
+            getSystemService(NotificationManager::class.java).cancel(RETRY_FAILURE_NOTIFICATION_ID)
             // «Ferma» toglie anche la pausa temporanea: al prossimo avvio si riparte da zero.
             prefs.clearSnooze()
             setStatus("Servizio fermato")
@@ -518,7 +519,7 @@ class MusicWatchdogService : Service() {
             // Riga «Modalità auto» solo con Android Auto senza Bluetooth visibile (Piano N° 10).
             if (outputKind == OutputKind.CAR) rememberDevice(DeviceKey.CAR)
             if (ConnectGrace.reopensOnCarMode(connectedAt, now, graceMs)) {
-                openConnectGrace(OutputKind.CAR, now, resetLaunchWait = true)
+                openConnectGrace(OutputKind.CAR, now, resetRelaunchBackoff = true)
             }
         }
         val decision = startDecision(now)
@@ -657,9 +658,11 @@ class MusicWatchdogService : Service() {
         }
         log(LogType.OUTPUT_ON, detail = kind.name)
         key?.let(::rememberDevice)
-        // Un lampo riapre la finestra ma non annulla l'attesa di 5 min tra due aperture.
+        // Un lampo riapre la finestra ma non azzera il backoff delle aperture.
         // Attesa del dispositivo che si collega (anche se non è ancora quello attivo).
-        openConnectGrace(kind, now, resetLaunchWait = ConnectGrace.resetsLaunchWait(added), graceKey = key)
+        openConnectGrace(
+            kind, now, resetRelaunchBackoff = ConnectGrace.resetsRelaunchBackoff(added), graceKey = key
+        )
         flushLog()
     }
 
@@ -668,14 +671,19 @@ class MusicWatchdogService : Service() {
      * o l'app che riprende da sola fanno partire la musica senza contesa; poi un solo controllo,
      * subito se la finestra è 0. La pausa a tempo scelta dall'utente resta attiva.
      * Chi la chiama ha già tolto le pause che finiscono alla connessione ([endSnoozeOnConnect]).
-     * Con [resetLaunchWait] (connessione vera o ingresso in modalità auto) l'app si può riaprire subito;
-     * il flusso audio torna a decidere solo dopo un avvio. L'attesa e l'app che riprende da sola sono
+     * Con [resetRelaunchBackoff] (connessione vera o ingresso in modalità auto) il backoff si azzera;
+     * la presenza dell'uscita rilevata solo all'avvio apre la finestra senza azzerarlo. L'attesa e l'app che riprende da sola sono
      * quelle di [graceKey] (il dispositivo che si collega) o, senza, del dispositivo attivo (Piano N° 10).
      */
-    private fun openConnectGrace(kind: OutputKind, now: Long, resetLaunchWait: Boolean, graceKey: DeviceKey? = null) {
+    private fun openConnectGrace(
+        kind: OutputKind,
+        now: Long,
+        resetRelaunchBackoff: Boolean,
+        graceKey: DeviceKey? = null,
+    ) {
         if (destroyed) return
         cancelAttempt()
-        if (resetLaunchWait) lastLaunchAt = 0L
+        if (resetRelaunchBackoff) clearRelaunchBackoff()
         pauseArming.disarm()
         launchesSinceConnect = 0
         playPauseLock.onConnect()
@@ -1000,6 +1008,9 @@ class MusicWatchdogService : Service() {
         }
         // Postato da onCreate prima di onStartCommand: il motivo dell'avvio non si sa ancora (ne arriva un altro).
         if (!startCommandSeen) return
+        if (prefs.relaunchFailureCount >= RelaunchBackoff.MAX_FAILURES && !prefs.relaunchFailureNoticeSent) {
+            notifyRelaunchFailures()
+        }
         updateWakeLock()
         // Eventi visti fuori dai momenti di scrittura (es. ingresso in modalità auto): sul disco ora.
         flushLog()
@@ -1057,6 +1068,7 @@ class MusicWatchdogService : Service() {
             )
             snoozed -> setStatus(snoozeStatus(now))
             playing -> {
+                clearRelaunchBackoff()
                 val afterStillStarting = pauseArming.onPlayingSeen(now)
                 // Armato qui: il rilevatore non ha ancora visto «suona» (probeStream è venuto prima).
                 if (afterStillStarting) showPlayingToDetector(now)
@@ -1156,7 +1168,8 @@ class MusicWatchdogService : Service() {
     private fun sendFirstPlay(app: MusicApp, pkg: String) {
         val now = SystemClock.elapsedRealtime()
         val noSession = !music.hasSession(pkg)
-        val canLaunchNow = noSession && music.canLaunchFromBackground() && AttemptBudget.launchCooldownOver(lastLaunchAt, now)
+        val canLaunchNow = noSession && music.canLaunchFromBackground() &&
+            RelaunchBackoff.canLaunch(relaunchBackoffState(), System.currentTimeMillis())
         browserTargets = if (noSession) music.browserTargets(pkg) else emptyList()
         val avail = music.availablePlayMethods(pkg).map(StartMethod::of).toSet() +
             (if (canLaunchNow) setOf(StartMethod.LAUNCH) else emptySet()) +
@@ -1336,16 +1349,18 @@ class MusicWatchdogService : Service() {
 
     /** Apre l'app e poi preme play. Non la riapre se è stata aperta da poco senza successo. */
     private fun openAndPlay(app: MusicApp, pkg: String) {
-        val now = SystemClock.elapsedRealtime()
-        if (!AttemptBudget.launchCooldownOver(lastLaunchAt, now)) {
+        val backoff = relaunchBackoffState()
+        val now = System.currentTimeMillis()
+        if (!RelaunchBackoff.canLaunch(backoff, now)) {
             // Evita di riaprire l'app ad ogni controllo: solo un PLAY con un metodo non ancora provato.
+            val wait = RelaunchBackoff.remainingMs(backoff, now)
             playThenVerify(
-                app, pkg, budget.methods.toSet(), " (${app.label} già aperta da poco: la riapro tra qualche minuto)"
+                app, pkg, budget.methods.toSet(),
+                " (${getString(R.string.status_relaunch_wait, app.label, Prefs.formatInterval(((wait + 999) / 1000).toInt()))})"
             )
             return
         }
         if (music.canLaunchFromBackground() && launch(pkg)) {
-            lastLaunchAt = now
             setStatus("Nessuna musica: apro ${app.label}…")
             // Dopo l'apertura la sessione può essere comparsa: si riparte dal primo metodo.
             awaitStart(LAUNCH_DELAY_MS) { onVerified(it, app) { playThenVerify(app, pkg, emptySet()) } }
@@ -1415,11 +1430,13 @@ class MusicWatchdogService : Service() {
     /** Apre l'app se il tetto lo permette (una volta per tentativo). */
     private fun launch(pkg: String): Boolean {
         if (!budget.allows(StartCommand.LAUNCH, music.playbackPhase(), music.isInCall())) return false
-        if (!music.launchApp(pkg)) return false
+        saveRelaunchBackoff(RelaunchBackoff.onLaunch(relaunchBackoffState(), System.currentTimeMillis()))
         budget.record(StartCommand.LAUNCH)
         log(LogType.COMMAND, pkg, StartMethod.LAUNCH.code.toString())
-        launchesSinceConnect++
-        return true
+        // Anche un intent rifiutato conta: altrimenti il controllo successivo ripete subito l'apertura impossibile.
+        val launched = music.launchApp(pkg)
+        if (launched) launchesSinceConnect++
+        return launched
     }
 
     private fun methodLabel(method: PlayMethod): String = getString(
@@ -1486,7 +1503,7 @@ class MusicWatchdogService : Service() {
     }
 
     private fun finishPlaying(app: MusicApp) {
-        lastLaunchAt = 0L
+        clearRelaunchBackoff()
         music.applyVolume(attemptVolume)
         // La musica ha suonato: una fermata successiva può essere una pausa dell'utente.
         val now = SystemClock.elapsedRealtime()
@@ -1504,7 +1521,15 @@ class MusicWatchdogService : Service() {
         attemptInProgress = false
         // Ancora in caricamento dopo la ripresa: il collegamento resta aperto fino al tetto.
         val closedKept = if (BrowserResume.keepsOpenAtEnd(result, budget.steps.lastOrNull()?.cmd)) false else closeBrowser()
-        setStatus(status)
+        val retry = RelaunchBackoff.onAttemptFinished(relaunchBackoffState(), result, budget.launches)
+        saveRelaunchBackoff(retry.state)
+        val finalStatus = if (result == AttemptResult.NO_MUSIC &&
+            retry.state.consecutiveFailures >= RelaunchBackoff.MAX_FAILURES
+        ) {
+            getString(R.string.status_relaunch_failures, RelaunchBackoff.MAX_FAILURES)
+        } else status
+        setStatus(finalStatus)
+        if (retry.shouldNotify) notifyRelaunchFailures()
         onAttemptFinished(budget.outcome(result, SystemClock.elapsedRealtime()), closedKept)
     }
 
@@ -1681,6 +1706,47 @@ class MusicWatchdogService : Service() {
         }
     }
 
+    private fun relaunchBackoffState() = RelaunchBackoff.State(
+        consecutiveFailures = prefs.relaunchFailureCount,
+        lastAttemptAtMs = prefs.lastRelaunchAttemptAtMs,
+        noticeSent = prefs.relaunchFailureNoticeSent,
+    )
+
+    private fun saveRelaunchBackoff(state: RelaunchBackoff.State) {
+        prefs.setRelaunchBackoff(state.consecutiveFailures, state.lastAttemptAtMs, state.noticeSent)
+    }
+
+    private fun clearRelaunchBackoff() {
+        if (relaunchBackoffState() == RelaunchBackoff.State()) return
+        saveRelaunchBackoff(RelaunchBackoff.onConnection())
+        getSystemService(NotificationManager::class.java).cancel(RETRY_FAILURE_NOTIFICATION_ID)
+    }
+
+    private fun notifyRelaunchFailures() {
+        val state = relaunchBackoffState()
+        if (state.consecutiveFailures < RelaunchBackoff.MAX_FAILURES || state.noticeSent) return
+        val manager = getSystemService(NotificationManager::class.java)
+        val channel = manager.getNotificationChannel(RETRY_FAILURE_CHANNEL_ID) ?: return
+        if (!NotificationManagerCompat.from(this).areNotificationsEnabled() ||
+            channel.importance == NotificationManager.IMPORTANCE_NONE
+        ) return
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val notification = NotificationCompat.Builder(this, RETRY_FAILURE_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(getString(R.string.notif_relaunch_title))
+            .setContentText(getString(R.string.notif_relaunch_text))
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+        manager.notify(RETRY_FAILURE_NOTIFICATION_ID, notification)
+        saveRelaunchBackoff(RelaunchBackoff.onNoticeSent(state))
+    }
+
     private fun startInForeground(text: String) {
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
@@ -1732,12 +1798,19 @@ class MusicWatchdogService : Service() {
         val channel = NotificationChannel(
             CHANNEL_ID, getString(R.string.channel_name), NotificationManager.IMPORTANCE_LOW
         )
-        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        val retryChannel = NotificationChannel(
+            RETRY_FAILURE_CHANNEL_ID, getString(R.string.channel_relaunch_name), NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = getString(R.string.channel_relaunch_description)
+        }
+        getSystemService(NotificationManager::class.java).createNotificationChannels(listOf(channel, retryChannel))
     }
 
     companion object {
         private const val CHANNEL_ID = "watchdog"
         private const val NOTIF_ID = 1
+        private const val RETRY_FAILURE_CHANNEL_ID = "relaunch_failures"
+        private const val RETRY_FAILURE_NOTIFICATION_ID = 2
         private const val FIRST_VERIFY_DELAY_MS = 3_000L
         private const val LAUNCH_DELAY_MS = 6_000L
         private const val VERIFY_DELAY_MS = 4_000L

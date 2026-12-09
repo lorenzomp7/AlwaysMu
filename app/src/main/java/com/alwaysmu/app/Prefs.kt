@@ -77,6 +77,22 @@ class Prefs(context: Context) {
         get() = sp.getInt(KEY_LAST_NOISY_BOOT, -1)
         set(v) = sp.edit().putInt(KEY_LAST_NOISY_BOOT, v).apply()
 
+    /** Tentativi di apertura dell'app falliti consecutivamente e ultimo avvio (ora reale). */
+    val relaunchFailureCount: Int
+        get() = sp.getInt(KEY_RELAUNCH_FAILURES, 0).coerceIn(0, RelaunchBackoff.MAX_FAILURES)
+
+    val lastRelaunchAttemptAtMs: Long
+        get() = sp.getLong(KEY_LAST_RELAUNCH_ATTEMPT, 0L).coerceAtLeast(0L)
+
+    val relaunchFailureNoticeSent: Boolean
+        get() = sp.getBoolean(KEY_RELAUNCH_NOTICE_SENT, false)
+
+    fun setRelaunchBackoff(failures: Int, lastAttemptAtMs: Long, noticeSent: Boolean) = sp.edit()
+        .putInt(KEY_RELAUNCH_FAILURES, failures.coerceIn(0, RelaunchBackoff.MAX_FAILURES))
+        .putLong(KEY_LAST_RELAUNCH_ATTEMPT, lastAttemptAtMs.coerceAtLeast(0L))
+        .putBoolean(KEY_RELAUNCH_NOTICE_SENT, noticeSent)
+        .apply()
+
     /**
      * Fine dell'attesa dopo un aggiornamento (Piano N° 37; SystemClock.elapsedRealtime, 0 = nessuna) e
      * numero di boot quando è stata salvata (-1 = sconosciuto): l'attesa sopravvive a un riavvio del
@@ -225,6 +241,9 @@ class Prefs(context: Context) {
         const val KEY_START_OUTPUT = "start_output"
         const val KEY_LAST_NOISY = "last_noisy_elapsed"
         const val KEY_LAST_NOISY_BOOT = "last_noisy_boot"
+        const val KEY_RELAUNCH_FAILURES = "relaunch_failures"
+        const val KEY_LAST_RELAUNCH_ATTEMPT = "last_relaunch_attempt_at"
+        const val KEY_RELAUNCH_NOTICE_SENT = "relaunch_failure_notice_sent"
         const val KEY_SNOOZE_UNTIL = "snooze_until_elapsed"
         const val KEY_SNOOZE_RECONNECT = "snooze_until_reconnect"
         const val KEY_SNOOZE_AUTO = "snooze_is_auto"
