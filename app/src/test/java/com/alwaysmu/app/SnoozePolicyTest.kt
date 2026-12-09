@@ -37,8 +37,18 @@ class SnoozePolicyTest {
     }
 
     @Test
-    fun `pausa lunga con intervallo breve pianifica un solo controllo alla scadenza`() {
-        assertEquals(5 * 60_000L, SnoozePolicy.nextCheckDelayMs(now + 5 * 60_000L, false, now, 30_000L, 10_000L))
+    fun `pausa lunga con intervallo breve controlla a ogni intervallo`() {
+        // Mai un solo controllo alla scadenza: il wake lock (intervallo × 2 + 60 s) scadrebbe prima.
+        assertEquals(30_000L, SnoozePolicy.nextCheckDelayMs(now + 5 * 60_000L, false, now, 30_000L, 10_000L))
+        assertEquals(30_000L, SnoozePolicy.nextCheckDelayMs(now + SnoozePolicy.MAX_SNOOZE_MS, false, now, 30_000L, 10_000L))
+    }
+
+    @Test
+    fun `pausa lunga il ritardo resta sotto il timeout del wake lock`() {
+        for (interval in listOf(10_000L, 30_000L, 60_000L, 3_600_000L)) {
+            val d = SnoozePolicy.nextCheckDelayMs(now + SnoozePolicy.MAX_SNOOZE_MS, false, now, interval, 10_000L)
+            assertTrue(d <= interval * 2 + 60_000L)
+        }
     }
 
     @Test

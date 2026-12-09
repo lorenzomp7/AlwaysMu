@@ -5,7 +5,8 @@ object IdleCheckPolicy {
     const val WAIT_POLL_INTERVAL_MS = 60_000L
 
     /**
-     * La pausa a tempo mantiene il singolo controllo alla scadenza; l'attesa di uscita usa un
+     * La pausa a tempo mantiene il ritmo di [SnoozePolicy.nextCheckDelayMs] (ogni intervallo, l'ultimo
+     * alla scadenza); l'attesa di uscita usa un
      * controllo lento perché il routing può cambiare senza eventi di aggiunta o rimozione.
      * La pausa fino alla connessione aspetta l'evento di sistema. Sotto API 31 la chiamata richiede
      * controlli periodici perché manca il listener del modo audio.

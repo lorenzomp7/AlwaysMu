@@ -599,17 +599,19 @@ class QaForkTest {
     }
 
     @Test
-    fun `pausa a tempo un solo controllo alla scadenza ai bordi`() {
+    fun `pausa a tempo controllo a ogni intervallo e alla scadenza ai bordi`() {
         val min = Prefs.MIN_INTERVAL_S * 1000L
-        assertEquals(SnoozePolicy.LONG_MS, SnoozePolicy.nextCheckDelayMs(t0 + SnoozePolicy.LONG_MS, false, t0, 30_000L, min))
+        // Mai un solo controllo lontano (I1): al massimo un intervallo, così il wake lock non scade prima.
+        assertEquals(30_000L, SnoozePolicy.nextCheckDelayMs(t0 + SnoozePolicy.LONG_MS, false, t0, 30_000L, min))
+        assertEquals(SnoozePolicy.LONG_MS, SnoozePolicy.nextCheckDelayMs(t0 + SnoozePolicy.LONG_MS, false, t0, 2 * SnoozePolicy.LONG_MS, min))
         assertEquals(30_000L, SnoozePolicy.nextCheckDelayMs(t0, false, t0, 30_000L, min)) // scaduta adesso
         assertEquals(min, SnoozePolicy.nextCheckDelayMs(t0 + 1, false, t0, 30_000L, min))
         assertEquals(30_000L, SnoozePolicy.nextCheckDelayMs(t0 + SnoozePolicy.LONG_MS, true, t0, 30_000L, min))
         // Valore rovinato: dropStaleSnooze lo toglie prima, perché isStale lo riconosce.
         assertTrue(SnoozePolicy.isStale(Long.MAX_VALUE, t0))
         assertFalse(SnoozePolicy.isStale(t0 + SnoozePolicy.MAX_SNOOZE_MS, t0))
-        // Il ritardo massimo dopo il filtro resta nei 120 minuti della pausa automatica.
-        assertEquals(SnoozePolicy.MAX_SNOOZE_MS, SnoozePolicy.nextCheckDelayMs(t0 + SnoozePolicy.MAX_SNOOZE_MS, false, t0, 10_000L, min))
+        // Anche con la pausa massima il ritardo resta l'intervallo.
+        assertEquals(10_000L, SnoozePolicy.nextCheckDelayMs(t0 + SnoozePolicy.MAX_SNOOZE_MS, false, t0, 10_000L, min))
     }
 
     @Test
