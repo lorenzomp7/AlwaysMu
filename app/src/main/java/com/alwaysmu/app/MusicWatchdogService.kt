@@ -140,7 +140,10 @@ class MusicWatchdogService : Service() {
     private val connectDedupe = ConnectDedupe()
     private var connectedAt = 0L
     private var graceMs = 0L
+    private var pauseArmingGraceMs = 0L
     private var connectedKind = OutputKind.SPEAKER
+    private var connectedAppKey = ""
+    private var connectedAppPackages: List<String> = emptyList()
 
     /** Ultima perdita di cuffie o auto (elapsedRealtime, 0 = nessuna) e se la pausa è già stata data. */
     private var lossAt = 0L
@@ -732,7 +735,14 @@ class MusicWatchdogService : Service() {
         stillStartingStreak.reset()
         connectedAt = now
         val eff = effectiveFor(graceKey ?: activeKey)
-        graceMs = ConnectGrace.effectiveGraceMs(eff.graceSeconds, appFor(eff.appKey).installedOrAllPackages(packageManager))
+        val packages = appFor(eff.appKey).installedOrAllPackages(packageManager)
+        connectedAppKey = eff.appKey
+        connectedAppPackages = packages
+        val timings = ConnectionTimingPolicy.timings(
+            eff.graceSeconds, packages, connectedAppKey, EventLog.parse(prefs.eventLogRaw),
+        )
+        graceMs = timings.connectionGraceMs
+        pauseArmingGraceMs = timings.pauseArmingGraceMs
         log(LogType.GRACE, value = graceMs)
         awaitingFirstNote = true
         connectedKind = kind
@@ -1224,7 +1234,7 @@ class MusicWatchdogService : Service() {
                     if (music.isStartingFor(pkg)) getString(R.string.status_starting_wait, app.label)
                     else getString(R.string.status_starting_wait_other)
                 )
-                awaitStart(FIRST_VERIFY_DELAY_MS) { onVerified(it, app) { sendFirstPlay(app, pkg) } }
+                awaitStart(StartupVerify.initialDelayMs(pkg)) { onVerified(it, app) { sendFirstPlay(app, pkg) } }
             }
             PlaybackPhase.STOPPED -> sendFirstPlay(app, pkg)
         }
@@ -1264,7 +1274,7 @@ class MusicWatchdogService : Service() {
             return
         }
         setStatus("Nessuna musica rilevata: invio play a ${app.label} (${methodLabel(method)})…")
-        awaitStart(FIRST_VERIFY_DELAY_MS) { onVerified(it, app) { resumeOrOpen(app, pkg) } }
+        awaitStart(StartupVerify.initialDelayMs(pkg)) { onVerified(it, app) { resumeOrOpen(app, pkg) } }
     }
 
     /**
@@ -1687,11 +1697,21 @@ class MusicWatchdogService : Service() {
         val now = SystemClock.elapsedRealtime()
         val elapsed = FirstNote.elapsedIfDue(connectedAt, now, awaitingFirstNote)
         awaitingFirstNote = false
-        if (elapsed == null) return
+        if (elapsed == null) {
+            connectedAppKey = ""
+            connectedAppPackages = emptyList()
+            return
+        }
         // Ripartita da sola subito dopo la connessione (es. Spotify alle cuffie; non un vocale aperto
         // dopo): il flusso può segnalare la pausa dell'utente, senza la regola rapida dei 15 s.
-        if (who == "SELF" && pauseArming.onSelfResumeAfterConnect(connectedAt, now, graceMs)) showPlayingToDetector(now)
-        log(LogType.FIRST_NOTE, detail = who, value = elapsed)
+        val timelySelfResume = who == "SELF" &&
+            pauseArming.onSelfResumeAfterConnect(connectedAt, now, pauseArmingGraceMs)
+        if (timelySelfResume) showPlayingToDetector(now)
+        val selectedPackageMatches = music.playingPackage()?.let { it in connectedAppPackages }
+        val detail = ConnectionTimingPolicy.noteDetail(who == "CMD", timelySelfResume, selectedPackageMatches)
+        log(LogType.FIRST_NOTE, pkg = connectedAppKey, detail = detail, value = elapsed)
+        connectedAppKey = ""
+        connectedAppPackages = emptyList()
         if (flush) flushLog()
     }
 
@@ -1893,7 +1913,6 @@ class MusicWatchdogService : Service() {
         private const val NOTIF_ID = 1
         private const val RETRY_FAILURE_CHANNEL_ID = "relaunch_failures"
         private const val RETRY_FAILURE_NOTIFICATION_ID = 2
-        private const val FIRST_VERIFY_DELAY_MS = 3_000L
         private const val LAUNCH_DELAY_MS = 6_000L
         private const val VERIFY_DELAY_MS = 4_000L
         private const val TAG = "AlwaysMu"

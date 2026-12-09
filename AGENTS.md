@@ -13,6 +13,7 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
 - `OutputPolicy.kt`: uscita audio (Bluetooth, cablata, modalità auto/Android Auto, altoparlante), quando avviare o mettere in pausa, sorveglianza di 20 s dopo la perdita di cuffie o auto; pura e testata.
 - `SnoozePolicy.kt`, `PauseDetector.kt`: pausa temporanea dalla notifica (15 min, 1 h, fino alla connessione) e riconoscimento della pausa dell'utente con pausa automatica (nella completa dalla sessione seguita; il flusso audio solo dopo un avvio di AlwaysMu o una ripartenza da sola dopo la connessione, `PauseArming`, con la prima fermata entro 15 s dall'avvio con un comando; una pausa dell'utente durante una pausa a tempo la allunga); pure e testate.
 - `ConnectGrace.kt`: finestra di tolleranza dopo la connessione di cuffie o auto (0–30 s, almeno 10 s con le app che riprendono da sole), filtro dei doppioni di connessione (3 s), ingresso in modalità auto come connessione, ricollegamento entro 5 s che non toglie la pausa (`AddedOutput`), avvio del servizio entro 5 min dal boot con un'uscita esterna come connessione di avvio (non azzera il backoff); una connessione vera azzera il backoff delle aperture; pura e testata.
+- `ConnectionTimingPolicy.kt`: apprendimento della finestra di connessione per app dalle ultime 3–5 ripartenze autonome tempestive, percentile 80° con margine di 1 s e tetto di 30 s; misura esclusa se la sessione identifica un'altra app o il pacchetto non è noto, senza allargare la soglia di armamento della pausa; attesa scelta dall'utente come minimo, app non auto-riprendenti invariate; pura e testata.
 - `DeviceProfiles.kt`: profili per dispositivo (Piano N° 10). Chiave tipo B/W/C/S + nome + ultimi
   2 byte dell'indirizzo; formato AMDEV1 nel file `alwaysmu_devices` (chiave `device_profiles`, escluso
   dal backup, al massimo 20 dispositivi e nomi di 40 caratteri); uscita attiva (instradata, poi ultima
@@ -24,7 +25,8 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
 - `WakePolicy.kt`: quando tenere il wake lock (rilasciato in attesa di cuffie o auto e con la pausa «fino alla connessione»); pura e testata.
 - `PlaybackPhase.kt`, `StartupVerify.kt`: fase della riproduzione (suona, sta partendo con
   caricamento o connessione, ferma) e verifica a passi di 500 ms dopo ogni comando (fino a 8 s se
-  sta partendo); pure e testate.
+  sta partendo), attesa iniziale di 6 s per le app note auto-riprendenti e 3 s per le altre; pure
+  e testate.
 - `AttemptBudget.kt`: tetto ai comandi per tentativo (2 PLAY, 1 ripresa senza aprire l'app,
   1 apertura, 1 PLAY_PAUSE di riserva solo con l'opzione dell'app: al massimo 5 comandi), scelta del metodo di play (`PlayMethods`), esito del tentativo,
   blocco della riserva dopo un PLAY_PAUSE inutile
