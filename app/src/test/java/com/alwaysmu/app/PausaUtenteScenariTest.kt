@@ -21,8 +21,9 @@ class PausaUtenteScenariTest {
     private fun confirmAndRenew(
         untilMs: Long, untilReconnect: Boolean, isAuto: Boolean, pendingAt: Long, now: Long,
         snoozeActionAt: Long = 0L,
-        autoMinutes: Int = SnoozePolicy.AUTO_DEFAULT_MIN, source: PauseSource = PauseSource.STREAM,
-        screenOn: Boolean = true, lastEventAt: Long = 0L,
+        autoMinutes: Int = SnoozePolicy.AUTO_DEFAULT_MIN,
+        source: PauseSource = PauseSource.STREAM, screenOn: Boolean = true,
+        lastEventAt: Long = 0L,
     ): SnoozePolicy.TimedSnooze? {
         val ok = SnoozePolicy.confirmAutoSnooze(
             source = source,

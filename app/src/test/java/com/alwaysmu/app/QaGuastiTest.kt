@@ -23,10 +23,12 @@ class QaGuastiTest {
     /** Come pauseConfirmRunnable; [snoozeActionAt] = ultima azione di pausa dalla notifica (0 = nessuna). */
     private fun confirm(pendingAt: Long, now: Long, snoozeActionAt: Long = 0L, busy: Boolean = false) =
         SnoozePolicy.confirmAutoSnooze(
-            source = PauseSource.STREAM, autoMinutes = SnoozePolicy.AUTO_DEFAULT_MIN,
+            source = PauseSource.STREAM,
+            autoMinutes = SnoozePolicy.AUTO_DEFAULT_MIN,
             alreadySnoozed = SnoozePolicy.blocksUserPause(false, snoozeActionAt, pendingAt),
             busy = busy, anyMusicPlaying = false, allowedOutputPresent = true, inCall = false,
-            screenOn = true, eventAtMs = 0L, pendingAtMs = pendingAt, nowMs = now,
+            screenOn = true,
+            eventAtMs = 0L, pendingAtMs = pendingAt, nowMs = now,
         )
 
     /**
