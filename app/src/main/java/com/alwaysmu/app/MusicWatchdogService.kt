@@ -1141,7 +1141,7 @@ class MusicWatchdogService : Service() {
                     if (music.isStartingFor(pkg)) getString(R.string.status_starting_wait, app.label)
                     else getString(R.string.status_starting_wait_other)
                 )
-                awaitStart(FIRST_VERIFY_DELAY_MS) { onVerified(it, app) { sendFirstPlay(app, pkg) } }
+                awaitStart(StartupVerify.initialDelayMs(pkg)) { onVerified(it, app) { sendFirstPlay(app, pkg) } }
             }
             PlaybackPhase.STOPPED -> sendFirstPlay(app, pkg)
         }
@@ -1180,7 +1180,7 @@ class MusicWatchdogService : Service() {
             return
         }
         setStatus("Nessuna musica rilevata: invio play a ${app.label} (${methodLabel(method)})…")
-        awaitStart(FIRST_VERIFY_DELAY_MS) { onVerified(it, app) { resumeOrOpen(app, pkg) } }
+        awaitStart(StartupVerify.initialDelayMs(pkg)) { onVerified(it, app) { resumeOrOpen(app, pkg) } }
     }
 
     /**
@@ -1738,7 +1738,6 @@ class MusicWatchdogService : Service() {
     companion object {
         private const val CHANNEL_ID = "watchdog"
         private const val NOTIF_ID = 1
-        private const val FIRST_VERIFY_DELAY_MS = 3_000L
         private const val LAUNCH_DELAY_MS = 6_000L
         private const val VERIFY_DELAY_MS = 4_000L
         private const val TAG = "AlwaysMu"
