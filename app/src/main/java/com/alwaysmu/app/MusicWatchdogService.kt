@@ -105,6 +105,8 @@ class MusicWatchdogService : Service() {
     /** Impostazioni effettive a inizio tentativo: se cambiano app, volume o attivo sì/no si annulla. */
     private var attemptEff: EffectiveSettings? = null
     private var volumeOverride = VolumeOverrideState()
+    /** Da quando la sessione dell'app scelta è in errore (elapsedRealtime), solo in memoria. */
+    private var sessionErrorSince: Long? = null
     private var volumeConnectionId = 0L
     /** Dispositivo attivo prima dell'ultima perdita di cuffie o auto: la pausa va alla sua app. */
     private var lossKey: DeviceKey? = null
@@ -883,12 +885,15 @@ class MusicWatchdogService : Service() {
 
     /**
      * Versione completa: lo stato della sessione scelta anticipa il controllo; ERROR annulla il
-     * tentativo attivo e impedisce nuovi avvii finché la sessione resta in errore.
+     * tentativo attivo e impedisce nuovi avvii per al massimo 3 minuti ([SessionErrorPolicy]).
      */
     private fun onSessionState(sessionPackage: String?, state: Int) {
         if (!prefs.enabled || destroyed) return
         val selectedPackage = effectiveApp().installedPackage(packageManager)
         if (sessionPackage != selectedPackage) return
+        sessionErrorSince = SessionErrorPolicy.errorSince(
+            state == PauseDetector.STATE_ERROR, sessionErrorSince, SystemClock.elapsedRealtime(),
+        )
         if (SessionErrorPolicy.shouldCancelAttempt(
                 sessionPackage, selectedPackage, state, attemptInProgress,
             )
@@ -1154,10 +1159,13 @@ class MusicWatchdogService : Service() {
         // Dopo refreshOutput: una connessione appena vista può aver tolto la pausa.
         val snoozed = SnoozePolicy.isActive(prefs.snoozeUntil, prefs.snoozeUntilReconnect, now)
         val playing = music.isAnyMusicPlaying()
-        val sessionErrorStatus = if (
-            SessionErrorPolicy.isSelectedSessionInError(selectedPackage, music.sessionSnapshots())
-        ) {
-            getString(R.string.status_session_error, selectedApp.label)
+        // Errore della sessione dell'app scelta: niente avvii, ma al massimo per 3 minuti.
+        sessionErrorSince = SessionErrorPolicy.errorSince(
+            SessionErrorPolicy.isSelectedSessionInError(selectedPackage, music.sessionSnapshots()), sessionErrorSince, now,
+        )
+        val sessionErrorStatus = if (SessionErrorPolicy.blocksStart(sessionErrorSince, now)) {
+            val left = SessionErrorPolicy.remainingMs(sessionErrorSince, now)
+            getString(R.string.status_session_error, selectedApp.label, Prefs.formatInterval(((left + 999) / 1000).toInt()))
         } else {
             null
         }

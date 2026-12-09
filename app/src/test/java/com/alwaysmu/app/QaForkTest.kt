@@ -234,11 +234,14 @@ class QaForkTest {
     }
 
     @Test
-    fun `errore della sessione documenta nessuna scadenza dell'errore`() {
-        // Rischio (non un difetto provato): un errore vecchio di un'ora blocca ancora gli avvii,
-        // la policy non guarda updatedAtMs. Si sblocca solo quando l'app cambia stato.
+    fun `errore della sessione scade dopo 3 minuti`() {
+        // Un errore vecchio è ancora un errore della sessione, ma blocca gli avvii solo per 3 minuti
+        // da quando il servizio l'ha visto (I4); dopo si torna ai tentativi normali, col backoff.
         val old = SessionSnapshot(spotify, PauseDetector.STATE_ERROR, updatedAtMs = 1L)
         assertTrue(SessionErrorPolicy.isSelectedSessionInError(spotify, listOf(old)))
+        val since = SessionErrorPolicy.errorSince(true, null, t0)
+        assertTrue(SessionErrorPolicy.blocksStart(since, t0 + 60_000L))
+        assertFalse(SessionErrorPolicy.blocksStart(SessionErrorPolicy.errorSince(true, since, t0 + 3_600_000L), t0 + 3_600_000L))
         // ERROR resta comunque un RESET del rilevatore della pausa (mai una pausa dell'utente).
         assertEquals(SessionPauseEvent.RESET, PauseDetector.sessionEvent(PauseDetector.STATE_ERROR))
     }
