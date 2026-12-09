@@ -43,6 +43,7 @@ class MusicController(
     private val audio = context.getSystemService(AudioManager::class.java)
     private val sessionManager = context.getSystemService(MediaSessionManager::class.java)
     private val listenerComponent = ComponentName(context, MediaListenerService::class.java)
+    private var playbackUsages: Set<Int> = emptySet()
 
     // ---------- Permessi ----------
 
@@ -288,15 +289,33 @@ class MusicController(
     }
 
     /** Avvisa quando cambia la riproduzione audio di una qualsiasi app (nessun permesso, API 26). */
-    fun registerPlaybackCallback(handler: Handler, onChange: () -> Unit): AudioManager.AudioPlaybackCallback {
+    fun registerPlaybackCallback(
+        handler: Handler,
+        onChange: (relevantPlaybackChanged: Boolean) -> Unit,
+    ): AudioManager.AudioPlaybackCallback {
+        playbackUsages = activePlaybackUsages()
         val callback = object : AudioManager.AudioPlaybackCallback() {
             override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>?) {
-                onChange()
+                val wasRelevant = hasMediaOrGamePlayback()
+                playbackUsages = configs.orEmpty()
+                    .map { it.audioAttributes.usage }
+                    .toSet()
+                onChange(wasRelevant != hasMediaOrGamePlayback())
             }
         }
         audio.registerAudioPlaybackCallback(callback, handler)
         return callback
     }
+
+    /** Nel flavor standard il callback integra il flusso audio; completa mantiene il rilevamento a sessioni. */
+    fun hasMediaOrGamePlayback(): Boolean =
+        PlaybackUsagePolicy.blocksMusicStart(
+            playbackUsages,
+            standardFlavor = !BuildConfig.HAS_MEDIA_LISTENER,
+        )
+
+    private fun activePlaybackUsages(): Set<Int> =
+        audio.activePlaybackConfigurations.map { it.audioAttributes.usage }.toSet()
 
     fun unregisterPlaybackCallback(callback: AudioManager.AudioPlaybackCallback) {
         audio.unregisterAudioPlaybackCallback(callback)
