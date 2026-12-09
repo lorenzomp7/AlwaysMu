@@ -329,11 +329,15 @@ class MusicController(
         return callback
     }
 
-    /** Nel flavor standard il callback integra il flusso audio; completa mantiene il rilevamento a sessioni. */
+    /**
+     * Solo standard: audio di media o giochi che suona davvero (flusso musica attivo). Un player in
+     * pausa resta tra le configurazioni attive, quindi senza flusso attivo è sempre false
+     * ([PlaybackUsagePolicy]); la completa usa le sessioni.
+     */
     fun hasMediaOrGamePlayback(): Boolean =
-        PlaybackUsagePolicy.blocksMusicStart(
-            playbackUsages,
-            standardFlavor = !BuildConfig.HAS_MEDIA_LISTENER,
+        PlaybackUsagePolicy.isMediaOrGameAudio(
+            PlaybackUsagePolicy.hasMediaOrGameUsage(playbackUsages, standardFlavor = !BuildConfig.HAS_MEDIA_LISTENER),
+            audio.isMusicActive,
         )
 
     private fun activePlaybackUsages(): Set<Int> =

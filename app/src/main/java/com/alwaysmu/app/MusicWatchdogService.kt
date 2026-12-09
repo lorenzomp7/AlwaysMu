@@ -933,7 +933,6 @@ class MusicWatchdogService : Service() {
         // Mentre la musica sta partendo (caricamento, connessione) nessun segnale: un caricamento
         // mai partito che poi si ferma non è una pausa dell'utente (Piano N° 5).
         val phase = music.playbackPhase()
-        if (PlaybackUsagePolicy.isUnattributedPlayback(music.hasMediaOrGamePlayback(), phase)) return
         val signal = PauseDetector.phaseSignal(phase) ?: return
         val now = SystemClock.elapsedRealtime()
         // Fermata entro 15 s da un avvio di AlwaysMu con un comando: conta anche sotto i 5 s di musica.
@@ -1158,7 +1157,6 @@ class MusicWatchdogService : Service() {
         // Dopo refreshOutput: una connessione appena vista può aver tolto la pausa.
         val snoozed = SnoozePolicy.isActive(prefs.snoozeUntil, prefs.snoozeUntilReconnect, now)
         val playing = music.isAnyMusicPlaying()
-        val relevantPlayback = music.hasMediaOrGamePlayback()
         val sessionErrorStatus = if (
             SessionErrorPolicy.isSelectedSessionInError(selectedPackage, music.sessionSnapshots())
         ) {
@@ -1193,7 +1191,6 @@ class MusicWatchdogService : Service() {
             sessionErrorStatus != null -> setStatus(sessionErrorStatus)
             // Musica appena fermata: si aspetta di sapere se è una pausa dell'utente.
             pauseConfirmPending -> setStatus(getString(R.string.status_pause_checking))
-            relevantPlayback -> setStatus(getString(R.string.status_unattributed_playback))
             else -> {
                 val decision = startDecision(now)
                 val status = statusFor(decision, now)
@@ -1775,17 +1772,7 @@ class MusicWatchdogService : Service() {
                 } else {
                     // Annulla il tentativo se nel frattempo l'uscita non è più ammessa.
                     refreshOutput()
-                    if (attemptInProgress) {
-                        if (PlaybackUsagePolicy.isUnattributedPlayback(
-                                music.hasMediaOrGamePlayback(),
-                                music.playbackPhase(),
-                            )
-                        ) {
-                            cancelAttempt(getString(R.string.status_unattributed_playback))
-                        } else {
-                            block()
-                        }
-                    }
+                    if (attemptInProgress) block()
                 }
             }
         }, ATTEMPT_TOKEN, delayMs)
