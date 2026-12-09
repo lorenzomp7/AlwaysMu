@@ -5,6 +5,7 @@ import android.app.UiModeManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
@@ -44,7 +45,7 @@ class MusicController(
     private val sessionManager = context.getSystemService(MediaSessionManager::class.java)
     private val listenerComponent = ComponentName(context, MediaListenerService::class.java)
     private var playbackUsages: Set<Int> = emptySet()
-    private var spotifyBroadcastPlaying: Boolean? = null
+    private var spotifyBroadcast: SpotifyBroadcast? = null
 
     // ---------- Permessi ----------
 
@@ -85,7 +86,7 @@ class MusicController(
 
     /** true se una qualsiasi app sta riproducendo audio multimediale. */
     fun isAnyMusicPlaying(): Boolean {
-        if (SpotifyBroadcastPolicy.countsAsPlaying(audio.isMusicActive, spotifyBroadcastPlaying)) return true
+        if (audio.isMusicActive) return true
         return activeControllers().any { it.playbackState?.state == PlaybackState.STATE_PLAYING }
     }
 
@@ -115,10 +116,10 @@ class MusicController(
 
     /**
      * Suona, sta partendo (caricamento, connessione) o è ferma (Piano N° 5). Nello standard,
-     * senza sessioni, il flusso audio e l'eventuale segnale di Spotify determinano PLAYING o STOPPED.
+     * senza sessioni, decide il flusso audio (il segnale di Spotify serve solo ad attribuirlo).
      */
     fun playbackPhase(): PlaybackPhase = PlaybackPhases.of(
-        SpotifyBroadcastPolicy.countsAsPlaying(audio.isMusicActive, spotifyBroadcastPlaying),
+        audio.isMusicActive,
         sessionSnapshots(),
         SystemClock.elapsedRealtime(),
     )
@@ -141,18 +142,34 @@ class MusicController(
     fun playingPackage(): String? =
         activeControllers().firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
             ?.packageName
-            ?: if (SpotifyBroadcastPolicy.countsAsPlaying(false, spotifyBroadcastPlaying)) {
-                SpotifyBroadcastPolicy.SPOTIFY_PACKAGE
-            } else {
-                null
-            }
+            ?: if (spotifyPlaying()) SpotifyBroadcastPolicy.SPOTIFY_PACKAGE else null
+
+    /**
+     * Broadcast di Spotify ancora valido ([SpotifyBroadcastPolicy]): entro 60 s da playing=true,
+     * col flusso musica attivo e con Spotify installato; altrimenti lo stato scade e si scarta.
+     */
+    private fun spotifyPlaying(): Boolean {
+        val last = spotifyBroadcast ?: return false
+        val kept = SpotifyBroadcastPolicy.retain(
+            last, SystemClock.elapsedRealtime(), audio.isMusicActive, isInstalled(SpotifyBroadcastPolicy.SPOTIFY_PACKAGE),
+        )
+        spotifyBroadcast = kept
+        return kept?.playing == true
+    }
+
+    private fun isInstalled(pkg: String): Boolean = try {
+        context.packageManager.getPackageInfo(pkg, 0)
+        true
+    } catch (e: PackageManager.NameNotFoundException) {
+        false
+    }
 
     fun updateSpotifyBroadcastState(playing: Boolean) {
-        spotifyBroadcastPlaying = playing
+        spotifyBroadcast = SpotifyBroadcast(playing, SystemClock.elapsedRealtime())
     }
 
     fun clearSpotifyBroadcastState() {
-        spotifyBroadcastPlaying = null
+        spotifyBroadcast = null
     }
 
     /** true se l'app ha già una sessione multimediale (cioè è aperta e pronta a suonare). */

@@ -246,14 +246,11 @@ class MusicWatchdogService : Service() {
                 hasPlayingExtra = intent.hasExtra(SpotifyBroadcastPolicy.EXTRA_PLAYING),
                 playing = intent.getBooleanExtra(SpotifyBroadcastPolicy.EXTRA_PLAYING, false),
             ) ?: return
+            // Solo per attribuire a Spotify l'audio locale attivo ([SpotifyBroadcastPolicy]): il
+            // ricevitore è esportato, quindi nessun controllo anticipato e nessun blocco dell'avvio.
             music.updateSpotifyBroadcastState(playing)
             handler.removeCallbacks(pauseProbeRunnable)
             handler.postDelayed(pauseProbeRunnable, PAUSE_PROBE_DELAY_MS)
-            if (playing) {
-                // Aggiorna subito lo stato; una pausa resta soggetta alla conferma del rilevatore.
-                handler.removeCallbacks(checkRunnable)
-                handler.post(checkRunnable)
-            }
         }
     }
 
