@@ -70,11 +70,16 @@ class MusicController(
 
     private fun activeControllers(): List<MediaController> {
         if (!hasNotificationAccess()) return emptyList()
-        return try {
+        val active = try {
             sessionManager.getActiveSessions(listenerComponent)
         } catch (e: SecurityException) {
             emptyList()
         }
+        val knownTokens = active.mapTo(mutableSetOf()) { it.sessionToken }
+        val recovered = MediaListenerService.activeSessionTokens()
+            .filterNot { it in knownTokens }
+            .map { MediaController(context, it) }
+        return active + recovered
     }
 
     /** true se una qualsiasi app sta riproducendo audio multimediale. */
