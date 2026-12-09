@@ -146,14 +146,15 @@ class MusicController(
 
     /**
      * Broadcast di Spotify ancora valido ([SpotifyBroadcastPolicy]): entro 60 s da playing=true,
-     * col flusso musica attivo e con Spotify installato; altrimenti lo stato scade e si scarta.
+     * col flusso musica attivo e con Spotify installato. L'ultimo broadcast non viene cancellato:
+     * una pausa di un istante del flusso (tra due brani) non deve far perdere l'attribuzione, e
+     * dopo 60 s non conta più comunque.
      */
     private fun spotifyPlaying(): Boolean {
         val last = spotifyBroadcast ?: return false
         val kept = SpotifyBroadcastPolicy.retain(
             last, SystemClock.elapsedRealtime(), audio.isMusicActive, isInstalled(SpotifyBroadcastPolicy.SPOTIFY_PACKAGE),
         )
-        spotifyBroadcast = kept
         return kept?.playing == true
     }
 

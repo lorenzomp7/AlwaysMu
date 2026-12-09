@@ -3,9 +3,10 @@ package com.alwaysmu.app
 /**
  * Usage dei player attivi (AudioManager.getActivePlaybackConfigurations, nessun permesso), solo
  * nella versione standard. Quell'elenco contiene anche i player in pausa o fermi: da soli gli usage
- * non dicono che qualcosa suona. Non bloccano mai l'avvio, non annullano un tentativo e non fermano
- * il riconoscimento della pausa; servono solo ad attribuire a media o giochi l'audio che suona
- * davvero (flusso musica attivo).
+ * non dicono che qualcosa suona. Non bloccano mai l'avvio e non annullano un tentativo; servono ad
+ * attribuire a media o giochi l'audio che suona davvero (flusso musica attivo). Unico effetto sulla
+ * pausa: se un media o un gioco suona davvero mentre si conferma una pausa dell'utente, la conferma
+ * si annulla (suona altro, non è una pausa da ricordare).
  */
 object PlaybackUsagePolicy {
     // Copie di AudioAttributes.USAGE_* per mantenere la policy testabile sulla JVM.
