@@ -365,7 +365,7 @@ class MusicWatchdogService : Service() {
                 // Solo la prima volta, così i cambi successivi non rimandano all'infinito il controllo.
                 if (modeListener == null && !lastSeenInCall && music.isInCall()) onCallSeen()
                 if (music.isLocalMusicActive()) {
-                    clearRelaunchBackoff()
+                    clearRelaunchBackoffIfSelectedPlays()
                     // Musica partita entro 30 s da un tentativo finito in caricamento dopo un comando: arma.
                     val afterStillStarting = pauseArming.onPlayingSeen(SystemClock.elapsedRealtime())
                     if (afterStillStarting) showPlayingToDetector(SystemClock.elapsedRealtime())
@@ -1172,7 +1172,7 @@ class MusicWatchdogService : Service() {
             )
             snoozed -> setStatus(snoozeStatus(now))
             playing -> {
-                clearRelaunchBackoff()
+                clearRelaunchBackoffIfSelectedPlays(selectedPackage)
                 val afterStillStarting = pauseArming.onPlayingSeen(now)
                 // Armato qui: il rilevatore non ha ancora visto «suona» (probeStream è venuto prima).
                 if (afterStillStarting) showPlayingToDetector(now)
@@ -1845,6 +1845,13 @@ class MusicWatchdogService : Service() {
 
     private fun saveRelaunchBackoff(state: RelaunchBackoff.State) {
         prefs.setRelaunchBackoff(state.consecutiveFailures, state.lastAttemptAtMs, state.noticeSent)
+    }
+
+    /** Azzera il backoff solo se suona l'app scelta ([RelaunchBackoff.resetsOnMusicSeen]). */
+    private fun clearRelaunchBackoffIfSelectedPlays(
+        selectedPackage: String? = effectiveApp().installedPackage(packageManager),
+    ) {
+        if (RelaunchBackoff.resetsOnMusicSeen(music.playingPackage(), selectedPackage)) clearRelaunchBackoff()
     }
 
     private fun clearRelaunchBackoff() {

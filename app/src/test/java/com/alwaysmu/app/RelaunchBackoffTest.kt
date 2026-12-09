@@ -11,7 +11,8 @@ class RelaunchBackoffTest {
     fun `l'attesa cresce dopo ogni apertura fallita e si ferma a 30 minuti`() {
         var state = RelaunchBackoff.State()
         var now = 1_000_000L
-        val expectedDelays = listOf(1, 2, 5, 15, 30, 30).map { it * 60_000L }
+        // Mai meno di 5 minuti tra due aperture (1.0.13), poi il backoff: 1 e 2 min restano sotto il minimo.
+        val expectedDelays = listOf(5, 5, 5, 15, 30, 30).map { it * 60_000L }
 
         for (delay in expectedDelays) {
             assertTrue(RelaunchBackoff.canLaunch(state, now))
@@ -72,6 +73,36 @@ class RelaunchBackoffTest {
         val sixth = RelaunchBackoff.onAttemptFinished(notified, AttemptResult.NO_MUSIC, launches = 1)
         assertFalse(sixth.shouldNotify)
         assertTrue(sixth.state.noticeSent)
+    }
+
+    @Test
+    fun `dopo un'apertura finita in caricamento o annullata niente nuova apertura per 5 minuti`() {
+        val now = 1_000_000L
+        for (result in listOf(AttemptResult.STILL_STARTING, AttemptResult.CANCELLED, AttemptResult.NO_MUSIC)) {
+            val launched = RelaunchBackoff.onLaunch(RelaunchBackoff.State(), now)
+            val state = RelaunchBackoff.onAttemptFinished(launched, result, launches = 1).state
+            // Il controllo successivo (30 s) non riapre l'app.
+            assertFalse("$result", RelaunchBackoff.canLaunch(state, now + 30_000L))
+            assertFalse("$result", RelaunchBackoff.canLaunch(state, now + RelaunchBackoff.MIN_GAP_MS - 1))
+            assertTrue("$result", RelaunchBackoff.canLaunch(state, now + RelaunchBackoff.MIN_GAP_MS))
+        }
+        // Mai aperta: nessuna attesa.
+        assertTrue(RelaunchBackoff.canLaunch(RelaunchBackoff.State(), now))
+        assertEquals(RelaunchBackoff.MIN_GAP_MS, RelaunchBackoff.delayMs(0))
+        assertEquals(15 * 60_000L, RelaunchBackoff.delayMs(4))
+    }
+
+    @Test
+    fun `solo l'app scelta che suona azzera il backoff`() {
+        val spotify = "com.spotify.music"
+        assertTrue(RelaunchBackoff.resetsOnMusicSeen(spotify, spotify))
+        // Un video, un vocale o un'altra app non azzerano.
+        assertFalse(RelaunchBackoff.resetsOnMusicSeen("com.google.android.youtube", spotify))
+        assertFalse(RelaunchBackoff.resetsOnMusicSeen("com.whatsapp", spotify))
+        // Nello standard spesso nessun pacchetto: audio locale qualunque, non azzera.
+        assertFalse(RelaunchBackoff.resetsOnMusicSeen(null, spotify))
+        assertFalse(RelaunchBackoff.resetsOnMusicSeen("", ""))
+        assertFalse(RelaunchBackoff.resetsOnMusicSeen(spotify, null))
     }
 
     @Test

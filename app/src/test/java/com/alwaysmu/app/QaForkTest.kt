@@ -49,7 +49,7 @@ class QaForkTest {
         // Nessuna chiave salvata (versione precedente): stato vuoto, apertura libera.
         assertTrue(RelaunchBackoff.canLaunch(RelaunchBackoff.State(), t0))
         // Valori fuori misura che Prefs dovrebbe già limitare: la policy resta coerente lo stesso.
-        assertEquals(0L, RelaunchBackoff.delayMs(-7))
+        assertEquals(RelaunchBackoff.MIN_GAP_MS, RelaunchBackoff.delayMs(-7)) // mai sotto i 5 min (I2)
         assertEquals(30 * 60_000L, RelaunchBackoff.delayMs(999))
         assertTrue(RelaunchBackoff.canLaunch(RelaunchBackoff.State(consecutiveFailures = 999, lastAttemptAtMs = -5L), t0))
         assertTrue(RelaunchBackoff.canLaunch(RelaunchBackoff.State(consecutiveFailures = 4, lastAttemptAtMs = Long.MIN_VALUE), t0))

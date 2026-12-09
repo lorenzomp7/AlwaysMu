@@ -128,8 +128,9 @@ class AttemptBudgetTest {
         assertTrue(RelaunchBackoff.canLaunch(state, t))
         state = RelaunchBackoff.onLaunch(state, t)
         state = RelaunchBackoff.onAttemptFinished(state, AttemptResult.NO_MUSIC, launches = 1).state
-        assertFalse(RelaunchBackoff.canLaunch(state, t + 60_000L - 1))
-        assertTrue(RelaunchBackoff.canLaunch(state, t + 60_000L))
+        // Primo fallimento: il backoff (1 min) resta sotto il minimo di 5 min tra due aperture.
+        assertFalse(RelaunchBackoff.canLaunch(state, t + 5 * 60_000L - 1))
+        assertTrue(RelaunchBackoff.canLaunch(state, t + 5 * 60_000L))
     }
 
     // ---------- Scenario ----------
