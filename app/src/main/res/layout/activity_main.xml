@@ -286,6 +286,12 @@
             android:layout_height="wrap_content"
             android:text="@string/open_app_first" />
 
+        <CheckBox
+            android:id="@+id/networkAwareRetry"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/network_aware_retry" />
+
         <TextView
             android:id="@+id/startOutputLabel"
             android:layout_width="match_parent"

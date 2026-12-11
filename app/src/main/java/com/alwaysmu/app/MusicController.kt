@@ -16,6 +16,9 @@ import android.media.browse.MediaBrowser
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -202,6 +205,67 @@ class MusicController(
     fun removeModeListener(token: Any?) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && token is AudioManager.OnModeChangedListener) {
             audio.removeOnModeChangedListener(token)
+        }
+    }
+
+    // ---------- Rete ----------
+
+    /**
+     * Stato della rete predefinita (Piano N° 26, [NetworkPolicy.classify]): senza rete attiva è
+     * [NetworkState.OFFLINE], con le capacità non leggibili o in caso di errore
+     * [NetworkState.UNKNOWN] (fail-open, non blocca mai l'avvio).
+     */
+    fun networkState(): NetworkState {
+        return try {
+            val connectivity = context.getSystemService(ConnectivityManager::class.java)
+                ?: return NetworkState.UNKNOWN
+            val network = connectivity.activeNetwork
+                ?: return NetworkPolicy.classify(false, null, null, null)
+            val caps = connectivity.getNetworkCapabilities(network)
+                ?: return NetworkPolicy.classify(true, null, null, null)
+            NetworkPolicy.classify(
+                hasActiveNetwork = true,
+                hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
+                hasValidated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+                hasCaptivePortal = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL),
+            )
+        } catch (e: Exception) {
+            NetworkState.UNKNOWN
+        }
+    }
+
+    /**
+     * Avvisa a ogni cambio della rete predefinita (Piano N° 26) con lo stato riletto da
+     * [networkState], su [handler]. Restituisce il callback da passare a
+     * [unregisterNetworkCallback], null se la registrazione non riesce (il controllo periodico
+     * resta comunque).
+     */
+    fun registerNetworkCallback(
+        handler: Handler,
+        onState: (NetworkState) -> Unit,
+    ): ConnectivityManager.NetworkCallback? {
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) = onState(networkState())
+
+            override fun onLost(network: Network) = onState(networkState())
+
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) =
+                onState(networkState())
+        }
+        return try {
+            val connectivity = context.getSystemService(ConnectivityManager::class.java) ?: return null
+            connectivity.registerDefaultNetworkCallback(callback, handler)
+            callback
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    fun unregisterNetworkCallback(callback: ConnectivityManager.NetworkCallback) {
+        try {
+            context.getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback)
+        } catch (_: IllegalArgumentException) {
+            // Già sregistrato: niente da fare.
         }
     }
 

@@ -52,6 +52,7 @@
     <string name="interval_decrease_cd">Diminuisci l\'intervallo di controllo</string>
     <string name="interval_increase_cd">Aumenta l\'intervallo di controllo</string>
     <string name="open_app_first">Apri l\'app musicale prima di premere play (porta l\'app in primo piano, ma evita l\'audio \"chiuso\" da chiamata)</string>
+    <string name="network_aware_retry">Aspetta la connessione per avviare la musica</string>
     <string name="start_output_label">Avvia la musica su</string>
     <string name="start_output_external">Solo Bluetooth e cuffie (auto, cuffie, jack, USB)</string>
     <string name="start_output_any">Anche l\'altoparlante del telefono</string>
@@ -73,6 +74,7 @@
     <string name="status_session_error">Errore segnalato da %1$s: non riavvio per %2$s, poi riprovo</string>
     <string name="status_snooze_cleared">Cuffie o auto collegate: pausa terminata</string>
     <string name="status_pause_checking">Musica fermata: controllo se è una tua pausa…</string>
+    <string name="status_no_network">Senza connessione: aspetto la rete per avviare %1$s</string>
     <string name="auto_pause_label">Se metti in pausa tu, AlwaysMu aspetta: %1$s</string>
     <string name="auto_pause_off">non aspetta (riavvia al controllo successivo)</string>
     <string name="auto_pause_hint">Minuti (0 – 120, 0 = non aspettare)</string>

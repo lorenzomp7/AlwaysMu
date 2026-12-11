@@ -59,6 +59,15 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_OPEN_FIRST, false)
         set(v) = sp.edit().putBoolean(KEY_OPEN_FIRST, v).apply()
 
+    /**
+     * «Aspetta la connessione per avviare la musica» (Piano N° 26): spento di default; acceso,
+     * senza rete certamente assente l'avvio aspetta e riprova appena la rete torna
+     * ([NetworkPolicy]).
+     */
+    var networkAwareRetry: Boolean
+        get() = sp.getBoolean(KEY_NETWORK_AWARE_RETRY, false)
+        set(v) = sp.edit().putBoolean(KEY_NETWORK_AWARE_RETRY, v).apply()
+
     /** Dove la musica può partire: solo Bluetooth e cuffie (predefinito) o anche l'altoparlante. */
     var startOutput: OutputSetting
         get() = OutputPolicy.parseSetting(sp.getString(KEY_START_OUTPUT, null))
@@ -243,6 +252,7 @@ class Prefs(context: Context) {
 
         const val KEY_INTERVAL = "interval_seconds"
         const val KEY_OPEN_FIRST = "open_app_first"
+        const val KEY_NETWORK_AWARE_RETRY = "network_aware_retry"
         const val KEY_START_OUTPUT = "start_output"
         const val KEY_LAST_NOISY = "last_noisy_elapsed"
         const val KEY_LAST_NOISY_BOOT = "last_noisy_boot"

@@ -13,6 +13,7 @@ import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.media.AudioDeviceCallback
 import android.media.AudioManager
+import android.net.ConnectivityManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -80,6 +81,14 @@ class MusicWatchdogService : Service() {
     private var lastSeenInCall = false
     private var callEndedAt = 0L
     private var modeListener: Any? = null
+
+    /**
+     * Rete (Piano N° 26): callback sulla rete predefinita (registrato sempre, anche con l'opt-in
+     * spento, così accendendolo lo stato è già noto) e ultimo stato visto, per riconoscere il
+     * ritorno della connessione (OFFLINE → ONLINE) senza doppioni.
+     */
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var lastNetworkState: NetworkState? = null
 
     private val checkRunnable = Runnable { runCheck() }
 
@@ -380,6 +389,11 @@ class MusicWatchdogService : Service() {
         }
         lastSeenInCall = music.isInCall()
         modeListener = music.addModeListener(::onModeChanged)
+        // Rete (Piano N° 26): stato iniziale letto prima di registrare il callback, così il primo
+        // evento non sembra un ritorno della connessione; il callback si registra sempre, anche
+        // con l'opt-in spento (il ricontrollo lo decide onNetworkStateChanged).
+        lastNetworkState = music.networkState()
+        networkCallback = music.registerNetworkCallback(handler, ::onNetworkStateChanged)
         log(LogType.SERVICE_ON)
         // Telefono appena acceso con cuffie o auto già collegate (prima che partisse AlwaysMu):
         // vale come una connessione; la pausa «fino alla connessione» di un altro boot si toglie.
@@ -464,6 +478,8 @@ class MusicWatchdogService : Service() {
         outputCallback = null
         playbackCallback?.let { music.unregisterPlaybackCallback(it) }
         playbackCallback = null
+        networkCallback?.let { music.unregisterNetworkCallback(it) }
+        networkCallback = null
         modeListener?.let { music.removeModeListener(it) }
         modeListener = null
         music.unwatchSession()
@@ -821,6 +837,23 @@ class MusicWatchdogService : Service() {
             handler.post(checkRunnable)
         }
         flushLog()
+    }
+
+    /**
+     * La rete predefinita è cambiata (Piano N° 26): si ricorda lo stato e, solo con l'opt-in
+     * acceso e il ritorno della connessione (OFFLINE → ONLINE, [NetworkPolicy.shouldRecheck]), si
+     * ricontrolla subito. Mai azzerare il backoff delle aperture e mai scrivere lo stato da qui:
+     * lo scrive il controllo, che decide anche se avviare davvero.
+     */
+    private fun onNetworkStateChanged(state: NetworkState) {
+        if (destroyed) return
+        val previous = lastNetworkState
+        if (previous == state) return
+        lastNetworkState = state
+        if (prefs.networkAwareRetry && NetworkPolicy.shouldRecheck(previous, state) && prefs.enabled) {
+            handler.removeCallbacks(checkRunnable)
+            handler.post(checkRunnable)
+        }
     }
 
     /**
@@ -1226,7 +1259,22 @@ class MusicWatchdogService : Service() {
                                 setStatus(startupStatus(startupLeft))
                                 scheduleNext(StartGate.recheckDelayMs(plannedDelay, startupLeft))
                             }
-                            else -> startPlayback()
+                            else -> {
+                                // Rete (Piano N° 26): letta solo con l'opt-in acceso; senza rete
+                                // certamente assente si aspetta il suo ritorno (il callback
+                                // ricontrolla, il controllo periodico resta), altrimenti si
+                                // avvia come sempre. UNKNOWN non blocca (fail-open).
+                                val networkAware = prefs.networkAwareRetry
+                                val networkState = if (networkAware) music.networkState() else null
+                                if (networkState != null) lastNetworkState = networkState
+                                if (selectedPackage != null && networkState != null &&
+                                    NetworkPolicy.blocksStart(networkAware, networkState)
+                                ) {
+                                    setStatus(getString(R.string.status_no_network, selectedApp.label))
+                                } else {
+                                    startPlayback()
+                                }
+                            }
                         }
                     }
                 }

@@ -145,6 +145,11 @@ class MainActivity : AppCompatActivity() {
             setOnCheckedChangeListener { _, checked -> prefs.openAppFirst = checked }
         }
 
+        findViewById<CheckBox>(R.id.networkAwareRetry).apply {
+            isChecked = prefs.networkAwareRetry
+            setOnCheckedChangeListener { _, checked -> prefs.networkAwareRetry = checked }
+        }
+
         keepAwake.isChecked = prefs.keepAwake
         keepAwake.setOnCheckedChangeListener { _, checked -> prefs.keepAwake = checked }
 

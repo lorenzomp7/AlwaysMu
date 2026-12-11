@@ -31,7 +31,7 @@
 - [ ] #54 Fill manifest compatibility table from audited APK data.
 - [ ] #21 App/method compatibility trial and results table.
 - [ ] #33 Browser-specific URL fallback.
-- [ ] #26 Network-aware retry suppression and reconnect handling.
+- [ ] #26 Network-aware retry suppression and reconnect handling. Implementato (NetworkPolicy pura e testata, opt-in network_aware_retry default spento, blocco solo OFFLINE, ricontrollo OFFLINE->ONLINE); verifica Gradle in CI in attesa.
 - [ ] #13 Opt-in play-from-search when no queue exists.
 
 ## Phase 5 — Per-device behavior
@@ -61,7 +61,7 @@
 - [ ] #61 Italian UI writing rules and string rewrite.
 - [ ] #55 Fixed top status and primary action.
 - [ ] #57 First-run setup.
-- [ ] #58 Interval presets and stepper. Implementato (IntervalPolicy pura e testata, chip e stepper in MainActivity); verifica Gradle in attesa di JDK/SDK.
+- [x] #58 Interval presets and stepper. Implementato (IntervalPolicy pura e testata, chip e stepper in MainActivity); verificato in CI: workflow Test run 48889908293 SUCCESS su main_muse (acfbdef, parent="" su ThemeOverlay.AlwaysMu.IntervalChip), unit test standard+completa e script test verdi; PR bozza #21 riaperta in bozza per la CI, nessun merge, main invariato.
 - [ ] #59 Collapsible advanced options.
 - [ ] #60 Undo/retry snackbars.
 - [ ] #63 Searchable app picker.
