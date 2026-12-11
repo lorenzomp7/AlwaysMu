@@ -24,7 +24,7 @@ class DeviceProfilesTest {
     private fun dev(id: Int, type: Int, name: String, address: String = "") = OutputDevice(id, type, name, address)
     private fun b(name: String, addr: String) = DeviceKey(DeviceKind.BLUETOOTH, name, addr)
     private fun w(name: String) = DeviceKey(DeviceKind.WIRED, name, "")
-    private val g = GlobalSettings(ytm, 50, false, 10, speakerEnabled = false)
+    private val g = GlobalSettings(ytm, 50, false, 10, speakerEnabled = false, openAppFirst = false)
 
     // ---------- sanitizeName ----------
 
@@ -352,14 +352,14 @@ class DeviceProfilesTest {
 
     @Test
     fun `resolve 1 - senza profilo valgono le impostazioni globali e attivo`() {
-        assertEquals(EffectiveSettings(true, ytm, 50, false, 10), DeviceProfiles.resolve(null, carKey, g))
-        assertEquals(EffectiveSettings(true, ytm, 50, false, 10), DeviceProfiles.resolve(null, null, g))
+        assertEquals(EffectiveSettings(true, ytm, 50, false, 10, false), DeviceProfiles.resolve(null, carKey, g))
+        assertEquals(EffectiveSettings(true, ytm, 50, false, 10, false), DeviceProfiles.resolve(null, null, g))
     }
 
     @Test
     fun `resolve 2 - auto con Spotify 80 e mantieni, attesa globale`() {
         val p = DeviceProfile(carKey, appKey = spotify, volumePercent = 80, enforceVolume = true)
-        assertEquals(EffectiveSettings(true, spotify, 80, true, 10), DeviceProfiles.resolve(p, carKey, g))
+        assertEquals(EffectiveSettings(true, spotify, 80, true, 10, false), DeviceProfiles.resolve(p, carKey, g))
     }
 
     @Test
@@ -416,11 +416,65 @@ class DeviceProfilesTest {
         assertEquals(10_000L, ConnectGrace.effectiveGraceMs(eff.graceSeconds, listOf(spotify)))
     }
 
+    @Test
+    fun `resolve openAppFirst - 6 combinazioni scelta per globale, assente, altoparlante`() {
+        for (global in listOf(true, false)) for (choice in listOf(null, true, false)) {
+            val eff = DeviceProfiles.resolve(
+                DeviceProfile(carKey, openAppFirst = choice), carKey, g.copy(openAppFirst = global),
+            )
+            assertEquals("globale=$global scelta=$choice", choice ?: global, eff.openAppFirst)
+        }
+        // Profilo assente: vale la generale, in entrambi i sensi.
+        assertTrue(DeviceProfiles.resolve(null, carKey, g.copy(openAppFirst = true)).openAppFirst)
+        assertFalse(DeviceProfiles.resolve(null, null, g.copy(openAppFirst = false)).openAppFirst)
+        // Altoparlante: la scelta propria vale come per gli altri (a differenza dell'attesa).
+        for (global in listOf(true, false)) for (choice in listOf(null, true, false)) {
+            val eff = DeviceProfiles.resolve(
+                DeviceProfile(DeviceKey.SPEAKER, openAppFirst = choice), DeviceKey.SPEAKER,
+                g.copy(openAppFirst = global, speakerEnabled = true),
+            )
+            assertEquals("altoparlante globale=$global scelta=$choice", choice ?: global, eff.openAppFirst)
+        }
+    }
+
+    @Test
+    fun `isDefault e hasNoChoices - la sola scelta open conta come scelta`() {
+        assertTrue(DeviceProfile(carKey).isDefault)
+        assertTrue(DeviceProfile(carKey).hasNoChoices)
+        for (choice in listOf(true, false)) {
+            assertFalse("$choice", DeviceProfile(carKey, openAppFirst = choice).isDefault)
+            assertFalse("$choice", DeviceProfile(carKey, openAppFirst = choice).hasNoChoices)
+        }
+        // Spento senza scelte: non è «senza scelte proprie» per lo sfoltimento, ma non ha scelte salvabili.
+        assertFalse(DeviceProfile(carKey, enabled = false).isDefault)
+        assertTrue(DeviceProfile(carKey, enabled = false).hasNoChoices)
+        assertFalse(DeviceProfile(DeviceKey.SPEAKER, enabled = false, openAppFirst = true).hasNoChoices)
+    }
+
+    @Test
+    fun `put - altoparlante con la sola scelta open resta, senza scelte esce`() {
+        val only = DeviceProfile(DeviceKey.SPEAKER, openAppFirst = true)
+        assertEquals(listOf(only), DeviceProfiles.put(emptyList(), only))
+        val onlyNo = DeviceProfile(DeviceKey.SPEAKER, openAppFirst = false)
+        assertEquals(listOf(onlyNo), DeviceProfiles.put(listOf(only), onlyNo))
+        assertEquals(emptyList<DeviceProfile>(), DeviceProfiles.put(listOf(only), DeviceProfile(DeviceKey.SPEAKER)))
+    }
+
+    @Test
+    fun `prune oltre 20 - chi ha la sola scelta open non è il primo a uscire`() {
+        val book = listOf(DeviceProfile(b("D1", "00:01"), openAppFirst = true)) +
+            (2..20).map { DeviceProfile(b("D$it", "00:%02d".format(it))) }
+        val (after, _) = DeviceProfiles.touch(book, b("Nuovo", "99:99"))
+        assertEquals(20, after.size)
+        assertEquals(listOf("D1", "D3", "D4"), after.take(3).map { it.key.name })
+        assertEquals("Nuovo", after.last().key.name)
+    }
+
     // ---------- enforcesVolume ----------
 
     @Test
     fun `enforcesVolume - mai sul dispositivo disattivato, come oggi in attesa d'uscita`() {
-        val on = EffectiveSettings(true, ytm, 40, true, 10)
+        val on = EffectiveSettings(true, ytm, 40, true, 10, false)
         val off = on.copy(enabled = false)
         assertTrue(DeviceProfiles.enforcesVolume(OutputDecision.ALLOW, on))
         assertFalse(DeviceProfiles.enforcesVolume(DeviceProfiles.gate(OutputDecision.ALLOW, off.enabled), off))
@@ -434,10 +488,12 @@ class DeviceProfilesTest {
 
     @Test
     fun `cancelsAttempt - solo in corso e con app, volume o attivo diversi`() {
-        val e = EffectiveSettings(true, spotify, 80, false, 10)
+        val e = EffectiveSettings(true, spotify, 80, false, 10, false)
         assertFalse(DeviceProfiles.cancelsAttempt(true, e, e))
-        // Attesa e «mantieni» diversi non cambiano il tentativo in corso.
+        // Attesa, «mantieni» e «apri l'app prima» diversi non cambiano il tentativo in corso.
         assertFalse(DeviceProfiles.cancelsAttempt(true, e, e.copy(graceSeconds = 0, enforceVolume = true)))
+        assertFalse(DeviceProfiles.cancelsAttempt(true, e, e.copy(openAppFirst = true)))
+        assertFalse(DeviceProfiles.cancelsAttempt(true, e.copy(openAppFirst = true), e))
         assertTrue(DeviceProfiles.cancelsAttempt(true, e, e.copy(appKey = ytm)))
         assertTrue(DeviceProfiles.cancelsAttempt(true, e, e.copy(volumePercent = 30)))
         assertTrue(DeviceProfiles.cancelsAttempt(true, e, e.copy(enabled = false)))

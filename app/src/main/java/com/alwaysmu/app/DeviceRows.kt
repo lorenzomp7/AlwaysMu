@@ -30,8 +30,10 @@ data class RowSummary(
     val volumePercent: Int?,
     val keepVolume: Boolean,
     val graceSec: Int?,
+    val openAppFirst: Boolean?,
 ) {
-    val isGlobal: Boolean get() = !off && appKey == null && volumePercent == null && graceSec == null
+    val isGlobal: Boolean
+        get() = !off && appKey == null && volumePercent == null && graceSec == null && openAppFirst == null
 }
 
 /**
@@ -122,14 +124,18 @@ object DeviceRows {
 
     /**
      * Profilo dopo «Salva»: [enabled] e chiave invariati; «mantieni» solo con il volume proprio;
-     * l'altoparlante non ha attesa propria.
+     * l'altoparlante non ha attesa propria, ma ha «apri l'app prima» come gli altri.
      */
-    fun edited(p: DeviceProfile, appKey: String?, volumeOwn: Boolean, volume: Int, enforce: Boolean, grace: Int?): DeviceProfile =
+    fun edited(
+        p: DeviceProfile, appKey: String?, volumeOwn: Boolean, volume: Int, enforce: Boolean, grace: Int?,
+        openAppFirst: Boolean?,
+    ): DeviceProfile =
         p.copy(
             appKey = appKey,
             volumePercent = if (volumeOwn) volume.coerceIn(0, 100) else null,
             enforceVolume = if (volumeOwn) enforce else null,
             graceSec = if (p.key.kind == DeviceKind.SPEAKER) null else grace?.let(ConnectGrace::clampSeconds),
+            openAppFirst = openAppFirst,
         )
 
     /** Riassunto della riga: spento prima di tutto, poi le scelte proprie. */
@@ -141,6 +147,7 @@ object DeviceRows {
             volumePercent = p?.volumePercent,
             keepVolume = p?.volumePercent != null && p.enforceVolume == true,
             graceSec = if (row.key.kind == DeviceKind.SPEAKER) null else p?.graceSec,
+            openAppFirst = p?.openAppFirst,
         )
     }
 }

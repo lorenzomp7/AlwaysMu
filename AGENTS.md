@@ -31,13 +31,17 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   quando è visto (`errorSince`, solo in memoria), poi tentativi normali col backoff; pure e testate.
 - `ConnectionTimingPolicy.kt`: apprendimento della finestra di connessione per app dalle ultime 3–5 ripartenze autonome tempestive, percentile 80° con margine di 1 s e tetto di 30 s; misura esclusa se la sessione identifica un'altra app o il pacchetto non è noto, senza allargare la soglia di armamento della pausa; attesa scelta dall'utente come minimo, app non auto-riprendenti invariate; pura e testata.
 - `DeviceProfiles.kt`: profili per dispositivo (Piano N° 10). Chiave tipo B/W/C/S + nome + ultimi
-  2 byte dell'indirizzo; formato AMDEV1 nel file `alwaysmu_devices` (chiave `device_profiles`, escluso
-  dal backup, al massimo 20 dispositivi e nomi di 40 caratteri); uscita attiva (instradata, poi ultima
-  collegata); regola «per dispositivo, altrimenti globale»; `DEVICE_OFF`; l'altoparlante attivo =
-  «Avvia la musica su»; pura e testata.
+  2 byte dell'indirizzo; formato AMDEV1/AMDEV2 nel file `alwaysmu_devices` (chiave `device_profiles`,
+  escluso dal backup, al massimo 20 dispositivi e nomi di 40 caratteri); uscita attiva (instradata, poi
+  ultima collegata); regola «per dispositivo, altrimenti globale»; `DEVICE_OFF`; l'altoparlante attivo =
+  «Avvia la musica su»; «apri l'app prima» scelta manuale tri-stato per profilo (Piano N° 24: null =
+  generali, sì, no; anche altoparlante; nessun auto-apprendimento), scritta in AMDEV2 solo se almeno un
+  profilo la imposta, altrimenti AMDEV1 come prima (downgrade: una versione vecchia non legge AMDEV2,
+  rubrica vuota e sovrascritta alla prima scrittura); pura e testata.
 - `DeviceRows.kt` e `DevicesActivity.kt` (non esportata): schermata «Dispositivi», l'unico posto dove
-  compaiono i nomi dei dispositivi (righe con l'altoparlante sempre primo, app, volume, attesa,
-  interruttore attivo sì/no; per l'altoparlante è «Avvia la musica su»); `DeviceRows` pura e testata.
+  compaiono i nomi dei dispositivi (righe con l'altoparlante sempre primo, app, «apri l'app prima»,
+  volume, attesa, interruttore attivo sì/no; per l'altoparlante è «Avvia la musica su»); `DeviceRows`
+  pura e testata.
 - `WakePolicy.kt`: quando tenere il wake lock (rilasciato in attesa di cuffie o auto e con la pausa «fino alla connessione»); pura e testata.
 - `IdleCheckPolicy.kt`: prossimo controllo a riposo: nessuno con la pausa «fino alla connessione»
   (lo risveglia l'evento di sistema), controllo lento (60 s) in attesa d'uscita o con `DEVICE_OFF`,

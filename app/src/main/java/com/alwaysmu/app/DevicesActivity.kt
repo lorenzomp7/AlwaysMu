@@ -22,9 +22,9 @@ import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.Accessibilit
 import com.google.android.material.materialswitch.MaterialSwitch
 
 /**
- * Schermata «Dispositivi» (Piano N° 10, passo 2), non esportata: per ogni uscita vista app, volume,
- * attesa e attivo sì/no. È l'unico posto, con il file `alwaysmu_devices`, dove compaiono i nomi dei
- * dispositivi: mai in Toast, log, stato o notifica. La logica sta in [DeviceRows] e [DeviceProfiles];
+ * Schermata «Dispositivi» (Piano N° 10, passo 2), non esportata: per ogni uscita vista app, «apri
+ * l'app prima» (Piano N° 24), volume, attesa e attivo sì/no. È l'unico posto, con il file
+ * `alwaysmu_devices`, dove compaiono i nomi dei dispositivi: mai in Toast, log, stato o notifica. La logica sta in [DeviceRows] e [DeviceProfiles];
  * ogni scrittura rilegge il file prima (il servizio lo aggiorna alle connessioni).
  */
 class DevicesActivity : AppCompatActivity() {
@@ -125,6 +125,7 @@ class DevicesActivity : AppCompatActivity() {
         enforceVolume = prefs.enforceVolume,
         graceSeconds = prefs.connectGraceSeconds,
         speakerEnabled = prefs.startOutput == OutputSetting.ALSO_SPEAKER,
+        openAppFirst = prefs.openAppFirst,
     )
 
     private fun isInstalled(key: String): Boolean =
@@ -214,6 +215,9 @@ class DevicesActivity : AppCompatActivity() {
                 getString(if (s.keepVolume) R.string.device_summary_volume_keep else R.string.device_summary_volume, it)
             },
             s.graceSec?.let { graceSummary(row, it) },
+            s.openAppFirst?.let {
+                getString(if (it) R.string.device_summary_open_first else R.string.device_summary_no_open_first)
+            },
         ).joinToString(" · ")
     }
 
@@ -269,6 +273,7 @@ class DevicesActivity : AppCompatActivity() {
         val start = row.profile ?: DeviceProfile(row.key)
         val view = layoutInflater.inflate(R.layout.dialog_device_profile, null)
         val appButton = view.findViewById<Button>(R.id.profApp)
+        val openFirstButton = view.findViewById<Button>(R.id.profOpenFirst)
         val volumeOwn = view.findViewById<CheckBox>(R.id.profVolumeOwn)
         val volumeLabel = view.findViewById<TextView>(R.id.profVolumeLabel)
         val volumeBar = view.findViewById<SeekBar>(R.id.profVolume)
@@ -294,6 +299,37 @@ class DevicesActivity : AppCompatActivity() {
                     ) { d, which ->
                         chosenApp = choices[which]
                         showApp()
+                        d.dismiss()
+                    }
+                    .setNegativeButton(R.string.device_cancel, null)
+            )
+        }
+
+        // «Apri l'app prima» (Piano N° 24): null = come le impostazioni generali (col valore corrente),
+        // sì o no per questo dispositivo; visibile anche per l'altoparlante.
+        var chosenOpenFirst: Boolean? = start.openAppFirst
+        fun openFirstText(value: Boolean?): String = when (value) {
+            null -> getString(
+                R.string.device_open_first_global,
+                getString(if (prefs.openAppFirst) R.string.device_yes else R.string.device_no),
+            )
+            true -> getString(R.string.device_open_first_yes)
+            false -> getString(R.string.device_open_first_no)
+        }
+        fun showOpenFirst() {
+            openFirstButton.text = getString(R.string.device_open_first, openFirstText(chosenOpenFirst))
+        }
+        showOpenFirst()
+        openFirstButton.setOnClickListener {
+            val choices = listOf<Boolean?>(null, true, false)
+            track(
+                AlertDialog.Builder(this)
+                    .setTitle(name)
+                    .setSingleChoiceItems(
+                        choices.map(::openFirstText).toTypedArray(), choices.indexOf(chosenOpenFirst).coerceAtLeast(0)
+                    ) { d, which ->
+                        chosenOpenFirst = choices[which]
+                        showOpenFirst()
                         d.dismiss()
                     }
                     .setNegativeButton(R.string.device_cancel, null)
@@ -340,7 +376,8 @@ class DevicesActivity : AppCompatActivity() {
                     val book = readBook()
                     val base = DeviceProfiles.find(book, row.key) ?: start
                     val edited = DeviceRows.edited(
-                        base, chosenApp, volumeOwn.isChecked, volumeBar.progress, enforce.isChecked, grace
+                        base, chosenApp, volumeOwn.isChecked, volumeBar.progress, enforce.isChecked, grace,
+                        chosenOpenFirst,
                     )
                     prefs.deviceProfilesRaw = DeviceProfileCodec.write(DeviceProfiles.put(book, edited))
                     // Un solo Toast, senza nome del dispositivo (può finire nelle registrazioni dello schermo).
@@ -378,10 +415,10 @@ class DevicesActivity : AppCompatActivity() {
     }
 
     companion object {
-        /** Impostazioni generali che cambiano righe o dialogo (altoparlante attivo, app, volume, attesa). */
+        /** Impostazioni generali che cambiano righe o dialogo (altoparlante, app, volume, attesa, «apri l'app prima»). */
         private val SETTINGS_KEYS = setOf(
             Prefs.KEY_START_OUTPUT, Prefs.KEY_APP, Prefs.KEY_CUSTOM_LABEL, Prefs.KEY_VOLUME,
-            Prefs.KEY_ENFORCE_VOLUME, Prefs.KEY_CONNECT_GRACE_S,
+            Prefs.KEY_ENFORCE_VOLUME, Prefs.KEY_CONNECT_GRACE_S, Prefs.KEY_OPEN_FIRST,
         )
 
         /** Secondo aggiornamento dopo una connessione o uno scollegamento: l'instradamento cambia poco dopo. */

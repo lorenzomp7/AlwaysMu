@@ -36,7 +36,7 @@ class QaProfiliTest {
     private val SDKS = listOf(26, 28, 30, 33, 35)
 
     private fun g(setting: OutputSetting = ext, app: String = tidal, vol: Int = 50, enf: Boolean = false, grace: Int = 5) =
-        GlobalSettings(app, vol, enf, grace, speakerEnabled = setting == OutputSetting.ALSO_SPEAKER)
+        GlobalSettings(app, vol, enf, grace, speakerEnabled = setting == OutputSetting.ALSO_SPEAKER, openAppFirst = false)
 
     private fun eff(raw: String?, key: DeviceKey?, gs: GlobalSettings, installed: (String) -> Boolean = { true }) =
         DeviceProfiles.resolve(DeviceProfiles.find(DeviceProfileCodec.parse(raw), key), key, gs, installed)
@@ -516,7 +516,7 @@ class QaProfiliTest {
                 appKey = if (bits and 2 != 0) ytm else null, volumePercent = if (bits and 4 != 0) 150 else null,
                 enforceVolume = if (bits and 8 != 0) true else null, graceSec = if (bits and 16 != 0) 45 else null,
             )
-            val gs = GlobalSettings(tidal, 40, false, 7, sp)
+            val gs = GlobalSettings(tidal, 40, false, 7, sp, false)
             val e = DeviceProfiles.resolve(p, key, gs) { inst || it == tidal }
             val ctx = "$key $bits $inst $sp"
             val speaker = key?.kind == DeviceKind.SPEAKER
@@ -584,7 +584,7 @@ class QaProfiliTest {
                     for (enf in listOf(true, false)) for (grace in listOf(-1, 0, 12, 31)) {
                         val gs = g(setting, spotify, 65, enf, grace)
                         val e = eff(raw, key, gs)
-                        assertEquals(EffectiveSettings(e.enabled, spotify, 65, enf, ConnectGrace.clampSeconds(grace)), e)
+                        assertEquals(EffectiveSettings(e.enabled, spotify, 65, enf, ConnectGrace.clampSeconds(grace), false), e)
                         assertEquals(OutputPolicy.isAllowedOutput(kind, setting), OutputPolicy.isAllowedOutput(kind, setting) && e.enabled)
                         for (noisy in listOf(0L, t0 - 500, t0 - 3_000, t0 - 299_000, t0 - 301_000, t0 + 5)) {
                             val before = OutputPolicy.decide(kind, setting, noisy, t0)
@@ -670,7 +670,7 @@ class QaProfiliTest {
             if (sdk >= 33) s.routed = listOf(RoutedOutput(A2DP, "00:11:22:33:AB:CD"))
             s.connect(car, t0 + 10_000)
             assertEquals(carK, s.active)
-            assertEquals(EffectiveSettings(true, spotify, 80, true, 0), s.eff())
+            assertEquals(EffectiveSettings(true, spotify, 80, true, 0, false), s.eff())
             assertEquals(10_000L, ConnectGrace.effectiveGraceMs(s.eff(carK).graceSeconds, listOf(spotify)))
             // Ingresso in Android Auto con BT: resta l'autoradio.
             s.carMode = true; s.refresh(t0 + 11_000); assertEquals(carK, s.active)

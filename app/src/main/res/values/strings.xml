@@ -182,6 +182,8 @@
     <string name="device_summary_volume">volume %1$d%%</string>
     <string name="device_summary_volume_keep">volume %1$d%% mantenuto</string>
     <string name="device_summary_grace">attesa %1$s</string>
+    <string name="device_summary_open_first">apri l\'app prima</string>
+    <string name="device_summary_no_open_first">play senza aprire l\'app</string>
     <string name="device_grace_none">senza attesa</string>
     <!-- %1$s attesa scelta, %2$s attesa effettiva, %3$s app che riprende da sola -->
     <string name="device_summary_grace_min">%1$s (almeno %2$s con %3$s)</string>
@@ -191,6 +193,14 @@
     <string name="device_switch_cd">AlwaysMu attivo su %1$s</string>
     <string name="device_edit_app">App: %1$s</string>
     <string name="device_app_global">Come le impostazioni generali (%1$s)</string>
+    <string name="device_open_first">Apri l\'app prima di premere play: %1$s</string>
+    <!-- %1$s è device_yes o device_no, il valore generale corrente -->
+    <string name="device_open_first_global">Come le impostazioni generali (%1$s)</string>
+    <string name="device_yes">sì</string>
+    <string name="device_no">no</string>
+    <string name="device_open_first_yes">Sì, apri l\'app prima</string>
+    <string name="device_open_first_no">No, premi play senza aprire l\'app</string>
+    <string name="device_open_first_note">Utile se su questo dispositivo l\'audio parte «chiuso», come una chiamata.</string>
     <string name="device_volume_own">Volume proprio per questo dispositivo</string>
     <string name="device_volume_label">Volume: %1$d%%</string>
     <string name="device_volume_cd">Volume per %1$s</string>

@@ -32,11 +32,11 @@
 - [ ] #21 App/method compatibility trial and results table.
 - [ ] #33 Browser-specific URL fallback.
 - [x] #26 Network-aware retry suppression and reconnect handling. Implementato (NetworkPolicy pura e testata, opt-in network_aware_retry default spento, blocco solo OFFLINE, ricontrollo OFFLINE->ONLINE); verificato in CI: workflow Test run 48896530799 SUCCESS su main_muse (a4803b7), unit test standard+completa e script test verdi; PR bozza #21 aperta per la CI, nessun merge, main invariato.
-- [ ] #13 Opt-in play-from-search when no queue exists. Implementato (ricerca vuota, opt-in per app play_from_search_pkgs default spento, ultima risorsa dopo apertura e PLAY, una per tentativo); verifica Gradle in CI in attesa, prova sul telefono da fare (colonna «Ricerca vuota» in docs/compatibilita.md).
+- [ ] #13 Opt-in play-from-search when no queue exists. Implementato (ricerca vuota, opt-in per app play_from_search_pkgs default spento, ultima risorsa dopo apertura e PLAY, una per tentativo); verificato in CI: workflow Test run 48898569677 SUCCESS su main_muse (1fc6c1d), unit test standard+completa e script test verdi; resta solo la prova sul telefono (colonna «Ricerca vuota» in docs/compatibilita.md): spuntare dopo quella.
 
 ## Phase 5 — Per-device behavior
 
-- [ ] #24 Remember open-app-first for call-like audio per output.
+- [ ] #24 Remember open-app-first for call-like audio per output. Implementato (scelta manuale tri-stato per dispositivo in «Dispositivi»: come le impostazioni generali, sì o no, anche per l'altoparlante; codec AMDEV2 scritto solo se almeno una scelta è impostata, altrimenti AMDEV1; nessun auto-apprendimento); verifica Gradle in CI in attesa, prova sul telefono da fare.
 - [ ] #25 Ask-on-connect notification mode per output.
 - [ ] #29 Per-output maximum volume.
 - [ ] #28 Optional gradual volume increase.

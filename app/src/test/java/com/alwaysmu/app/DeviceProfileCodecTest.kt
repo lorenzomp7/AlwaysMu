@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Formato AMDEV1 dei profili per dispositivo (Piano N° 10), nel file alwaysmu_devices. */
+/** Formati AMDEV1/AMDEV2 dei profili per dispositivo (Piano N° 10 e 24), nel file alwaysmu_devices. */
 class DeviceProfileCodecTest {
 
     private val ytm = "com.google.android.apps.youtube.music"
@@ -21,12 +21,14 @@ class DeviceProfileCodecTest {
     ).joinToString("\n")
 
     private fun b(name: String, addr: String = "") = DeviceKey(DeviceKind.BLUETOOTH, name, addr)
+    private fun w2() = DeviceKey(DeviceKind.WIRED, "USB-C", "")
 
     @Test
     fun `null vuoto intestazione sbagliata o troppo lungo - nessun profilo`() {
         assertTrue(DeviceProfileCodec.parse(null).isEmpty())
         assertTrue(DeviceProfileCodec.parse("").isEmpty())
-        assertTrue(DeviceProfileCodec.parse("AMDEV2\nB|12:34|1|-|-|-|-|X").isEmpty())
+        assertTrue(DeviceProfileCodec.parse("AMDEV3\nB|12:34|1|-|-|-|-|1|X").isEmpty())
+        assertTrue(DeviceProfileCodec.parse("AMDEV2").isEmpty())
         assertTrue(DeviceProfileCodec.parse("B|12:34|1|-|-|-|-|X").isEmpty())
         val long = "AMDEV1\n" + "B||1|-|-|-|-|" + "x".repeat(DeviceProfileCodec.MAX_RAW_CHARS)
         assertTrue(long.length > 4_000)
@@ -43,6 +45,64 @@ class DeviceProfileCodecTest {
         assertEquals(DeviceProfile(b("WH-1000XM4", "12:34"), true, ytm, 30, false, null), book[3])
         assertEquals(DeviceProfile(b("Autoradio VW", "AB:CD"), false, spotify, 80, true, 5), book[4])
         assertEquals(example, DeviceProfileCodec.write(book))
+        // AMDEV1: «apri l'app prima» non c'è, vale come le generali (null) per tutti.
+        assertTrue(book.all { it.openAppFirst == null })
+    }
+
+    @Test
+    fun `AMDEV2 - open 1 0 e trattino per B C S W, nome con barra verticale, andata e ritorno identica`() {
+        val raw = listOf(
+            "AMDEV2",
+            "B|AB:CD|1|-|-|-|-|1|Cassa | soggiorno|2",
+            "C||1|-|-|-|15|0|",
+            "S||1|$ytm|20|0|-|1|",
+            "W||1|-|-|-|-|-|USB-C",
+        ).joinToString("\n")
+        val book = DeviceProfileCodec.parse(raw)
+        assertEquals(listOf(true, false, true, null), book.map { it.openAppFirst })
+        assertEquals("Cassa | soggiorno|2", book[0].key.name)
+        assertEquals(DeviceProfile(DeviceKey.CAR, graceSec = 15, openAppFirst = false), book[1])
+        assertEquals(
+            DeviceProfile(DeviceKey.SPEAKER, appKey = ytm, volumePercent = 20, enforceVolume = false, openAppFirst = true),
+            book[2],
+        )
+        assertEquals(raw, DeviceProfileCodec.write(book))
+    }
+
+    @Test
+    fun `write mista - una scelta impostata scrive AMDEV2, gli altri trattino`() {
+        val book = listOf(
+            DeviceProfile(b("Cuffie", "12:34")),
+            DeviceProfile(DeviceKey.SPEAKER, volumePercent = 20),
+            DeviceProfile(b("Autoradio", "AB:CD"), openAppFirst = false),
+        )
+        assertEquals(
+            "AMDEV2\nB|12:34|1|-|-|-|-|-|Cuffie\nS||1|-|20|-|-|-|\nB|AB:CD|1|-|-|-|-|0|Autoradio",
+            DeviceProfileCodec.write(book),
+        )
+    }
+
+    @Test
+    fun `write senza scelte open - AMDEV1 byte identico, anche rimuovendo l'unica scelta`() {
+        val book = listOf(DeviceProfile(b("Autoradio", "AB:CD"), openAppFirst = true), DeviceProfile(w2()))
+        assertTrue(DeviceProfileCodec.write(book).startsWith("AMDEV2\n"))
+        val cleared = book.map { it.copy(openAppFirst = null) }
+        assertEquals("AMDEV1\nB|AB:CD|1|-|-|-|-|Autoradio\nW||1|-|-|-|-|USB-C", DeviceProfileCodec.write(cleared))
+        assertEquals("AMDEV1", DeviceProfileCodec.write(emptyList()))
+    }
+
+    @Test
+    fun `AMDEV2 - open non valido o meno di 9 campi, riga scartata da sola`() {
+        for (bad in listOf(
+            "B|12:34|1|-|-|-|-|x|Cattiva",
+            "B|12:34|1|-|-|-|-|2|Cattiva",
+            "B|12:34|1|-|-|-|-|Cattiva", // 8 campi: manca open
+            "B|12:34|1|-|-|-|-|", // 8 campi, nome vuoto
+        )) {
+            val book = DeviceProfileCodec.parse("AMDEV2\n$bad\nB|AB:CD|1|-|-|-|-|1|Buona")
+            assertEquals(bad, listOf(b("Buona", "AB:CD")), book.map { it.key })
+            assertEquals(bad, true, book.single().openAppFirst)
+        }
     }
 
     @Test

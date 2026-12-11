@@ -26,8 +26,8 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
 - Non avvia la musica durante chiamate o con il telefono che squilla.
 - Riparte da solo dopo il riavvio del telefono, se era attivo.
 - Pulsante *Controlla ora* per un controllo immediato.
-- *Dispositivi*: profili per dispositivo con app, volume, attesa e attivo sì/no per auto, cuffie,
-  casse e altoparlante (dove non scegli nulla valgono le impostazioni generali). I nomi dei
+- *Dispositivi*: profili per dispositivo con app, «apri l'app prima», volume, attesa e attivo sì/no
+  per auto, cuffie, casse e altoparlante (dove non scegli nulla valgono le impostazioni generali). I nomi dei
   dispositivi restano sul telefono e non vanno nel backup.
 - *Ultimi comandi*: registro degli ultimi 100 eventi (connessioni e scollegamenti per tipo di
   uscita, attesa dopo la connessione, chiamate, pause, comandi con il metodo usato, esiti e

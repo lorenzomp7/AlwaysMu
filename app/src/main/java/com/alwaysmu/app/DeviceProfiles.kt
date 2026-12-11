@@ -1,7 +1,7 @@
 package com.alwaysmu.app
 
 /**
- * Tipo di dispositivo di un profilo (Piano N° 10), con il codice di una lettera del formato AMDEV1:
+ * Tipo di dispositivo di un profilo (Piano N° 10), con il codice di una lettera del formato AMDEV1/AMDEV2:
  * B tutto ciò che [OutputPolicy.classify] mette in BLUETOOTH (A2DP, apparecchio acustico, BLE),
  * W cablato o USB, C modalità auto senza Bluetooth visibile, S altoparlante del telefono.
  */
@@ -33,14 +33,18 @@ data class DeviceProfile(
     val volumePercent: Int? = null,
     val enforceVolume: Boolean? = null,
     val graceSec: Int? = null,
+    /** «Apri l'app prima di premere play» su questo dispositivo (Piano N° 24): scelta manuale, null = generali. */
+    val openAppFirst: Boolean? = null,
 ) {
     /** Nessuna scelta propria: il primo a essere tolto quando la rubrica è piena. */
     val isDefault: Boolean
-        get() = enabled && appKey == null && volumePercent == null && enforceVolume == null && graceSec == null
+        get() = enabled && appKey == null && volumePercent == null && enforceVolume == null &&
+            graceSec == null && openAppFirst == null
 
     /** Nessuna scelta salvabile, senza contare [enabled] (per l'altoparlante, che non lo usa). */
     internal val hasNoChoices: Boolean
-        get() = appKey == null && volumePercent == null && enforceVolume == null && graceSec == null
+        get() = appKey == null && volumePercent == null && enforceVolume == null &&
+            graceSec == null && openAppFirst == null
 }
 
 /** Impostazioni generali (schermata principale); [speakerEnabled] = «Avvia la musica su» anche l'altoparlante. */
@@ -50,6 +54,7 @@ data class GlobalSettings(
     val enforceVolume: Boolean,
     val graceSeconds: Int,
     val speakerEnabled: Boolean,
+    val openAppFirst: Boolean,
 )
 
 /** Impostazioni che valgono per il dispositivo attivo: per dispositivo, altrimenti globali. */
@@ -59,6 +64,7 @@ data class EffectiveSettings(
     val volumePercent: Int,
     val enforceVolume: Boolean,
     val graceSeconds: Int,
+    val openAppFirst: Boolean,
 )
 
 /** Uscita a cui Android instrada l'audio multimediale (da Android 13), senza API Android. */
@@ -232,7 +238,8 @@ object DeviceProfiles {
      * «Avvia la musica su» ([GlobalSettings.speakerEnabled]), per gli altri il profilo (predefinito sì).
      * App del profilo non installata → quella globale; attesa 0–30 s (l'altoparlante non ne ha una
      * propria); volume 0–100. «Mantieni» del profilo solo insieme al suo volume: senza volume proprio
-     * valgono volume e «mantieni» generali (come mostra la schermata «Dispositivi»).
+     * valgono volume e «mantieni» generali (come mostra la schermata «Dispositivi»). «Apri l'app prima»
+     * del profilo vale per tutti i tipi, altoparlante compreso.
      */
     fun resolve(
         p: DeviceProfile?, key: DeviceKey?, g: GlobalSettings, appInstalled: (String) -> Boolean = { true },
@@ -244,6 +251,7 @@ object DeviceProfiles {
             volumePercent = (p?.volumePercent ?: g.volumePercent).coerceIn(0, 100),
             enforceVolume = p?.takeIf { it.volumePercent != null }?.enforceVolume ?: g.enforceVolume,
             graceSeconds = ConnectGrace.clampSeconds((if (speaker) null else p?.graceSec) ?: g.graceSeconds),
+            openAppFirst = p?.openAppFirst ?: g.openAppFirst,
         )
     }
 
@@ -259,7 +267,8 @@ object DeviceProfiles {
 
     /**
      * Il dispositivo attivo è cambiato durante il tentativo: si annulla solo se cambiano app, volume o
-     * attivo sì/no (senza profili, o con le stesse scelte, il tentativo continua come prima).
+     * attivo sì/no (senza profili, o con le stesse scelte, il tentativo continua come prima). «Apri
+     * l'app prima» diverso non annulla: il primo comando è già stato deciso a inizio tentativo.
      */
     fun cancelsAttempt(attemptInProgress: Boolean, attemptEff: EffectiveSettings?, nowEff: EffectiveSettings): Boolean =
         attemptInProgress && attemptEff != null && (
@@ -289,13 +298,18 @@ object DeviceProfiles {
 }
 
 /**
- * Profili nelle preferenze, a righe (niente org.json): `AMDEV1`, poi dal meno al più recente
- * `kind|addr|en|app|vol|enf|grace|name` (nome ultimo, può contenere `|`; `-` = come le generali).
- * Righe non valide si scartano da sole; chiavi doppie: vince l'ultima nella sua posizione;
- * al massimo [DeviceProfiles.MAX_DEVICES] righe (le ultime).
+ * Profili nelle preferenze, a righe (niente org.json): dal meno al più recente, nome ultimo (può
+ * contenere `|`; `-` = come le generali). `AMDEV1`: `kind|addr|en|app|vol|enf|grace|name`.
+ * `AMDEV2` (Piano N° 24) aggiunge `open` (`-`/`0`/`1`, «apri l'app prima») prima del nome:
+ * `kind|addr|en|app|vol|enf|grace|open|name`. Si scrive AMDEV2 solo se almeno un profilo ha la
+ * scelta impostata, altrimenti AMDEV1 come prima (una versione vecchia non legge AMDEV2: al
+ * downgrade la rubrica risulta vuota e la prima scrittura la sovrascrive). Righe non valide si
+ * scartano da sole; chiavi doppie: vince l'ultima nella sua posizione; al massimo
+ * [DeviceProfiles.MAX_DEVICES] righe (le ultime).
  */
 object DeviceProfileCodec {
     const val HEADER = "AMDEV1"
+    const val HEADER_V2 = "AMDEV2"
     const val MAX_RAW_CHARS = 4_000
 
     private val ADDR = Regex("^[0-9A-F]{2}:[0-9A-F]{2}$")
@@ -304,20 +318,24 @@ object DeviceProfileCodec {
     fun parse(raw: String?): List<DeviceProfile> {
         if (raw.isNullOrEmpty() || raw.length > MAX_RAW_CHARS) return emptyList()
         val lines = raw.split('\n')
-        if (lines.first() != HEADER) return emptyList()
+        val v2 = when (lines.first()) {
+            HEADER -> false
+            HEADER_V2 -> true
+            else -> return emptyList()
+        }
         val book = LinkedHashMap<DeviceKey, DeviceProfile>()
         for (line in lines.drop(1)) {
             if (line.isBlank()) continue
-            val p = parseLine(line) ?: continue
+            val p = parseLine(line, v2) ?: continue
             book.remove(p.key)
             book[p.key] = p
         }
         return book.values.toList().takeLast(DeviceProfiles.MAX_DEVICES)
     }
 
-    private fun parseLine(line: String): DeviceProfile? {
-        val f = line.split('|', limit = 8)
-        if (f.size < 8) return null
+    private fun parseLine(line: String, v2: Boolean): DeviceProfile? {
+        val f = line.split('|', limit = if (v2) 9 else 8)
+        if (f.size < if (v2) 9 else 8) return null
         val kind = f[0].singleOrNull()?.let(DeviceKind::fromCode) ?: return null
         val addr = f[1]
         if (kind == DeviceKind.BLUETOOTH) {
@@ -330,22 +348,27 @@ object DeviceProfileCodec {
         }
         val app = if (f[3] == "-") null else f[3].takeIf(MethodStatsCodec::isValidPackage) ?: return null
         val vol = optInt(f[4], 100) ?: return null
-        val enforce = when (f[5]) {
-            "-" -> Opt(null)
-            "1" -> Opt(true)
-            "0" -> Opt(false)
-            else -> return null
-        }
+        val enforce = optBool(f[5]) ?: return null
         val grace = optInt(f[6], ConnectGrace.MAX_GRACE_S) ?: return null
+        val open = if (v2) optBool(f[7]) ?: return null else Opt(null)
+        val rawName = f[if (v2) 8 else 7]
         val name = if (kind == DeviceKind.CAR || kind == DeviceKind.SPEAKER) {
-            if (f[7].isNotEmpty()) return null
+            if (rawName.isNotEmpty()) return null
             ""
-        } else DeviceProfiles.sanitizeName(f[7])
-        return DeviceProfile(DeviceKey(kind, name, addr), enabled, app, vol.v, enforce.v, grace.v)
+        } else DeviceProfiles.sanitizeName(rawName)
+        return DeviceProfile(DeviceKey(kind, name, addr), enabled, app, vol.v, enforce.v, grace.v, open.v)
     }
 
     /** Valore facoltativo letto: [v] null = `-`. */
     private class Opt<T>(val v: T?)
+
+    /** `-` → Opt(null); `1`/`0` → Opt(true/false); altro → null (riga non valida). */
+    private fun optBool(s: String): Opt<Boolean>? = when (s) {
+        "-" -> Opt(null)
+        "1" -> Opt(true)
+        "0" -> Opt(false)
+        else -> null
+    }
 
     /** `-` → Opt(null); numero 0..[max] → Opt(n); altro → null (riga non valida). */
     private fun optInt(s: String, max: Int): Opt<Int>? {
@@ -355,10 +378,15 @@ object DeviceProfileCodec {
         return if (n in 0..max) Opt(n) else null
     }
 
-    /** Sempre righe valide: nomi ripuliti, addr solo per B, nome vuoto per C e S, valori nei limiti. */
+    /**
+     * Sempre righe valide: nomi ripuliti, addr solo per B, nome vuoto per C e S, valori nei limiti.
+     * AMDEV2 solo se un profilo scritto ha «apri l'app prima» impostato; senza, AMDEV1 identico a prima.
+     */
     fun write(book: List<DeviceProfile>): String {
-        val sb = StringBuilder(HEADER)
-        for (p in book.takeLast(DeviceProfiles.MAX_DEVICES)) {
+        val written = book.takeLast(DeviceProfiles.MAX_DEVICES)
+        val v2 = written.any { it.openAppFirst != null }
+        val sb = StringBuilder(if (v2) HEADER_V2 else HEADER)
+        for (p in written) {
             val k = p.key
             val bt = k.kind == DeviceKind.BLUETOOTH
             val addr = if (bt && ADDR.matches(k.addr)) k.addr else ""
@@ -370,7 +398,8 @@ object DeviceProfileCodec {
                 .append('|').append(p.volumePercent?.coerceIn(0, 100)?.toString() ?: "-")
                 .append('|').append(p.enforceVolume?.let { if (it) "1" else "0" } ?: "-")
                 .append('|').append(p.graceSec?.let(ConnectGrace::clampSeconds)?.toString() ?: "-")
-                .append('|').append(name)
+            if (v2) sb.append('|').append(p.openAppFirst?.let { if (it) "1" else "0" } ?: "-")
+            sb.append('|').append(name)
         }
         return sb.toString()
     }

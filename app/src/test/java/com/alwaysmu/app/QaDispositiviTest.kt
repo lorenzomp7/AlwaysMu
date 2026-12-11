@@ -360,7 +360,7 @@ class QaDispositiviTest {
             for (vol in listOf(-50, 0, 1, 99, 100, 101, Int.MAX_VALUE, Int.MIN_VALUE)) for (enf in listOf(true, false))
                 for (grace in listOf(null, -1, 0, 15, 30, 31, Int.MAX_VALUE)) {
                     val base = s(k)
-                    val e = DeviceRows.edited(base, app, own, vol, enf, grace)
+                    val e = DeviceRows.edited(base, app, own, vol, enf, grace, null)
                     val ctx = "k=$k own=$own vol=$vol enf=$enf grace=$grace"
                     assertEquals(ctx, base.key, e.key)
                     assertEquals(ctx, base.enabled, e.enabled)
@@ -387,11 +387,11 @@ class QaDispositiviTest {
     fun `edited - altoparlante - niente attesa, senza scelte la riga S esce dal file`() {
         val sp = DeviceProfile(DeviceKey.SPEAKER, enabled = false, appKey = ytm, volumePercent = 40, enforceVolume = true)
         val book = listOf(p(b("A", "11:11")), sp)
-        val e = DeviceRows.edited(sp, spotify, true, 70, false, 25)
+        val e = DeviceRows.edited(sp, spotify, true, 70, false, 25, null)
         assertNull("altoparlante senza attesa propria", e.graceSec)
         assertEquals(spotify, e.appKey)
         assertEquals(e, roundTrip(book, e))
-        val cleared = DeviceRows.edited(sp, null, false, 70, true, 25)
+        val cleared = DeviceRows.edited(sp, null, false, 70, true, 25, null)
         assertTrue(cleared.appKey == null && cleared.volumePercent == null && cleared.enforceVolume == null && cleared.graceSec == null)
         val parsed = DeviceProfileCodec.parse(DeviceProfileCodec.write(DeviceProfiles.put(book, cleared)))
         assertNull(DeviceProfiles.find(parsed, DeviceKey.SPEAKER))
@@ -403,7 +403,7 @@ class QaDispositiviTest {
 
     @Test
     fun `edited - enforce senza volume proprio diventa null anche se spuntato`() {
-        val e = DeviceRows.edited(DeviceProfile(w("USB"), volumePercent = 30, enforceVolume = true), null, false, 30, true, null)
+        val e = DeviceRows.edited(DeviceProfile(w("USB"), volumePercent = 30, enforceVolume = true), null, false, 30, true, null, null)
         assertNull(e.volumePercent)
         assertNull(e.enforceVolume)
         assertTrue(e.isDefault)
@@ -413,7 +413,7 @@ class QaDispositiviTest {
     fun `edited - dispositivo nuovo (dimenticato mentre il dialogo era aperto) torna in fondo, rubrica piena sfoltita`() {
         val full = (1..20).map { p(b("Cassa $it", "%02X:%02X".format(it, it))) }
         val ghost = DeviceProfile(b("Fantasma", "FE:FE"))
-        val e = DeviceRows.edited(ghost, ytm, true, 50, true, 10)
+        val e = DeviceRows.edited(ghost, ytm, true, 50, true, 10, null)
         val after = DeviceProfileCodec.parse(DeviceProfileCodec.write(DeviceProfiles.put(full, e)))
         assertEquals(20, after.size)
         assertEquals(e, after.last())
@@ -465,7 +465,7 @@ class QaDispositiviTest {
         assertEquals(1, book.size)
         val row = DeviceRows.build(book, null, true)[1]
         val s = DeviceRows.summary(row)
-        val g = GlobalSettings(spotify, 50, enforceVolume = false, graceSeconds = 5, speakerEnabled = true)
+        val g = GlobalSettings(spotify, 50, enforceVolume = false, graceSeconds = 5, speakerEnabled = true, openAppFirst = false)
         val eff = DeviceProfiles.resolve(row.profile, row.key, g)
         val differsFromGlobal = eff.enforceVolume != g.enforceVolume
         assertFalse(
@@ -477,7 +477,7 @@ class QaDispositiviTest {
     @Test
     fun `summary - riassunto coerente con resolve su rubriche casuali (dispositivo acceso, app installate)`() {
         val r = Random(99)
-        val g = GlobalSettings(spotify, 50, enforceVolume = false, graceSeconds = 5, speakerEnabled = true)
+        val g = GlobalSettings(spotify, 50, enforceVolume = false, graceSeconds = 5, speakerEnabled = true, openAppFirst = false)
         var bad: String? = null
         repeat(3000) {
             for (row in DeviceRows.build(randomBook(r), null, true)) {

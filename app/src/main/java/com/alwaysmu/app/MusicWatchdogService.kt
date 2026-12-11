@@ -1040,13 +1040,14 @@ class MusicWatchdogService : Service() {
     // Profili per dispositivo (Piano N° 10)
     // ------------------------------------------------------------------
 
-    /** Impostazioni della schermata principale: l'unico posto del servizio che legge app e volume generali. */
+    /** Impostazioni generali: l'unico posto del servizio che legge app, volume e «apri l'app prima». */
     private fun globalSettings(): GlobalSettings = GlobalSettings(
         appKey = prefs.selectedApp.key,
         volumePercent = prefs.volumePercent,
         enforceVolume = prefs.enforceVolume,
         graceSeconds = prefs.connectGraceSeconds,
         speakerEnabled = prefs.startOutput == OutputSetting.ALSO_SPEAKER,
+        openAppFirst = prefs.openAppFirst,
     )
 
     /** Regola «per dispositivo, altrimenti globale» per [key]; rubrica riletta dal file (≤ 4 KB). */
@@ -1297,13 +1298,14 @@ class MusicWatchdogService : Service() {
     /**
      * Come nella prima versione: prima si preme PLAY senza aprire nulla
      * (sessione multimediale, tasto PLAY all'app). Solo se dopo qualche secondo
-     * non suona ancora si apre l'app. Con l'opzione "Apri l'app prima di premere play"
-     * si apre subito (utile se il play "al buio" fa partire l'audio come una chiamata).
+     * non suona ancora si apre l'app. Con "Apri l'app prima di premere play" (scelta del dispositivo
+     * attivo, altrimenti generale, Piano N° 24) si apre subito (utile se il play "al buio" fa partire
+     * l'audio come una chiamata).
      * Se un'app sta già caricando (Piano N° 5) si aspetta senza inviare comandi; ogni tentativo
      * ha un tetto di comandi (Piano N° 6 e 49, [AttemptBudget]).
      */
     private fun startPlayback() {
-        // App e volume del dispositivo attivo, altrimenti quelli generali (Piano N° 10).
+        // App, volume e «apri l'app prima» del dispositivo attivo, altrimenti quelli generali (Piano N° 10 e 24).
         val eff = effective()
         val app = appFor(eff.appKey)
         val pkg = app.installedPackage(packageManager)
@@ -1344,8 +1346,9 @@ class MusicWatchdogService : Service() {
 
     /**
      * Primo comando senza aprire nulla, nell'ordine del metodo ricordato (Piano N° 9). L'app si apre
-     * subito con "Apri l'app prima di premere play" o se l'apertura ricordata è riuscita 2 volte di
-     * fila ([MethodRanker.launchFirst]); altrimenti resta il secondo passo. Senza sessione dell'app e
+     * subito con "Apri l'app prima di premere play" del tentativo ([attemptEff], scelta del dispositivo
+     * o generale, Piano N° 24) o se l'apertura ricordata è riuscita 2 volte di fila
+     * ([MethodRanker.launchFirst]); altrimenti resta il secondo passo. Senza sessione dell'app e
      * con un servizio esportato la ripresa senza aprirla (Piano N° 8) è un metodo come gli altri.
      */
     private fun sendFirstPlay(app: MusicApp, pkg: String) {
@@ -1357,7 +1360,7 @@ class MusicWatchdogService : Service() {
         val avail = music.availablePlayMethods(pkg).map(StartMethod::of).toSet() +
             (if (canLaunchNow) setOf(StartMethod.LAUNCH) else emptySet()) +
             (if (browserTargets.isNotEmpty()) setOf(StartMethod.BROWSER) else emptySet())
-        if (MethodRanker.launchFirst(plan, avail, noSession, prefs.openAppFirst, attemptStats)) {
+        if (MethodRanker.launchFirst(plan, avail, noSession, attemptEff?.openAppFirst ?: prefs.openAppFirst, attemptStats)) {
             openAndPlay(app, pkg)
             return
         }
