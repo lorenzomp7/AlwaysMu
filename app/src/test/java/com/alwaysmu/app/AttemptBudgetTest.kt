@@ -323,4 +323,93 @@ class AttemptBudgetTest {
         assertEquals(1, o.plays)
         assertEquals(0, AttemptBudget().outcome(AttemptResult.NO_MUSIC, 0L).resumes)
     }
+
+    // ---------- SEARCH (ricerca vuota play-from-search, Piano N° 13) ----------
+
+    private fun afterLaunch(): AttemptBudget = AttemptBudget().apply { record(StartCommand.LAUNCH) }
+
+    @Test
+    fun `ricerca vuota negata con opt-in spento anche dopo un'apertura`() {
+        val b = afterLaunch()
+        assertFalse(b.allows(StartCommand.SEARCH, stopped, inCall = false, searchEnabled = false))
+        // Spento di default: senza il parametro non si invia mai.
+        assertFalse(b.allows(StartCommand.SEARCH, stopped, inCall = false))
+    }
+
+    @Test
+    fun `ricerca vuota negata senza un'apertura nel tentativo`() {
+        assertFalse(AttemptBudget().allows(StartCommand.SEARCH, stopped, inCall = false, searchEnabled = true))
+        // PLAY e ripresa non bastano: serve un'apertura (cadenza del backoff).
+        val b = AttemptBudget()
+        b.record(StartCommand.RESUME)
+        b.record(StartCommand.PLAY, PlayMethod.SESSION)
+        b.record(StartCommand.PLAY_PAUSE, PlayMethod.SYSTEM_KEY)
+        assertFalse(b.allows(StartCommand.SEARCH, stopped, inCall = false, searchEnabled = true))
+    }
+
+    @Test
+    fun `ricerca vuota permessa una volta dopo un'apertura mai due`() {
+        val b = afterLaunch()
+        assertEquals(1, b.maxSearches)
+        assertTrue(b.allows(StartCommand.SEARCH, stopped, inCall = false, searchEnabled = true))
+        b.record(StartCommand.SEARCH)
+        assertFalse(b.allows(StartCommand.SEARCH, stopped, inCall = false, searchEnabled = true))
+        assertEquals(1, b.searches)
+    }
+
+    @Test
+    fun `ricerca vuota negata se sta partendo suona o in chiamata`() {
+        val b = afterLaunch()
+        assertFalse(b.allows(StartCommand.SEARCH, PlaybackPhase.STARTING, inCall = false, searchEnabled = true))
+        assertFalse(b.allows(StartCommand.SEARCH, PlaybackPhase.PLAYING, inCall = false, searchEnabled = true))
+        assertFalse(b.allows(StartCommand.SEARCH, stopped, inCall = true, searchEnabled = true))
+    }
+
+    @Test
+    fun `ricerca vuota negata con tetto zero`() {
+        val b = AttemptBudget(maxSearches = 0).apply { record(StartCommand.LAUNCH) }
+        assertFalse(b.allows(StartCommand.SEARCH, stopped, inCall = false, searchEnabled = true))
+    }
+
+    @Test
+    fun `passo della ricerca vuota senza metodo e conteggio nell'esito`() {
+        val b = AttemptBudget(startedAtMs = 10L, pkg = "com.spotify.music")
+        b.record(StartCommand.PLAY, PlayMethod.SESSION)
+        b.record(StartCommand.LAUNCH)
+        // Il metodo passato per errore con SEARCH non finisce tra i metodi di play.
+        b.record(StartCommand.SEARCH, PlayMethod.SYSTEM_KEY)
+        assertEquals(
+            listOf(
+                AttemptStep(StartCommand.PLAY, PlayMethod.SESSION),
+                AttemptStep(StartCommand.LAUNCH, null),
+                AttemptStep(StartCommand.SEARCH, null),
+            ),
+            b.steps,
+        )
+        assertEquals(listOf(PlayMethod.SESSION), b.methods)
+        val o = b.outcome(AttemptResult.PLAYING, 500L)
+        assertEquals(1, o.searches)
+        assertEquals(1, o.launches)
+        assertEquals(0, AttemptBudget().outcome(AttemptResult.NO_MUSIC, 0L).searches)
+        assertNull(MediaKeys.keyFor(StartCommand.SEARCH))
+    }
+
+    @Test
+    fun `tetto totale sei comandi con ricerca vuota`() {
+        val b = AttemptBudget()
+        b.record(StartCommand.RESUME)
+        b.record(StartCommand.PLAY, PlayMethod.APP_BUTTON)
+        b.record(StartCommand.LAUNCH)
+        b.record(StartCommand.PLAY, PlayMethod.SYSTEM_KEY)
+        b.record(StartCommand.PLAY_PAUSE, PlayMethod.SYSTEM_KEY)
+        assertTrue(b.allows(StartCommand.SEARCH, stopped, inCall = false, searchEnabled = true))
+        b.record(StartCommand.SEARCH)
+        assertEquals(6, b.steps.size)
+        for (cmd in StartCommand.entries) {
+            assertFalse(
+                cmd.name,
+                b.allows(cmd, stopped, inCall = false, playPauseEnabled = true, searchEnabled = true),
+            )
+        }
+    }
 }

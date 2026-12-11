@@ -113,7 +113,8 @@ object MethodRanker {
     /**
      * Verdetti di un tentativo, distinti, nell'ordine in cui i metodi sono stati provati.
      * Un PLAY o una ripresa (R) prima dell'apertura conta per il suo metodo; l'apertura e tutti i
-     * comandi dopo contano come una sola apertura; il PLAY_PAUSE di riserva non è classificato. Annullato, ancora in
+     * comandi dopo contano come una sola apertura; il PLAY_PAUSE di riserva e la ricerca vuota
+     * play-from-search (Piano N° 13) non sono classificati. Annullato, ancora in
      * caricamento o senza comandi: nessun verdetto. Senza musica: tutti falliti. Musica partita:
      * successo all'ultimo comando (se classificato e se non suona un'altra app, [appMatches]
      * false), falliti gli altri.
@@ -121,7 +122,7 @@ object MethodRanker {
     fun judge(o: AttemptOutcome, appMatches: Boolean?): List<Pair<StartMethod, Boolean>> {
         if (o.result != AttemptResult.PLAYING && o.result != AttemptResult.NO_MUSIC) return emptyList()
         if (o.steps.isEmpty()) return emptyList()
-        // Voci nell'ordine di prova; null = PLAY_PAUSE (non classificato).
+        // Voci nell'ordine di prova; null = PLAY_PAUSE o ricerca vuota (non classificati).
         val entries = mutableListOf<StartMethod?>()
         var launched = false
         for (step in o.steps) {
@@ -133,6 +134,8 @@ object MethodRanker {
                 StartCommand.PLAY -> if (!launched) step.method?.let { entries += StartMethod.of(it) }
                 StartCommand.RESUME -> if (!launched) entries += StartMethod.BROWSER
                 StartCommand.PLAY_PAUSE -> entries += null
+                // Ricerca vuota (Piano N° 13): non classificata, un suo successo non premia nessuno.
+                StartCommand.SEARCH -> entries += null
             }
         }
         val classified = entries.filterNotNull().distinct()

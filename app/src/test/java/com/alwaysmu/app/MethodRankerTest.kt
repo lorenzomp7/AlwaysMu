@@ -19,6 +19,7 @@ class MethodRankerTest {
     private val launch = AttemptStep(StartCommand.LAUNCH, null)
     private fun playPause(m: PlayMethod) = AttemptStep(StartCommand.PLAY_PAUSE, m)
     private val resume = AttemptStep(StartCommand.RESUME, null)
+    private val search = AttemptStep(StartCommand.SEARCH, null)
 
     private fun outcome(result: AttemptResult, vararg steps: AttemptStep) = AttemptOutcome(
         result, plays = 0, playPauses = 0, launches = 0, methods = emptyList(),
@@ -381,5 +382,42 @@ class MethodRankerTest {
         assertFalse(MethodRanker.rewardsResume(outcome(AttemptResult.PLAYING, resume), false))
         assertFalse(MethodRanker.rewardsResume(outcome(AttemptResult.NO_MUSIC, resume), null))
         assertFalse(MethodRanker.rewardsResume(outcome(AttemptResult.PLAYING, launch, resume), null))
+    }
+
+    // ---------- Ricerca vuota play-from-search (Piano N° 13): mai classificata ----------
+
+    @Test
+    fun `musica partita dopo la ricerca vuota nessun successo`() {
+        val o = outcome(
+            AttemptResult.PLAYING, play(PlayMethod.SESSION), launch, play(PlayMethod.APP_BUTTON), search,
+        )
+        assertEquals(listOf(S to false, L to false), MethodRanker.judge(o, null))
+        // Nemmeno con la stessa app confermata la ricerca premia un metodo.
+        assertEquals(listOf(S to false, L to false), MethodRanker.judge(o, true))
+    }
+
+    @Test
+    fun `ricerca vuota da sola nessun verdetto`() {
+        assertTrue(MethodRanker.judge(outcome(AttemptResult.PLAYING, search), null).isEmpty())
+        assertTrue(MethodRanker.judge(outcome(AttemptResult.NO_MUSIC, search), null).isEmpty())
+        assertEquals(listOf(L to false), MethodRanker.judge(outcome(AttemptResult.PLAYING, launch, search), null))
+    }
+
+    @Test
+    fun `nessuna musica dopo la ricerca vuota classificati falliti come senza`() {
+        val o = outcome(AttemptResult.NO_MUSIC, play(PlayMethod.SESSION), launch, search)
+        assertEquals(listOf(S to false, L to false), MethodRanker.judge(o, null))
+    }
+
+    @Test
+    fun `la ricerca vuota non insegna nessun metodo`() {
+        val s = learn(null, outcome(AttemptResult.PLAYING, search))
+        assertNull(s.preferred)
+        assertTrue(s.counts.isEmpty())
+        val s2 = learn(null, outcome(AttemptResult.PLAYING, play(PlayMethod.SYSTEM_KEY), launch, search))
+        assertNull(s2.preferred)
+        assertEquals(1, s2.counts[K]?.ko)
+        assertEquals(1, s2.counts[L]?.ko)
+        assertEquals(0, s2.counts[L]?.ok)
     }
 }

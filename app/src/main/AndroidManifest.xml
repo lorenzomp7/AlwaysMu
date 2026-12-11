@@ -50,6 +50,11 @@
         <intent>
             <action android:name="androidx.media3.session.MediaSessionService" />
         </intent>
+        <!-- Play-from-search con ricerca vuota (Piano N° 13, opt-in per app): attività che
+             dichiarano di gestire MEDIA_PLAY_FROM_SEARCH. Nessun permesso in più. -->
+        <intent>
+            <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
+        </intent>
     </queries>
 
     <application

@@ -21,7 +21,7 @@ enum class LogType(val code: String) {
  * Un evento del registro. Mai nomi o indirizzi dei dispositivi né testo libero: [pkg] è un nome di
  * pacchetto, [detail] un codice chiuso (OutputKind, metodo, esito…), [value] ms o minuti.
  * - OUT+/DUP/OUT-: detail = OutputKind; GRACE: value = ms; SNOOZE: detail M15|M60|RECONNECT|AUTO, value = minuti;
- * - TRY: pkg, detail = ordine ([MethodRanker.codes]), value 1 se esplorazione; CMD: pkg, detail S|R|B|K|L|PP;
+ * - TRY: pkg, detail = ordine ([MethodRanker.codes]), value 1 se esplorazione; CMD: pkg, detail S|R|B|K|L|PP|Q (Q = ricerca vuota play-from-search, Piano N° 13);
  * - NOTE: pkg = app selezionata, detail CMD|SELF|LATE|OTHER|UNKNOWN, value = ms dalla connessione;
  * - BRW: pkg, detail = [BrowserResume.logDetail] (esito e tipo di servizio, mai la classe), value = ms;
  * - RES: pkg, detail = [AttemptResult], value = durata ms.
@@ -214,8 +214,11 @@ object EventLogFormat {
             "Musica ferma: tentativo con ${app(e.pkg)}$ordine$explore"
         }
         LogType.COMMAND -> {
-            val how = if (e.detail == "PP") "PLAY_PAUSE di riserva"
-            else e.detail.singleOrNull()?.let(StartMethod::fromCode)?.let(::method) ?: "comando"
+            val how = when (e.detail) {
+                "PP" -> "PLAY_PAUSE di riserva"
+                "Q" -> "ricerca vuota (play-from-search)"
+                else -> e.detail.singleOrNull()?.let(StartMethod::fromCode)?.let(::method) ?: "comando"
+            }
             "Comando a ${app(e.pkg)}: $how"
         }
         LogType.RESULT -> {

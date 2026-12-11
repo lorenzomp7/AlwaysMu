@@ -1569,14 +1569,30 @@ class MusicWatchdogService : Service() {
 
     /**
      * Tasto di riserva PLAY_PAUSE (Piano N° 49): solo con l'opzione dell'app accesa, dopo un PLAY
-     * fallito, una volta, con la musica ferma e senza un player nuovo; poi la verifica finale.
+     * fallito, una volta, con la musica ferma e senza un player nuovo; poi l'ultima risorsa
+     * (ricerca vuota, Piano N° 13) o la verifica finale.
      */
     private fun reserveOrFinish(app: MusicApp, pkg: String, extra: String = "") {
         if (sendPlayPause(app, pkg) == null) {
+            searchOrFinish(app, pkg, extra)
+            return
+        }
+        awaitStart(VERIFY_DELAY_MS) { onVerified(it, app) { searchOrFinish(app, pkg, extra) } }
+    }
+
+    /**
+     * Ultima risorsa (Piano N° 13, [PlayFromSearchPolicy]): ricerca vuota play-from-search, solo
+     * con l'opt-in dell'app acceso e dopo un'apertura in questo tentativo ([AttemptBudget], così
+     * la cadenza resta quella del backoff); altrimenti la verifica finale.
+     */
+    private fun searchOrFinish(app: MusicApp, pkg: String, extra: String = "") {
+        if (!sendSearch(app, pkg)) {
             verifyFinal(app, extra)
             return
         }
-        awaitStart(VERIFY_DELAY_MS) { onVerified(it, app) { verifyFinal(app, extra) } }
+        awaitStart(StartupVerify.initialDelayMs(pkg)) {
+            onVerified(it, app) { verifyFinal(app, extra) }
+        }
     }
 
     // ---------- Unico punto per ogni comando (agganci per il registro del Piano N° 7) ----------
@@ -1608,6 +1624,27 @@ class MusicWatchdogService : Service() {
         budget.record(StartCommand.PLAY_PAUSE, used)
         log(LogType.COMMAND, pkg, "PP")
         return used
+    }
+
+    /**
+     * Ricerca vuota play-from-search (Piano N° 13) se il tetto e l'opt-in dell'app la permettono;
+     * false se non inviata. Può aprire l'app in primo piano: senza «Mostra sopra altre app» non
+     * si prova nemmeno, e senza un'attività che la gestisca non conta come comando.
+     */
+    private fun sendSearch(app: MusicApp, pkg: String): Boolean {
+        if (!music.canLaunchFromBackground()) return false
+        if (music.playFromSearchTarget(pkg) == null) return false
+        val allowed = budget.allows(
+            StartCommand.SEARCH, music.playbackPhase(), music.isInCall(),
+            searchEnabled = prefs.playFromSearch(app.key),
+        )
+        if (!allowed) return false
+        // Anche un intent rifiutato conta: una sola ricerca vuota per tentativo.
+        budget.record(StartCommand.SEARCH)
+        log(LogType.COMMAND, pkg, "Q")
+        setStatus(getString(R.string.status_play_from_search, app.label))
+        music.playFromSearch(pkg)
+        return true
     }
 
     /** Apre l'app se il tetto lo permette (una volta per tentativo). */
@@ -1722,7 +1759,7 @@ class MusicWatchdogService : Service() {
         playPauseLock.onAttemptFinished(o)
         Log.i(
             TAG,
-            "Tentativo ${o.result}: play=${o.plays} play_pause=${o.playPauses} aperture=${o.launches} riprese=${o.resumes} " +
+            "Tentativo ${o.result}: play=${o.plays} play_pause=${o.playPauses} aperture=${o.launches} riprese=${o.resumes} ricerche=${o.searches} " +
                 "metodi=${o.methods} durata=${o.endedAtMs - o.startedAtMs} ms " +
                 "aperture dalla connessione=$launchesSinceConnect"
         )

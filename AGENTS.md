@@ -51,7 +51,8 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   sta partendo), attesa iniziale di 6 s per le app note auto-riprendenti e 3 s per le altre; pure
   e testate.
 - `AttemptBudget.kt`: tetto ai comandi per tentativo (2 PLAY, 1 ripresa senza aprire l'app,
-  1 apertura, 1 PLAY_PAUSE di riserva solo con l'opzione dell'app: al massimo 5 comandi), scelta del metodo di play (`PlayMethods`), esito del tentativo
+  1 apertura, 1 PLAY_PAUSE di riserva solo con l'opzione dell'app, 1 ricerca vuota
+  play-from-search solo con l'opt-in dell'app e dopo un'apertura: al massimo 6 comandi), scelta del metodo di play (`PlayMethods`), esito del tentativo
   (l'attesa tra due aperture è in `RelaunchBackoff`),
   blocco della riserva dopo un PLAY_PAUSE inutile
   (`PlayPauseLock`, fino alla musica vista partire o a una connessione), passi del tentativo in
@@ -98,6 +99,11 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   capacità INTERNET), UNKNOWN fail-open (captive portal, INTERNET non validata, capacità non leggibili),
   ricontrollo immediato OFFLINE → ONLINE via `registerDefaultNetworkCallback` senza mai azzerare il
   backoff delle aperture; pura e testata, le chiamate Android stanno in `MusicController`.
+- `PlayFromSearchPolicy.kt`: play-from-search con ricerca vuota (Piano N° 13), opt-in per app
+  `play_from_search_pkgs` spento di default: ultima risorsa dopo PLAY, ripresa, apertura e
+  PLAY_PAUSE di riserva, una per tentativo e solo dopo un'apertura (cadenza del backoff), non
+  classificata in `MethodRanker` (codice `Q` nel registro); pura e testata, le chiamate Android
+  (`queryIntentActivities` e intent esplicito con query vuota) stanno in `MusicController`.
 - `PermissionRows.kt`: righe della sezione «Per funzionare bene» (stato, contatore, impostazioni con
   limitazioni dopo una richiesta, chiave `perm_asked`); pura e testata.
 - `Prefs.kt`, `MusicApp.kt`: impostazioni e catalogo app; la logica nel companion è testata.

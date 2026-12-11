@@ -3,15 +3,17 @@ package com.alwaysmu.app
 /**
  * Comandi che un tentativo di avvio può dare. RESUME è la ripresa senza aprire l'app con
  * MediaBrowser ed EXTRA_RECENT (Piano N° 8, [BrowserResume]): asincrona, con un tetto proprio.
+ * SEARCH è il play-from-search con ricerca vuota (Piano N° 13, [PlayFromSearchPolicy]): ultima
+ * risorsa, solo con l'opt-in per app e dopo un'apertura.
  */
-enum class StartCommand { PLAY, PLAY_PAUSE, LAUNCH, RESUME }
+enum class StartCommand { PLAY, PLAY_PAUSE, LAUNCH, RESUME, SEARCH }
 
 /** Come arriva il tasto: sessione dell'app, ricevitore MEDIA_BUTTON dell'app, tasto di sistema. */
 enum class PlayMethod { SESSION, APP_BUTTON, SYSTEM_KEY }
 
 enum class AttemptResult { PLAYING, STILL_STARTING, NO_MUSIC, CANCELLED }
 
-/** Un comando dato durante un tentativo: per LAUNCH e RESUME nessun metodo. */
+/** Un comando dato durante un tentativo: per LAUNCH, RESUME e SEARCH nessun metodo. */
 data class AttemptStep(val cmd: StartCommand, val method: PlayMethod?)
 
 /**
@@ -30,6 +32,8 @@ data class AttemptOutcome(
     val pkg: String = "",
     /** Riprese senza aprire l'app (0 o 1). */
     val resumes: Int = 0,
+    /** Ricerche vuote play-from-search (0 o 1, Piano N° 13). */
+    val searches: Int = 0,
 )
 
 /** Scelta del metodo di play da una lista ordinata (con il Piano N° 9 l'ordine di [MethodRanker.playOrder]). */
@@ -45,9 +49,10 @@ object PlayMethods {
 }
 
 /**
- * Tetto ai comandi di un tentativo di avvio (Piano N° 6, 49 e 8, logica pura): al massimo [maxPlays]
- * PLAY, [maxResumes] riprese senza aprire l'app, [maxLaunches] aperture dell'app e [maxPlayPauses]
- * PLAY_PAUSE di riserva. Nessun comando durante una chiamata o se la musica suona o sta già partendo.
+ * Tetto ai comandi di un tentativo di avvio (Piano N° 6, 49, 8 e 13, logica pura): al massimo
+ * [maxPlays] PLAY, [maxResumes] riprese senza aprire l'app, [maxLaunches] aperture dell'app,
+ * [maxPlayPauses] PLAY_PAUSE di riserva e [maxSearches] ricerche vuote play-from-search: al massimo
+ * 6 comandi. Nessun comando durante una chiamata o se la musica suona o sta già partendo.
  */
 class AttemptBudget(
     val maxPlays: Int = 2,
@@ -56,6 +61,7 @@ class AttemptBudget(
     val startedAtMs: Long = 0L,
     val pkg: String = "",
     val maxResumes: Int = 1,
+    val maxSearches: Int = 1,
 ) {
     var plays = 0
         private set
@@ -66,6 +72,9 @@ class AttemptBudget(
     /** Comandi di apertura tentati, anche se Android rifiuta l'intent. */
     var launches = 0
         private set
+    /** Ricerche vuote play-from-search tentate, anche se Android rifiuta l'intent. */
+    var searches = 0
+        private set
     private val usedMethods = mutableListOf<PlayMethod>()
     val methods: List<PlayMethod> get() = usedMethods.toList()
     private val usedSteps = mutableListOf<AttemptStep>()
@@ -75,6 +84,8 @@ class AttemptBudget(
     /**
      * PLAY_PAUSE solo con l'opzione dell'app accesa, dopo almeno un PLAY (la ripresa non conta), una
      * volta e mai se è comparso un nuovo player (un secondo PLAY_PAUSE o uno su musica che parte la fermerebbe).
+     * SEARCH (ricerca vuota, Piano N° 13) solo con l'opt-in dell'app acceso ([searchEnabled]), dopo
+     * almeno un'apertura (così la cadenza resta quella del backoff) e una volta per tentativo.
      */
     fun allows(
         cmd: StartCommand,
@@ -82,6 +93,7 @@ class AttemptBudget(
         inCall: Boolean,
         playPauseEnabled: Boolean = false,
         newMediaPlayer: Boolean = false,
+        searchEnabled: Boolean = false,
     ): Boolean {
         if (inCall || phase != PlaybackPhase.STOPPED) return false
         return when (cmd) {
@@ -89,6 +101,7 @@ class AttemptBudget(
             StartCommand.LAUNCH -> launches < maxLaunches
             StartCommand.RESUME -> resumes < maxResumes
             StartCommand.PLAY_PAUSE -> playPauseEnabled && plays >= 1 && playPauses < maxPlayPauses && !newMediaPlayer
+            StartCommand.SEARCH -> searchEnabled && launches >= 1 && searches < maxSearches
         }
     }
 
@@ -98,15 +111,16 @@ class AttemptBudget(
             StartCommand.PLAY_PAUSE -> playPauses++
             StartCommand.LAUNCH -> launches++
             StartCommand.RESUME -> resumes++
+            StartCommand.SEARCH -> searches++
         }
-        // La ripresa non è un metodo di play: mai tra i metodi usati.
-        val playMethod = if (cmd == StartCommand.LAUNCH || cmd == StartCommand.RESUME) null else method
-        if (cmd != StartCommand.RESUME) method?.let { usedMethods += it }
+        // Ripresa e ricerca vuota non sono metodi di play: mai tra i metodi usati.
+        val playMethod = if (cmd == StartCommand.PLAY || cmd == StartCommand.PLAY_PAUSE) method else null
+        if (cmd != StartCommand.RESUME && cmd != StartCommand.SEARCH) method?.let { usedMethods += it }
         usedSteps += AttemptStep(cmd, playMethod)
     }
 
     fun outcome(result: AttemptResult, endedAtMs: Long): AttemptOutcome =
-        AttemptOutcome(result, plays, playPauses, launches, methods, startedAtMs, endedAtMs, steps, pkg, resumes)
+        AttemptOutcome(result, plays, playPauses, launches, methods, startedAtMs, endedAtMs, steps, pkg, resumes, searches)
 
 }
 

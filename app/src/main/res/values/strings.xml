@@ -10,6 +10,7 @@
     <string name="other_app_title">Scegli l\'app da avviare</string>
     <string name="not_installed">%1$s (non installata)</string>
     <string name="play_pause_fallback">Tasto di riserva PLAY_PAUSE per questa app (solo se ignora il tasto PLAY: una volta per tentativo, mai durante una chiamata o se la musica sta già partendo)</string>
+    <string name="play_from_search">Se non c\'è niente da riprendere, chiedi a questa app di suonare con una ricerca vuota (ultima risorsa, una volta per tentativo e solo dopo un\'apertura: può aprire l\'app e far partire un contenuto scelto da lei)</string>
 
     <string name="section_volume">Volume</string>
     <string name="volume_label">Volume musica: %1$d%%</string>
@@ -112,6 +113,7 @@
     <string name="method_launch">apertura dell\'app</string>
     <string name="method_browser">ripresa senza aprire l\'app</string>
     <string name="status_browser_resume">Nessuna musica: riprendo %1$s senza aprirla…</string>
+    <string name="status_play_from_search">Nessuna musica: chiedo a %1$s di suonare con una ricerca vuota…</string>
     <string name="section_diag">Diagnostica</string>
     <string name="method_memory">Ricorda il metodo che fa partire la musica per ogni app (prima l\'ultimo che ha funzionato; lo dimentica dopo 3 fallimenti di fila; ogni 10 tentativi riprova l\'ordine standard)</string>
     <string name="method_summary">%1$s: parte con %2$s (riuscito %3$d su %4$d)</string>

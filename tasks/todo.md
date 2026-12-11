@@ -31,8 +31,8 @@
 - [ ] #54 Fill manifest compatibility table from audited APK data.
 - [ ] #21 App/method compatibility trial and results table.
 - [ ] #33 Browser-specific URL fallback.
-- [ ] #26 Network-aware retry suppression and reconnect handling. Implementato (NetworkPolicy pura e testata, opt-in network_aware_retry default spento, blocco solo OFFLINE, ricontrollo OFFLINE->ONLINE); verifica Gradle in CI in attesa.
-- [ ] #13 Opt-in play-from-search when no queue exists.
+- [x] #26 Network-aware retry suppression and reconnect handling. Implementato (NetworkPolicy pura e testata, opt-in network_aware_retry default spento, blocco solo OFFLINE, ricontrollo OFFLINE->ONLINE); verificato in CI: workflow Test run 48896530799 SUCCESS su main_muse (a4803b7), unit test standard+completa e script test verdi; PR bozza #21 aperta per la CI, nessun merge, main invariato.
+- [ ] #13 Opt-in play-from-search when no queue exists. Implementato (ricerca vuota, opt-in per app play_from_search_pkgs default spento, ultima risorsa dopo apertura e PLAY, una per tentativo); verifica Gradle in CI in attesa, prova sul telefono da fare (colonna «Ricerca vuota» in docs/compatibilita.md).
 
 ## Phase 5 — Per-device behavior
 

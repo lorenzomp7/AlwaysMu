@@ -50,6 +50,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var appMenu: MaterialAutoCompleteTextView
     private lateinit var appMenuNote: TextView
     private lateinit var playPauseFallback: CheckBox
+    private lateinit var playFromSearch: CheckBox
     private lateinit var volumeLabel: TextView
     private lateinit var volumeBar: SeekBar
     private lateinit var enforceVolume: CheckBox
@@ -123,6 +124,7 @@ class MainActivity : AppCompatActivity() {
         appMenu = findViewById(R.id.appMenu)
         appMenuNote = findViewById(R.id.appMenuNote)
         playPauseFallback = findViewById(R.id.playPauseFallback)
+        playFromSearch = findViewById(R.id.playFromSearch)
         applyInsets()
         volumeLabel = findViewById(R.id.volumeLabel)
         volumeBar = findViewById(R.id.volumeBar)
@@ -240,18 +242,24 @@ class MainActivity : AppCompatActivity() {
         appMenuNote.text = if (missing.isEmpty()) "" else
             getString(R.string.app_menu_note, missing.joinToString(", ") { it.label })
         appMenuNote.visibility = if (missing.isEmpty()) View.GONE else View.VISIBLE
-        refreshPlayPauseFallback()
+        refreshAppOptions()
         // L'attesa dopo la connessione dipende dall'app scelta.
         refreshGraceLabel()
         refreshMethodSummary()
     }
 
-    /** «Tasto di riserva PLAY_PAUSE»: opzione dell'app scelta, aggiornata quando cambia l'app. */
-    private fun refreshPlayPauseFallback() {
+    /**
+     * Opzioni dell'app scelta («Tasto di riserva PLAY_PAUSE» e «Ricerca vuota» play-from-search,
+     * Piano N° 13), aggiornate quando cambia l'app.
+     */
+    private fun refreshAppOptions() {
         val key = prefs.selectedApp.key
         playPauseFallback.setOnCheckedChangeListener(null)
         playPauseFallback.isChecked = prefs.playPauseFallback(key)
         playPauseFallback.setOnCheckedChangeListener { _, checked -> prefs.setPlayPauseFallback(key, checked) }
+        playFromSearch.setOnCheckedChangeListener(null)
+        playFromSearch.isChecked = prefs.playFromSearch(key)
+        playFromSearch.setOnCheckedChangeListener { _, checked -> prefs.setPlayFromSearch(key, checked) }
     }
 
     /** Elenco di tutte le app installate, per scegliere un'app non presente nella lista. */

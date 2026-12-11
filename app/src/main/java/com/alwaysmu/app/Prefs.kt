@@ -151,6 +151,18 @@ class Prefs(context: Context) {
         sp.edit().putStringSet(KEY_PLAY_PAUSE_FALLBACK, withPackage(saved, appKey, on)).apply()
     }
 
+    /**
+     * «Ricerca vuota» play-from-search (Piano N° 13, [PlayFromSearchPolicy]), per app (chiave di
+     * [MusicApp.key]): spento di default, ultima risorsa quando non c'è niente da riprendere.
+     */
+    fun playFromSearch(appKey: String): Boolean =
+        appKey in (sp.getStringSet(KEY_PLAY_FROM_SEARCH, null) ?: emptySet())
+
+    fun setPlayFromSearch(appKey: String, on: Boolean) {
+        val saved = sp.getStringSet(KEY_PLAY_FROM_SEARCH, null) ?: emptySet()
+        sp.edit().putStringSet(KEY_PLAY_FROM_SEARCH, withPackage(saved, appKey, on)).apply()
+    }
+
     /** Numero di boot del telefono quando è stata salvata la pausa a tempo o «fino alla connessione» (-1 = sconosciuto). */
     val snoozeBoot: Int
         get() = sp.getInt(KEY_SNOOZE_BOOT, -1)
@@ -266,6 +278,7 @@ class Prefs(context: Context) {
         const val KEY_SNOOZE_BOOT = "snooze_boot"
         const val KEY_CONNECT_GRACE_S = "connect_grace_seconds"
         const val KEY_PLAY_PAUSE_FALLBACK = "play_pause_fallback_pkgs"
+        const val KEY_PLAY_FROM_SEARCH = "play_from_search_pkgs"
         const val KEY_EVENT_LOG = "event_log"
         const val KEY_METHOD_STATS = "method_stats"
         const val KEY_METHOD_MEMORY = "method_memory"

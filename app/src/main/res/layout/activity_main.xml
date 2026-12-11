@@ -80,6 +80,12 @@
             android:layout_height="wrap_content"
             android:text="@string/play_pause_fallback" />
 
+        <CheckBox
+            android:id="@+id/playFromSearch"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/play_from_search" />
+
         <!-- Volume -->
         <TextView
             style="@style/SectionTitle"

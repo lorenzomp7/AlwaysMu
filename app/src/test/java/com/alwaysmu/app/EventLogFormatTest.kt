@@ -75,6 +75,7 @@ class EventLogFormatTest {
         assertEquals("Comando a Spotify: tasto di sistema", text(LogType.COMMAND, spotify, "K"))
         assertEquals("Comando a Spotify: apertura dell'app", text(LogType.COMMAND, spotify, "L"))
         assertEquals("Comando a Spotify: PLAY_PAUSE di riserva", text(LogType.COMMAND, spotify, "PP"))
+        assertEquals("Comando a Spotify: ricerca vuota (play-from-search)", text(LogType.COMMAND, spotify, "Q"))
     }
 
     @Test

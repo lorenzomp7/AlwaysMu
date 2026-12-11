@@ -1,6 +1,7 @@
 package com.alwaysmu.app
 
 import android.app.AppOpsManager
+import android.app.SearchManager
 import android.app.UiModeManager
 import android.content.ComponentName
 import android.content.Context
@@ -722,6 +723,43 @@ class MusicController(
         } catch (e: Exception) {
         }
         return link.controller != null
+    }
+
+    /**
+     * Attività dell'app che gestisce il play-from-search (Piano N° 13, [PlayFromSearchPolicy]):
+     * la prima esportata e senza permesso richiesto; null se l'app non lo dichiara o se la
+     * richiesta a PackageManager fallisce.
+     */
+    fun playFromSearchTarget(pkg: String): ComponentName? {
+        val probe = Intent(PlayFromSearchPolicy.ACTION).setPackage(pkg)
+        val candidates = try {
+            context.packageManager.queryIntentActivities(probe, 0).mapNotNull { r ->
+                r.activityInfo?.let { ReceiverCandidate(it.packageName, it.name, it.exported, it.permission) }
+            }
+        } catch (e: Exception) {
+            return null
+        }
+        return PlayFromSearchPolicy.pickTarget(candidates, pkg)?.let { ComponentName(it.pkg, it.className) }
+    }
+
+    /**
+     * Chiede all'app di suonare con una ricerca vuota (Piano N° 13): intent esplicito verso
+     * [playFromSearchTarget], query vuota. Può aprire l'app in primo piano: da background serve
+     * «Mostra sopra altre app» (lo controlla il servizio). false se non c'è un'attività adatta
+     * o se Android rifiuta l'intent.
+     */
+    fun playFromSearch(pkg: String): Boolean {
+        val target = playFromSearchTarget(pkg) ?: return false
+        val intent = Intent(PlayFromSearchPolicy.ACTION)
+            .setComponent(target)
+            .putExtra(SearchManager.QUERY, PlayFromSearchPolicy.QUERY)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return try {
+            context.startActivity(intent)
+            true
+        } catch (e: Exception) {
+            false
+        }
     }
 
     /** Apre l'app musicale. Da background funziona solo con il permesso "mostra sopra altre app". */
