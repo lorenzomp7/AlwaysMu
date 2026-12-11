@@ -28,12 +28,15 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import android.view.ContextThemeWrapper
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import androidx.appcompat.app.AlertDialog
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import com.google.android.material.chip.Chip
+import com.google.android.material.chip.ChipGroup
 import com.google.android.material.textfield.MaterialAutoCompleteTextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -282,11 +285,54 @@ class MainActivity : AppCompatActivity() {
     private fun setupInterval() {
         val label = findViewById<TextView>(R.id.intervalLabel)
         val input = findViewById<EditText>(R.id.intervalInput)
+        val minus = findViewById<Button>(R.id.intervalMinus)
+        val plus = findViewById<Button>(R.id.intervalPlus)
+        val presets = findViewById<ChipGroup>(R.id.intervalPresets)
+        // Chip dai preset di IntervalPolicy (valore nel tag): niente valori duplicati nel layout.
+        // Overlay con chipStyle Filter: lo stato selezionato si vede (l'Assist predefinito no).
+        val chipContext = ContextThemeWrapper(this, R.style.ThemeOverlay_AlwaysMu_IntervalChip)
+        for (preset in IntervalPolicy.PRESETS_SECONDS) {
+            presets.addView(Chip(chipContext).apply {
+                id = View.generateViewId()
+                text = Prefs.formatInterval(preset)
+                tag = preset
+                isCheckable = true
+            })
+        }
+        // Assegnato sotto, dopo save(): show() lo riattacca dopo ogni sincronizzazione.
+        var chipListener: ChipGroup.OnCheckedStateChangeListener? = null
         fun show() {
-            label.text = getString(R.string.interval_label, Prefs.formatInterval(prefs.intervalSeconds))
-            input.setText(prefs.intervalSeconds.toString())
+            val current = prefs.intervalSeconds
+            label.text = getString(R.string.interval_label, Prefs.formatInterval(current))
+            input.setText(current.toString())
+            // Sincronizza la chip senza listener, così non si richiama save() in un giro.
+            // Nessuna chip selezionata se il valore salvato è personalizzato.
+            presets.setOnCheckedStateChangeListener(null)
+            val selected = (0 until presets.childCount)
+                .map { presets.getChildAt(it) as Chip }
+                .firstOrNull { it.tag == current }
+            if (selected != null) presets.check(selected.id) else presets.clearCheck()
+            presets.setOnCheckedStateChangeListener(chipListener)
+            minus.isEnabled = current > Prefs.MIN_INTERVAL_S
+            plus.isEnabled = current < Prefs.MAX_INTERVAL_S
+        }
+        /** Unico percorso di salvataggio per pulsante Imposta, chip e stepper. */
+        fun save(v: Int) {
+            val changed = v != prefs.intervalSeconds
+            prefs.intervalSeconds = v
+            show()
+            Toast.makeText(this, getString(R.string.interval_saved, Prefs.formatInterval(v)), Toast.LENGTH_SHORT).show()
+            if (changed) restartIfRunning()
+        }
+        chipListener = ChipGroup.OnCheckedStateChangeListener { group, checkedIds ->
+            val chip = checkedIds.firstOrNull()?.let { group.findViewById<Chip>(it) }
+            val v = chip?.tag as? Int
+            // Deselezione della chip già attiva o valore già salvato: si risincronizza e basta.
+            if (v == null || v == prefs.intervalSeconds) show() else save(v)
         }
         show()
+        minus.setOnClickListener { save(IntervalPolicy.stepped(prefs.intervalSeconds, up = false)) }
+        plus.setOnClickListener { save(IntervalPolicy.stepped(prefs.intervalSeconds, up = true)) }
         input.setOnEditorActionListener { _, _, _ ->
             findViewById<Button>(R.id.intervalButton).performClick()
             true
@@ -298,11 +344,8 @@ class MainActivity : AppCompatActivity() {
                 show()
                 return@setOnClickListener
             }
-            prefs.intervalSeconds = v
-            show()
             hideKeyboard(input)
-            Toast.makeText(this, getString(R.string.interval_saved, Prefs.formatInterval(v)), Toast.LENGTH_SHORT).show()
-            restartIfRunning()
+            save(v)
         }
     }
 

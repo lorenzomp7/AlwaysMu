@@ -61,7 +61,7 @@
 - [ ] #61 Italian UI writing rules and string rewrite.
 - [ ] #55 Fixed top status and primary action.
 - [ ] #57 First-run setup.
-- [ ] #58 Interval presets and stepper.
+- [ ] #58 Interval presets and stepper. Implementato (IntervalPolicy pura e testata, chip e stepper in MainActivity); verifica Gradle in attesa di JDK/SDK.
 - [ ] #59 Collapsible advanced options.
 - [ ] #60 Undo/retry snackbars.
 - [ ] #63 Searchable app picker.
