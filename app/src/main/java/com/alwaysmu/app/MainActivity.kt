@@ -1,6 +1,9 @@
 package com.alwaysmu.app
 
 import android.Manifest
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ActivityNotFoundException
@@ -11,6 +14,8 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -32,7 +37,9 @@ import android.widget.Toast
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import android.view.ContextThemeWrapper
+import android.view.HapticFeedbackConstants
 import android.view.View
+import android.view.animation.LinearInterpolator
 import android.view.inputmethod.InputMethodManager
 import androidx.appcompat.app.AlertDialog
 import androidx.core.app.NotificationManagerCompat
@@ -83,6 +90,22 @@ class MainActivity : AppCompatActivity() {
      * che viene annunciato per intero al suo posto.
      */
     private var pendingEnabledAnnounce: Runnable? = null
+
+    /**
+     * Feedback di successo (Piano N° 67, [FeedbackPolicy]): ultima sequenza vista
+     * (baseline a ogni [onResume], così i successi in secondo piano non si
+     * rigiocano), istante dell'ultima vibrazione (solo in memoria, per il
+     * cooldown), animazione in corso e sfondo originale dello stato da
+     * ripristinare a fine animazione.
+     */
+    private var lastSeenSuccessSeq = 0L
+    private var lastHapticElapsed: Long? = null
+    private var successAnimator: ValueAnimator? = null
+    private var statusOriginalBackground: Drawable? = null
+    private var statusBackgroundSaved = false
+
+    /** true tra [onResume] e [onPause]: il feedback si presenta solo in primo piano. */
+    private var foreground = false
 
     /** Viste di una riga di «Per funzionare bene» (item_permission.xml). */
     private class PermRowViews(
@@ -144,6 +167,9 @@ class MainActivity : AppCompatActivity() {
                 scheduleEnabledAnnounce()
             }
             Prefs.KEY_METHOD_STATS -> runOnUiThread { refreshMethodSummary() }
+            // Successo (Piano N° 67): presentato solo se nuovo e in primo piano;
+            // nessun annuncio TalkBack extra, lo stato è già annunciato da KEY_STATUS.
+            Prefs.KEY_SUCCESS_SEQ -> runOnUiThread { onSuccessSeq() }
         }
     }
 
@@ -183,6 +209,11 @@ class MainActivity : AppCompatActivity() {
         findViewById<CheckBox>(R.id.networkAwareRetry).apply {
             isChecked = prefs.networkAwareRetry
             setOnCheckedChangeListener { _, checked -> prefs.networkAwareRetry = checked }
+        }
+
+        findViewById<CheckBox>(R.id.successFeedback).apply {
+            isChecked = prefs.successFeedbackEnabled
+            setOnCheckedChangeListener { _, checked -> prefs.successFeedbackEnabled = checked }
         }
 
         setupQuietHours()
@@ -231,6 +262,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        foreground = true
+        // Baseline del feedback di successo (Piano N° 67) prima del listener:
+        // i successi arrivati in secondo piano non si rigiocano alla riapertura.
+        lastSeenSuccessSeq = prefs.successSeq
         prefs.sp.registerOnSharedPreferenceChangeListener(prefListener)
         prefs.diag.registerOnSharedPreferenceChangeListener(prefListener)
         refreshAppList()
@@ -246,10 +281,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        foreground = false
         prefs.sp.unregisterOnSharedPreferenceChangeListener(prefListener)
         prefs.diag.unregisterOnSharedPreferenceChangeListener(prefListener)
         // Schermata non più in primo piano: niente annuncio ritardato (Piano N° 62).
         cancelPendingEnabledAnnounce()
+        // Niente evidenziazione a metà quando si torna (Piano N° 67).
+        cancelSuccessAnimation()
         super.onPause()
     }
 
@@ -1119,5 +1157,117 @@ class MainActivity : AppCompatActivity() {
         statusText.removeCallbacks(pending)
         pendingEnabledAnnounce = null
         return true
+    }
+
+    // ---------- Feedback di successo (Piano N° 67) ----------
+
+    /**
+     * Presenta un segnale di successo nuovo ([Prefs.KEY_SUCCESS_SEQ] nel listener):
+     * la sequenza si consuma comunque, anche se [FeedbackPolicy.present] decide di
+     * non mostrare niente (chiamata o ore di silenzio ricontrollate fresche qui,
+     * opt-in spento nel frattempo), così non si rigioca. Solo evidenziazione dello
+     * stato e breve vibrazione: nessun annuncio TalkBack extra (lo stato nuovo è
+     * già annunciato da `KEY_STATUS`) e nessuno spostamento del layout.
+     */
+    private fun onSuccessSeq() {
+        val seq = prefs.successSeq
+        if (seq <= lastSeenSuccessSeq) return
+        val lastSeen = lastSeenSuccessSeq
+        lastSeenSuccessSeq = seq
+        val now = SystemClock.elapsedRealtime()
+        val presentation = FeedbackPolicy.present(
+            seq = seq,
+            lastSeen = lastSeen,
+            foreground = foreground,
+            optIn = prefs.successFeedbackEnabled,
+            inCall = music.isInCall(),
+            quiet = QuietHoursPolicy.isQuiet(
+                prefs.quietHours, System.currentTimeMillis(), ZoneId.systemDefault()
+            ),
+            animatorScale = animatorDurationScale(),
+            hapticSystemEnabled = hapticFeedbackEnabled(),
+            nowElapsed = now,
+            lastHapticElapsed = lastHapticElapsed,
+        )
+        if (presentation.haptic) {
+            // Flags 0: valgono le impostazioni di sistema, nessuna forzatura.
+            val constant = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                HapticFeedbackConstants.CONFIRM
+            } else {
+                HapticFeedbackConstants.KEYBOARD_TAP
+            }
+            statusText.performHapticFeedback(constant, 0)
+            lastHapticElapsed = now
+        }
+        if (presentation.animate) animateSuccess()
+    }
+
+    /** Scala delle animazioni di sistema (0 = animazioni spente, niente evidenziazione). */
+    private fun animatorDurationScale(): Float = try {
+        Settings.Global.getFloat(
+            contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f
+        )
+    } catch (_: Settings.SettingNotFoundException) {
+        1f
+    }
+
+    /** Vibrazione al tocco di sistema accesa: spenta, resta solo l'evidenziazione. */
+    private fun hapticFeedbackEnabled(): Boolean =
+        Settings.System.getInt(contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) != 0
+
+    /**
+     * Evidenziazione dello stato: sfondo verde brand trasparente che sale al 14%
+     * e torna a zero in 600 ms. Solo lo sfondo cambia (nessuno spostamento del
+     * layout) e a fine o annullamento si ripristina lo sfondo originale.
+     */
+    private fun animateSuccess() {
+        cancelSuccessAnimation()
+        statusOriginalBackground = statusText.background
+        statusBackgroundSaved = true
+        val highlight = ColorDrawable(ContextCompat.getColor(this, R.color.brand))
+        highlight.alpha = 0
+        statusText.background = highlight
+        val animator = ValueAnimator.ofInt(0, SUCCESS_HIGHLIGHT_ALPHA, 0).apply {
+            duration = SUCCESS_ANIMATION_MS
+            interpolator = LinearInterpolator()
+            addUpdateListener { highlight.alpha = it.animatedValue as Int }
+        }
+        successAnimator = animator
+        animator.addListener(object : AnimatorListenerAdapter() {
+            // Solo l'animazione corrente ripristina: una vecchia annullata non
+            // deve cancellare l'evidenziazione di quella nuova.
+            override fun onAnimationEnd(animation: Animator) {
+                if (successAnimator === animator) restoreStatusBackground()
+            }
+
+            override fun onAnimationCancel(animation: Animator) {
+                if (successAnimator === animator) restoreStatusBackground()
+            }
+        })
+        animator.start()
+    }
+
+    /** Ferma l'evidenziazione in corso e ripristina lo sfondo dello stato. */
+    private fun cancelSuccessAnimation() {
+        val animator = successAnimator ?: return
+        successAnimator = null
+        animator.cancel()
+        restoreStatusBackground()
+    }
+
+    private fun restoreStatusBackground() {
+        successAnimator = null
+        if (!statusBackgroundSaved) return
+        statusBackgroundSaved = false
+        statusText.background = statusOriginalBackground
+        statusOriginalBackground = null
+    }
+
+    private companion object {
+        /** Durata dell'evidenziazione di successo (Piano N° 67). */
+        const val SUCCESS_ANIMATION_MS = 600L
+
+        /** Opacità massima dell'evidenziazione: 14% di 255. */
+        const val SUCCESS_HIGHLIGHT_ALPHA = 36
     }
 }
