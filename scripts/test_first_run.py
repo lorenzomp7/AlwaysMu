@@ -261,11 +261,19 @@ class FlussiTest(unittest.TestCase):
         self.assertIn("prefs.firstRunSetupDone = true", self.finish)
         self.assertIn("firstRunVisible = false", self.finish)
         self.assertIn("firstRunCard.visibility = View.GONE", self.finish)
-        # Salta a ogni passo: il listener chiude con l'annuncio di salto.
+        # Salta a ogni passo: il listener salta con snackbar «Annulla»
+        # (Piano N° 60), il testo di salto sta nella snackbar senza
+        # annuncio duplicato (guardie in test_snackbars.py).
         self.assertIn(
-            "firstRunSkip.setOnClickListener { finishFirstRun(R.string.first_run_skipped_announce) }",
+            "firstRunSkip.setOnClickListener { skipFirstRun() }",
             self.setup,
         )
+        skip = corpo(self.code, "private fun skipFirstRun()")
+        self.assertIn("prefs.firstRunSetupDone = true", skip)
+        self.assertIn("firstRunVisible = false", skip)
+        self.assertIn("firstRunCard.visibility = View.GONE", skip)
+        self.assertIn("R.string.first_run_skipped_announce", skip)
+        self.assertNotIn("announceForAccessibility", skip)
         # Il salto non tocca servizio, pause o impostazioni.
         salto = self.setup.split("firstRunSkip.setOnClickListener", 1)[1]
         for vietato in ("clearSnooze", "MusicWatchdogService", "prefs.enabled ="):

@@ -22,6 +22,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat
 import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.snackbar.Snackbar
 
 /**
  * Schermata «Dispositivi» (Piano N° 10, passo 2), non esportata: per ogni uscita vista app, «apri
@@ -43,6 +44,9 @@ class DevicesActivity : AppCompatActivity() {
 
     /** Dialoghi aperti: chiusi in onDestroy (rotazione), le modifiche non salvate si perdono come in MainActivity. */
     private val openDialogs = mutableListOf<DialogInterface>()
+
+    /** Snackbar con annullamento in corso (Piano N° 60): una alla volta, chiusa in [onPause]. */
+    private var activeSnackbar: Snackbar? = null
 
     /** Righe mostrate (chiave e vista): se le chiavi non cambiano si aggiornano sul posto e il focus resta. */
     private var shown: List<Pair<DeviceKey, View>> = emptyList()
@@ -80,6 +84,9 @@ class DevicesActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        // Snackbar (Piano N° 60): fuori dalla schermata non resta appesa.
+        activeSnackbar?.dismiss()
+        activeSnackbar = null
         prefs.devices.unregisterOnSharedPreferenceChangeListener(devicesListener)
         prefs.sp.unregisterOnSharedPreferenceChangeListener(settingsListener)
         outputCallback?.let { music.unregisterOutputCallback(it) }
@@ -454,12 +461,60 @@ class DevicesActivity : AppCompatActivity() {
         )
     }
 
-    /** «Dimentica» (o «Ripristina» per l'altoparlante): la riga esce dal file, scelte come le generali. */
+    /**
+     * «Dimentica» (o «Ripristina» per l'altoparlante): la riga esce dal file, scelte come le
+     * generali. Per l'altoparlante si tolgono solo le scelte del profilo: «Avvia la musica su»
+     * ([Prefs.startOutput]) resta intatto. Se un profilo c'era davvero, una snackbar offre
+     * «Annulla» (Piano N° 60) con lo snapshot esatto preso prima della rimozione; il testo non
+     * contiene mai il nome del dispositivo. La conferma esistente resta prima di qui.
+     */
     private fun forget(key: DeviceKey) {
         val book = readBook()
-        val stored = DeviceProfiles.find(book, key)?.key ?: key
+        val snapshot = DeviceProfiles.find(book, key)
+        val stored = snapshot?.key ?: key
         prefs.deviceProfilesRaw = DeviceProfileCodec.write(DeviceProfiles.remove(book, stored))
         checkNowIfRunning()
+        val plan = SnackbarPolicy.decide(SnackbarCase.DEVICE_FORGET, changed = snapshot != null)
+        if (plan != null && snapshot != null) {
+            showActionSnackbar(
+                plan,
+                if (key.kind == DeviceKind.SPEAKER) {
+                    R.string.device_speaker_choices_reset
+                } else {
+                    R.string.device_forgotten
+                },
+            ) {
+                // Rubrica riletta al tocco: il servizio può aver ricreato il
+                // profilo di default o l'utente può averlo modificato.
+                val restored = SnackbarPolicy.restoreDevice(readBook(), snapshot)
+                if (restored == null) {
+                    Toast.makeText(this, R.string.snackbar_undo_conflict, Toast.LENGTH_LONG).show()
+                } else {
+                    prefs.deviceProfilesRaw = DeviceProfileCodec.write(restored)
+                    checkNowIfRunning()
+                    Toast.makeText(this, R.string.device_restored, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    /**
+     * Snackbar con azione (Piano N° 60) sulla radice della schermata, senza
+     * CoordinatorLayout e con i colori Material di default: una alla volta
+     * (la precedente si chiude), nessun annuncio TalkBack aggiuntivo oltre
+     * alla snackbar stessa, chiusa in [onPause].
+     */
+    private fun showActionSnackbar(plan: SnackbarPlan, messageRes: Int, onAction: () -> Unit) {
+        activeSnackbar?.dismiss()
+        val snackbar = Snackbar.make(findViewById(R.id.devicesRoot), messageRes, plan.durationMs)
+            .setAction(
+                when (plan.action) {
+                    SnackbarActionKind.UNDO -> R.string.snackbar_undo
+                    SnackbarActionKind.RETRY -> R.string.snackbar_retry
+                },
+            ) { onAction() }
+        activeSnackbar = snackbar
+        snackbar.show()
     }
 
     /**

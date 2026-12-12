@@ -1,0 +1,200 @@
+package com.alwaysmu.app
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SnackbarPolicyTest {
+
+    private fun bt(name: String, addr: String = "AB:CD") =
+        DeviceKey(DeviceKind.BLUETOOTH, name, addr)
+
+    // ---------- decide: matrice caso × cambiato ----------
+
+    @Test
+    fun `quattro casi in ordine`() {
+        assertEquals(
+            listOf(
+                SnackbarCase.DEVICE_FORGET,
+                SnackbarCase.QUIET_HOURS_SAVE,
+                SnackbarCase.FIRST_RUN_SKIP,
+                SnackbarCase.SHORTCUT_REGENERATE_FAILED,
+            ),
+            SnackbarCase.entries,
+        )
+        assertEquals(
+            listOf(SnackbarActionKind.UNDO, SnackbarActionKind.RETRY),
+            SnackbarActionKind.entries,
+        )
+    }
+
+    @Test
+    fun `invariato nessuna snackbar per nessun caso`() {
+        for (case in SnackbarCase.entries) {
+            assertNull("$case", SnackbarPolicy.decide(case, changed = false))
+        }
+    }
+
+    @Test
+    fun `cambiato annulla per tre casi e riprova per le scorciatoie`() {
+        val attese = mapOf(
+            SnackbarCase.DEVICE_FORGET to SnackbarActionKind.UNDO,
+            SnackbarCase.QUIET_HOURS_SAVE to SnackbarActionKind.UNDO,
+            SnackbarCase.FIRST_RUN_SKIP to SnackbarActionKind.UNDO,
+            SnackbarCase.SHORTCUT_REGENERATE_FAILED to SnackbarActionKind.RETRY,
+        )
+        for ((case, action) in attese) {
+            assertEquals("$case", SnackbarPlan(case, action, 12_000), SnackbarPolicy.decide(case, true))
+        }
+    }
+
+    @Test
+    fun `durata predefinita dodici secondi`() {
+        assertEquals(12_000, SnackbarPlan(SnackbarCase.DEVICE_FORGET, SnackbarActionKind.UNDO).durationMs)
+        for (case in SnackbarCase.entries) {
+            assertEquals("$case", 12_000, SnackbarPolicy.decide(case, true)?.durationMs)
+        }
+    }
+
+    // ---------- restoreDevice: assente ----------
+
+    @Test
+    fun `assente si rimette lo snapshot esatto in fondo`() {
+        val altro = DeviceProfile(bt("Altro", "11:22"), volumePercent = 30)
+        val snapshot = DeviceProfile(
+            bt("Cuffie"), enabled = false, appKey = "com.spotify.music",
+            volumePercent = 55, enforceVolume = true, graceSec = 5,
+            openAppFirst = true, askOnConnect = true, maxVolumePercent = 70,
+        )
+        assertEquals(
+            listOf(altro, snapshot),
+            SnackbarPolicy.restoreDevice(listOf(altro), snapshot),
+        )
+        assertEquals(listOf(snapshot), SnackbarPolicy.restoreDevice(emptyList(), snapshot))
+    }
+
+    @Test
+    fun `assente con rubrica piena rifiuto senza sfrattare nessuno`() {
+        val piena = (1..DeviceProfiles.MAX_DEVICES).map {
+            DeviceProfile(bt("Disp$it", "%02X:%02X".format(it, it)), volumePercent = it)
+        }
+        assertEquals(DeviceProfiles.MAX_DEVICES, piena.size)
+        assertNull(SnackbarPolicy.restoreDevice(piena, DeviceProfile(bt("Cuffie"), volumePercent = 55)))
+        // Con un posto libero invece si rimette, fino al massimo.
+        val quasi = piena.dropLast(1)
+        val rimessa = SnackbarPolicy.restoreDevice(quasi, DeviceProfile(bt("Cuffie"), volumePercent = 55))
+        assertEquals(DeviceProfiles.MAX_DEVICES, rimessa?.size)
+        assertEquals(bt("Cuffie"), rimessa?.last()?.key)
+    }
+
+    @Test
+    fun `altoparlante assente si rimettono solo le scelte`() {
+        val snapshot = DeviceProfile(
+            DeviceKey.SPEAKER, volumePercent = 40, openAppFirst = false, maxVolumePercent = 60,
+        )
+        assertEquals(listOf(snapshot), SnackbarPolicy.restoreDevice(emptyList(), snapshot))
+    }
+
+    // ---------- restoreDevice: ricreato di default ----------
+
+    @Test
+    fun `ricreato di default sostituito conservando la chiave corrente`() {
+        // Rivisto alla connessione dopo un rinomino: stessa addr, nome nuovo.
+        val ricreato = DeviceProfile(bt("Cuffie nuove"))
+        val altro = DeviceProfile(bt("Altro", "11:22"))
+        val snapshot = DeviceProfile(bt("Cuffie"), enabled = false, volumePercent = 55, graceSec = 5)
+        assertEquals(
+            listOf(snapshot.copy(key = bt("Cuffie nuove")), altro),
+            SnackbarPolicy.restoreDevice(listOf(ricreato, altro), snapshot),
+        )
+    }
+
+    @Test
+    fun `ricreato senza indirizzo trovato per nome e sostituito`() {
+        // Profilo vecchio senza addr, ricreato con addr: find lo ritrova per nome.
+        val ricreato = DeviceProfile(bt("Cuffie", ""))
+        val snapshot = DeviceProfile(bt("Cuffie"), volumePercent = 55)
+        assertEquals(
+            listOf(snapshot.copy(key = bt("Cuffie", ""))),
+            SnackbarPolicy.restoreDevice(listOf(ricreato), snapshot),
+        )
+    }
+
+    @Test
+    fun `snapshot di default su ricreato di default resta la chiave corrente`() {
+        val ricreato = DeviceProfile(bt("Cuffie nuove"))
+        val snapshot = DeviceProfile(bt("Cuffie"))
+        assertEquals(
+            listOf(ricreato),
+            SnackbarPolicy.restoreDevice(listOf(ricreato), snapshot),
+        )
+    }
+
+    // ---------- restoreDevice: già uguale / modificato ----------
+
+    @Test
+    fun `gia uguale nelle scelte rubrica invariata anche con nome nuovo`() {
+        val corrente = DeviceProfile(bt("Cuffie nuove"), enabled = false, volumePercent = 55)
+        val snapshot = DeviceProfile(bt("Cuffie"), enabled = false, volumePercent = 55)
+        val book = listOf(corrente)
+        assertEquals(book, SnackbarPolicy.restoreDevice(book, snapshot))
+    }
+
+    @Test
+    fun `modificato nel frattempo conflitto per ogni scelta diversa`() {
+        val snapshot = DeviceProfile(bt("Cuffie"), volumePercent = 55)
+        val modifiche = listOf(
+            DeviceProfile(bt("Cuffie"), enabled = false),
+            DeviceProfile(bt("Cuffie"), appKey = "com.spotify.music"),
+            DeviceProfile(bt("Cuffie"), volumePercent = 60),
+            DeviceProfile(bt("Cuffie"), volumePercent = 55, enforceVolume = true),
+            DeviceProfile(bt("Cuffie"), graceSec = 5),
+            DeviceProfile(bt("Cuffie"), openAppFirst = true),
+            DeviceProfile(bt("Cuffie"), askOnConnect = true),
+            DeviceProfile(bt("Cuffie"), maxVolumePercent = 70),
+            // Anche rinominato e modificato: conflitto, non sostituzione.
+            DeviceProfile(bt("Cuffie nuove"), volumePercent = 60),
+        )
+        for (corrente in modifiche) {
+            assertNull("$corrente", SnackbarPolicy.restoreDevice(listOf(corrente), snapshot))
+        }
+    }
+
+    @Test
+    fun `altoparlante modificato conflitto uguale invariato`() {
+        val snapshot = DeviceProfile(DeviceKey.SPEAKER, volumePercent = 40)
+        // enabled dell'altoparlante non conta: è «Avvia la musica su».
+        val uguale = DeviceProfile(DeviceKey.SPEAKER, enabled = false, volumePercent = 40)
+        assertEquals(listOf(uguale), SnackbarPolicy.restoreDevice(listOf(uguale), snapshot))
+        val modificato = DeviceProfile(DeviceKey.SPEAKER, volumePercent = 50)
+        assertNull(SnackbarPolicy.restoreDevice(listOf(modificato), snapshot))
+    }
+
+    @Test
+    fun `altro dispositivo con lo stesso nome non e un conflitto`() {
+        // Stesso nome, addr diversa: è un altro apparecchio, lo snapshot si rimette.
+        val altro = DeviceProfile(bt("Cuffie", "11:22"), volumePercent = 30)
+        val snapshot = DeviceProfile(bt("Cuffie"), volumePercent = 55)
+        assertEquals(
+            listOf(altro, snapshot),
+            SnackbarPolicy.restoreDevice(listOf(altro), snapshot),
+        )
+    }
+
+    // ---------- canUndoQuietHours ----------
+
+    @Test
+    fun `annulla ore di silenzio solo se corrente e il salvato nuovo`() {
+        val salvato = QuietHours(enabled = true, startMinute = 22 * 60, endMinute = 6 * 60, daysMask = 0b0111111)
+        assertTrue(SnackbarPolicy.canUndoQuietHours(salvato, salvato))
+        assertTrue(SnackbarPolicy.canUndoQuietHours(salvato.copy(), salvato))
+        // Ogni campo cambiato nel frattempo blocca l'annullamento.
+        assertFalse(SnackbarPolicy.canUndoQuietHours(salvato.copy(enabled = false), salvato))
+        assertFalse(SnackbarPolicy.canUndoQuietHours(salvato.copy(startMinute = 23 * 60), salvato))
+        assertFalse(SnackbarPolicy.canUndoQuietHours(salvato.copy(endMinute = 7 * 60), salvato))
+        assertFalse(SnackbarPolicy.canUndoQuietHours(salvato.copy(daysMask = 0b1111111), salvato))
+        assertFalse(SnackbarPolicy.canUndoQuietHours(QuietHours(), salvato))
+    }
+}

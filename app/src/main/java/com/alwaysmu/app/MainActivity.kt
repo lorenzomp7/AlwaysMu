@@ -49,6 +49,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
+import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.textfield.MaterialAutoCompleteTextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -134,6 +135,9 @@ class MainActivity : AppCompatActivity() {
      * preferenze si scrive solo al tocco dell'utente sul toggle.
      */
     private class SectionViews(val toggle: Button, val content: View, val titleRes: Int)
+
+    /** Snackbar con annullamento/riprova in corso (Piano N° 60): una alla volta, chiusa in [onPause]. */
+    private var activeSnackbar: Snackbar? = null
 
     private var sectionViews: Map<CollapsibleSection, SectionViews> = emptyMap()
     private val expandedSections = mutableSetOf<CollapsibleSection>()
@@ -294,12 +298,7 @@ class MainActivity : AppCompatActivity() {
         // l'esito. I token non compaiono mai nell'interfaccia.
         ShortcutPublisher.publish(this, regenerate = false)
         findViewById<Button>(R.id.shortcutRegenerateButton).setOnClickListener {
-            val ok = ShortcutPublisher.publish(this, regenerate = true)
-            Toast.makeText(
-                this,
-                if (ok) R.string.shortcut_regenerated else R.string.shortcut_regenerate_failed,
-                Toast.LENGTH_SHORT,
-            ).show()
+            regenerateShortcuts()
         }
 
         setupDevices()
@@ -347,6 +346,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        // Snackbar (Piano N° 60): fuori dalla schermata non resta appesa.
+        activeSnackbar?.dismiss()
+        activeSnackbar = null
         foreground = false
         prefs.sp.unregisterOnSharedPreferenceChangeListener(prefListener)
         prefs.diag.unregisterOnSharedPreferenceChangeListener(prefListener)
@@ -567,8 +569,9 @@ class MainActivity : AppCompatActivity() {
             announceFirstRunStep()
         }
         // Salta: segna completata e nasconde, senza toccare nient'altro
-        // (né servizio, né pause, né impostazioni).
-        firstRunSkip.setOnClickListener { finishFirstRun(R.string.first_run_skipped_announce) }
+        // (né servizio, né pause, né impostazioni), con snackbar «Annulla»
+        // (Piano N° 60, vedi skipFirstRun).
+        firstRunSkip.setOnClickListener { skipFirstRun() }
         renderFirstRun()
     }
 
@@ -675,6 +678,41 @@ class MainActivity : AppCompatActivity() {
             title.isFocusable = true
             title.requestFocus()
             title.announceForAccessibility(getString(announceRes))
+        }
+    }
+
+    /**
+     * Salto della prima configurazione (Piano N° 60): come la fine segna
+     * completata (commit sincrono in [Prefs]) e nasconde la carta senza
+     * toccare altro, col focus sul titolo principale, ma il testo di salto
+     * lo mostra la snackbar con «Annulla» invece dell'annuncio TalkBack di
+     * [finishFirstRun], così non viene annunciato due volte. «Annulla»
+     * segna di nuovo in corso (commit sincrono), rimostra la carta allo
+     * stesso passo, la scrolla in vista e mette il focus sul titolo del
+     * passo.
+     */
+    private fun skipFirstRun() {
+        val step = firstRunStep
+        prefs.firstRunSetupDone = true
+        firstRunVisible = false
+        firstRunCard.visibility = View.GONE
+        val title = findViewById<TextView>(R.id.mainTitle)
+        title.isFocusable = true
+        title.requestFocus()
+        val plan = SnackbarPolicy.decide(SnackbarCase.FIRST_RUN_SKIP, changed = true) ?: return
+        showActionSnackbar(plan, R.string.first_run_skipped_announce) {
+            if (prefs.firstRunSetupDone != true || firstRunVisible) {
+                Toast.makeText(this, R.string.snackbar_undo_conflict, Toast.LENGTH_LONG).show()
+                return@showActionSnackbar
+            }
+            prefs.firstRunSetupDone = false
+            firstRunVisible = true
+            firstRunStep = step
+            renderFirstRun()
+            scrollToChild(firstRunCard)
+            firstRunStepTitle.isFocusable = true
+            firstRunStepTitle.post { firstRunStepTitle.requestFocus() }
+            Toast.makeText(this, R.string.first_run_restored, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -970,9 +1008,32 @@ class MainActivity : AppCompatActivity() {
             .setTitle(R.string.quiet_dialog_title)
             .setView(view)
             .setPositiveButton(R.string.quiet_save) { _, _ ->
-                prefs.setQuietHours(current())
+                val newValue = current()
+                // Snapshot subito prima della scrittura (Piano N° 60): è il
+                // valore che «Annulla» ripristina, solo se è cambiato davvero.
+                val snapshot = prefs.quietHours
+                prefs.setQuietHours(newValue)
                 refreshQuietHours()
                 restartIfRunning()
+                val plan = SnackbarPolicy.decide(
+                    SnackbarCase.QUIET_HOURS_SAVE, changed = snapshot != newValue,
+                )
+                if (plan != null) {
+                    showActionSnackbar(plan, R.string.quiet_hours_saved) {
+                        if (!SnackbarPolicy.canUndoQuietHours(prefs.quietHours, newValue)) {
+                            Toast.makeText(
+                                this, R.string.snackbar_undo_conflict, Toast.LENGTH_LONG,
+                            ).show()
+                        } else {
+                            prefs.setQuietHours(snapshot)
+                            refreshQuietHours()
+                            restartIfRunning()
+                            Toast.makeText(
+                                this, R.string.quiet_hours_restored, Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    }
+                }
             }
             .setNegativeButton(R.string.device_cancel, null)
             .create()
@@ -1518,6 +1579,41 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ---------- Stato servizio ----------
+
+    /**
+     * Rigenerazione manuale delle scorciatoie (Piano N° 64): successo col
+     * Toast di sempre; fallimento con snackbar «Riprova» (Piano N° 60) che
+     * ripete la pubblicazione solo al tocco, mai da sola.
+     */
+    private fun regenerateShortcuts() {
+        if (ShortcutPublisher.publish(this, regenerate = true)) {
+            Toast.makeText(this, R.string.shortcut_regenerated, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val plan = SnackbarPolicy.decide(
+            SnackbarCase.SHORTCUT_REGENERATE_FAILED, changed = true,
+        ) ?: return
+        showActionSnackbar(plan, R.string.shortcut_regenerate_failed) { regenerateShortcuts() }
+    }
+
+    /**
+     * Snackbar con azione (Piano N° 60) sulla radice della schermata, senza
+     * CoordinatorLayout e con i colori Material di default: una alla volta
+     * (la precedente si chiude), nessun annuncio TalkBack aggiuntivo oltre
+     * alla snackbar stessa, chiusa in [onPause].
+     */
+    private fun showActionSnackbar(plan: SnackbarPlan, messageRes: Int, onAction: () -> Unit) {
+        activeSnackbar?.dismiss()
+        val snackbar = Snackbar.make(findViewById(R.id.root), messageRes, plan.durationMs)
+            .setAction(
+                when (plan.action) {
+                    SnackbarActionKind.UNDO -> R.string.snackbar_undo
+                    SnackbarActionKind.RETRY -> R.string.snackbar_retry
+                },
+            ) { onAction() }
+        activeSnackbar = snackbar
+        snackbar.show()
+    }
 
     private fun restartIfRunning() {
         if (prefs.enabled) MusicWatchdogService.start(this, MusicWatchdogService.ACTION_CHECK_NOW)

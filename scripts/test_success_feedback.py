@@ -113,7 +113,8 @@ class PresentazioneTest(unittest.TestCase):
         # announceForAccessibility solo per stato (N° 62, due sullo statusText),
         # prima configurazione (N° 57, passo e chiusura) e toggle delle
         # sezioni collassabili (N° 59, stato al tocco): il feedback di
-        # successo non ne aggiunge nessuno suo.
+        # successo non ne aggiunge nessuno suo, e nemmeno le snackbar
+        # con annullamento/riprova (N° 60, nessun annuncio aggiuntivo).
         main = sorgente("MainActivity.kt")
         self.assertEqual(main.count("statusText.announceForAccessibility"), 2)
         self.assertEqual(main.count("firstRunCard.announceForAccessibility"), 1)

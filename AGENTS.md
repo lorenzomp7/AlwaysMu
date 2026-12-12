@@ -263,7 +263,8 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   preferenze = mostrata e segnata false (prima installazione; anche un utente vecchio senza
   nessuna preferenza salvata la vede una volta sola), null con preferenze = utente di una
   versione precedente, segnata true in silenzio e mai mostrata. Salto e fine scrivono true e
-  nascondono senza toccare altro, con focus sul titolo principale e annuncio TalkBack; «Avvia
+  nascondono senza toccare altro, con focus sul titolo principale; la fine annuncia a TalkBack,
+  il salto mostra invece la snackbar «Annulla» (Piano N° 60) senza annuncio duplicato; «Avvia
   controllo e finisci» usa `startServiceFromUi()` condivisa col toggle dell'header
   (`askNotificationPermission` + `clearSnooze` + avvio, annuncio dal listener di stato, Piano
   N° 62), «Finisci senza avviare» chiude soltanto e a servizio già attivo il primario è «Fatto»
@@ -297,6 +298,27 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   avanzate di «Servizio»), `scrollToChild` accumula `top` risalendo i genitori fino al
   contenuto dello ScrollView dentro `post`. Pura e testata, guardie in
   `scripts/test_collapsible_sections.py`.
+- `SnackbarPolicy.kt`: snackbar con annullamento/riprova (Piano N° 60), solo quattro casi e
+  nessun altro: «Annulla» su Dimentica/Ripristina in «Dispositivi» (snapshot esatto del profilo
+  prima della rimozione, conferma esistente intatta, mai il nome del dispositivo nel testo,
+  altoparlante solo scelte del profilo con «Avvia la musica su» intatto, messaggi
+  `device_forgotten`/`device_speaker_choices_reset`/`device_restored`), «Annulla» sul salvataggio
+  delle ore di silenzio dal dialogo solo se cambiato (snapshot di `prefs.quietHours` subito prima
+  di `setQuietHours`, annullamento solo se il corrente è ancora il salvato nuovo, poi
+  `setQuietHours(snapshot)` + refresh + `restartIfRunning`, interruttore senza snackbar), «Annulla»
+  sul salto della prima configurazione (testo `first_run_skipped_announce` nella snackbar senza
+  `announceForAccessibility` duplicato, annullamento con `firstRunSetupDone=false` in commit,
+  carta rimostrata allo stesso passo con scroll e focus sul titolo del passo) e «Riprova» sulla
+  rigenerazione scorciatoie fallita (ripete `publish(regenerate = true)` solo al tocco, successo
+  col Toast `shortcut_regenerated` invariato, `shortcut_regenerate_failed` senza «Riprova più
+  tardi»). `SnackbarPolicy` pura e testata (`SnackbarCase`/`SnackbarActionKind`/`SnackbarPlan`
+  12 s, `decide(case, changed)` null se invariato, `restoreDevice` assente → rimette ma rifiuta a
+  rubrica piena `MAX_DEVICES` senza sfrattare, ricreato di default → sostituisce conservando la
+  chiave corrente, già uguale → invariata, modificato → null; `canUndoQuietHours` corrente ==
+  salvato nuovo); conflitto con Toast `snackbar_undo_conflict` senza scrivere nulla. Presentazione
+  con helper `showActionSnackbar` per attività: `Snackbar.make` su `root`/`devicesRoot`, niente
+  CoordinatorLayout, una alla volta, `activeSnackbar` chiusa in `onPause`, colori Material di
+  default, nessun annuncio TalkBack aggiuntivo; guardie in `scripts/test_snackbars.py`.
 - `Prefs.kt`, `MusicApp.kt`: impostazioni e catalogo app; la logica nel companion è testata.
 - `MainActivity.kt`: interfaccia e permessi. Interfaccia (Piano N° 66): predictive back
   dichiarato nel manifest (`enableOnBackInvokedCallback`, nessuna gestione personalizzata
