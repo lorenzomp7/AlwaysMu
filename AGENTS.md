@@ -230,6 +230,22 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   e si programma il solo «Attivo/Fermo» dopo 700 ms (`ENABLED_ANNOUNCE_DELAY_MS`),
   cancellato dallo stato nuovo se arriva in tempo e in `onPause`. Apertura e tocco
   Avvia/Ferma non annunciano direttamente, ma l'annuncio dal listener può seguire il tocco.
+- `FeedbackPolicy.kt`: feedback di successo (Piano N° 67), opt-in
+  `success_feedback_enabled` spento di default (casella «Feedback quando la musica parte» in
+  «Servizio», con nota «solo con l'app aperta»), solo in primo piano: emissione solo da
+  `MusicWatchdogService.finishPlaying()` con esito PLAYING e passi del tentativo non vuoti
+  (musica partita da sola = niente), guardie fresche opt-in/`!isInCall`/fuori dalle ore di
+  silenzio, segnale = incremento di `success_seq` (Long) dopo `finishAttempt`/stato nuovo;
+  presentazione in `MainActivity` con baseline `lastSeenSuccessSeq` in `onResume` prima del
+  listener (niente rigioco dei successi in secondo piano), dedupe `seq > lastSeen`, ricontrollo
+  chiamata/silenzio, vibrazione `performHapticFeedback` su `statusText` con flags 0 (CONFIRM da
+  API 30, KEYBOARD_TAP 26–29; nessun permesso VIBRATE né Vibrator, impostazioni di sistema
+  rispettate) con cooldown di 20 s solo per la vibrazione, evidenziazione animata dello sfondo
+  di `statusText` (verde brand 0→14%→0 in 600 ms, sfondo originale ripristinato a
+  fine/annullamento/`onPause`, niente spostamento del layout né annuncio TalkBack extra);
+  animazioni di sistema spente (`ANIMATOR_DURATION_SCALE` 0) = niente animazione ma vibrazione
+  sì, vibrazione di sistema spenta = solo animazione; pura e testata, guardie in
+  `scripts/test_success_feedback.py`.
 - `Prefs.kt`, `MusicApp.kt`: impostazioni e catalogo app; la logica nel companion è testata.
 - `MainActivity.kt`: interfaccia e permessi. Interfaccia (Piano N° 66): predictive back
   dichiarato nel manifest (`enableOnBackInvokedCallback`, nessuna gestione personalizzata
