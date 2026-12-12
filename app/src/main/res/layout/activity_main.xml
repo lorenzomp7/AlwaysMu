@@ -198,6 +198,16 @@
             android:layout_marginTop="4dp"
             android:textSize="12sp" />
 
+        <!-- Suggerimento Spotify (Piano N° 27): solo standard, visibile da MainActivity -->
+        <TextView
+            android:id="@+id/spotifyBroadcastNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="@string/spotify_broadcast_note"
+            android:textSize="12sp"
+            android:visibility="gone" />
+
         <CheckBox
             android:id="@+id/playPauseFallback"
             android:layout_width="match_parent"

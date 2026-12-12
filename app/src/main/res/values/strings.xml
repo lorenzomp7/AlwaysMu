@@ -168,7 +168,11 @@
     <string name="status_snoozed_reconnect">In pausa fino alla prossima connessione di cuffie o auto</string>
     <string name="status_playing_snoozed_until">Musica in riproduzione (pausa di AlwaysMu fino alle %1$s)</string>
     <string name="status_playing_snoozed_reconnect">Musica in riproduzione (pausa di AlwaysMu fino alla connessione)</string>
-    <string name="status_session_error">Errore segnalato da %1$s: non riavvio per %2$s, poi riprovo</string>
+    <!-- Piano N° 41: in status_session_error %2$s è la durata del blocco; in
+         status_session_error_message %2$s è il messaggio sanificato/troncato dell'app
+         scelta (solo stato live in memoria) e %3$s la durata del blocco -->
+    <string name="status_session_error">%1$s: errore dell\'app (non riavvio per %2$s, poi riprovo)</string>
+    <string name="status_session_error_message">%1$s: %2$s (non riavvio per %3$s, poi riprovo)</string>
     <string name="status_snooze_cleared">Cuffie o auto collegate: pausa terminata</string>
     <string name="status_pause_checking">Musica fermata: controllo se è una tua pausa…</string>
     <string name="status_no_network">Senza connessione: aspetto la rete per avviare %1$s</string>
@@ -198,6 +202,9 @@
     <string name="grace_set">Imposta</string>
     <string name="grace_invalid">Inserisci un numero di secondi tra 0 e 30</string>
     <string name="grace_saved">Attesa dopo la connessione: %1$s</string>
+    <!-- Piano N° 27: solo versione standard; %2$s è il titolo sanificato e troncato, solo stato locale -->
+    <string name="status_playing_track">%1$s: %2$s</string>
+    <string name="spotify_broadcast_note">Con Spotify: nelle sue impostazioni attiva «Device Broadcast Status». Così AlwaysMu (versione standard) riconosce quando suona Spotify e mostra «Spotify: titolo» nello stato. Se l\'opzione è spenta non cambia nulla.</string>
     <string name="grace_note">Con Spotify, YouTube Music, Amazon Music e Poweramp l\'attesa è di almeno 10 s: spesso riprendono da sole.</string>
     <string name="output_generic">dispositivo audio</string>
     <string name="output_kind_bluetooth">Bluetooth</string>

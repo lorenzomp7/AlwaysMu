@@ -96,4 +96,42 @@ class SessionErrorPolicyTest {
         // Istante salvato nel futuro (non dovrebbe succedere con elapsedRealtime): riparte da adesso.
         assertEquals(t0, SessionErrorPolicy.errorSince(true, t0 + 60_000L, t0))
     }
+
+    @Test
+    fun `messaggio solo dalla sessione scelta in errore sanificato e troncato`() {
+        val err = PauseDetector.STATE_ERROR
+        assertEquals(
+            "Premium richiesto",
+            SessionErrorPolicy.messageFor("com.example.selected", "com.example.selected", err, " Premium\nrichiesto "),
+        )
+        // Altra app, altro stato, app scelta assente: mai il messaggio.
+        assertNull(SessionErrorPolicy.messageFor("com.example.selected", "com.example.other", err, "segreto"))
+        assertNull(SessionErrorPolicy.messageFor("com.example.selected", "com.example.selected", PauseDetector.STATE_PAUSED, "segreto"))
+        assertNull(SessionErrorPolicy.messageFor(null, null, err, "segreto"))
+        assertNull(SessionErrorPolicy.messageFor("", "", err, "segreto"))
+        assertNull(SessionErrorPolicy.messageFor("com.example.selected", "com.example.selected", err, null))
+        assertNull(SessionErrorPolicy.messageFor("com.example.selected", "com.example.selected", err, "  "))
+        val long = SessionErrorPolicy.messageFor(
+            "com.example.selected", "com.example.selected", err, "y".repeat(500),
+        )!!
+        assertEquals(FreeTextPolicy.MAX_ERROR_MESSAGE_CHARS, long.codePointCount(0, long.length))
+    }
+
+    @Test
+    fun `registro codice chiuso e una riga per episodio`() {
+        assertEquals("MSG", SessionErrorPolicy.logDetail("Premium richiesto"))
+        assertEquals("NONE", SessionErrorPolicy.logDetail(null))
+        assertEquals("NONE", SessionErrorPolicy.logDetail(" "))
+        assertTrue(SessionErrorPolicy.shouldLogEpisode(null, 1_000L))
+        assertFalse(SessionErrorPolicy.shouldLogEpisode(1_000L, 1_000L))
+        assertFalse(SessionErrorPolicy.shouldLogEpisode(1_000L, null))
+        assertFalse(SessionErrorPolicy.shouldLogEpisode(null, null))
+        // La riga ERR si salva e si rilegge senza testo libero; testo formattato senza messaggio.
+        val event = LogEvent(1_700_000_000_000L, LogType.SESSION_ERROR, "com.spotify.music", "MSG", 180_000L)
+        assertEquals(listOf(event), EventLog.parse(EventLog.write(listOf(event))))
+        val text = EventLogFormat.text(event)
+        assertTrue(text.contains("Spotify"))
+        assertTrue(text.contains("messaggio nello stato"))
+        assertTrue(EventLogFormat.text(event.copy(detail = "NONE")).contains("non riavvio per 3 min"))
+    }
 }

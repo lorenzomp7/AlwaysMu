@@ -210,6 +210,14 @@ class MusicWatchdogService : Service() {
     private var snoozeAlarmAtMs: Long? = SnoozePolicy.ALARM_UNKNOWN_MS
     /** Da quando la sessione dell'app scelta è in errore (elapsedRealtime), solo in memoria. */
     private var sessionErrorSince: Long? = null
+
+    /**
+     * Messaggio d'errore sanificato della sessione dell'app scelta (Piano N° 41), solo in
+     * memoria e solo per lo stato live: mai nel generico persistito, nella notifica o nel
+     * registro (lì il codice chiuso MSG|NONE),
+     * mai in log Android. Si azzera quando l'errore finisce.
+     */
+    private var sessionErrorMessage: String? = null
     private var volumeConnectionId = 0L
     /** Dispositivo attivo prima dell'ultima perdita di cuffie o auto: la pausa va alla sua app. */
     private var lossKey: DeviceKey? = null
@@ -344,6 +352,10 @@ class MusicWatchdogService : Service() {
     private var playbackCallback: AudioManager.AudioPlaybackCallback? = null
     private var spotifyBroadcastRegistered = false
 
+    /** Ultima riga SPOT nel registro (codice e istante elapsedRealtime): dedup e anti-spam N° 27. */
+    private var lastSpotifyLogDetail: String? = null
+    private var lastSpotifyLogAtMs: Long? = null
+
     /** La riproduzione è cambiata da un secondo: si guarda il flusso audio. */
     private val pauseProbeRunnable = Runnable {
         if (destroyed || !prefs.enabled) return@Runnable
@@ -354,18 +366,73 @@ class MusicWatchdogService : Service() {
 
     private val spotifyBroadcastReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (destroyed) return
-            val playing = SpotifyBroadcastPolicy.playingState(
-                action = intent.action,
-                hasPlayingExtra = intent.hasExtra(SpotifyBroadcastPolicy.EXTRA_PLAYING),
-                playing = intent.getBooleanExtra(SpotifyBroadcastPolicy.EXTRA_PLAYING, false),
-            ) ?: return
-            // Solo per attribuire a Spotify l'audio locale attivo ([SpotifyBroadcastPolicy]): il
-            // ricevitore è esportato, quindi nessun controllo anticipato e nessun blocco dell'avvio.
-            music.updateSpotifyBroadcastState(playing)
-            handler.removeCallbacks(pauseProbeRunnable)
-            handler.postDelayed(pauseProbeRunnable, PAUSE_PROBE_DELAY_MS)
+            handleSpotifyBroadcast(intent, sticky = false)
         }
+    }
+
+    /**
+     * Broadcast Spotify (Piano N° 27). A controllo fermo si ignora del tutto: niente
+     * titolo tenuto, niente riga SPOT, dedup non consumato (il servizio può esistere un
+     * istante per un allarme). Fanno eccezione gli sticky alla registrazione ([sticky]),
+     * interrogati per singola azione in onCreate: fotografie dello stato corrente che
+     * seminano stato/dedup e titolo senza riga, così un avvio subito dopo (enabled
+     * ancora falso in onCreate) non perde attribuzione e titolo fino al prossimo
+     * cambio; se poi il controllo resta fermo, onDestroy azzera.
+     */
+    private fun handleSpotifyBroadcast(intent: Intent, sticky: Boolean) {
+        if (destroyed) return
+        if (!sticky && !prefs.enabled) return
+        if (intent.action == SpotifyBroadcastPolicy.ACTION_METADATA_CHANGED) {
+            // Solo il titolo, sanificato e in memoria per lo stato live (Piano N° 27):
+            // nessun controllo anticipato, nessuna riga nel registro col titolo.
+            music.updateSpotifyTrackTitle(
+                SpotifyBroadcastPolicy.trackTitle(
+                    action = intent.action,
+                    hasTrackExtra = intent.hasExtra(SpotifyBroadcastPolicy.EXTRA_TRACK),
+                    rawTitle = intent.getStringExtra(SpotifyBroadcastPolicy.EXTRA_TRACK),
+                ),
+            )
+            return
+        }
+        val playing = SpotifyBroadcastPolicy.playingState(
+            action = intent.action,
+            hasPlayingExtra = intent.hasExtra(SpotifyBroadcastPolicy.EXTRA_PLAYING),
+            playing = intent.getBooleanExtra(SpotifyBroadcastPolicy.EXTRA_PLAYING, false),
+        ) ?: return
+        // Solo per attribuire a Spotify l'audio locale attivo ([SpotifyBroadcastPolicy]): il
+        // ricevitore è esportato, quindi nessun controllo anticipato e nessun blocco dell'avvio.
+        music.updateSpotifyBroadcastState(playing)
+        logSpotifyBroadcast(playing, seedOnly = sticky)
+        handler.removeCallbacks(pauseProbeRunnable)
+        handler.postDelayed(pauseProbeRunnable, PAUSE_PROBE_DELAY_MS)
+    }
+
+    /**
+     * Riga SPOT nel registro (Piano N° 27): codice chiuso PLAY|PAUSE ai cambi di stato, al
+     * massimo una ogni 30 s e solo a controllo attivo ([SpotifyBroadcastPolicy.shouldLog]);
+     * mai il titolo. Con [seedOnly] (sticky alla registrazione) semina solo il dedup:
+     * nessuna riga per uno stato che non è un cambio, e il primo cambio vero registra
+     * subito (istante dell'ultima riga non seminato).
+     */
+    private fun logSpotifyBroadcast(playing: Boolean, seedOnly: Boolean = false) {
+        val detail = SpotifyBroadcastPolicy.logDetail(playing)
+        if (seedOnly) {
+            lastSpotifyLogDetail = detail
+            return
+        }
+        val now = SystemClock.elapsedRealtime()
+        val shouldLog = SpotifyBroadcastPolicy.shouldLog(
+            enabled = prefs.enabled,
+            previousDetail = lastSpotifyLogDetail,
+            lastLogAtMs = lastSpotifyLogAtMs,
+            detail = detail,
+            nowMs = now,
+        )
+        if (!shouldLog) return
+        lastSpotifyLogDetail = detail
+        lastSpotifyLogAtMs = now
+        log(LogType.SPOTIFY, pkg = SpotifyBroadcastPolicy.SPOTIFY_PACKAGE, detail = detail)
+        flushLog()
     }
 
     /** Musica ancora ferma dopo [SnoozePolicy.CONFIRM_MS]: se è una pausa dell'utente, pausa automatica. */
@@ -446,6 +513,9 @@ class MusicWatchdogService : Service() {
         super.onCreate()
         prefs = Prefs(this)
         music = MusicController(this)
+        // Stato live di un'istanza precedente nello stesso processo: non vale più,
+        // finché il primo controllo non ne pubblica uno nuovo resta il generico salvato.
+        LiveStatus.clear()
         createChannel()
         // Domanda di un servizio precedente (Piano N° 25): l'episodio è solo in memoria, la
         // notifica rimasta non deve restare a chiedere per un episodio che non esiste più.
@@ -486,12 +556,29 @@ class MusicWatchdogService : Service() {
         ContextCompat.registerReceiver(this, noisyReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         if (!BuildConfig.HAS_MEDIA_LISTENER) {
             // Spotify invia il broadcast implicitamente; resta registrato solo per la durata del servizio.
-            val spotifyFilter = IntentFilter(SpotifyBroadcastPolicy.ACTION_PLAYBACK_STATE_CHANGED)
-            val sticky = ContextCompat.registerReceiver(
+            val spotifyFilter = IntentFilter(SpotifyBroadcastPolicy.ACTION_PLAYBACK_STATE_CHANGED).apply {
+                addAction(SpotifyBroadcastPolicy.ACTION_METADATA_CHANGED)
+            }
+            ContextCompat.registerReceiver(
                 this, spotifyBroadcastReceiver, spotifyFilter, ContextCompat.RECEIVER_EXPORTED,
             )
             spotifyBroadcastRegistered = true
-            sticky?.let { spotifyBroadcastReceiver.onReceive(this, it) }
+            // Sticky per singola azione: la registrazione col filtro a due azioni
+            // restituisce un solo Intent sticky (o stato o titolo, mai entrambi),
+            // quindi si interrogano gli sticky azione per azione con ricevitore
+            // nullo; seminano stato/dedup e titolo senza riga SPOT (vedi
+            // handleSpotifyBroadcast). Anche l'interrogazione passa da
+            // ContextCompat con RECEIVER_EXPORTED: con targetSdk 35 la forma
+            // nuda senza flag su azioni non di sistema rischia una
+            // SecurityException su Android 14+ già in onCreate.
+            ContextCompat.registerReceiver(
+                this, null, IntentFilter(SpotifyBroadcastPolicy.ACTION_PLAYBACK_STATE_CHANGED),
+                ContextCompat.RECEIVER_EXPORTED,
+            )?.let { handleSpotifyBroadcast(it, sticky = true) }
+            ContextCompat.registerReceiver(
+                this, null, IntentFilter(SpotifyBroadcastPolicy.ACTION_METADATA_CHANGED),
+                ContextCompat.RECEIVER_EXPORTED,
+            )?.let { handleSpotifyBroadcast(it, sticky = true) }
         }
         playbackCallback = music.registerPlaybackCallback(handler) { relevantPlaybackChanged ->
             if (!destroyed) {
@@ -565,6 +652,11 @@ class MusicWatchdogService : Service() {
             getSystemService(NotificationManager::class.java).cancel(RETRY_FAILURE_NOTIFICATION_ID)
             // «Ferma» toglie anche la pausa temporanea: al prossimo avvio si riparte da zero.
             prefs.clearSnooze()
+            // Titolo Spotify e dedup SPOT azzerati subito, anche se l'istanza sopravvive
+            // fino a onDestroy: un riavvio riparte dallo sticky, non dal testo di prima.
+            music.clearSpotifyBroadcastState()
+            lastSpotifyLogDetail = null
+            lastSpotifyLogAtMs = null
             setStatus(getString(R.string.status_service_stopped))
             // Niente più comandi, controlli né wake lock dopo «Ferma», neanche prima di onDestroy.
             cancelAttempt()
@@ -689,6 +781,10 @@ class MusicWatchdogService : Service() {
             spotifyBroadcastRegistered = false
         }
         music.clearSpotifyBroadcastState()
+        lastSpotifyLogDetail = null
+        lastSpotifyLogAtMs = null
+        // Stato live azzerato: nell'app resta il generico persistito, senza testo libero.
+        LiveStatus.clear()
         // Nessun collegamento della ripresa resta aperto (nessuna ServiceConnection persa).
         music.closeBrowser()
         handler.removeCallbacksAndMessages(null)
@@ -1174,16 +1270,43 @@ class MusicWatchdogService : Service() {
     }
 
     /**
+     * Unico punto che aggiorna episodio e messaggio d'errore (Piano N° 41), dal callback della
+     * sessione seguita e dal controllo: all'inizio di un episodio una sola riga ERR nel registro
+     * con codice chiuso MSG|NONE (mai il messaggio), poi niente finché l'errore non finisce.
+     */
+    private fun updateSessionError(inError: Boolean, selectedPackage: String?, message: String?) {
+        val previous = sessionErrorSince
+        sessionErrorSince = SessionErrorPolicy.errorSince(inError, previous, SystemClock.elapsedRealtime())
+        sessionErrorMessage = if (inError) message else null
+        if (SessionErrorPolicy.shouldLogEpisode(previous, sessionErrorSince)) {
+            log(
+                LogType.SESSION_ERROR,
+                pkg = selectedPackage.orEmpty(),
+                detail = SessionErrorPolicy.logDetail(message),
+                value = SessionErrorPolicy.ERROR_BLOCK_MS,
+            )
+            flushLog()
+        }
+    }
+
+    /**
      * Versione completa: stato della sessione scelta. ERROR annulla il tentativo attivo e impedisce
      * nuovi avvii per al massimo 3 minuti ([SessionErrorPolicy]); anticipano il controllo solo ERROR
      * e il cambio della sessione o dell'app seguita ([sessionChanged], [SessionCheckPolicy]).
      */
-    private fun onSessionState(sessionPackage: String?, state: Int, sessionChanged: Boolean) {
+    private fun onSessionState(
+        sessionPackage: String?,
+        state: Int,
+        sessionChanged: Boolean,
+        errorMessage: CharSequence? = null,
+    ) {
         if (!prefs.enabled || destroyed) return
         val selectedPackage = effectivePackage()
         if (sessionPackage != selectedPackage) return
-        sessionErrorSince = SessionErrorPolicy.errorSince(
-            state == PauseDetector.STATE_ERROR, sessionErrorSince, SystemClock.elapsedRealtime(),
+        updateSessionError(
+            inError = state == PauseDetector.STATE_ERROR,
+            selectedPackage = selectedPackage,
+            message = SessionErrorPolicy.messageFor(selectedPackage, sessionPackage, state, errorMessage),
         )
         if (SessionErrorPolicy.shouldCancelAttempt(
                 sessionPackage, selectedPackage, state, attemptInProgress,
@@ -1243,8 +1366,8 @@ class MusicWatchdogService : Service() {
 
     private fun watchSelectedSession(selectedPackage: String? = effectivePackage()) {
         if (music.hasNotificationAccess()) {
-            music.watchSession(selectedPackage, handler) { state, attached ->
-                onSessionState(selectedPackage, state, attached)
+            music.watchSession(selectedPackage, handler) { state, attached, errorMessage ->
+                onSessionState(selectedPackage, state, attached, errorMessage)
             }
         } else {
             // Accesso alle notifiche revocato: si torna al flusso audio.
@@ -2443,7 +2566,7 @@ class MusicWatchdogService : Service() {
     }
 
     /** Contabilità della musica che suona (backoff, prima nota, rilevatore) e suo testo di stato. */
-    private fun notePlaying(now: Long, selectedPackage: String?): String {
+    private fun notePlaying(now: Long, selectedPackage: String?): StatusText {
         clearRelaunchBackoffIfSelectedPlays(selectedPackage)
         val afterStillStarting = pauseArming.onPlayingSeen(now)
         // Armato qui: il rilevatore non ha ancora visto «suona» (probeStream è venuto prima).
@@ -2451,8 +2574,29 @@ class MusicWatchdogService : Service() {
         if (awaitingFirstNote) noteFirstMusic(FirstNote.who(false, afterStillStarting))
         // Musica locale vista suonare: la riserva PLAY_PAUSE torna disponibile (non per Connect/Cast).
         playPauseLock.onMusicSeen(music.isLocalMusicActive())
-        val who = music.playingPackage()?.let { MusicApp.labelFor(it) ?: it }
-        return if (who != null) "Musica in riproduzione ($who)" else "Musica in riproduzione"
+        val whoPkg = music.playingPackage()
+        val who = whoPkg?.let { MusicApp.labelFor(it) ?: it }
+        val generic = if (who != null) "Musica in riproduzione ($who)" else "Musica in riproduzione"
+        // Standard col broadcast Spotify (Piano N° 27): «Spotify: <titolo>» sanificato solo
+        // nello stato live in memoria e solo finché Spotify suona davvero; nel generico
+        // persistito e nella notifica resta «Musica in riproduzione (Spotify)», mai il
+        // titolo nel registro.
+        val title = if (whoPkg == SpotifyBroadcastPolicy.SPOTIFY_PACKAGE) {
+            music.spotifyTrackTitleForStatus()
+        } else {
+            null
+        }
+        if (title != null) {
+            return StatusText(
+                live = getString(
+                    R.string.status_playing_track,
+                    MusicApp.labelFor(SpotifyBroadcastPolicy.SPOTIFY_PACKAGE) ?: "Spotify",
+                    title,
+                ),
+                persisted = generic,
+            )
+        }
+        return StatusText(generic)
     }
 
     private fun runCheck() {
@@ -2563,12 +2707,31 @@ class MusicWatchdogService : Service() {
         // anche se una pausa o una chiamata decidono lo stato di questo controllo.
         if (playing) clearAskEpisode()
         // Errore della sessione dell'app scelta: niente avvii, ma al massimo per 3 minuti.
-        sessionErrorSince = SessionErrorPolicy.errorSince(
-            SessionErrorPolicy.isSelectedSessionInError(selectedPackage, music.sessionSnapshots()), sessionErrorSince, now,
+        // Live «<app>: <messaggio>» sanificato (Piano N° 41), generico persistito e
+        // notifica «<app>: errore dell'app» senza testo libero.
+        val sessionInError = SessionErrorPolicy.isSelectedSessionInError(
+            selectedPackage, music.sessionSnapshots(),
+        )
+        updateSessionError(
+            inError = sessionInError,
+            selectedPackage = selectedPackage,
+            message = if (sessionInError) music.selectedSessionErrorMessage(selectedPackage) else null,
         )
         val sessionErrorStatus = if (SessionErrorPolicy.blocksStart(sessionErrorSince, now)) {
             val left = SessionErrorPolicy.remainingMs(sessionErrorSince, now)
-            getString(R.string.status_session_error, selectedApp.label, Prefs.formatInterval(((left + 999) / 1000).toInt()))
+            val leftText = Prefs.formatInterval(((left + 999) / 1000).toInt())
+            val generic = getString(R.string.status_session_error, selectedApp.label, leftText)
+            val message = sessionErrorMessage
+            if (message != null) {
+                StatusText(
+                    live = getString(
+                        R.string.status_session_error_message, selectedApp.label, message, leftText,
+                    ),
+                    persisted = generic,
+                )
+            } else {
+                StatusText(generic)
+            }
         } else {
             null
         }
@@ -3403,19 +3566,38 @@ class MusicWatchdogService : Service() {
     // Notifica / stato
     // ------------------------------------------------------------------
 
-    private fun setStatus(text: String) {
-        // Volume fisso (Piano N° 11): mostrato nello stato, una volta sola.
+    /** Stato senza testo libero: live, persistito e notifica coincidono. */
+    private fun setStatus(text: String) = setStatus(StatusText(text))
+
+    /**
+     * Unico punto che scrive lo stato, separando le due versioni ([StatusText], fix QA
+     * Piano N° 41 e N° 27): il live col testo libero sanificato va solo in memoria
+     * ([LiveStatus], mostrato nell'app a controllo attivo), mentre in `prefs.lastStatus`
+     * e nella notifica va solo il generico senza testo libero. Il live si pubblica prima
+     * della scrittura in preferenze, così il listener di `KEY_STATUS` in MainActivity lo
+     * trova già e annuncia quello; uno stato generico azzera il live precedente.
+     */
+    private fun setStatus(status: StatusText) {
+        // Volume fisso (Piano N° 11): mostrato nello stato, una volta sola, in entrambe.
         val fixedNote = if (::music.isInitialized && music.isVolumeFixed()) {
             getString(R.string.status_volume_fixed)
         } else {
             null
         }
-        val shown = if (fixedNote != null && !text.contains(fixedNote)) "$text · $fixedNote" else text
+        fun withFixedNote(text: String): String =
+            if (fixedNote != null && !text.contains(fixedNote)) "$text · $fixedNote" else text
         val time = SimpleDateFormat("HH:mm:ss", Locale.ITALY).format(Date())
-        val line = "[$time] $shown"
-        prefs.lastStatus = line
+        val persistedLine = "[$time] ${withFixedNote(status.persisted)}"
+        val liveLine = if (status.live == status.persisted) {
+            null
+        } else {
+            "[$time] ${withFixedNote(status.live)}"
+        }
+        LiveStatus.publish(liveLine.takeIf { prefs.enabled })
+        prefs.lastStatus = persistedLine
         if (prefs.enabled) {
-            getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotification(line))
+            getSystemService(NotificationManager::class.java)
+                .notify(NOTIF_ID, buildNotification(persistedLine))
         }
     }
 
@@ -3610,6 +3792,8 @@ class MusicWatchdogService : Service() {
                 enabled = false
                 clearSnooze()
             }
+            // Subito, senza aspettare onDestroy: il live col testo libero non resta a video.
+            LiveStatus.clear()
             context.stopService(Intent(context, MusicWatchdogService::class.java))
         }
     }

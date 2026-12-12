@@ -5,11 +5,19 @@ package com.alwaysmu.app
  * gli orari [HH:mm:ss] ovunque, così un controllo che riscrive lo stesso stato con un
  * orario nuovo non viene annunciato di nuovo. Senza dipendenze Android, testata sulla JVM.
  *
- * L'annuncio pieno parte solo da un nuovo stato (`KEY_STATUS`): al cambio di `enabled`
+ * L'annuncio pieno parte da un nuovo stato (`KEY_STATUS`) o dal listener live con un
+ * live nuovo presente (sotto): al cambio di `enabled`
  * il dettaglio sotto «Attivo/Fermo» è ancora quello vecchio, annunciarlo darebbe prima
  * uno stato stantio e poi quello nuovo. Per le transizioni senza uno stato nuovo
  * («Ferma» da app o tile non ne scrive) resta [heading], annunciato dopo una breve
  * attesa se nel frattempo non arriva uno stato che lo sostituisca.
+ *
+ * Stessa regola per lo stato live in memoria (Piano N° 41 e N° 27): il listener
+ * annuncia solo se il live nuovo c'è ([shouldAnnounceLiveChange]); quando il live
+ * si azzera (stato generico, «Ferma», onCreate/onDestroy del servizio) il generico
+ * fresco non è ancora in `KEY_STATUS` o non arriverà affatto, quindi solo refresh
+ * silenzioso, senza cancellare l'«Attivo/Fermo» in attesa: annuncerà `KEY_STATUS`
+ * col generico fresco, o l'heading ritardato se nessuno stato nuovo arriva.
  */
 object StatusAnnounce {
 
@@ -42,4 +50,13 @@ object StatusAnnounce {
      */
     fun shouldAnnounce(cleaned: String, lastShown: String?, transitionPending: Boolean): Boolean =
         transitionPending || cleaned != lastShown
+
+    /**
+     * true se un cambio dello stato live va annunciato (e può cancellare
+     * l'«Attivo/Fermo» in attesa): solo con un live nuovo presente. A live azzerato
+     * ([live] null) il dettaglio a video è il generico precedente, stantio:
+     * annunciarlo darebbe «Fermo: … Musica in riproduzione» e un doppio annuncio
+     * quando subito dopo arriva il generico fresco da `KEY_STATUS`.
+     */
+    fun shouldAnnounceLiveChange(live: String?): Boolean = live != null
 }

@@ -10,7 +10,7 @@ enum class LogType(val code: String) {
     SERVICE_ON("ON"), SERVICE_OFF("OFF"), OUTPUT_ON("OUT+"), OUTPUT_DUP("DUP"), OUTPUT_OFF("OUT-"), NOISY("NOISY"),
     GRACE("GRACE"), CALL("CALL"), CALL_END("CALL-"), SNOOZE("SNOOZE"), RESUME("RESUME"),
     ATTEMPT("TRY"), COMMAND("CMD"), RESULT("RES"), FIRST_NOTE("NOTE"), CLEARED("CLR"), BROWSER("BRW"),
-    HOLD("HOLD"), ASK("ASK"), QUIET("QUIET");
+    HOLD("HOLD"), ASK("ASK"), QUIET("QUIET"), SESSION_ERROR("ERR"), SPOTIFY("SPOT");
 
     companion object {
         fun fromCode(c: String): LogType? = entries.firstOrNull { it.code == c }
@@ -29,6 +29,10 @@ enum class LogType(val code: String) {
  * - ASK: detail = SHOWN|YES|NO|TIMEOUT|NONOTIF («chiedi alla connessione», Piano N° 25); mai il nome del dispositivo.
  * - QUIET: detail = START|END (ore di silenzio, Piano N° 16), solo ai cambi di stato osservati
  *   dal controllo: il primo controllo di un'istanza inizializza lo stato senza riga.
+ * - ERR: pkg = app scelta in STATE_ERROR, detail = MSG|NONE (c'era un messaggio o no, Piano
+ *   N° 41), value = ms del blocco degli avvii; mai il messaggio, che sta solo nello stato live in memoria.
+ * - SPOT: pkg = Spotify, detail = PLAY|PAUSE dal suo broadcast (solo standard, Piano N° 27),
+ *   ai cambi di stato e al massimo una riga ogni 30 s; mai il titolo, solo nello stato live in memoria.
  * [atMs] è l'ora reale (solo per mostrarla); le durate vengono da elapsedRealtime.
  */
 data class LogEvent(
@@ -263,6 +267,16 @@ object EventLogFormat {
             "START" -> "Ore di silenzio: inizio, non avvio la musica"
             "END" -> "Ore di silenzio: fine, riprendo i controlli"
             else -> "Ore di silenzio"
+        }
+        LogType.SESSION_ERROR -> {
+            val block = if (e.value > 0L) ": non riavvio per ${duration(e.value)}, poi riprovo" else ""
+            val msg = if (e.detail == "MSG") " (messaggio nello stato)" else ""
+            "Errore segnalato da ${app(e.pkg)}$msg$block"
+        }
+        LogType.SPOTIFY -> when (e.detail) {
+            "PLAY" -> "Spotify (broadcast): in riproduzione"
+            "PAUSE" -> "Spotify (broadcast): in pausa"
+            else -> "Spotify (broadcast)"
         }
         LogType.HOLD -> when (e.detail) {
             StartReason.BOOT.name -> "Telefono acceso: nessun avvio per ${wholeSeconds(e.value)}"

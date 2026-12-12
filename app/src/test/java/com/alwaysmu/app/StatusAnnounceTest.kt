@@ -65,6 +65,23 @@ class StatusAnnounceTest {
     }
 
     @Test
+    fun `transizione live generico non annuncia il dettaglio stantio`() {
+        // Live nuovo (titolo Spotify, messaggio d'errore): si annuncia e si può
+        // cancellare l'«Attivo/Fermo» in attesa.
+        assertTrue(StatusAnnounce.shouldAnnounceLiveChange("[12:34:56] Spotify: Titolo"))
+        // Live azzerato (stato generico, «Ferma» da app/notifica, clear in
+        // onCreate/onDestroy): niente annuncio dal listener live e pending
+        // intatto; annuncia il generico fresco da KEY_STATUS o l'heading ritardato.
+        assertFalse(StatusAnnounce.shouldAnnounceLiveChange(null))
+        // Sequenza live → generico → live: solo i live annunciano, una volta ciascuno.
+        val sequenza = listOf("[12:00:00] Spotify: Uno", null, "[12:01:00] Spotify: Due")
+        assertEquals(
+            listOf(true, false, true),
+            sequenza.map { StatusAnnounce.shouldAnnounceLiveChange(it) },
+        )
+    }
+
+    @Test
     fun `attesa dell'annuncio enabled breve ma non immediata`() {
         assertTrue(StatusAnnounce.ENABLED_ANNOUNCE_DELAY_MS in 300L..1500L)
     }

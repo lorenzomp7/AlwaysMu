@@ -185,7 +185,8 @@ class MainActivity : AppCompatActivity() {
 
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         // Annunci a TalkBack solo dal listener (Piano N° 62), senza dettaglio stantio:
-        // l'annuncio pieno parte solo da KEY_STATUS, perché a un cambio di KEY_ENABLED
+        // l'annuncio pieno parte da KEY_STATUS (o dal listener live con un live nuovo
+        // presente, vedi liveStatusListener), perché a un cambio di KEY_ENABLED
         // il dettaglio è ancora quello vecchio e subito dopo di norma arriva lo stato
         // nuovo («Ferma» da notifica e controllo d'avvio lo scrivono). Ma non sempre:
         // «Ferma» da app o tile non scrive nessuno stato, quindi a KEY_ENABLED si
@@ -212,6 +213,32 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Stato live in memoria (fix QA Piano N° 41 e N° 27): il servizio lo pubblica prima
+     * di scrivere il generico in `KEY_STATUS`, quindi con un live nuovo qui si aggiorna
+     * e si annuncia come da quel listener, cancellando l'eventuale «Attivo/Fermo» in
+     * attesa; il refresh da `KEY_STATUS` subito dopo trova lo stesso testo pulito e
+     * non annuncia di nuovo ([StatusAnnounce.shouldAnnounce]).
+     *
+     * A live azzerato (transizione live→generico, «Ferma» da app o notifica, clear in
+     * onCreate/onDestroy del servizio) solo refresh silenzioso, senza cancellare
+     * l'«Attivo/Fermo» in attesa: il generico a video è ancora quello precedente e
+     * annunciarlo darebbe un dettaglio stantio («Fermo: … Musica in riproduzione»)
+     * più un doppio annuncio quando arriva il generico fresco da `KEY_STATUS`, che
+     * è lui ad annunciare e a cancellare l'attesa; se nessuno stato nuovo arriva
+     * («Ferma» da app), resta l'heading ritardato ([StatusAnnounce.shouldAnnounceLiveChange]).
+     */
+    private val liveStatusListener: () -> Unit = {
+        runOnUiThread {
+            if (StatusAnnounce.shouldAnnounceLiveChange(LiveStatus.current())) {
+                val transitionPending = cancelPendingEnabledAnnounce()
+                refreshStatus(announceChange = true, transitionPending = transitionPending)
+            } else {
+                refreshStatus(announceChange = false)
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
@@ -235,6 +262,10 @@ class MainActivity : AppCompatActivity() {
 
         appMenu = findViewById(R.id.appMenu)
         appMenuNote = findViewById(R.id.appMenuNote)
+        // Suggerimento «Device Broadcast Status» (Piano N° 27): solo standard, la completa
+        // legge già le sessioni e non registra il ricevitore del broadcast Spotify.
+        findViewById<TextView>(R.id.spotifyBroadcastNote).visibility =
+            if (BuildConfig.HAS_MEDIA_LISTENER) View.GONE else View.VISIBLE
         playPauseFallback = findViewById(R.id.playPauseFallback)
         playFromSearch = findViewById(R.id.playFromSearch)
         applyInsets()
@@ -334,6 +365,7 @@ class MainActivity : AppCompatActivity() {
         lastSeenSuccessSeq = prefs.successSeq
         prefs.sp.registerOnSharedPreferenceChangeListener(prefListener)
         prefs.diag.registerOnSharedPreferenceChangeListener(prefListener)
+        LiveStatus.addListener(liveStatusListener)
         refreshAppList()
         // «Avvia la musica su» cambia anche dall'interruttore dell'altoparlante in «Dispositivi».
         refreshStartOutput()
@@ -357,6 +389,7 @@ class MainActivity : AppCompatActivity() {
         foreground = false
         prefs.sp.unregisterOnSharedPreferenceChangeListener(prefListener)
         prefs.diag.unregisterOnSharedPreferenceChangeListener(prefListener)
+        LiveStatus.removeListener(liveStatusListener)
         // Schermata non più in primo piano: niente annuncio ritardato (Piano N° 62).
         cancelPendingEnabledAnnounce()
         // Niente evidenziazione a metà quando si torna (Piano N° 67).
@@ -1770,17 +1803,22 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Stato a video; con [announceChange] (solo da `KEY_STATUS` nel listener delle
-     * preferenze) lo annuncia a TalkBack se il testo pulito ([StatusAnnounce]) è diverso
-     * dall'ultimo mostrato, o se conferma una transizione `enabled` in attesa
-     * ([transitionPending]): simbolo e orario nuovi da soli non fanno annunciare di
-     * nuovo (Piano N° 62). Tocco Avvia/Ferma, apertura e cambio di `enabled` aggiornano
-     * solo la schermata: a `enabled` segue al massimo il solo «Attivo/Fermo» ritardato
-     * di [scheduleEnabledAnnounce], mai il dettaglio ancora stantio.
+     * Stato a video: a controllo attivo il live in memoria se c'è (può contenere il
+     * testo libero sanificato, Piano N° 41 e N° 27), altrimenti il generico persistito
+     * in `prefs.lastStatus` ([LiveStatus.display]). Con [announceChange] (da
+     * `KEY_STATUS` nel listener delle preferenze o dal listener live con un live
+     * nuovo presente; a live azzerato il listener live chiama senza annuncio) lo
+     * annuncia a TalkBack se il testo pulito ([StatusAnnounce]) è diverso dall'ultimo mostrato, o
+     * se conferma una transizione `enabled` in attesa ([transitionPending]): simbolo e
+     * orario nuovi da soli non fanno annunciare di nuovo (Piano N° 62). Tocco
+     * Avvia/Ferma, apertura e cambio di `enabled` aggiornano solo la schermata: a
+     * `enabled` segue al massimo il solo «Attivo/Fermo» ritardato di
+     * [scheduleEnabledAnnounce], mai il dettaglio ancora stantio.
      */
     private fun refreshStatus(announceChange: Boolean, transitionPending: Boolean = false) {
         toggleButton.text = getString(if (prefs.enabled) R.string.stop_service else R.string.start_service)
-        val status = prefs.lastStatus.ifBlank { getString(R.string.no_status) }
+        val status = LiveStatus.display(prefs.enabled, prefs.lastStatus)
+            .ifBlank { getString(R.string.no_status) }
         val full = getString(
             if (prefs.enabled) R.string.status_running else R.string.status_stopped, status
         )

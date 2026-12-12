@@ -51,6 +51,9 @@ class MusicController(
     private var playbackUsages: Set<Int> = emptySet()
     private var spotifyBroadcast: SpotifyBroadcast? = null
 
+    /** Titolo Spotify sanificato (Piano N° 27): solo in memoria, solo per lo stato live in memoria. */
+    private var spotifyTrackTitle: String? = null
+
     // ---------- Permessi ----------
 
     fun hasNotificationAccess(): Boolean =
@@ -170,11 +173,25 @@ class MusicController(
     }
 
     fun updateSpotifyBroadcastState(playing: Boolean) {
+        // Il titolo resta in memoria anche in pausa (ripresa dello stesso brano): si mostra
+        // solo finché il segnale di riproduzione è valido ([spotifyTrackTitleForStatus]).
         spotifyBroadcast = SpotifyBroadcast(playing, SystemClock.elapsedRealtime())
     }
 
+    /** Titolo già sanificato da [SpotifyBroadcastPolicy.trackTitle]; null lo azzera. */
+    fun updateSpotifyTrackTitle(title: String?) {
+        spotifyTrackTitle = title
+    }
+
+    /** Titolo per lo stato live «Spotify: <titolo>», solo se Spotify suona davvero ora. */
+    fun spotifyTrackTitleForStatus(): String? = SpotifyBroadcastPolicy.statusTitle(
+        spotifyBroadcast, spotifyTrackTitle, SystemClock.elapsedRealtime(),
+        audio.isMusicActive, isInstalled(SpotifyBroadcastPolicy.SPOTIFY_PACKAGE),
+    )
+
     fun clearSpotifyBroadcastState() {
         spotifyBroadcast = null
+        spotifyTrackTitle = null
     }
 
     /** true se l'app ha già una sessione multimediale (cioè è aperta e pronta a suonare). */
@@ -355,10 +372,26 @@ class MusicController(
     private var watchedCallback: MediaController.Callback? = null
 
     /**
-     * Versione completa (accesso alle notifiche): segue lo stato della sessione dell'app [pkg]
-     * e passa a [onState] i `PlaybackState.STATE_*`. Senza accesso non trova sessioni e non segue nulla.
+     * Messaggio d'errore della sessione dell'app scelta (Piano N° 41), già sanificato e troncato
+     * ([SessionErrorPolicy.messageFor]): si legge solo dal controller di [pkg] in STATE_ERROR,
+     * mai dalle altre sessioni. null se non c'è sessione, non è in errore o il messaggio è vuoto.
      */
-    fun watchSession(pkg: String?, handler: Handler, onState: (state: Int, attached: Boolean) -> Unit) {
+    fun selectedSessionErrorMessage(pkg: String?): String? {
+        if (pkg.isNullOrBlank()) return null
+        val state = activeControllers().firstOrNull { it.packageName == pkg }?.playbackState ?: return null
+        return SessionErrorPolicy.messageFor(pkg, pkg, state.state, state.errorMessage)
+    }
+
+    /**
+     * Versione completa (accesso alle notifiche): segue lo stato della sessione dell'app [pkg]
+     * e passa a [onState] i `PlaybackState.STATE_*` e l'`errorMessage` grezzo della stessa
+     * sessione (sanificato da chi lo mostra, Piano N° 41). Senza accesso non trova sessioni.
+     */
+    fun watchSession(
+        pkg: String?,
+        handler: Handler,
+        onState: (state: Int, attached: Boolean, errorMessage: CharSequence?) -> Unit,
+    ) {
         val controller = pkg?.let { p -> activeControllers().firstOrNull { it.packageName == p } }
         if (controller == null) {
             unwatchSession()
@@ -368,7 +401,7 @@ class MusicController(
         unwatchSession()
         val callback = object : MediaController.Callback() {
             override fun onPlaybackStateChanged(state: PlaybackState?) {
-                state?.let { onState(it.state, false) }
+                state?.let { onState(it.state, false, it.errorMessage) }
             }
 
             override fun onSessionDestroyed() {
@@ -380,7 +413,7 @@ class MusicController(
         watchedCallback = callback
         // Stato attuale subito: una sessione che suona già quando viene agganciata è «vista suonare».
         // attached = true: sessione (o app seguita) appena cambiata.
-        controller.playbackState?.state?.let { onState(it, true) }
+        controller.playbackState?.let { onState(it.state, true, it.errorMessage) }
     }
 
     /** true se c'è una sessione agganciata (versione completa): allora la pausa la riconosce solo lei. */

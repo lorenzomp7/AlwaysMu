@@ -2,8 +2,10 @@
 
 Verifica senza telefono: bersagli tattili di almeno 48dp, etichette collegate ai campi,
 niente troncamenti che rompano il testo grande, intestazioni TalkBack, regioni live,
-annuncio di stato senza doppio annuncio enabled → stato stantio e header fisso con
-stato e azione principale sopra lo scroll (Piano N° 55).
+annuncio di stato senza doppio annuncio enabled → stato stantio, listener dello
+stato live che a live azzerato non annuncia il generico stantio né cancella
+l'«Attivo/Fermo» in attesa, e header fisso con stato e azione principale sopra
+lo scroll (Piano N° 55).
 """
 
 import re
@@ -249,7 +251,8 @@ class HeaderFissoTest(unittest.TestCase):
 
 
 class AnnuncioStatoTest(unittest.TestCase):
-    """Niente doppio annuncio: pieno solo da KEY_STATUS, da KEY_ENABLED solo il titolo ritardato."""
+    """Niente doppio annuncio: pieno da KEY_STATUS o dal listener live con live nuovo
+    presente, da KEY_ENABLED solo il titolo ritardato."""
 
     def setUp(self):
         self.code = MAIN_KT.read_text(encoding="utf-8")
@@ -285,6 +288,31 @@ class AnnuncioStatoTest(unittest.TestCase):
         delay = re.search(r"ENABLED_ANNOUNCE_DELAY_MS = (\d+)L", announce)
         self.assertIsNotNone(delay, "ENABLED_ANNOUNCE_DELAY_MS non trovata")
         self.assertTrue(300 <= int(delay.group(1)) <= 1500, delay.group(1))
+
+    def test_listener_live_azzerato_non_annuncia_ne_cancella_pending(self):
+        # Live→generico, «Ferma» da app/notifica, clear onCreate/onDestroy:
+        # annuncio e cancellazione del pending solo con un live nuovo; a live
+        # azzerato solo refresh silenzioso (generico fresco da KEY_STATUS o
+        # heading ritardato, mai «Fermo: … Musica in riproduzione» stantio).
+        listener = re.search(
+            r"private val liveStatusListener.*?\n    \}\n", self.code, re.S
+        )
+        self.assertIsNotNone(listener, "liveStatusListener non trovato")
+        corpo = listener.group(0)
+        self.assertIn(
+            "StatusAnnounce.shouldAnnounceLiveChange(LiveStatus.current())", corpo
+        )
+        ramo_live, ramo_azzerato = corpo.split("} else {", 1)
+        self.assertIn("cancelPendingEnabledAnnounce()", ramo_live)
+        self.assertIn("refreshStatus(announceChange = true", ramo_live)
+        self.assertIn("refreshStatus(announceChange = false)", ramo_azzerato)
+        self.assertNotIn("cancelPendingEnabledAnnounce()", ramo_azzerato)
+        self.assertNotIn("announceChange = true", ramo_azzerato)
+        announce = ANNOUNCE_KT.read_text(encoding="utf-8")
+        self.assertIn(
+            "fun shouldAnnounceLiveChange(live: String?): Boolean = live != null",
+            announce,
+        )
 
     def test_annuncio_ritardato_cancellato_in_on_pause(self):
         on_pause = re.search(r"override fun onPause\(\) \{(.*?)\n    \}", self.code, re.S)

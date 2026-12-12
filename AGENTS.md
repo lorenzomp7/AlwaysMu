@@ -16,7 +16,36 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
 - `SpotifyBroadcastPolicy.kt`: broadcast `playbackstatechanged` di Spotify (solo standard, ricevitore
   esportato registrato dal servizio): vale «suona» solo entro 60 s dall'ultimo `playing=true`, col
   flusso musica attivo e con Spotify installato, altrimenti lo stato scade; serve solo ad attribuire
-  l'audio locale a Spotify, mai a bloccare un avvio né ad anticipare il controllo; pura e testata.
+  l'audio locale a Spotify, mai a bloccare un avvio né ad anticipare il controllo; residuo Piano
+  N° 27: anche `metadatachanged`, solo extra `track` sanificato e troncato a 80 caratteri
+  (`FreeTextPolicy`), titolo solo in memoria nel controller e solo nello stato live
+  «Spotify: <titolo>» (`LiveStatus`) finché il segnale di riproduzione è valido (mai artista/album,
+  mai nel generico persistito `prefs.lastStatus`, nella notifica, nel registro o in log Android;
+  in pausa il titolo resta in memoria per la ripresa, a «Ferma»/servizio distrutto si azzera);
+  broadcast ignorati a controllo fermo, sticky alla registrazione interrogati per singola
+  azione (`ContextCompat.registerReceiver(this, null, IntentFilter(azione),
+  ContextCompat.RECEIVER_EXPORTED)` per `playbackstatechanged` e `metadatachanged`: la
+  registrazione col filtro a due azioni restituisce un solo Intent sticky, o stato o
+  titolo, mai entrambi; anche l'interrogazione sticky vuole il flag, la forma nuda senza
+  flag con targetSdk 35 su azioni non di sistema rischia `SecurityException` su Android
+  14+) che seminano stato/dedup e titolo senza riga; nel registro righe `SPOT` con codice chiuso PLAY|PAUSE ai cambi di stato, al massimo
+  una ogni 30 s e solo a controllo attivo contro gli spam da broadcast falsi; suggerimento
+  «Device Broadcast Status» in «App musicale» visibile solo nello standard; pura e testata,
+  guardie in `scripts/test_spotify_broadcast.py` e `scripts/test_free_text_status.py`.
+- `FreeTextPolicy.kt`, `LiveStatus.kt`: testo libero da un'altra app (messaggio d'errore N° 41,
+  titolo Spotify N° 27) solo per lo stato live in memoria: sanificato (via controlli, zero-width,
+  bidi, caratteri tag e selettori di variazione; spazi compattati; scansione dell'ingresso al
+  massimo 4096 punti di codice) e troncato per punti di codice con «…», mai nel registro
+  condivisibile. `StatusText(live, persisted)`: `setStatus` è l'unico punto che scrive lo stato e
+  separa le versioni — live col testo libero solo in `LiveStatus` (mostrato in `MainActivity` a
+  controllo attivo, listener registrato in onResume/onPause, annuncio TalkBack come da
+  `KEY_STATUS` senza doppio annuncio solo con un live nuovo presente: a live azzerato
+  (stato generico, «Ferma» da app/notifica, clear in onCreate/onDestroy) solo refresh
+  silenzioso senza cancellare l'«Attivo/Fermo» in attesa, il generico fresco lo annuncia
+  `KEY_STATUS` o resta l'heading ritardato N° 62), generico senza testo libero in
+  `prefs.lastStatus` e nella notifica; stato generico, «Ferma» e distruzione azzerano il
+  live; pure e testate, guardie in
+  `scripts/test_free_text_status.py`.
 - `NotificationSessionRegistry.kt`: sessioni multimediali recuperate dalle notifiche (solo completa,
   `MediaListenerService`): token per chiave della notifica, aggiunti, tolti e sostituiti in blocco,
   aggiunti alle sessioni attive in `MusicController`; pura e testata.
@@ -29,7 +58,15 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
 - `SessionCheckPolicy.kt`, `SessionErrorPolicy.kt` (completa, sessione dell'app scelta): solo ERROR e
   il cambio della sessione o dell'app seguita anticipano il controllo (STOPPED, NONE, pausa e PLAYING
   seguono l'intervallo); ERROR annulla il tentativo in corso e blocca i nuovi avvii al massimo 3 min da
-  quando è visto (`errorSince`, solo in memoria), poi tentativi normali col backoff; pure e testate.
+  quando è visto (`errorSince`, solo in memoria), poi tentativi normali col backoff; residuo Piano
+  N° 41: `errorMessage` letto solo dalla sessione dell'app scelta (callback della sessione seguita e
+  `MusicController.selectedSessionErrorMessage`), sanificato e troncato a 120 caratteri
+  (`FreeTextPolicy`, via controlli/bidi/tag, spazi compattati) solo per lo stato live in memoria
+  «<app>: <messaggio>» (`LiveStatus`; generico persistito e notifica «<app>: errore dell'app»,
+  come senza messaggio), mai nel registro né in log Android: nel registro una sola riga `ERR` per
+  episodio con codice chiuso MSG|NONE e ms del blocco, unico punto `updateSessionError` (callback
+  e controllo, dedup sulla transizione di `errorSince`); pure e testate, guardie in
+  `scripts/test_session_error.py` e `scripts/test_free_text_status.py`.
 - `ConnectionTimingPolicy.kt`: apprendimento della finestra di connessione per app dalle ultime 3–5 ripartenze autonome tempestive, percentile 80° con margine di 1 s e tetto di 30 s; misura esclusa se la sessione identifica un'altra app o il pacchetto non è noto, senza allargare la soglia di armamento della pausa; attesa scelta dall'utente come minimo, app non auto-riprendenti invariate; pura e testata.
 - `DeviceProfiles.kt`: profili per dispositivo (Piano N° 10). Chiave tipo B/W/C/S + nome + ultimi
   2 byte dell'indirizzo; formato AMDEV1/AMDEV2/AMDEV3/AMDEV4/AMDEV5 nel file `alwaysmu_devices` (chiave
@@ -291,9 +328,13 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
 - `PermissionRows.kt`: righe della sezione «Per funzionare bene» (stato, contatore, impostazioni con
   limitazioni dopo una richiesta, chiave `perm_asked`); pura e testata.
 - `StatusAnnounce.kt`: testo di stato per TalkBack (Piano N° 62), senza ●/○ iniziale e senza
-  orari `[HH:mm:ss]` ovunque; pura e testata (`cleaned`, `heading`, `shouldAnnounce`).
-  In `MainActivity` l'annuncio pieno con `announceForAccessibility` parte solo da
-  `KEY_STATUS` nel listener delle preferenze, se il testo pulito cambia dall'ultimo
+  orari `[HH:mm:ss]` ovunque; pura e testata (`cleaned`, `heading`, `shouldAnnounce`,
+  `shouldAnnounceLiveChange`: il listener dello stato live annuncia e cancella
+  l'«Attivo/Fermo» in attesa solo se `LiveStatus.current() != null`; a live azzerato
+  solo refresh silenzioso, mai il generico stantio né doppio annuncio live→generico).
+  In `MainActivity` l'annuncio pieno con `announceForAccessibility` parte da
+  `KEY_STATUS` nel listener delle preferenze o dal listener live con un live nuovo
+  presente (mai a live azzerato, vedi sopra), se il testo pulito cambia dall'ultimo
   mostrato o conferma una transizione in attesa: a `KEY_ENABLED` il dettaglio è ancora
   stantio e annunciarlo darebbe un doppio annuncio (prima stantio, poi nuovo). Siccome
   non ogni transizione scrive uno stato nuovo («Ferma» da app/tile no, «Ferma» da
