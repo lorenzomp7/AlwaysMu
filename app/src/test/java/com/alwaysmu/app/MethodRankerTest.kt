@@ -10,6 +10,7 @@ import org.junit.Test
 class MethodRankerTest {
 
     private val S = StartMethod.SESSION
+    private val N = StartMethod.NOTIFICATION
     private val B = StartMethod.APP_BUTTON
     private val K = StartMethod.SYSTEM_KEY
     private val L = StartMethod.LAUNCH
@@ -34,9 +35,11 @@ class MethodRankerTest {
 
     @Test
     fun `senza statistiche ordine standard`() {
-        assertEquals(listOf(S, R, B, K, L), MethodRanker.order(null))
+        assertEquals(listOf(S, N, R, B, K, L), MethodRanker.order(null))
         assertEquals(MethodRanker.DEFAULT_ORDER, MethodRanker.order(null))
         assertFalse(MethodRanker.isExploration(null))
+        // Standard: niente N, ordine SRBKL come prima.
+        assertEquals(listOf(S, R, B, K, L), MethodRanker.order(null, includeNotification = false))
     }
 
     @Test
@@ -47,14 +50,15 @@ class MethodRankerTest {
         assertEquals(L, st.preferred)
         assertEquals(3, st.counts[S]?.streakKo)
         assertEquals(3, st.counts[L]?.ok)
-        assertEquals(listOf(L, R, B, K, S), MethodRanker.order(st))
+        assertEquals(listOf(L, N, R, B, K, S), MethodRanker.order(st))
+        assertEquals(listOf(L, R, B, K, S), MethodRanker.order(st, includeNotification = false))
     }
 
     @Test
     fun `ogni 10 tentativi l'ordine standard`() {
         val st = AppMethodStats(preferred = L, attempts = 9, counts = mapOf(L to MethodCount(ok = 5)))
         assertTrue(MethodRanker.isExploration(st))
-        assertEquals(listOf(S, R, B, K, L), MethodRanker.order(st))
+        assertEquals(listOf(S, N, R, B, K, L), MethodRanker.order(st))
     }
 
     @Test
@@ -64,14 +68,14 @@ class MethodRankerTest {
         assertEquals(L, MethodRanker.order(st10).first())
         val st19 = AppMethodStats(preferred = L, attempts = 19)
         assertTrue(MethodRanker.isExploration(st19))
-        assertEquals(listOf(S, R, B, K, L), MethodRanker.order(st19))
+        assertEquals(listOf(S, N, R, B, K, L), MethodRanker.order(st19))
     }
 
     @Test
     fun `senza preferito nessuna esplorazione e falliti in fondo`() {
         val st = AppMethodStats(preferred = null, attempts = 9, counts = mapOf(S to MethodCount(ko = 3, streakKo = 3)))
         assertFalse(MethodRanker.isExploration(st))
-        assertEquals(listOf(R, B, K, L, S), MethodRanker.order(st))
+        assertEquals(listOf(N, R, B, K, L, S), MethodRanker.order(st))
     }
 
     @Test
@@ -83,7 +87,7 @@ class MethodRankerTest {
         assertEquals(K, s.preferred)
         s = learn(s, outcome(AttemptResult.NO_MUSIC, play(PlayMethod.SYSTEM_KEY)))
         assertNull(s.preferred)
-        assertEquals(listOf(S, R, B, L, K), MethodRanker.order(s))
+        assertEquals(listOf(S, N, R, B, L, K), MethodRanker.order(s))
     }
 
     @Test
@@ -243,7 +247,10 @@ class MethodRankerTest {
 
     @Test
     fun `codici dell'ordine e dei metodi`() {
-        assertEquals("SRBKL", MethodRanker.codes(MethodRanker.DEFAULT_ORDER))
+        assertEquals("SNRBKL", MethodRanker.codes(MethodRanker.DEFAULT_ORDER))
+        assertEquals("SRBKL", MethodRanker.codes(MethodRanker.order(null, includeNotification = false)))
+        assertEquals(N, StartMethod.fromCode('N'))
+        assertEquals(N, StartMethod.of(PlayMethod.NOTIFICATION))
         assertEquals(R, StartMethod.fromCode('R'))
         assertNull(R.playMethod)
         assertEquals("LSBK", MethodRanker.codes(listOf(L, S, B, K)))
@@ -260,6 +267,41 @@ class MethodRankerTest {
         assertEquals(MethodSummary(L, 5, 6), MethodRanker.summary(s))
         assertNull(MethodRanker.summary(AppMethodStats(counts = mapOf(L to MethodCount(ok = 5, ko = 1)))))
         assertNull(MethodRanker.summary(null))
+    }
+
+    // ---------- Play dalla notifica (N, Piano N° 12) ----------
+
+    @Test
+    fun `preferito N per primo nella completa ignorato nella standard`() {
+        val s = AppMethodStats(preferred = N, attempts = 9, counts = mapOf(N to MethodCount(ok = 3, ko = 1)))
+        assertEquals(listOf(N, S, R, B, K, L), MethodRanker.order(s.copy(attempts = 3)))
+        // Esplorazione ogni 10 nella completa: ordine standard con N.
+        assertTrue(MethodRanker.isExploration(s))
+        assertEquals(listOf(S, N, R, B, K, L), MethodRanker.order(s))
+        // Standard: preferito N ignorato, nessuna esplorazione, ordine SRBKL.
+        assertFalse(MethodRanker.isExploration(s, includeNotification = false))
+        assertEquals(listOf(S, R, B, K, L), MethodRanker.order(s, includeNotification = false))
+        assertEquals(MethodSummary(N, 3, 4), MethodRanker.summary(s))
+        assertNull(MethodRanker.summary(s, includeNotification = false))
+    }
+
+    @Test
+    fun `N fallita 3 volte va dopo l'apertura nella completa`() {
+        var s: AppMethodStats? = null
+        repeat(3) { s = learn(s, outcome(AttemptResult.NO_MUSIC, play(PlayMethod.NOTIFICATION))) }
+        assertEquals(3, s!!.counts[N]?.streakKo)
+        assertNull(s.preferred)
+        assertEquals(listOf(S, R, B, K, L, N), MethodRanker.order(s))
+    }
+
+    @Test
+    fun `giudizio N prima dell'apertura suo metodo dopo apertura conteggiata come apertura`() {
+        val before = outcome(AttemptResult.PLAYING, play(PlayMethod.SESSION), play(PlayMethod.NOTIFICATION))
+        assertEquals(listOf(S to false, N to true), MethodRanker.judge(before, null))
+        val after = outcome(AttemptResult.PLAYING, launch, play(PlayMethod.NOTIFICATION))
+        assertEquals(listOf(L to true), MethodRanker.judge(after, null))
+        val noMusic = outcome(AttemptResult.NO_MUSIC, play(PlayMethod.NOTIFICATION), launch)
+        assertEquals(listOf(N to false, L to false), MethodRanker.judge(noMusic, null))
     }
 
     // ---------- Ripresa senza aprire l'app (R, Piano N° 8) ----------
@@ -317,7 +359,7 @@ class MethodRankerTest {
         val st = s!!
         assertEquals(3, st.counts[R]?.streakKo)
         val plan = MethodRanker.order(st)
-        assertEquals(listOf(S, B, L, R, K), plan)
+        assertEquals(listOf(S, N, B, L, R, K), plan)
         assertFalse(MethodRanker.resumeBeforeLaunch(plan, setOf(R, K, L)))
         // Esplorazione (ogni 10 tentativi, con un preferito): ordine standard, R prima dell'apertura.
         val explore = st.copy(preferred = L, attempts = 9)

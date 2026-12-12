@@ -64,20 +64,40 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
   millisecondi dalla connessione alla prima nota), con *Copia* e *Condividi*. Non contiene nomi
   né indirizzi dei dispositivi.
 - *Metodo ricordato* (acceso di default): per ogni app prova per primo il metodo che ha
-  funzionato l'ultima volta (sessione, ripresa senza aprire l'app, tasto all'app, tasto di
-  sistema o apertura dell'app);
+  funzionato l'ultima volta (sessione, Play dalla notifica — solo versione completa e
+  solo con l'opzione accesa per quell'app —, ripresa senza aprire l'app, tasto all'app,
+  tasto di sistema o apertura dell'app);
   lo dimentica dopo 3 fallimenti di fila e ogni 10 tentativi riprova l'ordine standard.
   L'apertura dell'app va per prima solo dopo 2 successi di fila; prima resta il secondo passo.
   *Azzera metodi ricordati e registro* riparte da zero.
 
 ## Come fa partire la musica
 
-1. Preme **play** senza aprire nulla: sulla sessione multimediale dell'app (versione
-   completa); se l'app non ha una sessione attiva, prova prima a **riprenderla senza aprirla**
-   collegandosi al suo servizio multimediale (come il pulsante «riprendi» dei controlli
-   multimediali di Android), se l'app lo permette; poi col tasto PLAY inviato all'app scelta.
-2. Se dopo 3 s non suona, **apre l'app** (serve *Mostra sopra altre app*) e preme di nuovo play.
-3. Non riapre l'app prima di 5 minuti dall'apertura precedente, anche se quella è finita ancora
+L'ordine iniziale dei metodi nella versione completa è **S → N → R → B → K → L**:
+sessione multimediale, **Play dalla notifica**, ripresa senza aprire l'app, tasto
+PLAY all'app, tasto PLAY di sistema, apertura dell'app. Nella versione standard il
+Play dalla notifica non c'è e l'ordine resta **S → R → B → K → L**. Il *metodo
+ricordato* può modificare quest'ordine: per ogni app prova per primo il metodo che
+ha funzionato l'ultima volta (l'apertura per prima solo dopo 2 successi di fila),
+lo dimentica dopo 3 fallimenti di fila e ogni 10 tentativi riprova l'ordine
+iniziale. In pratica, a ogni tentativo:
+
+1. Preme **play** senza aprire nulla, col primo metodo disponibile nell'ordine del
+   tentativo: di norma la sessione multimediale dell'app (versione completa).
+2. Se il primo PLAY non fa partire la musica e nel piano del tentativo N viene
+   prima dell'apertura (L), il passo successivo è il **Play dalla notifica**,
+   prima della ripresa e dell'apertura: solo nella versione completa e solo se
+   accendi l'opzione per quell'app in *App musicale*, AlwaysMu preme Play sulla
+   notifica multimediale dell'app. Guarda solo i pulsanti della notifica
+   multimediale di quell'app (mai il contenuto delle altre notifiche), una volta
+   per tentativo e mai durante una chiamata; se il pulsante Play è ambiguo o c'è
+   un pulsante Pause, non preme nulla.
+3. Poi prova a **riprenderla senza aprirla** collegandosi al suo servizio
+   multimediale (come il pulsante «riprendi» dei controlli multimediali di
+   Android), se l'app lo permette e non ha una sessione attiva; quindi il tasto
+   PLAY inviato all'app scelta e quello di sistema.
+4. Se ancora non suona, **apre l'app** (serve *Mostra sopra altre app*) e preme di nuovo play.
+5. Non riapre l'app prima di 5 minuti dall'apertura precedente, anche se quella è finita ancora
    in caricamento: nel frattempo manda solo il tasto PLAY. Dopo ogni apertura senza musica l'attesa
    cresce (5, 5, 5, 15 e poi 30 minuti); si azzera quando la musica parte con l'app scelta o
    quando colleghi cuffie o auto.
@@ -97,7 +117,7 @@ La sezione *«Per funzionare bene»* ha una riga per permesso, con lo stato (*Fa
 | Notifica di AlwaysMu | Mostrare la notifica del servizio (Android 13+). Si chiede da *«Concedi»* o da *«Avvia»*, non più all'apertura dell'app |
 | Mostra sopra altre app | Aprire l'app musicale mentre AlwaysMu è in background |
 | Batteria senza limitazioni | Evitare che Android chiuda AlwaysMu a schermo spento |
-| Accesso alle notifiche | Solo nella versione completa: vedere quali app stanno suonando e premere play. Le notifiche non vengono lette. Facoltativo, ma contato nel totale |
+| Accesso alle notifiche | Solo nella versione completa: vedere quali app stanno suonando e premere play. Solo se accendi l'opzione per un'app, AlwaysMu guarda i pulsanti della sua notifica multimediale; non legge il contenuto delle altre notifiche. Facoltativo, ma contato nel totale |
 
 L'opzione *"Controlla anche a schermo spento"* (attiva di default) tiene sveglia la CPU,
 così il controllo resta regolare anche a schermo spento. Consuma più batteria, tranne quando
@@ -123,7 +143,7 @@ Struttura del codice (`app/src/main/java/com/alwaysmu/app/`):
 - `MusicWatchdogService.kt`: servizio in primo piano con il controllo periodico
 - `MusicController.kt`: rilevamento musica, volume, comandi play, apertura app
 - `MusicApp.kt`: elenco app supportate con i nomi dei pacchetti
-- `MediaListenerService.kt`: serve solo per accedere alle sessioni multimediali
+- `MediaListenerService.kt`: sessioni multimediali e, solo con l'opt-in per app, pulsanti della sua notifica multimediale
 - `BootReceiver.kt`: riavvio automatico dopo il boot
 
 ## Versione standard e versione completa
@@ -139,7 +159,8 @@ Ogni release contiene due APK:
   appena colleghi cuffie o auto.
 - **`AlwaysMu-1.0.N-completa.apk`**: in più usa l'accesso alle notifiche per vedere
   le sessioni multimediali e premere play direttamente sull'app scelta, anche senza aprirla.
-  Play Protect può bloccarne l'installazione.
+  Solo con l'opzione accesa per un'app guarda anche i pulsanti della sua notifica
+  multimediale per premere Play. Play Protect può bloccarne l'installazione.
 
 ## Download dell'APK
 

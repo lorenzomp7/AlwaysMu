@@ -154,6 +154,16 @@ class EventLogFormatTest {
     }
 
     @Test
+    fun `tentativo e comando con il play dalla notifica`() {
+        assertEquals(
+            "Musica ferma: tentativo con Spotify (ordine: sessione → Play dalla notifica → " +
+                "ripresa senza aprire l'app → tasto all'app → tasto di sistema → apertura dell'app)",
+            text(LogType.ATTEMPT, spotify, "SNRBKL", 0),
+        )
+        assertEquals("Comando a Spotify: Play dalla notifica", text(LogType.COMMAND, spotify, "N"))
+    }
+
+    @Test
     fun `righe BRW con esito e tipo di servizio`() {
         assertEquals(
             "Ripresa senza aprire Spotify: comando inviato (classico e Media3, 412 ms)",

@@ -220,6 +220,14 @@
             android:layout_height="wrap_content"
             android:text="@string/play_from_search" />
 
+        <!-- Play dalla notifica (Piano N° 12): solo completa, visibile da MainActivity -->
+        <CheckBox
+            android:id="@+id/notificationPlay"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/notification_play"
+            android:visibility="gone" />
+
         <!-- Volume -->
         <TextView
             android:id="@+id/sectionVolume"

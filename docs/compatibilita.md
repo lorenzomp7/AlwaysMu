@@ -178,9 +178,15 @@ controllo successivo (al massimo 35 s), per non interrompere la partenza.
 
 ## Ordine iniziale dei metodi (`MethodRanker`, punto 9)
 
-Implementato (Piano N° 9 e 8): l'ordine iniziale per tutte le app è `MethodRanker.DEFAULT_ORDER`,
-sessione → ripresa senza aprire l'app → tasto all'app → tasto di sistema → apertura (codici
-`S R B K L`; i dati salvati dalla 1.0.12, senza `R`, restano validi). Sul telefono ogni app
+Implementato (Piano N° 9, 8 e 12): nella versione completa l'ordine iniziale per tutte le
+app è `MethodRanker.DEFAULT_ORDER`, sessione → Play dalla notifica → ripresa senza aprire
+l'app → tasto all'app → tasto di sistema → apertura (codici `S N R B K L`); nella standard
+il Play dalla notifica non c'è e l'ordine resta `S R B K L` (i dati salvati dalla 1.0.12,
+senza `R`, restano validi; le statistiche `N` si conservano anche nella standard, ma un
+preferito `N` lì si ignora). Il Play dalla notifica (punto 12) è solo completa e solo con
+l'opt-in per app acceso (spento di default): guarda solo i pulsanti della notifica
+multimediale di quell'app, una volta per tentativo; nessuna colonna nelle tabelle qui
+sopra, perché non ci sono ancora dati provati sul telefono per questo metodo. Sul telefono ogni app
 impara da sola: prima l'ultimo metodo riuscito, dimenticato dopo 3 fallimenti di fila, ordine
 standard ogni 10 tentativi (opzione «Ricorda il metodo…», acceso di default). Un ordine iniziale
 diverso per app resta da decidere con i dati delle due tabelle.
@@ -192,6 +198,7 @@ comandi precedenti dello stesso tentativo e a tutti quelli prima di «Esito: nes
 dopo «apertura dell'app» il risultato vale per la colonna «Apertura + play». Annota telefono e
 versione dell'app; righe «Tentativo annullato» o «ancora in caricamento» non contano.
 
-La ripresa con `EXTRA_RECENT` subito dopo la sessione è ora l'ordine standard per tutte le app
-che hanno un servizio esportato (punto 8); per Brave, senza servizio, non si prova. Con nulla da
-riprendere resta da fare la ricerca vuota (punto 13).
+La ripresa con `EXTRA_RECENT` dopo sessione e Play dalla notifica (solo completa con
+opt-in) è ora l'ordine standard per tutte le app che hanno un servizio esportato
+(punto 8); per Brave, senza servizio, non si prova. Con nulla da riprendere resta da
+fare la ricerca vuota (punto 13).

@@ -1,6 +1,7 @@
 package com.alwaysmu.app
 
 import android.app.AppOpsManager
+import android.app.Notification
 import android.app.SearchManager
 import android.app.UiModeManager
 import android.content.ComponentName
@@ -29,6 +30,7 @@ import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
 import android.service.media.MediaBrowserService
+import android.service.notification.StatusBarNotification
 import android.view.KeyEvent
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.os.HandlerCompat
@@ -521,9 +523,20 @@ class MusicController(
     /** Invia il tasto PLAY direttamente al MediaButtonReceiver esportato dell'app scelta. */
     fun playViaMediaButton(pkg: String): Boolean = mediaButtonToApp(pkg, MediaKeys.PLAY)
 
-    /** Metodi di play possibili ora per [pkg]: il tasto di sistema c'è sempre. */
-    fun availablePlayMethods(pkg: String): Set<PlayMethod> = buildSet {
+    /**
+     * Metodi di play possibili ora per [pkg]: il tasto di sistema c'è sempre. Il Play
+     * dalla notifica (Piano N° 12) c'è solo nella completa, con l'opt-in dell'app
+     * acceso ([notificationPlayEnabled]), l'accesso alle notifiche concesso e un
+     * unico pulsante Play sicuro ora ([NotificationPlayPolicy]); nella standard non
+     * è mai disponibile e le notifiche non si guardano.
+     */
+    fun availablePlayMethods(pkg: String, notificationPlayEnabled: Boolean = false): Set<PlayMethod> = buildSet {
         if (hasSession(pkg)) add(PlayMethod.SESSION)
+        if (BuildConfig.HAS_MEDIA_LISTENER && notificationPlayEnabled && hasNotificationAccess() &&
+            hasNotificationPlayCandidate(pkg)
+        ) {
+            add(PlayMethod.NOTIFICATION)
+        }
         if (appButtonReceiver(pkg) != null) add(PlayMethod.APP_BUTTON)
         add(PlayMethod.SYSTEM_KEY)
     }
@@ -531,6 +544,7 @@ class MusicController(
     /** Un PLAY (mai PLAY_PAUSE) con il metodo scelto; false se il metodo non è più possibile. */
     fun sendPlay(pkg: String, method: PlayMethod): Boolean = when (method) {
         PlayMethod.SESSION -> playViaSession(pkg)
+        PlayMethod.NOTIFICATION -> playViaNotification(pkg)
         PlayMethod.APP_BUTTON -> playViaMediaButton(pkg)
         PlayMethod.SYSTEM_KEY -> {
             dispatchSystemPlay()
@@ -538,9 +552,101 @@ class MusicController(
         }
     }
 
+    /** true se ora c'è un unico pulsante Play sicuro sulla notifica multimediale di [pkg]. */
+    private fun hasNotificationPlayCandidate(pkg: String): Boolean {
+        val mapped = mappedNotifications(pkg)
+        return NotificationPlayPolicy.pickActionIndex(mapped.map { it.second }, pkg) != null
+    }
+
+    /**
+     * Preme Play sulla notifica multimediale di [pkg] (Piano N° 12): ri-scansiona e
+     * ri-classifica subito prima dell'invio, così un pulsante sparito o diventato
+     * ambiguo non si preme. Invia il PendingIntent del pulsante senza fill-in;
+     * qualsiasi eccezione all'invio (annullato, rifiutato da Android o altro) =
+     * false. Guardia finale dopo la ri-classificazione, immediatamente prima
+     * dell'invio: mai in chiamata e solo a musica ferma, ricontrollati ora perché
+     * la scansione può aver richiesto tempo. Mai titolo o icona in log o registro.
+     */
+    fun playViaNotification(pkg: String): Boolean {
+        if (!BuildConfig.HAS_MEDIA_LISTENER || !hasNotificationAccess()) return false
+        val mapped = mappedNotifications(pkg)
+        val (notificationIndex, actionIndex) =
+            NotificationPlayPolicy.pickActionIndex(mapped.map { it.second }, pkg) ?: return false
+        val action = mapped.getOrNull(notificationIndex)?.first?.notification?.actions
+            ?.getOrNull(actionIndex) ?: return false
+        val intent = action.actionIntent ?: return false
+        if (isInCall() || playbackPhase() != PlaybackPhase.STOPPED) return false
+        return try {
+            intent.send()
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Notifiche di [pkg] ridotte a candidati per [NotificationPlayPolicy]: prima il
+     * filtro per pacchetto esatto, poi si guardano solo i pulsanti di quelle. Mai
+     * titolo o testo della notifica, mai i suoi intent di contenuto, cancellazione
+     * o schermo intero. Fail-closed: qualsiasi eccezione nella mappatura (risorse
+     * dell'app, snapshot, pulsanti, nome icona) restituisce la lista vuota, così
+     * nessun candidato risulta premibile.
+     */
+    private fun mappedNotifications(
+        pkg: String,
+    ): List<Pair<StatusBarNotification, NotificationCandidate>> = try {
+        val resources = context.packageManager.getResourcesForApplication(pkg)
+        MediaListenerService.activeNotificationsSnapshot()
+            .filter { it.packageName == pkg }
+            .map { sbn ->
+                val notification = sbn.notification
+                sbn to NotificationCandidate(
+                    pkg = sbn.packageName,
+                    isMedia = isMediaNotification(notification),
+                    actions = notification.actions.orEmpty().map { action ->
+                        NotificationActionCandidate(
+                            title = action.title?.toString(),
+                            iconName = notificationActionIconName(action, resources),
+                            hasIntent = action.actionIntent != null,
+                            creatorMatches = action.actionIntent?.creatorPackage == pkg,
+                            hasRemoteInput = !action.remoteInputs.isNullOrEmpty(),
+                        )
+                    },
+                )
+            }
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    /**
+     * Notifica multimediale: sessione multimediale negli extra, stile MediaStyle o
+     * DecoratedMediaCustomViewStyle (framework o androidx) o categoria transport.
+     */
+    private fun isMediaNotification(notification: Notification): Boolean {
+        if (notification.category == Notification.CATEGORY_TRANSPORT) return true
+        val extras = notification.extras ?: return false
+        if (extras.containsKey(Notification.EXTRA_MEDIA_SESSION)) return true
+        return extras.getString(Notification.EXTRA_TEMPLATE) in MEDIA_TEMPLATES
+    }
+
+    /**
+     * Nome della risorsa icona del pulsante nelle risorse di [pkg]; icona assente
+     * = null. Un nome non risolvibile lancia: lo raccoglie il fail-closed di
+     * [mappedNotifications], che in quel caso non offre nessun candidato.
+     */
+    @Suppress("DEPRECATION") // Notification.Action.icon: l'unico id risorsa disponibile.
+    private fun notificationActionIconName(
+        action: Notification.Action,
+        resources: android.content.res.Resources,
+    ): String? {
+        if (action.icon == 0) return null
+        return resources.getResourceEntryName(action.icon)
+    }
+
     /**
      * Tasto di riserva PLAY_PAUSE (Piano N° 49), una volta: alla sessione dell'app (completa),
-     * altrimenti al ricevitore esportato, altrimenti tasto di sistema. Restituisce il metodo usato.
+     * altrimenti al ricevitore esportato, altrimenti tasto di sistema. Mai dalla
+     * notifica (Piano N° 12: di lì solo Play). Restituisce il metodo usato.
      */
     fun sendPlayPause(pkg: String): PlayMethod {
         val controller = activeControllers().firstOrNull { it.packageName == pkg }
@@ -942,6 +1048,13 @@ class MusicController(
     private companion object {
         /** Segna timeout e tetto del collegamento della ripresa su [keyHandler]. */
         val RESUME_TOKEN = Any()
+        /** Stili di notifica multimediale (Piano N° 12): framework e varianti androidx. */
+        val MEDIA_TEMPLATES = setOf(
+            "android.app.Notification\$MediaStyle",
+            "android.app.Notification\$DecoratedMediaCustomViewStyle",
+            "androidx.media.app.NotificationCompat\$MediaStyle",
+            "androidx.media.app.NotificationCompat\$DecoratedMediaCustomViewStyle",
+        )
         val MEDIA_ATTRIBUTES: AudioAttributes =
             AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()
     }

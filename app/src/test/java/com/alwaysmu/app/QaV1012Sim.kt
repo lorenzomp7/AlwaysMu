@@ -1,7 +1,8 @@
 // Copia LETTERALE di MethodRanker.kt ed EventLog.kt del tag v1.0.12 (git show v1.0.12:...), spostata nel
 // pacchetto com.alwaysmu.app.v1012 per simulare la 1.0.12 che legge dati scritti dalla nuova versione.
-// Unica modifica oltre al pacchetto: un ramo 'else -> Unit' nel when di judge (StartCommand dell'app ha ora RESUME,
-// la 1.0.12 non lo vedrà mai perché non esiste nel suo enum). Solo per i test di QaRipresaTest.
+// Modifiche oltre al pacchetto: un ramo 'else -> Unit' nel when di judge (StartCommand dell'app ha ora RESUME,
+// la 1.0.12 non lo vedrà mai perché non esiste nel suo enum) e un ramo NOTIFICATION in StartMethod.of
+// (PlayMethod dell'app ha ora NOTIFICATION, Piano N° 12, che la 1.0.12 non vedrà mai). Solo per i test di QaRipresaTest.
 @file:Suppress("unused")
 package com.alwaysmu.app.v1012
 
@@ -24,6 +25,8 @@ enum class StartMethod(val code: Char, val playMethod: PlayMethod?) {
     companion object {
         fun of(p: PlayMethod): StartMethod = when (p) {
             PlayMethod.SESSION -> SESSION
+            // Mai visto dalla 1.0.12: NOTIFICATION non esiste nel suo enum.
+            PlayMethod.NOTIFICATION -> SYSTEM_KEY
             PlayMethod.APP_BUTTON -> APP_BUTTON
             PlayMethod.SYSTEM_KEY -> SYSTEM_KEY
         }

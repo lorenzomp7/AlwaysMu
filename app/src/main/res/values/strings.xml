@@ -59,6 +59,7 @@
     <string name="not_installed">%1$s (non installata)</string>
     <string name="play_pause_fallback">Tasto di riserva PLAY_PAUSE per questa app (solo se ignora il tasto PLAY: una volta per tentativo, mai durante una chiamata o se la musica sta già partendo)</string>
     <string name="play_from_search">Se non c\'è niente da riprendere, chiedi a questa app di suonare con una ricerca vuota (ultima risorsa, una volta per tentativo e solo dopo un\'apertura: può aprire l\'app e far partire un contenuto scelto da lei)</string>
+    <string name="notification_play">Se la sessione non basta, premi Play sulla notifica multimediale di questa app (solo versione completa: AlwaysMu guarda solo i pulsanti della notifica di questa app, una volta per tentativo e mai durante una chiamata)</string>
 
     <string name="section_volume">Volume</string>
     <string name="volume_label">Volume musica: %1$d%%</string>
@@ -86,7 +87,7 @@
     <string name="perm_battery_title">Batteria senza limitazioni</string>
     <string name="perm_battery_why">Così Android non chiude AlwaysMu quando il telefono resta a lungo a schermo spento.</string>
     <string name="perm_notif_access_title">Accesso alle notifiche</string>
-    <string name="perm_notif_access_why">Così AlwaysMu vede le app musicali attive e preme play su quella giusta; non legge le tue notifiche.</string>
+    <string name="perm_notif_access_why">Così AlwaysMu vede le app musicali attive e preme play su quella giusta. Solo se accendi l\'opzione per un\'app, guarda i pulsanti della sua notifica multimediale; non legge il contenuto delle altre notifiche.</string>
     <string name="perm_restricted_hint">Se Android dice «Impostazione con limitazioni» («Restricted setting»), apri Info app, tocca ⋮ in alto a destra e scegli «Consenti impostazioni con limitazioni»; poi torna qui e tocca di nuovo Concedi.</string>
     <string name="perm_restricted_open">Apri Info app</string>
     <string name="perm_restricted_open_cd">Apri Info app: %1$s</string>
@@ -225,6 +226,7 @@
     <string name="notif_relaunch_title">AlwaysMu non riesce ad avviare la musica</string>
     <string name="notif_relaunch_text">Apri AlwaysMu e controlla i permessi di avvio in background e quelli dell\'app musicale.</string>
     <string name="method_session">sessione</string>
+    <string name="method_notification">Play dalla notifica</string>
     <string name="method_app_button">tasto all\'app</string>
     <string name="method_system_key">tasto di sistema</string>
     <string name="method_launch">apertura dell\'app</string>

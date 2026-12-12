@@ -57,7 +57,7 @@ class MusicWatchdogService : Service() {
     /** Registro «Ultimi comandi» (Piano N° 7): in memoria, scritto solo a fine tentativo o dopo un evento. */
     private val eventLog = EventLogBuffer()
     /** Ordine dei metodi del tentativo in corso (Piano N° 9), statistiche lette all'inizio e generazione. */
-    private var plan = MethodRanker.DEFAULT_ORDER
+    private var plan = MethodRanker.order(null, BuildConfig.HAS_MEDIA_LISTENER)
     private var attemptStats: AppMethodStats? = null
     private var attemptGen = 0
     /** Dopo una connessione: si annota una volta quanto ci mette la prima nota. */
@@ -122,6 +122,12 @@ class MusicWatchdogService : Service() {
      * ricerca vuota, niente backoff delle aperture).
      */
     private var attemptCanOpenApp = true
+    /**
+     * Chiave dell'app del tentativo per le opzioni per-app (Piano N° 12): app nota o
+     * pacchetto risolto della predefinita, mai la chiave speciale. L'opt-in del Play
+     * dalla notifica si rilegge fresco a ogni uso ([notificationPlayEnabled]).
+     */
+    private var attemptAppKey = ""
     /** Impostazioni effettive a inizio tentativo: se cambiano app, volume o attivo sì/no si annulla. */
     private var attemptEff: EffectiveSettings? = null
     private var volumeOverride = VolumeOverrideState()
@@ -2879,6 +2885,7 @@ class MusicWatchdogService : Service() {
             return
         }
         attemptCanOpenApp = defaultResolution?.decision?.canOpen ?: true
+        attemptAppKey = app.key
         attemptInProgress = true
         attemptKey = activeKey
         attemptEff = eff
@@ -2891,9 +2898,13 @@ class MusicWatchdogService : Service() {
         val stats = if (prefs.methodMemory) MethodStatsCodec.parse(prefs.methodStatsRaw)[pkg] else null
         attemptStats = stats
         attemptGen = prefs.diagGeneration
-        plan = MethodRanker.order(stats)
+        // Completa: ordine con N (SNRBKL); standard: SRBKL e preferito N ignorato.
+        plan = MethodRanker.order(stats, BuildConfig.HAS_MEDIA_LISTENER)
         budget = AttemptBudget(startedAtMs = SystemClock.elapsedRealtime(), pkg = pkg)
-        log(LogType.ATTEMPT, pkg, MethodRanker.codes(plan), if (MethodRanker.isExploration(stats)) 1L else 0L)
+        log(
+            LogType.ATTEMPT, pkg, MethodRanker.codes(plan),
+            if (MethodRanker.isExploration(stats, BuildConfig.HAS_MEDIA_LISTENER)) 1L else 0L,
+        )
         playersAtStart = music.mediaPlayerCount()
         applyAttemptVolume()
 
@@ -2911,6 +2922,14 @@ class MusicWatchdogService : Service() {
     }
 
     /**
+     * Opt-in del Play dalla notifica (Piano N° 12) per l'app del tentativo, riletto
+     * fresco a ogni uso: solo completa, chiave nota o pacchetto risolto della
+     * predefinita ([attemptAppKey]), mai la chiave speciale. Spento nella standard.
+     */
+    private fun notificationPlayEnabled(): Boolean =
+        BuildConfig.HAS_MEDIA_LISTENER && attemptAppKey.isNotEmpty() && prefs.notificationPlay(attemptAppKey)
+
+    /**
      * Primo comando senza aprire nulla, nell'ordine del metodo ricordato (Piano N° 9). L'app si apre
      * subito con "Apri l'app prima di premere play" del tentativo ([attemptEff], scelta del dispositivo
      * o generale, Piano N° 24) o se l'apertura ricordata è riuscita 2 volte di fila
@@ -2923,7 +2942,7 @@ class MusicWatchdogService : Service() {
         val canLaunchNow = attemptCanOpenApp && noSession && music.canLaunchFromBackground() &&
             RelaunchBackoff.canLaunch(relaunchBackoffState(), System.currentTimeMillis())
         browserTargets = if (noSession) music.browserTargets(pkg) else emptyList()
-        val avail = music.availablePlayMethods(pkg).map(StartMethod::of).toSet() +
+        val avail = music.availablePlayMethods(pkg, notificationPlayEnabled()).map(StartMethod::of).toSet() +
             (if (canLaunchNow) setOf(StartMethod.LAUNCH) else emptySet()) +
             (if (browserTargets.isNotEmpty()) setOf(StartMethod.BROWSER) else emptySet())
         if (MethodRanker.launchFirst(plan, avail, noSession, attemptEff?.openAppFirst ?: prefs.openAppFirst, attemptStats)) {
@@ -2937,7 +2956,11 @@ class MusicWatchdogService : Service() {
         firstKeyPlay(app, pkg)
     }
 
-    /** Primo PLAY senza aprire nulla; se la musica resta ferma, ripresa (se prima dell'apertura nel piano) o apertura. */
+    /**
+     * Primo PLAY senza aprire nulla; se la musica resta ferma, Play dalla notifica
+     * (Piano N° 12, se non già usato e prima dell'apertura nel piano), poi ripresa
+     * (se prima dell'apertura nel piano) o apertura.
+     */
     private fun firstKeyPlay(app: MusicApp, pkg: String) {
         val method = sendPlay(pkg)
         if (method == null) {
@@ -2945,7 +2968,38 @@ class MusicWatchdogService : Service() {
             return
         }
         setStatus(getString(R.string.status_no_music_sending_play, app.label, methodLabel(method)))
-        awaitStart(StartupVerify.initialDelayMs(pkg)) { onVerified(it, app) { resumeOrOpen(app, pkg) } }
+        awaitStart(StartupVerify.initialDelayMs(pkg)) {
+            onVerified(it, app) { notificationThenResumeOrOpen(app, pkg) }
+        }
+    }
+
+    /**
+     * Play dalla notifica multimediale (Piano N° 12) dopo il primo PLAY fallito,
+     * prima di ripresa e apertura: solo se non è già stato usato nel tentativo,
+     * l'opt-in dell'app è acceso ora e nel piano N viene prima dell'apertura.
+     * Invio solo-N, verifica [VERIFY_DELAY_MS], poi [resumeOrOpen]. Nessuna
+     * scansione preliminare qui: la disponibilità del candidato la verifica
+     * [sendPlay] (e [MusicController.playViaNotification] ri-scansiona prima
+     * dell'invio); candidato assente = [sendPlay] null, nessun comando, si
+     * prosegue con ripresa/apertura. Nessun bypass: ci si arriva solo dentro un
+     * tentativo già passato da chiamata, silenzio, pausa, domanda ed errore di
+     * sessione, e [sendPlay] ricontrolla fase ferma e chiamata.
+     */
+    private fun notificationThenResumeOrOpen(app: MusicApp, pkg: String) {
+        val notificationIndex = plan.indexOf(StartMethod.NOTIFICATION)
+        val launchIndex = plan.indexOf(StartMethod.LAUNCH)
+        val beforeLaunch = notificationIndex >= 0 && (launchIndex < 0 || notificationIndex < launchIndex)
+        if (budget.notificationPlays > 0 || !beforeLaunch || !notificationPlayEnabled()) {
+            resumeOrOpen(app, pkg)
+            return
+        }
+        val method = sendPlay(pkg, avoid = PlayMethod.entries.toSet() - PlayMethod.NOTIFICATION)
+        if (method == null) {
+            resumeOrOpen(app, pkg)
+            return
+        }
+        setStatus(getString(R.string.status_no_music_sending_play, app.label, methodLabel(method)))
+        awaitStart(VERIFY_DELAY_MS) { onVerified(it, app) { resumeOrOpen(app, pkg) } }
     }
 
     /**
@@ -3132,8 +3186,13 @@ class MusicWatchdogService : Service() {
         }
         if (music.canLaunchFromBackground() && launch(pkg)) {
             setStatus(getString(R.string.status_no_music_opening, app.label))
-            // Dopo l'apertura la sessione può essere comparsa: si riparte dal primo metodo.
-            awaitStart(LAUNCH_DELAY_MS) { onVerified(it, app) { playThenVerify(app, pkg, emptySet()) } }
+            // Dopo l'apertura la sessione può essere comparsa: si riparte dal primo metodo,
+            // ma il Play dalla notifica già usato nel tentativo non si ripete (Piano N° 12).
+            val avoidAfterLaunch =
+                if (budget.notificationPlays > 0) setOf(PlayMethod.NOTIFICATION) else emptySet()
+            awaitStart(LAUNCH_DELAY_MS) {
+                onVerified(it, app) { playThenVerify(app, pkg, avoidAfterLaunch) }
+            }
             return
         }
         // Senza "Mostra sopra altre app" Android non ci lascia aprire l'app: un PLAY con un altro
@@ -3143,7 +3202,8 @@ class MusicWatchdogService : Service() {
 
     /**
      * Un PLAY con il primo metodo non in [avoid], poi verifica; finiti i PLAY del tentativo
-     * (al massimo 2) si passa alla riserva o alla verifica finale.
+     * (al massimo 2 normali più 1 dalla notifica, Piano N° 12) si passa alla riserva o
+     * alla verifica finale.
      */
     private fun playThenVerify(app: MusicApp, pkg: String, avoid: Set<PlayMethod>, extra: String = "") {
         val method = sendPlay(pkg, avoid)
@@ -3184,14 +3244,54 @@ class MusicWatchdogService : Service() {
 
     // ---------- Unico punto per ogni comando (agganci per il registro del Piano N° 7) ----------
 
-    /** Un PLAY se il tetto lo permette; restituisce il metodo usato o null se non inviato. */
+    /**
+     * Un PLAY se il tetto lo permette; restituisce il metodo usato o null se non
+     * inviato. Solo a musica ferma e fuori chiamata ([AttemptBudget.allowsPlay]).
+     * L'avoid effettivo unisce [avoid] e il budget: PLAY normali esauriti evitano
+     * S/B/K ma non N, N esaurito o opt-in spento evita N ma non gli altri. Metodo
+     * scelto non disponibile o non consentito = null, mai un ripiego sul tasto di
+     * sistema fuori budget; il ripiego su K vale solo se sessione o tasto all'app
+     * spariscono all'invio e K è ancora consentito. Per N budget e registro si
+     * scrivono prima dell'invio e si restituisce N anche se l'invio fallisce o
+     * se la guardia fresca immediatamente prima dell'invio (servizio attivo,
+     * fuori dalle ore di silenzio, opt-in dell'app ancora acceso) lo blocca:
+     * la verifica successiva passa da [postAttempt], che annulla il tentativo
+     * se nel frattempo è iniziata la fascia o il servizio è stato fermato.
+     */
     private fun sendPlay(pkg: String, avoid: Set<PlayMethod> = emptySet()): PlayMethod? {
-        if (!budget.allows(StartCommand.PLAY, music.playbackPhase(), music.isInCall())) return null
-        val method = PlayMethods.pick(music.availablePlayMethods(pkg), avoid, MethodRanker.playOrder(plan))
-        val used = if (music.sendPlay(pkg, method)) method else {
-            // Sessione o ricevitore spariti nel frattempo: tasto di sistema.
+        if (music.isInCall() || music.playbackPhase() != PlaybackPhase.STOPPED) return null
+        val notificationEnabled = notificationPlayEnabled()
+        val effectiveAvoid = avoid + budget.avoidMethods(notificationEnabled)
+        val method = PlayMethods.pick(
+            music.availablePlayMethods(pkg, notificationEnabled),
+            effectiveAvoid,
+            MethodRanker.playOrder(plan),
+        ) ?: return null
+        if (!budget.allowsPlay(method, music.playbackPhase(), music.isInCall(), notificationEnabled)) {
+            return null
+        }
+        if (method == PlayMethod.NOTIFICATION) {
+            budget.record(StartCommand.PLAY, method)
+            log(LogType.COMMAND, pkg, StartMethod.NOTIFICATION.code.toString())
+            // Guardia fresca immediatamente prima dell'invio: le scansioni di
+            // disponibilità e ri-classificazione possono aver richiesto tempo.
+            if (!destroyed && prefs.enabled && !isQuietNow() && notificationPlayEnabled()) {
+                music.sendPlay(pkg, method)
+            }
+            return method
+        }
+        val used = if (music.sendPlay(pkg, method)) {
+            method
+        } else if (
+            (method == PlayMethod.SESSION || method == PlayMethod.APP_BUTTON) &&
+            PlayMethod.SYSTEM_KEY !in effectiveAvoid &&
+            budget.allowsPlay(PlayMethod.SYSTEM_KEY, music.playbackPhase(), music.isInCall(), notificationEnabled)
+        ) {
+            // Sessione o ricevitore spariti nel frattempo: tasto di sistema, se consentito.
             music.sendPlay(pkg, PlayMethod.SYSTEM_KEY)
             PlayMethod.SYSTEM_KEY
+        } else {
+            return null
         }
         budget.record(StartCommand.PLAY, used)
         log(LogType.COMMAND, pkg, StartMethod.of(used).code.toString())
@@ -3250,6 +3350,7 @@ class MusicWatchdogService : Service() {
     private fun methodLabel(method: PlayMethod): String = getString(
         when (method) {
             PlayMethod.SESSION -> R.string.method_session
+            PlayMethod.NOTIFICATION -> R.string.method_notification
             PlayMethod.APP_BUTTON -> R.string.method_app_button
             PlayMethod.SYSTEM_KEY -> R.string.method_system_key
         }
@@ -3367,7 +3468,7 @@ class MusicWatchdogService : Service() {
         playPauseLock.onAttemptFinished(o)
         Log.i(
             TAG,
-            "Tentativo ${o.result}: play=${o.plays} play_pause=${o.playPauses} aperture=${o.launches} riprese=${o.resumes} ricerche=${o.searches} " +
+            "Tentativo ${o.result}: play=${o.plays} notifiche=${o.notificationPlays} play_pause=${o.playPauses} aperture=${o.launches} riprese=${o.resumes} ricerche=${o.searches} " +
                 "metodi=${o.methods} durata=${o.endedAtMs - o.startedAtMs} ms " +
                 "aperture dalla connessione=$launchesSinceConnect"
         )

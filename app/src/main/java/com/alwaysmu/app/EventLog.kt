@@ -21,7 +21,7 @@ enum class LogType(val code: String) {
  * Un evento del registro. Mai nomi o indirizzi dei dispositivi né testo libero: [pkg] è un nome di
  * pacchetto, [detail] un codice chiuso (OutputKind, metodo, esito…), [value] ms o minuti.
  * - OUT+/DUP/OUT-: detail = OutputKind; GRACE: value = ms; SNOOZE: detail M15|M60|RECONNECT|AUTO, value = minuti;
- * - TRY: pkg, detail = ordine ([MethodRanker.codes]), value 1 se esplorazione; CMD: pkg, detail S|R|B|K|L|PP|Q (Q = ricerca vuota play-from-search, Piano N° 13);
+ * - TRY: pkg, detail = ordine ([MethodRanker.codes], SNRBKL nella completa e SRBKL nella standard), value 1 se esplorazione; CMD: pkg, detail S|N|R|B|K|L|PP|Q (N = Play dalla notifica, Piano N° 12, solo completa con opt-in; Q = ricerca vuota play-from-search, Piano N° 13); mai titolo o icona della notifica;
  * - NOTE: pkg = app selezionata, detail CMD|SELF|LATE|OTHER|UNKNOWN, value = ms dalla connessione;
  * - BRW: pkg, detail = [BrowserResume.logDetail] (esito e tipo di servizio, mai la classe), value = ms;
  * - RES: pkg, detail = [AttemptResult], value = durata ms.
@@ -311,6 +311,7 @@ object EventLogFormat {
 
     private fun method(m: StartMethod): String = when (m) {
         StartMethod.SESSION -> "sessione"
+        StartMethod.NOTIFICATION -> "Play dalla notifica"
         StartMethod.BROWSER -> "ripresa senza aprire l'app"
         StartMethod.APP_BUTTON -> "tasto all'app"
         StartMethod.SYSTEM_KEY -> "tasto di sistema"

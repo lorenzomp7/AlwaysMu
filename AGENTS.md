@@ -49,6 +49,33 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
 - `NotificationSessionRegistry.kt`: sessioni multimediali recuperate dalle notifiche (solo completa,
   `MediaListenerService`): token per chiave della notifica, aggiunti, tolti e sostituiti in blocco,
   aggiunti alle sessioni attive in `MusicController`; pura e testata.
+- `NotificationPlayPolicy.kt`: Play dalla notifica multimediale (Piano N° 12, solo completa
+  con opt-in per app `notification_play_pkgs` spento di default, stessa chiave app di
+  PLAY_PAUSE/ricerca vuota, mai `@default_music_app`, corrotto = spento): metodo separato
+  N (`PlayMethod.NOTIFICATION`/`StartMethod.NOTIFICATION`), ordine completa SNRBKL e
+  standard SRBKL invariato (preferito N salvato ignorato nella standard, statistiche N
+  conservate nel codec AMMETH1 invariato, UI nascosta nella standard); classificazione
+  pura fail-closed dei soli pulsanti delle notifiche multimediali dell'app scelta
+  (filtro pacchetto esatto prima dei pulsanti in `MusicController`, mai titolo/testo
+  della notifica né content/delete/fullScreenIntent): titolo Play esatto da whitelist
+  multilingue normalizzata o titolo vuoto con icona Play, esattamente un candidato con
+  PendingIntent creato dalla stessa app e senza RemoteInput, un Pause riconosciuto in
+  qualsiasi notifica multimediale dell'app blocca tutto; snapshot solo da
+  `MediaListenerService.activeNotificationsSnapshot` (istanza WeakReference, guard
+  `HAS_MEDIA_LISTENER`, nessun trigger da notifica né polling), ri-scansione subito
+  prima di `PendingIntent.send()` senza fill-in; fail-closed sulle eccezioni
+  (qualsiasi `Exception` nella mappatura = lista vuota, qualsiasi eccezione
+  all'invio = false) e guardia finale dopo la ri-classificazione, immediatamente
+  prima dell'invio (`!isInCall()` e fase STOPPED nel controller; nel servizio
+  guardia fresca attivo/fuori silenzio/opt-in ancora acceso, budget e CMD N già
+  registrati accettabili); tetto separato 1 che non consuma i
+  2 PLAY normali (massimo 7 comandi solo con N usato con opt-in completa, altrimenti 6;
+  PLAY_PAUSE di riserva anche dopo il solo N, mai Play dalla notifica per il PLAY_PAUSE),
+  passo dopo il primo PLAY fallito prima di ripresa/apertura se N precede L nel piano
+  (verifica 4 s, nessuna scansione preliminare ridondante nel passo: disponibilità
+  verificata da `sendPlay`), post-apertura N evitato se già usato, budget e CMD N prima dell'invio;
+  mai titolo/icona in registro, stato, notifica o log Android (solo conteggio a fine
+  tentativo); pura e testata, guardie in `scripts/test_notification_play.py`.
 - `VolumeMath.kt`: conversione percentuale ↔ indice volume e `cappedPercent` (min scelto/tetto,
   Piano N° 29), pura e testata.
 - `IntervalPolicy.kt`: preset dell'intervallo di controllo (chip) e stepper −/+ verso il preset più vicino, limiti da `Prefs` (`const val`); pura e testata.
@@ -200,9 +227,12 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   caricamento o connessione, ferma) e verifica a passi di 500 ms dopo ogni comando (fino a 8 s se
   sta partendo), attesa iniziale di 6 s per le app note auto-riprendenti e 3 s per le altre; pure
   e testate.
-- `AttemptBudget.kt`: tetto ai comandi per tentativo (2 PLAY, 1 ripresa senza aprire l'app,
+- `AttemptBudget.kt`: tetto ai comandi per tentativo (2 PLAY normali, 1 Play dalla
+  notifica con tetto separato solo completa con opt-in, 1 ripresa senza aprire l'app,
   1 apertura, 1 PLAY_PAUSE di riserva solo con l'opzione dell'app, 1 ricerca vuota
-  play-from-search solo con l'opt-in dell'app e dopo un'apertura: al massimo 6 comandi), scelta del metodo di play (`PlayMethods`), esito del tentativo
+  play-from-search solo con l'opt-in dell'app e dopo un'apertura: al massimo 7 comandi
+  solo se N è usato con opt-in completa, altrimenti 6), scelta del metodo di play
+  (`PlayMethods.pick` null se esaurito, mai ripiego K fuori budget), esito del tentativo
   (l'attesa tra due aperture è in `RelaunchBackoff`),
   blocco della riserva dopo un PLAY_PAUSE inutile
   (`PlayPauseLock`, fino alla musica vista partire o a una connessione), passi del tentativo in
@@ -222,11 +252,15 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   (`StillStartingStreak`), fermate entro 10 s dalla chiusura non sono pause dell'utente
   (`quietAfterClose`), snapshot della ripresa «suona» solo col flusso locale; pura e testata. Le chiamate Android
   (MediaBrowser con `EXTRA_RECENT`, `prepare()` + `play()`) stanno in `MusicController`.
-- `MethodRanker.kt`: 5 metodi (S sessione, R ripresa, B tasto all'app, K tasto di sistema, L apertura);
+- `MethodRanker.kt`: 6 metodi nella completa (S sessione, N Play dalla notifica, R ripresa,
+  B tasto all'app, K tasto di sistema, L apertura; ordine SNRBKL), 5 nella standard
+  (SRBKL, `includeNotification=false` in `order`/`isExploration`/`summary`, preferito N
+  ignorato ma statistiche conservate);
   metodo di play ricordato per app (prima l'ultimo riuscito, dimenticato dopo 3
   fallimenti di fila, ordine standard ogni 10 tentativi; l'apertura dell'app per prima solo dopo 2
   successi di fila, `launchFirst`) e formato a righe delle statistiche (`MethodStatsCodec`, chiave
-  `method_stats`; i dati della 1.0.12 senza R restano validi); pura e testata.
+  `method_stats`, AMMETH1 invariato; i dati della 1.0.12 senza R restano validi, una
+  versione vecchia senza N scarta le voci N e il preferito N diventa nullo); pura e testata.
 - `EventLog.kt`: registro «Ultimi comandi» (ultimi 100 eventi, anche le righe `BRW` della ripresa,
   formato a righe, chiave `event_log`
   nel file di preferenze a parte `alwaysmu_diag` con `method_stats` e `diag_generation`; azzeramento

@@ -64,6 +64,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var appMenuNote: TextView
     private lateinit var playPauseFallback: CheckBox
     private lateinit var playFromSearch: CheckBox
+    private lateinit var notificationPlay: CheckBox
     private lateinit var volumeLabel: TextView
     private lateinit var volumeBar: SeekBar
     private lateinit var enforceVolume: CheckBox
@@ -268,6 +269,9 @@ class MainActivity : AppCompatActivity() {
             if (BuildConfig.HAS_MEDIA_LISTENER) View.GONE else View.VISIBLE
         playPauseFallback = findViewById(R.id.playPauseFallback)
         playFromSearch = findViewById(R.id.playFromSearch)
+        notificationPlay = findViewById(R.id.notificationPlay)
+        // Play dalla notifica (Piano N° 12): solo versione completa, nascosto nella standard.
+        notificationPlay.visibility = if (BuildConfig.HAS_MEDIA_LISTENER) View.VISIBLE else View.GONE
         applyInsets()
         volumeLabel = findViewById(R.id.volumeLabel)
         volumeBar = findViewById(R.id.volumeBar)
@@ -905,30 +909,37 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Opzioni dell'app scelta («Tasto di riserva PLAY_PAUSE» e «Ricerca vuota» play-from-search,
-     * Piano N° 13), aggiornate quando cambia l'app.
+     * Opzioni dell'app scelta («Tasto di riserva PLAY_PAUSE», «Ricerca vuota» play-from-search
+     * Piano N° 13 e «Play dalla notifica» Piano N° 12 solo completa), aggiornate quando
+     * cambia l'app.
      */
     private fun refreshAppOptions() {
         // Predefinita: opzioni del pacchetto risolto; non risolta =
         // disattivate, mai annotate sulla chiave speciale. Risolta
         // senza launcher: la ricerca vuota richiede un'apertura e
-        // resta disattivata (il PLAY_PAUSE di riserva no).
+        // resta disattivata (PLAY_PAUSE di riserva e Play dalla notifica no).
         val selected = prefs.selectedApp
         val key = appOptionKey(selected)
         val canOpen = !selected.isDefaultChoice ||
             music.defaultMusicAppResolution().decision.canOpen
         playPauseFallback.setOnCheckedChangeListener(null)
         playFromSearch.setOnCheckedChangeListener(null)
+        notificationPlay.setOnCheckedChangeListener(null)
         playPauseFallback.isEnabled = key != null
         playFromSearch.isEnabled = key != null && canOpen
+        notificationPlay.isEnabled = key != null
         playPauseFallback.isChecked = key != null && prefs.playPauseFallback(key)
         playFromSearch.isChecked = key != null && prefs.playFromSearch(key)
+        notificationPlay.isChecked = key != null && prefs.notificationPlay(key)
         if (key != null) {
             playPauseFallback.setOnCheckedChangeListener { _, checked ->
                 prefs.setPlayPauseFallback(key, checked)
             }
             playFromSearch.setOnCheckedChangeListener { _, checked ->
                 prefs.setPlayFromSearch(key, checked)
+            }
+            notificationPlay.setOnCheckedChangeListener { _, checked ->
+                prefs.setNotificationPlay(key, checked)
             }
         }
     }
@@ -1481,7 +1492,10 @@ class MainActivity : AppCompatActivity() {
         val app = prefs.selectedApp
         val pkg = if (app.isDefaultChoice) appOptionKey(app) else app.installedPackage(packageManager)
         val summary = pkg?.let {
-            MethodRanker.summary(MethodStatsCodec.parse(prefs.methodStatsRaw)[it])
+            MethodRanker.summary(
+                MethodStatsCodec.parse(prefs.methodStatsRaw)[it],
+                BuildConfig.HAS_MEDIA_LISTENER,
+            )
         }
         val label = if (app.isDefaultChoice) {
             defaultMusicAppLabel(this, music.defaultMusicAppResolution())
@@ -1495,6 +1509,7 @@ class MainActivity : AppCompatActivity() {
     private fun methodName(m: StartMethod): String = getString(
         when (m) {
             StartMethod.SESSION -> R.string.method_session
+            StartMethod.NOTIFICATION -> R.string.method_notification
             StartMethod.BROWSER -> R.string.method_browser
             StartMethod.APP_BUTTON -> R.string.method_app_button
             StartMethod.SYSTEM_KEY -> R.string.method_system_key

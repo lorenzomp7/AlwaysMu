@@ -394,6 +394,78 @@ class AttemptBudgetTest {
         assertNull(MediaKeys.keyFor(StartCommand.SEARCH))
     }
 
+    // ---------- NOTIFICATION (Play dalla notifica, Piano N° 12) ----------
+
+    @Test
+    fun `play dalla notifica tetto separato non consuma i PLAY normali`() {
+        val b = AttemptBudget()
+        assertEquals(1, b.maxNotificationPlays)
+        assertFalse(b.allowsPlay(PlayMethod.NOTIFICATION, stopped, inCall = false))
+        assertTrue(
+            b.allowsPlay(PlayMethod.NOTIFICATION, stopped, inCall = false, notificationEnabled = true),
+        )
+        b.record(StartCommand.PLAY, PlayMethod.NOTIFICATION)
+        assertEquals(1, b.notificationPlays)
+        assertEquals(0, b.plays)
+        assertFalse(
+            b.allowsPlay(PlayMethod.NOTIFICATION, stopped, inCall = false, notificationEnabled = true),
+        )
+        // I due PLAY normali restano interi.
+        assertTrue(b.allowsPlay(PlayMethod.SESSION, stopped, inCall = false))
+        b.record(StartCommand.PLAY, PlayMethod.SESSION)
+        b.record(StartCommand.PLAY, PlayMethod.SYSTEM_KEY)
+        assertEquals(2, b.plays)
+        assertFalse(b.allowsPlay(PlayMethod.SYSTEM_KEY, stopped, inCall = false))
+        val o = b.outcome(AttemptResult.NO_MUSIC, 1_000L)
+        assertEquals(1, o.notificationPlays)
+        assertEquals(2, o.plays)
+        assertEquals(
+            listOf(PlayMethod.NOTIFICATION, PlayMethod.SESSION, PlayMethod.SYSTEM_KEY),
+            o.methods,
+        )
+    }
+
+    @Test
+    fun `play dalla notifica negato in chiamata o se non e ferma`() {
+        val b = AttemptBudget()
+        assertFalse(
+            b.allowsPlay(PlayMethod.NOTIFICATION, stopped, inCall = true, notificationEnabled = true),
+        )
+        assertFalse(
+            b.allowsPlay(PlayMethod.NOTIFICATION, PlaybackPhase.STARTING, inCall = false, notificationEnabled = true),
+        )
+        assertFalse(
+            b.allowsPlay(PlayMethod.NOTIFICATION, PlaybackPhase.PLAYING, inCall = false, notificationEnabled = true),
+        )
+        assertFalse(b.allowsPlay(PlayMethod.SESSION, stopped, inCall = true))
+        assertFalse(b.allowsPlay(PlayMethod.SESSION, PlaybackPhase.PLAYING, inCall = false))
+    }
+
+    @Test
+    fun `PLAY_PAUSE di riserva anche dopo il solo play dalla notifica`() {
+        val b = AttemptBudget()
+        assertFalse(b.allows(StartCommand.PLAY_PAUSE, stopped, inCall = false, playPauseEnabled = true))
+        b.record(StartCommand.PLAY, PlayMethod.NOTIFICATION)
+        assertTrue(b.allows(StartCommand.PLAY_PAUSE, stopped, inCall = false, playPauseEnabled = true))
+    }
+
+    @Test
+    fun `avoid del budget separa PLAY normali e notifica`() {
+        val b = AttemptBudget()
+        // Opt-in spento: N da evitare, gli altri no.
+        assertEquals(setOf(PlayMethod.NOTIFICATION), b.avoidMethods(notificationEnabled = false))
+        assertEquals(emptySet<PlayMethod>(), b.avoidMethods(notificationEnabled = true))
+        b.record(StartCommand.PLAY, PlayMethod.SESSION)
+        b.record(StartCommand.PLAY, PlayMethod.SYSTEM_KEY)
+        // PLAY normali esauriti: S B K da evitare, N ancora possibile con opt-in.
+        assertEquals(
+            setOf(PlayMethod.SESSION, PlayMethod.APP_BUTTON, PlayMethod.SYSTEM_KEY),
+            b.avoidMethods(notificationEnabled = true),
+        )
+        b.record(StartCommand.PLAY, PlayMethod.NOTIFICATION)
+        assertEquals(PlayMethod.entries.toSet(), b.avoidMethods(notificationEnabled = true))
+    }
+
     @Test
     fun `tetto totale sei comandi con ricerca vuota`() {
         val b = AttemptBudget()
@@ -405,6 +477,9 @@ class AttemptBudgetTest {
         assertTrue(b.allows(StartCommand.SEARCH, stopped, inCall = false, searchEnabled = true))
         b.record(StartCommand.SEARCH)
         assertEquals(6, b.steps.size)
+        // Senza opt-in completa il Play dalla notifica non si aggiunge: massimo 6.
+        assertEquals(0, b.notificationPlays)
+        assertFalse(b.allowsPlay(PlayMethod.NOTIFICATION, stopped, inCall = false))
         for (cmd in StartCommand.entries) {
             assertFalse(
                 cmd.name,
