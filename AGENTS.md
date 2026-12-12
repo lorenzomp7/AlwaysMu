@@ -84,7 +84,7 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   scollegamento, scadenza), controllo lento (60 s) in attesa d'uscita o con `DEVICE_OFF`,
   invariato in chiamata sotto Android 12 e con la pausa a tempo (ogni intervallo, l'ultimo alla
   scadenza: `SnoozePolicy.nextCheckDelayMs`); pura e testata.
-- `VolumeOverridePolicy.kt`: con «Mantieni questo volume ad ogni controllo» il volume si impone
+- `VolumeOverridePolicy.kt`: con «Mantieni questo volume a ogni controllo» il volume si impone
   sempre; spento, un volume cambiato a mano resta fino al cambio di uscita, connessione o volume
   scelto (il volume si imposta solo all'avvio della musica); `onCapped` sincronizza l'indice
   atteso col tetto (Piano N° 29) solo dopo un abbassamento riuscito; pura e testata.

@@ -15,7 +15,7 @@ data class VolumeOverridePlan(
 
 /**
  * Rileva le modifiche manuali al volume e le rispetta fino al cambio di uscita, connessione o
- * target, ma solo con «Mantieni questo volume ad ogni controllo» spento (il volume si imposta
+ * target, ma solo con «Mantieni questo volume a ogni controllo» spento (il volume si imposta
  * all'avvio della musica). Con [enforceVolume] il volume si impone sempre, come prima.
  */
 object VolumeOverridePolicy {

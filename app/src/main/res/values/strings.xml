@@ -15,7 +15,7 @@
     <string name="section_volume">Volume</string>
     <string name="volume_label">Volume musica: %1$d%%</string>
     <string name="volume_cd">Volume musica</string>
-    <string name="enforce_volume">Mantieni questo volume ad ogni controllo (altrimenti viene impostato solo quando AlwaysMu avvia la musica e, se lo cambi a mano, resta il tuo fino alla prossima connessione)</string>
+    <string name="enforce_volume">Mantieni questo volume a ogni controllo (altrimenti viene impostato solo quando AlwaysMu avvia la musica e, se lo cambi a mano, resta il tuo fino alla prossima connessione)</string>
     <string name="apply_volume">Applica volume ora</string>
     <string name="volume_applied">Volume impostato al %1$d%%</string>
     <string name="volume_failed">Impossibile cambiare il volume (modalità Non disturbare?)</string>
@@ -54,7 +54,7 @@
     <string name="interval_decrease_cd">Diminuisci l\'intervallo di controllo</string>
     <string name="interval_increase_cd">Aumenta l\'intervallo di controllo</string>
     <string name="interval_preset_cd">Controllo ogni %1$s</string>
-    <string name="open_app_first">Apri l\'app musicale prima di premere play (porta l\'app in primo piano, ma evita l\'audio \"chiuso\" da chiamata)</string>
+    <string name="open_app_first">Apri l\'app musicale prima di premere play (porta l\'app in primo piano, ma evita l\'audio «chiuso» da chiamata)</string>
     <string name="network_aware_retry">Aspetta la connessione per avviare la musica</string>
     <string name="quiet_hours">Ore di silenzio: nella fascia AlwaysMu non avvia la musica (quella già in riproduzione continua)</string>
     <string name="quiet_hours_summary">Fascia: %1$s</string>
@@ -252,7 +252,7 @@
     <string name="device_volume_own">Volume proprio per questo dispositivo</string>
     <string name="device_volume_label">Volume: %1$d%%</string>
     <string name="device_volume_cd">Volume per %1$s</string>
-    <string name="device_enforce">Mantieni questo volume ad ogni controllo</string>
+    <string name="device_enforce">Mantieni questo volume a ogni controllo</string>
     <string name="device_max_own">Tetto al volume per questo dispositivo</string>
     <string name="device_max_label">Tetto: %1$d%%</string>
     <string name="device_max_cd">Tetto volume per %1$s</string>

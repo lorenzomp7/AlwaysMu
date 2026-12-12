@@ -58,7 +58,7 @@
 
 ## Phase 7 — Interface, accessibility, and performance
 
-- [ ] #61 Italian UI writing rules and string rewrite.
+- [ ] #61 Italian UI writing rules and string rewrite. Parziale in locale (subset scrittura UI: docs/scrittura-ui.md con regole descrittive dalle convenzioni maggioritarie e audit delle incongruenze classificato decisione di Lorenzo / debito hardcoded, nessuna riscrittura soggettiva; micro-correzioni in strings.xml: «chiuso» in open_app_first, «a ogni controllo» in enforce_volume e device_enforce, con le 3 citazioni allineate «a ogni controllo» in AGENTS.md, README.md (anche la prosa «viene reimpostato a ogni controllo») e commento in VolumeOverridePolicy.kt; scripts/test_strings.py con guardie non ambigue — niente ... né virgolette dritte nei valori, placeholder posizionali validi, niente spazi iniziali/finali/doppi, intervalli con lineetta, unità spaziate e percentuale attaccata, allowlist decrescente dei 4 setStatus hardcoded; nessun layout, Kotlin solo commento-citazione); verifica Gradle in CI in attesa, decisioni di Lorenzo e spostamento dei testi hardcoded restano aperti: spuntare dopo quelli.
 - [ ] #55 Fixed top status and primary action.
 - [ ] #57 First-run setup.
 - [x] #58 Interval presets and stepper. Implementato (IntervalPolicy pura e testata, chip e stepper in MainActivity); verificato in CI: workflow Test run 48889908293 SUCCESS su main_muse (acfbdef, parent="" su ThemeOverlay.AlwaysMu.IntervalChip), unit test standard+completa e script test verdi; PR bozza #21 riaperta in bozza per la CI, nessun merge, main invariato.
