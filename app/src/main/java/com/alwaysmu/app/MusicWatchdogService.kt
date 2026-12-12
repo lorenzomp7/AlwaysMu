@@ -2436,7 +2436,15 @@ class MusicWatchdogService : Service() {
         val warn = if (music.isCallLikeAudio()) " ⚠ audio in modalità chiamata (Bluetooth HFP)" else ""
         // Scritta sul disco con l'esito, subito dopo.
         if (awaitingFirstNote) noteFirstMusic(FirstNote.who(budget.steps.isNotEmpty(), false), flush = false)
+        val commanded = budget.steps.isNotEmpty()
         finishAttempt("${app.label} avviata$warn", AttemptResult.PLAYING)
+        // Feedback di successo (Piano N° 67): solo musica partita con un comando,
+        // opt-in acceso e fuori da chiamata e ore di silenzio (guardie fresche).
+        // Il segnale è il solo incremento della sequenza, dopo lo stato nuovo:
+        // lo presenta MainActivity se è in primo piano, altrimenti si perde.
+        if (FeedbackPolicy.shouldEmit(commanded, prefs.successFeedbackEnabled, music.isInCall(), isQuietNow())) {
+            prefs.incrementSuccessSeq()
+        }
     }
 
     private fun finishAttempt(status: String, result: AttemptResult) {

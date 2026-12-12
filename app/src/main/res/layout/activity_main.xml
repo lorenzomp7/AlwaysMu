@@ -329,6 +329,20 @@
             android:layout_height="wrap_content"
             android:text="@string/network_aware_retry" />
 
+        <!-- Feedback di successo (Piano N° 67): solo con l'app aperta -->
+        <CheckBox
+            android:id="@+id/successFeedback"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/success_feedback" />
+
+        <TextView
+            android:id="@+id/successFeedbackNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/success_feedback_note"
+            android:textSize="12sp" />
+
         <!-- Ore di silenzio (Piano N° 16): interruttore, riepilogo fascia e scelta orari/giorni -->
         <CheckBox
             android:id="@+id/quietHours"

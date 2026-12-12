@@ -78,6 +78,36 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean(KEY_NETWORK_AWARE_RETRY, v).apply()
 
     /**
+     * «Feedback quando la musica parte» (Piano N° 67, [FeedbackPolicy]): spento di
+     * default; acceso, con l'app aperta una breve vibrazione e un'evidenziazione
+     * dello stato segnalano la musica partita con un comando di AlwaysMu.
+     */
+    var successFeedbackEnabled: Boolean
+        get() = try {
+            sp.getBoolean(KEY_SUCCESS_FEEDBACK_ENABLED, false)
+        } catch (_: ClassCastException) {
+            false
+        }
+        set(v) = sp.edit().putBoolean(KEY_SUCCESS_FEEDBACK_ENABLED, v).apply()
+
+    /**
+     * Segnale di successo (Piano N° 67): numero di sequenza crescente, incrementato
+     * dal servizio a ogni musica partita con un comando (con l'opt-in acceso e fuori
+     * da chiamata e ore di silenzio). `MainActivity` lo ascolta e presenta solo i
+     * valori nuovi visti in primo piano; quelli arrivati in secondo piano non si
+     * rigiocano alla riapertura.
+     */
+    val successSeq: Long
+        get() = try {
+            sp.getLong(KEY_SUCCESS_SEQ, 0L)
+        } catch (_: ClassCastException) {
+            0L
+        }
+
+    /** Emette il segnale di successo: incrementa [successSeq] di uno. */
+    fun incrementSuccessSeq() = sp.edit().putLong(KEY_SUCCESS_SEQ, successSeq + 1).apply()
+
+    /**
      * Ore di silenzio (Piano N° 16, [QuietHoursPolicy]): spente di default, 23:00–07:00 tutti
      * i giorni. Lettura validata: valori corrotti o fascia invalida (inizio = fine, nessun
      * giorno) valgono fail-open, cioè la fascia predefinita spenta. Scrittura atomica delle
@@ -333,6 +363,8 @@ class Prefs(context: Context) {
         const val KEY_INTERVAL = "interval_seconds"
         const val KEY_OPEN_FIRST = "open_app_first"
         const val KEY_NETWORK_AWARE_RETRY = "network_aware_retry"
+        const val KEY_SUCCESS_FEEDBACK_ENABLED = "success_feedback_enabled"
+        const val KEY_SUCCESS_SEQ = "success_seq"
         const val KEY_QUIET_HOURS_ENABLED = "quiet_hours_enabled"
         const val KEY_QUIET_HOURS_START = "quiet_hours_start"
         const val KEY_QUIET_HOURS_END = "quiet_hours_end"
