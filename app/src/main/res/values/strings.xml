@@ -433,6 +433,8 @@
     <string name="device_summary_volume">volume %1$d%%</string>
     <string name="device_summary_volume_keep">volume %1$d%% sempre</string>
     <string name="device_summary_save_manual">salva volume cambiato a mano</string>
+    <string name="device_summary_disconnect_restore">alla disconnessione ripristina il volume precedente</string>
+    <string name="device_summary_disconnect_learn">alla disconnessione salva il volume finale</string>
     <string name="device_summary_grace">attesa %1$s</string>
     <string name="device_summary_open_first">apri l\'app prima</string>
     <string name="device_summary_no_open_first">play senza aprire l\'app</string>
@@ -463,6 +465,11 @@
     <string name="device_volume_guard_note">Dopo la connessione AlwaysMu aspetta che l\'uscita si stabilizzi, imposta il volume e lo sorveglia per 4 secondi: se il sistema lo ripristina con un salto, lo reimposta; se lo cambi tu coi tasti, a passi, smette e lascia il tuo.</string>
     <string name="device_save_manual">Salva il volume cambiato a mano come volume di questo dispositivo</string>
     <string name="device_save_manual_note">Solo per il cambio a passi nei 4 secondi dopo la connessione: diventa il volume proprio di questo dispositivo.</string>
+    <string name="device_disconnect_volume">Volume alla disconnessione: %1$s</string>
+    <string name="device_disconnect_leave">Lascia com\'è</string>
+    <string name="device_disconnect_restore">Ripristina</string>
+    <string name="device_disconnect_learn">Salva come mio</string>
+    <string name="device_disconnect_note">Ripristina: solo tornando all\'uscita precedente, solo se il volume è ancora quello impostato da AlwaysMu, e solo abbassandolo. Salva come mio: il volume finale diventa il volume di questo dispositivo.</string>
     <string name="device_volume_fixed">Volume fisso su questo dispositivo: AlwaysMu non può cambiarlo.</string>
     <string name="device_max_own">Tetto al volume per questo dispositivo</string>
     <string name="device_max_label">Tetto: %1$d%%</string>

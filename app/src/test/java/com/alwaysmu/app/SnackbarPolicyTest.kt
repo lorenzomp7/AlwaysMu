@@ -154,6 +154,11 @@ class SnackbarPolicyTest {
             DeviceProfile(bt("Cuffie"), openAppFirst = true),
             DeviceProfile(bt("Cuffie"), askOnConnect = true),
             DeviceProfile(bt("Cuffie"), maxVolumePercent = 70),
+            DeviceProfile(bt("Cuffie"), saveManualVolume = true),
+            DeviceProfile(
+                bt("Cuffie"), volumePercent = 55,
+                disconnectVolumeMode = DisconnectVolumeMode.RESTORE,
+            ),
             // Anche rinominato e modificato: conflitto, non sostituzione.
             DeviceProfile(bt("Cuffie nuove"), volumePercent = 60),
         )
@@ -170,6 +175,12 @@ class SnackbarPolicyTest {
         assertEquals(listOf(uguale), SnackbarPolicy.restoreDevice(listOf(uguale), snapshot))
         val modificato = DeviceProfile(DeviceKey.SPEAKER, volumePercent = 50)
         assertNull(SnackbarPolicy.restoreDevice(listOf(modificato), snapshot))
+        // Per l'altoparlante il volume alla disconnessione non conta.
+        val discDiverso = DeviceProfile(
+            DeviceKey.SPEAKER, volumePercent = 40,
+            disconnectVolumeMode = DisconnectVolumeMode.LEARN,
+        )
+        assertEquals(listOf(discDiverso), SnackbarPolicy.restoreDevice(listOf(discDiverso), snapshot))
     }
 
     @Test

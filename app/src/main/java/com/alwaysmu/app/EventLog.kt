@@ -11,7 +11,7 @@ enum class LogType(val code: String) {
     GRACE("GRACE"), CALL("CALL"), CALL_END("CALL-"), SNOOZE("SNOOZE"), RESUME("RESUME"),
     ATTEMPT("TRY"), COMMAND("CMD"), RESULT("RES"), FIRST_NOTE("NOTE"), CLEARED("CLR"), BROWSER("BRW"),
     HOLD("HOLD"), ASK("ASK"), QUIET("QUIET"), SESSION_ERROR("ERR"), SPOTIFY("SPOT"), LAUNCH("LNCH"),
-    TRACK("TRK"), HOME("HOME");
+    TRACK("TRK"), HOME("HOME"), VOLUME("VOL");
 
     companion object {
         fun fromCode(c: String): LogType? = entries.firstOrNull { it.code == c }
@@ -44,6 +44,11 @@ enum class LogType(val code: String) {
  *   per tentativo comandato riuscito), value = fascia dello scarto di posizione osservato
  *   (0 = ignoto, 1 ≤10 s … 6 oltre 60 min; per RST la posizione persa osservata). Mai titolo,
  *   artista, mediaId, hash o posizione assoluta: solo pacchetto, codice e fascia.
+ * - VOL: volume alla disconnessione (Piano N° 30), detail = RESTORE|LEARN|
+ *   SKIP_USER|SKIP_CALL|SKIP_RAISE|SKIP_OUTPUT|SKIP_STALE|FAILED, value =
+ *   indice ripristinato o percentuale imparata (0 per gli skip); al massimo
+ *   una riga per scollegamento con modo diverso da «lascia», mai nome o
+ *   indirizzo del dispositivo.
  * - HOME: pkg = app aperta, detail = SENT_L|SENT_Q|SENT_TAP (richiesta Home accettata,
  *   Piano N° 40: non vuol dire Home mostrata) oppure SKIP_SCREEN|SKIP_LOCKED|SKIP_CALL|
  *   SKIP_QUIET|SKIP_SNOOZE|SKIP_CHANGED|SKIP_NOT_PLAYING|SKIP_STALE|SKIP_COOLDOWN|FAILED,
@@ -307,6 +312,7 @@ object EventLogFormat {
         }
         LogType.TRACK -> trackText(e)
         LogType.HOME -> homeText(e)
+        LogType.VOLUME -> volumeText(e)
         LogType.HOLD -> when (e.detail) {
             StartReason.BOOT.name -> "Telefono acceso: nessun avvio per ${wholeSeconds(e.value)}"
             StartReason.UPDATE.name -> "AlwaysMu aggiornata: nessun avvio per ${wholeSeconds(e.value)}"
@@ -387,6 +393,22 @@ object EventLogFormat {
             "FAILED" -> "Home non richiesta: invio rifiutato ($d dall'apertura)"
             else -> "Home non richiesta"
         }
+    }
+
+    /**
+     * Riga VOL (Piano N° 30): solo esito chiuso e indice/percentuale, mai
+     * nome o indirizzo del dispositivo.
+     */
+    private fun volumeText(e: LogEvent): String = when (e.detail) {
+        "RESTORE" -> "Volume alla disconnessione: uscita di ripiego abbassata (indice ${e.value})"
+        "LEARN" -> "Volume alla disconnessione: volume finale salvato come volume del dispositivo (${e.value}%)"
+        "SKIP_USER" -> "Volume alla disconnessione: non toccato, volume cambiato da te"
+        "SKIP_CALL" -> "Volume alla disconnessione: non toccato, chiamata o squillo"
+        "SKIP_RAISE" -> "Volume alla disconnessione: non toccato, lo avrebbe alzato"
+        "SKIP_OUTPUT" -> "Volume alla disconnessione: non toccato, uscita diversa da quella di ripiego"
+        "SKIP_STALE" -> "Volume alla disconnessione: non toccato, dati non sufficienti"
+        "FAILED" -> "Volume alla disconnessione: operazione rifiutata"
+        else -> "Volume alla disconnessione"
     }
 
     private fun browserOutcome(o: BrowserOutcome): String = when (o) {

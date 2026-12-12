@@ -106,7 +106,8 @@ object SnackbarPolicy {
             a.openAppFirst == b.openAppFirst &&
             (speaker || a.askOnConnect == b.askOnConnect) &&
             a.maxVolumePercent == b.maxVolumePercent &&
-            (speaker || a.saveManualVolume == b.saveManualVolume)
+            (speaker || a.saveManualVolume == b.saveManualVolume) &&
+            (speaker || a.disconnectVolumeMode == b.disconnectVolumeMode)
     }
 
     /**

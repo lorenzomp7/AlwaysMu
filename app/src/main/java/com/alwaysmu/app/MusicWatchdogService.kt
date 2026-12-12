@@ -193,6 +193,29 @@ class MusicWatchdogService : Service() {
     private class PendingVolumeApply(val key: DeviceKey?, val connectionId: Long)
 
     private var pendingVolumeApply: PendingVolumeApply? = null
+
+    /**
+     * Volume alla disconnessione (Piano N° 30), solo in memoria: ultimo
+     * volume osservato su un'uscita attiva stabile (candidato «prima della
+     * connessione», mai durante la finestra di sorveglianza), stato del
+     * volume della connessione corrente (snapshot di ripiego congelato alla
+     * connessione vera, indice imposto/validato e ultimo osservato) e
+     * scollegamento in attesa di decisione (uno solo, fuoco a +3 s con
+     * [VOLUME_DISCONNECT_TOKEN]). Snapshot e pending non si persistono mai;
+     * le chiavi (col nome) mai in registro, stato o log.
+     */
+    private var lastObservedVolume: ObservedVolume? = null
+    private var volumeConnectionState: VolumeConnectionState? = null
+    private var pendingVolumeDisconnect: VolumeDisconnectPending? = null
+
+    /**
+     * Ultimo evento reale di scollegamento (rimozione, noisy, uscita dalla
+     * modalità auto) e dispositivi a cui appartiene: distingue uno
+     * scollegamento vero da un cambio di instradamento manuale con il
+     * dispositivo ancora collegato (Piano N° 30). Solo in memoria.
+     */
+    private var lastDisconnectEventAtMs = 0L
+    private var lastDisconnectEventKeys: Set<DeviceKey> = emptySet()
     /**
      * «Chiedi alla connessione» (Piano N° 25), solo in memoria: episodio corrente, dispositivo a
      * cui appartiene (mai in stato, notifica o registro), contatore degli episodi per scartare
@@ -338,6 +361,9 @@ class MusicWatchdogService : Service() {
                     log(LogType.NOISY)
                     awaitingFirstNote = false
                     lastOutputEventAt = now
+                    // Evento reale di scollegamento del dispositivo attivo (Piano N° 30).
+                    lastDisconnectEventAtMs = now
+                    lastDisconnectEventKeys = setOfNotNull(activeKey)
                     lastNoisyAt = now
                     // refreshOutput conserva l'episodio in attesa di un possibile lampo (Piano N° 25).
                     refreshOutput()
@@ -349,6 +375,9 @@ class MusicWatchdogService : Service() {
                     log(LogType.OUTPUT_OFF, detail = OutputKind.CAR.name)
                     awaitingFirstNote = false
                     lastOutputEventAt = now
+                    // Uscita dalla modalità auto: evento reale di scollegamento (Piano N° 30).
+                    lastDisconnectEventAtMs = now
+                    lastDisconnectEventKeys = setOfNotNull(activeKey)
                     val before = outputKind
                     refreshOutput()
                     // Come un'auto solo Bluetooth che si scollega: 5 minuti di attesa.
@@ -741,6 +770,8 @@ class MusicWatchdogService : Service() {
             // l'eventuale cambio a mano già visto se il profilo lo chiede.
             finishVolumeGuard()
             cancelPendingVolumeApply()
+            // «Ferma» annulla anche la decisione sul volume alla disconnessione (Piano N° 30).
+            cancelVolumeDisconnect(updateWake = false)
             prefs.enabled = false
             cancelQuietAlarm()
             cancelSnoozeAlarm()
@@ -859,6 +890,7 @@ class MusicWatchdogService : Service() {
         // Sorveglianza del volume chiusa e observer tolto (Piano N° 11).
         finishVolumeGuard()
         cancelPendingVolumeApply()
+        cancelVolumeDisconnect(updateWake = false)
         destroyed = true
         cancelQuietAlarm()
         cancelSnoozeAlarm()
@@ -923,6 +955,13 @@ class MusicWatchdogService : Service() {
         if (destroyed) return
         val now = SystemClock.elapsedRealtime()
         lastOutputEventAt = now
+        // Evento reale di scollegamento (Piano N° 30): solo le uscite
+        // esterne rimosse, mai letto il volume finale qui.
+        lastDisconnectEventAtMs = now
+        lastDisconnectEventKeys = removed
+            .filter { OutputPolicy.isExternal(OutputPolicy.classify(it.type, Build.VERSION.SDK_INT)) }
+            .mapNotNull { music.deviceKeyOf(it) }
+            .toSet()
         knownOutputIds -= removed.map { it.id }.toSet()
         // Un ricollegamento dopo una rimozione non è un doppione (entro 5 s è un lampo).
         removed.forEach { connectDedupe.onRemoved(it.key, now) }
@@ -954,6 +993,10 @@ class MusicWatchdogService : Service() {
     private fun refreshOutput(now: Long = SystemClock.elapsedRealtime()) {
         val before = outputKind
         val beforeKey = activeKey
+        // Finestra di sorveglianza o applicazione in attesa a inizio refresh:
+        // l'uscita non è stabile per l'osservazione del Piano N° 30.
+        val guardWasActive = volumeGuard != null
+        val pendingApplyWasActive = pendingVolumeApply != null
         outputKind = music.currentOutputKind()
         activeKey = music.activeOutputKey(outputKind, lastConnectedKey)
         if (OutputPolicy.clearsNoisyHold(before, outputKind)) lastNoisyAt = 0L
@@ -995,6 +1038,15 @@ class MusicWatchdogService : Service() {
                 openConnectGrace(OutputKind.CAR, now, resetRelaunchBackoff = true)
             }
         }
+        // Volume alla disconnessione (Piano N° 30): se il dispositivo del
+        // pending è tornato attivo (ricollegamento lampo o instradamento
+        // tornato su di lui) la decisione si annulla; altrimenti un cambio
+        // di attivo da un'uscita esterna con modo diverso da «lascia» può
+        // armare il pending, solo da un evento reale di scollegamento di
+        // quel dispositivo (mai da un cambio di instradamento manuale con
+        // il Bluetooth ancora collegato, mai all'ingresso in modalità auto).
+        pendingVolumeDisconnect?.let { if (matchesKey(it.key, activeKey)) cancelVolumeDisconnect() }
+        maybeScheduleVolumeDisconnect(beforeKey, now, enteredCar = entered)
         val decision = startDecision(now)
         if (attemptInProgress && decision != OutputDecision.ALLOW) {
             cancelAttempt(statusFor(decision, now))
@@ -1022,6 +1074,10 @@ class MusicWatchdogService : Service() {
         // non quello dell'uscita nuova) e l'applicazione in attesa si annulla.
         volumeGuard?.let { if (!matchesKey(it.outputKey, activeKey)) finishVolumeGuard() }
         pendingVolumeApply?.let { if (!matchesKey(it.key, activeKey)) cancelPendingVolumeApply() }
+        // Osservazione del volume su uscita attiva stabile (Piano N° 30):
+        // ai controlli e ai refresh con attivo invariato, mai nella finestra
+        // di sorveglianza del Piano N° 11.
+        observeStableVolume(beforeKey, now, guardWasActive, pendingApplyWasActive)
         // Cambio dell'app effettiva durante l'osservazione del brano (N° 22):
         // annullata senza riga, il confronto non appartiene più all'app scelta.
         trackObservation?.let { if (effectivePackage() != it.pkg) clearTrackObservation() }
@@ -1190,6 +1246,11 @@ class MusicWatchdogService : Service() {
             clearRelaunchBackoff()
             volumeConnectionId++
         }
+        // Volume alla disconnessione (Piano N° 30): una connessione vera
+        // congela ora lo snapshot dell'uscita di ripiego dall'ultima
+        // osservazione stabile, mai alla prima applicazione del volume;
+        // lampo e avvio conservano lo stato o partono senza snapshot.
+        beginVolumeConnection(graceKey ?: activeKey, now, freezeSnapshot = resetRelaunchBackoff)
         pauseArming.disarm()
         launchesSinceConnect = 0
         playPauseLock.onConnect()
@@ -1654,6 +1715,277 @@ class MusicWatchdogService : Service() {
         if (changed) prefs.deviceProfilesRaw = DeviceProfileCodec.write(book)
     }
 
+
+    // ------------------------------------------------------------------
+    // Volume alla disconnessione (Piano N° 30)
+    // ------------------------------------------------------------------
+
+    /** Profilo di [key] riletto dal file, null se assente. */
+    private fun profileFor(key: DeviceKey?): DeviceProfile? =
+        DeviceProfiles.find(DeviceProfileCodec.parse(prefs.deviceProfilesRaw), key)
+
+    /** Modo «volume alla disconnessione» di [key] riletto ora; altoparlante e assenza = lascia. */
+    private fun disconnectModeFor(key: DeviceKey?): DisconnectVolumeMode =
+        if (key == null || key.kind == DeviceKind.SPEAKER) {
+            DisconnectVolumeMode.LEAVE
+        } else {
+            profileFor(key)?.disconnectVolumeMode ?: DisconnectVolumeMode.LEAVE
+        }
+
+    /**
+     * Inizio di una finestra di connessione per il Piano N° 30: il pending
+     * dello stesso dispositivo si annulla (ricollegamento prima del fuoco).
+     * Una connessione vera ([freezeSnapshot]) congela lo snapshot di ripiego
+     * dall'ultima osservazione stabile e azzera indice imposto e ultimo
+     * osservato; lampo e avvio conservano lo stato dello stesso dispositivo
+     * o, se è quello attivo, partono senza snapshot (nessun ripristino,
+     * «salva come mio» resta possibile dopo un'imposizione validata).
+     */
+    private fun beginVolumeConnection(key: DeviceKey?, now: Long, freezeSnapshot: Boolean) {
+        pendingVolumeDisconnect?.let { if (matchesKey(it.key, key)) cancelVolumeDisconnect() }
+        if (key == null || key.kind == DeviceKind.SPEAKER) {
+            if (freezeSnapshot) volumeConnectionState = null
+            return
+        }
+        if (freezeSnapshot) {
+            volumeConnectionState = VolumeConnectionState(
+                key = key,
+                connectionId = volumeConnectionId,
+                snapshot = VolumeDisconnectPolicy.freeze(
+                    lastObservedVolume, key, volumeConnectionId, now,
+                ),
+            )
+            return
+        }
+        val current = volumeConnectionState
+        if (current != null && matchesKey(current.key, key)) return
+        if (matchesKey(key, activeKey)) {
+            volumeConnectionState = VolumeConnectionState(key, volumeConnectionId)
+        }
+    }
+
+    /**
+     * Osservazione del volume su uscita attiva stabile (Piano N° 30): solo
+     * con attivo invariato nel refresh, fuori dalla finestra di
+     * sorveglianza e dall'attesa di stabilizzazione, fuori chiamata e con
+     * volume non fisso; su un'uscita esterna anche fuori dalla finestra di
+     * tolleranza della connessione. Aggiorna il candidato «prima della
+     * connessione» e, per un'uscita esterna, l'ultimo indice osservato
+     * della connessione. Mai allo scollegamento.
+     */
+    private fun observeStableVolume(
+        beforeKey: DeviceKey?,
+        now: Long,
+        guardWasActive: Boolean,
+        pendingApplyWasActive: Boolean,
+    ) {
+        val key = activeKey ?: return
+        if (!matchesKey(beforeKey, key)) return
+        if (guardWasActive || pendingApplyWasActive) return
+        if (volumeGuard != null || pendingVolumeApply != null) return
+        if (music.isInCall() || music.isVolumeFixed()) return
+        if (key.kind != DeviceKind.SPEAKER &&
+            ConnectGrace.remainingMs(connectedAt, now, graceMs) > 0L
+        ) return
+        val index = music.currentVolumeIndex()
+        lastObservedVolume = ObservedVolume(key, index, now)
+        // Se un dispositivo appena collegato non è ancora instradato e
+        // l'attivo è la sua uscita di ripiego, lo snapshot congelato resta:
+        // l'osservazione del ripiego non sostituisce lo stato di connessione.
+        val pendingConnection = volumeConnectionState?.takeIf {
+            !matchesKey(it.key, key) && matchesKey(it.snapshot?.fallbackKey, key)
+        }
+        if (key.kind != DeviceKind.SPEAKER && pendingConnection == null) {
+            updateConnectionObserved(key, volumeConnectionId, index, now)
+        }
+    }
+
+    /** Ultimo indice osservato sul dispositivo della connessione (controlli e sorveglianza). */
+    private fun updateConnectionObserved(key: DeviceKey?, connectionId: Long, index: Int, now: Long) {
+        if (key == null || key.kind == DeviceKind.SPEAKER) return
+        val current = volumeConnectionState
+        volumeConnectionState = if (current != null &&
+            matchesKey(current.key, key) && current.connectionId == connectionId
+        ) {
+            current.copy(lastObservedIndex = index, lastObservedAtMs = now)
+        } else {
+            VolumeConnectionState(
+                key = key,
+                connectionId = connectionId,
+                lastObservedIndex = index,
+                lastObservedAtMs = now,
+            )
+        }
+    }
+
+    /**
+     * Unico helper che registra un volume imposto con successo (Piano
+     * N° 30): chiamato solo dopo un'applicazione riuscita — immediata,
+     * riapplicazione della sorveglianza, ogni passo della rampa e tetto —
+     * mai dopo un fallimento. L'indice imposto diventa anche l'ultimo
+     * osservato noto; un cambio successivo dell'utente lo aggiorna ai
+     * controlli o nella sorveglianza. L'altoparlante non ha connessione.
+     */
+    private fun noteAppliedVolume(index: Int, key: DeviceKey?, connectionId: Long) {
+        if (key == null || key.kind == DeviceKind.SPEAKER) return
+        val now = SystemClock.elapsedRealtime()
+        val current = volumeConnectionState
+        volumeConnectionState = if (current != null &&
+            matchesKey(current.key, key) && current.connectionId == connectionId
+        ) {
+            current.copy(
+                appliedIndex = index,
+                lastObservedIndex = index,
+                appliedAtMs = now,
+                lastObservedAtMs = now,
+            )
+        } else {
+            VolumeConnectionState(
+                key = key,
+                connectionId = connectionId,
+                appliedIndex = index,
+                lastObservedIndex = index,
+                appliedAtMs = now,
+                lastObservedAtMs = now,
+            )
+        }
+    }
+
+    /**
+     * Cambio di dispositivo attivo visto da [refreshOutput]: arma il pending
+     * del Piano N° 30 solo se [beforeKey] è un'uscita esterna con modo
+     * diverso da «lascia», l'attivo è cambiato e un evento reale di
+     * scollegamento di quel dispositivo (rimozione, noisy, uscita dalla
+     * modalità auto) è recente. Un cambio di instradamento manuale con il
+     * Bluetooth ancora collegato non arma nulla e chiude lo stato del
+     * volume di quella connessione, come un modo «lascia» o un evento
+     * troppo vecchio. Un nuovo scollegamento sostituisce il pending
+     * precedente: al massimo uno.
+     */
+    private fun maybeScheduleVolumeDisconnect(beforeKey: DeviceKey?, now: Long, enteredCar: Boolean) {
+        val before = beforeKey ?: return
+        if (before.kind == DeviceKind.SPEAKER || enteredCar) return
+        if (matchesKey(before, activeKey)) return
+        val mode = disconnectModeFor(before)
+        val realEvent = OutputPolicy.lossFromEvent(lastDisconnectEventAtMs, now) &&
+            lastDisconnectEventKeys.any { matchesKey(it, before) }
+        if (mode == DisconnectVolumeMode.LEAVE || !realEvent) {
+            volumeConnectionState?.let { if (matchesKey(it.key, before)) volumeConnectionState = null }
+            return
+        }
+        val state = volumeConnectionState?.takeIf { matchesKey(it.key, before) }
+        val pending = VolumeDisconnectPolicy.pending(
+            key = before,
+            connectionId = state?.connectionId ?: volumeConnectionId,
+            mode = mode,
+            state = state,
+            nowMs = now,
+            disconnectedAtMs = lastDisconnectEventAtMs,
+        )
+        handler.removeCallbacksAndMessages(VOLUME_DISCONNECT_TOKEN)
+        pendingVolumeDisconnect = pending
+        HandlerCompat.postDelayed(
+            handler,
+            { fireVolumeDisconnect(pending) },
+            VOLUME_DISCONNECT_TOKEN,
+            VolumeDisconnectPolicy.FIRE_DELAY_MS,
+        )
+        // Wake lock solo finché il pending è vivo: il fuoco a +3 s deve
+        // scattare anche a schermo spento, in pausa o in ore di silenzio.
+        updateWakeLock()
+    }
+
+    /** Annulla il pending del Piano N° 30 (ricollegamento, «Ferma», distruzione). */
+    private fun cancelVolumeDisconnect(updateWake: Boolean = true) {
+        if (pendingVolumeDisconnect == null) return
+        pendingVolumeDisconnect = null
+        handler.removeCallbacksAndMessages(VOLUME_DISCONNECT_TOKEN)
+        if (updateWake) updateWakeLock()
+    }
+
+    /**
+     * Fuoco del pending a +3 s (Piano N° 30): modo, uscita, volume, tetto
+     * di ripiego, chiamata e volume fisso riletti ora; decisione pura
+     * [VolumeDisconnectPolicy.decide]. Ore di silenzio, pausa temporanea e
+     * «chiedi alla connessione» non bloccano un abbassamento; un'uscita di
+     * ripiego disattivata non blocca. Al massimo una riga VOL per
+     * scollegamento, mai nome o indirizzo del dispositivo.
+     */
+    private fun fireVolumeDisconnect(pending: VolumeDisconnectPending) {
+        if (pendingVolumeDisconnect !== pending) return
+        pendingVolumeDisconnect = null
+        handler.removeCallbacksAndMessages(VOLUME_DISCONNECT_TOKEN)
+        if (destroyed) return
+        val now = SystemClock.elapsedRealtime()
+        val kindNow = music.currentOutputKind()
+        val currentKey = music.activeOutputKey(kindNow, lastConnectedKey)
+        if (matchesKey(pending.key, currentKey)) {
+            // Ricollegato senza che un refresh lo vedesse: nessun effetto.
+            updateWakeLock()
+            return
+        }
+        val book = DeviceProfileCodec.parse(prefs.deviceProfilesRaw)
+        val profile = DeviceProfiles.find(book, pending.key)
+        val modeNow = if (pending.key.kind == DeviceKind.SPEAKER) {
+            DisconnectVolumeMode.LEAVE
+        } else {
+            profile?.disconnectVolumeMode ?: DisconnectVolumeMode.LEAVE
+        }
+        val fallbackCapIndex = pending.fallbackKey
+            ?.let { DeviceProfiles.find(book, it)?.maxVolumePercent }
+            ?.let { music.volumeIndexFor(it) }
+        val decision = VolumeDisconnectPolicy.decide(
+            pending = pending,
+            modeNow = modeNow,
+            serviceActive = prefs.enabled,
+            volumeFixed = music.isVolumeFixed(),
+            inCall = music.isInCall(),
+            currentKey = currentKey,
+            currentIndex = music.currentVolumeIndex(),
+            fallbackCapIndex = fallbackCapIndex,
+            maxIndex = music.maxVolumeIndex(),
+        )
+        when (decision) {
+            is VolumeDisconnectDecision.Restore -> {
+                val fallback = pending.fallbackKey
+                if (fallback != null && music.applyVolumeIndex(decision.targetIndex)) {
+                    lastObservedVolume = ObservedVolume(fallback, decision.targetIndex, now)
+                    log(LogType.VOLUME, detail = "RESTORE", value = decision.targetIndex.toLong())
+                } else {
+                    log(LogType.VOLUME, detail = "FAILED", value = decision.targetIndex.toLong())
+                }
+            }
+            is VolumeDisconnectDecision.Learn -> {
+                // Solo un profilo esistente, resto delle scelte intatto;
+                // idempotente se la percentuale è già quella salvata.
+                val saved = profile != null && try {
+                    if (profile.volumePercent != decision.percent) {
+                        prefs.deviceProfilesRaw = DeviceProfileCodec.write(
+                            DeviceProfiles.put(book, profile.copy(volumePercent = decision.percent)),
+                        )
+                    }
+                    true
+                } catch (_: Exception) {
+                    false
+                }
+                log(
+                    LogType.VOLUME,
+                    detail = if (saved) "LEARN" else "FAILED",
+                    value = decision.percent.toLong(),
+                )
+            }
+            is VolumeDisconnectDecision.Skip ->
+                log(LogType.VOLUME, detail = decision.reason.logDetail)
+        }
+        flushLog()
+        volumeConnectionState?.let {
+            if (matchesKey(it.key, pending.key) && it.connectionId == pending.connectionId) {
+                volumeConnectionState = null
+            }
+        }
+        updateWakeLock()
+    }
+
     // ------------------------------------------------------------------
     // Ciclo di controllo
     // ------------------------------------------------------------------
@@ -1749,6 +2081,7 @@ class MusicWatchdogService : Service() {
             startVolumeRamp(currentIndex, targetIndex, maxIndex, armGuardOnComplete = firstGuard)
         } else if (music.applyVolume(percent)) {
             volumeOverride = VolumeOverridePolicy.onApplied(volumeOverride)
+            noteAppliedVolume(targetIndex, activeKey, volumeConnectionId)
             if (firstGuard) armOrMarkVolumeGuard(targetIndex)
         }
         // Applicazione rifiutata: non segnata come sorvegliata, il prossimo
@@ -1884,7 +2217,7 @@ class MusicWatchdogService : Service() {
         val state = volumeGuard ?: return
         if (SystemClock.elapsedRealtime() >= state.endsAtMs) {
             onVolumeGuardObserved(final = true)
-            finishVolumeGuard()
+            finishVolumeGuard(expired = true)
             return
         }
         onVolumeGuardObserved()
@@ -1921,11 +2254,18 @@ class MusicWatchdogService : Service() {
         val now = if (final) state.endsAtMs else SystemClock.elapsedRealtime()
         val decision = VolumeGuardPolicy.onObserved(state, music.currentVolumeIndex(), now)
         volumeGuard = decision.state
+        // Ultimo osservato della connessione (Piano N° 30) dalle sole
+        // osservazioni della sorveglianza: un salto del sistema resta il
+        // target in attesa di riapplicazione, un passo dell'utente è suo.
+        updateConnectionObserved(
+            state.outputKey, state.connectionId, decision.state.lastObservedIndex, now,
+        )
         when (decision.action) {
             VolumeGuardAction.IGNORE -> Unit
             VolumeGuardAction.REAPPLY -> {
                 if (music.applyVolumeIndex(state.targetIndex)) {
                     volumeOverride = VolumeOverridePolicy.onApplied(volumeOverride)
+                    noteAppliedVolume(state.targetIndex, state.outputKey, state.connectionId)
                 } else {
                     // Reimpostazione rifiutata: finestra chiusa senza cambio a
                     // mano permanente, riprova il prossimo controllo.
@@ -1939,15 +2279,19 @@ class MusicWatchdogService : Service() {
                 guardStoppedTargetIndex = state.targetIndex
                 volumeOverride = volumeOverride.copy(userOverride = true)
             }
-            VolumeGuardAction.EXPIRED -> finishVolumeGuard()
+            VolumeGuardAction.EXPIRED -> finishVolumeGuard(expired = true)
         }
     }
 
     /**
      * Chiude la finestra di sorveglianza: observer tolto, riletture cancellate e,
      * con [save], eventuale salvataggio del volume cambiato a mano nel profilo.
+     * Solo a scadenza naturale ([expired]) e senza cambio dell'utente il
+     * target già presente viene validato come indice imposto per il Piano
+     * N° 30; una chiusura anticipata (guardie cadute, cambio uscita,
+     * «Ferma») non lo approva mai.
      */
-    private fun finishVolumeGuard(save: Boolean = true) {
+    private fun finishVolumeGuard(save: Boolean = true, expired: Boolean = false) {
         val state = volumeGuard
         volumeGuard = null
         volumeGuardObserver?.let {
@@ -1958,6 +2302,34 @@ class MusicWatchdogService : Service() {
         }
         volumeGuardObserver = null
         handler.removeCallbacksAndMessages(VOLUME_GUARD_TOKEN)
+        if (expired && state != null && !state.userStopped && !state.stepChangeSeen &&
+            state.lastObservedIndex == state.targetIndex
+        ) {
+            val key = state.outputKey
+            if (key != null && key.kind != DeviceKind.SPEAKER) {
+                val now = SystemClock.elapsedRealtime()
+                val current = volumeConnectionState
+                volumeConnectionState = if (current != null &&
+                    matchesKey(current.key, key) && current.connectionId == state.connectionId
+                ) {
+                    current.copy(
+                        appliedIndex = state.targetIndex,
+                        lastObservedIndex = state.targetIndex,
+                        appliedAtMs = now,
+                        lastObservedAtMs = now,
+                    )
+                } else {
+                    VolumeConnectionState(
+                        key = key,
+                        connectionId = state.connectionId,
+                        appliedIndex = state.targetIndex,
+                        lastObservedIndex = state.targetIndex,
+                        appliedAtMs = now,
+                        lastObservedAtMs = now,
+                    )
+                }
+            }
+        }
         if (state != null && save) maybeSaveManualVolume(state)
     }
 
@@ -2089,6 +2461,7 @@ class MusicWatchdogService : Service() {
         ramp.expectedIndex = step
         ramp.nextStep++
         volumeOverride = VolumeOverridePolicy.onRampStep(volumeOverride, step)
+        noteAppliedVolume(step, ramp.outputKey, ramp.connectionId)
         if (ramp.nextStep >= ramp.steps.size) {
             val armGuard = ramp.armGuardOnComplete
             cancelVolumeRamp()
@@ -2162,6 +2535,7 @@ class MusicWatchdogService : Service() {
         val capIndex = music.volumeIndexFor(cap)
         if (music.currentVolumeIndex() > capIndex && music.applyVolume(cap)) {
             volumeOverride = VolumeOverridePolicy.onCapped(volumeOverride, capIndex)
+            noteAppliedVolume(capIndex, activeKey, volumeConnectionId)
         }
     }
 
@@ -4385,7 +4759,10 @@ class MusicWatchdogService : Service() {
                 pauseConfirmPending || lastSeenInCall ||
                 // Attesa di stabilizzazione e finestra di sorveglianza del
                 // volume (Piano N° 11): pochi secondi, devono scattare puntuali.
-                pendingVolumeApply != null || volumeGuard != null,
+                pendingVolumeApply != null || volumeGuard != null ||
+                // Pending del volume alla disconnessione (Piano N° 30):
+                // CPU sveglia solo finché è vivo, fuoco a +3 s.
+                pendingVolumeDisconnect != null,
             reconnectSnooze = prefs.snoozeUntilReconnect,
             decision = decision,
             // In attesa di risposta o dopo un «Non ora» il telefono può dormire (Piano N° 25):
@@ -4612,6 +4989,8 @@ class MusicWatchdogService : Service() {
         private val VOLUME_GUARD_TOKEN = Any()
         /** Segna l'applicazione del volume rimandata a uscita stabilizzata (Piano N° 11). */
         private val VOLUME_SETTLE_TOKEN = Any()
+        /** Segna il fuoco della decisione sul volume alla disconnessione (Piano N° 30). */
+        private val VOLUME_DISCONNECT_TOKEN = Any()
         /** Segna la scadenza dell'avviso di ripartenza (Piano N° 39). */
         private val LAUNCH_FALLBACK_TOKEN = Any()
         /** Segna il fuoco della richiesta Home (Piano N° 40). */

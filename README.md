@@ -48,7 +48,11 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
   auto, cuffie e casse puoi anche accendere *Chiedi prima di avviare la musica su questo dispositivo*
   (spento di default): alla connessione AlwaysMu chiede con una notifica (*Avvia* / *Non ora*) e senza
   risposta entro 2 minuti non avvia la musica finché il dispositivo resta collegato; se le notifiche
-  sono disattivate non avvia. I nomi dei dispositivi restano sul telefono e non vanno nel backup.
+  sono disattivate non avvia. Per auto, cuffie e casse puoi anche scegliere cosa fare col
+  *volume alla disconnessione* (di default non viene toccato): *Ripristina* abbassa l'uscita
+  precedente al volume che aveva prima della connessione, solo tornando a quell'uscita, solo
+  se il volume è ancora quello impostato da AlwaysMu e solo abbassandolo (mai alzandolo);
+  *Salva come mio* salva il volume finale come volume di quel dispositivo. I nomi dei dispositivi restano sul telefono e non vanno nel backup.
 - *Ore di silenzio* (spente di default, 23:00–07:00 tutti i giorni): nella fascia scelta
   AlwaysMu non avvia la musica — neppure con *Controlla ora*, *Riprendi* o rispondendo *Avvia*
   alla domanda alla connessione, che nella fascia non viene presentata — ma non ferma mai quella

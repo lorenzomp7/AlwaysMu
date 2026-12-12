@@ -37,10 +37,13 @@ data class RowSummary(
     val maxVolumePercent: Int? = null,
     /** «Salva il volume cambiato a mano» (Piano N° 11); per l'altoparlante sempre false. */
     val saveManualVolume: Boolean = false,
+    /** Volume alla disconnessione (Piano N° 30); per l'altoparlante sempre LEAVE. */
+    val disconnectVolumeMode: DisconnectVolumeMode = DisconnectVolumeMode.LEAVE,
 ) {
     val isGlobal: Boolean
         get() = !off && appKey == null && volumePercent == null && graceSec == null &&
-            openAppFirst == null && !askOnConnect && maxVolumePercent == null && !saveManualVolume
+            openAppFirst == null && !askOnConnect && maxVolumePercent == null && !saveManualVolume &&
+            disconnectVolumeMode == DisconnectVolumeMode.LEAVE
 }
 
 /**
@@ -145,6 +148,7 @@ object DeviceRows {
         p: DeviceProfile, appKey: String?, volumeOwn: Boolean, volume: Int, enforce: Boolean, grace: Int?,
         openAppFirst: Boolean?, askOnConnect: Boolean = false, maxVolumePercent: Int? = null,
         saveManualVolume: Boolean = false,
+        disconnectVolumeMode: DisconnectVolumeMode = DisconnectVolumeMode.LEAVE,
     ): DeviceProfile =
         p.copy(
             appKey = appKey,
@@ -155,6 +159,11 @@ object DeviceRows {
             askOnConnect = askOnConnect && p.key.kind != DeviceKind.SPEAKER,
             maxVolumePercent = maxVolumePercent?.coerceIn(0, 100),
             saveManualVolume = saveManualVolume && p.key.kind != DeviceKind.SPEAKER,
+            disconnectVolumeMode = if (p.key.kind == DeviceKind.SPEAKER) {
+                DisconnectVolumeMode.LEAVE
+            } else {
+                disconnectVolumeMode
+            },
         )
 
     /** Riassunto della riga: spento prima di tutto, poi le scelte proprie. */
@@ -170,6 +179,11 @@ object DeviceRows {
             askOnConnect = row.key.kind != DeviceKind.SPEAKER && p?.askOnConnect == true,
             maxVolumePercent = p?.maxVolumePercent?.coerceIn(0, 100),
             saveManualVolume = row.key.kind != DeviceKind.SPEAKER && p?.saveManualVolume == true,
+            disconnectVolumeMode = if (row.key.kind == DeviceKind.SPEAKER) {
+                DisconnectVolumeMode.LEAVE
+            } else {
+                p?.disconnectVolumeMode ?: DisconnectVolumeMode.LEAVE
+            },
         )
     }
 }

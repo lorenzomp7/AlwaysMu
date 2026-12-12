@@ -449,4 +449,45 @@ class DeviceRowsTest {
         val spRow = DeviceRows.build(listOf(spForced), null, speakerEnabled = true)[0]
         assertFalse(DeviceRows.summary(spRow).saveManualVolume)
     }
+
+    @Test
+    fun `volume alla disconnessione - edited summary e resolve, altoparlante forzato lascia`() {
+        val car = b("Autoradio", "AB:CD")
+        val e = DeviceRows.edited(
+            p(car), null, volumeOwn = false, volume = 60, enforce = false, grace = null,
+            openAppFirst = null, disconnectVolumeMode = DisconnectVolumeMode.RESTORE,
+        )
+        assertEquals(DisconnectVolumeMode.RESTORE, e.disconnectVolumeMode)
+        // Indipendente dal volume proprio: resta una scelta, la riga non è «generali».
+        assertFalse(e.isDefault)
+        val row = DeviceRows.build(listOf(e), null, speakerEnabled = true)[1]
+        assertEquals(DisconnectVolumeMode.RESTORE, DeviceRows.summary(row).disconnectVolumeMode)
+        assertFalse(DeviceRows.summary(row).isGlobal)
+        val global = GlobalSettings(spotify, 50, enforceVolume = false, graceSeconds = 5,
+            speakerEnabled = true, openAppFirst = false)
+        assertEquals(
+            DisconnectVolumeMode.RESTORE,
+            DeviceProfiles.resolve(e, car, global).disconnectVolumeMode,
+        )
+        assertEquals(
+            DisconnectVolumeMode.LEAVE,
+            DeviceProfiles.resolve(null, car, global).disconnectVolumeMode,
+        )
+        // Altoparlante: edited forza lascia e resolve non lo accende mai.
+        val sp = DeviceRows.edited(
+            DeviceProfile(DeviceKey.SPEAKER), null, volumeOwn = false, volume = 20,
+            enforce = false, grace = null, openAppFirst = null,
+            disconnectVolumeMode = DisconnectVolumeMode.LEARN,
+        )
+        assertEquals(DisconnectVolumeMode.LEAVE, sp.disconnectVolumeMode)
+        val spForced = DeviceProfile(
+            DeviceKey.SPEAKER, disconnectVolumeMode = DisconnectVolumeMode.LEARN,
+        )
+        assertEquals(
+            DisconnectVolumeMode.LEAVE,
+            DeviceProfiles.resolve(spForced, DeviceKey.SPEAKER, global).disconnectVolumeMode,
+        )
+        val spRow = DeviceRows.build(listOf(spForced), null, speakerEnabled = true)[0]
+        assertEquals(DisconnectVolumeMode.LEAVE, DeviceRows.summary(spRow).disconnectVolumeMode)
+    }
 }

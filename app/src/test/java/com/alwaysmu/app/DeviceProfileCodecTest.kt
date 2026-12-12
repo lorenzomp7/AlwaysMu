@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Formati AMDEV1/AMDEV2/AMDEV3/AMDEV4/AMDEV5 dei profili per dispositivo (Piano N° 10, 11, 24, 25 e 29), nel file alwaysmu_devices. */
+/** Formati AMDEV1/AMDEV2/AMDEV3/AMDEV4/AMDEV5/AMDEV6 dei profili per dispositivo (Piano N° 10, 11, 24, 25, 29 e 30), nel file alwaysmu_devices. */
 class DeviceProfileCodecTest {
 
     private val ytm = "com.google.android.apps.youtube.music"
@@ -27,7 +27,7 @@ class DeviceProfileCodecTest {
     fun `null vuoto intestazione sbagliata o troppo lungo - nessun profilo`() {
         assertTrue(DeviceProfileCodec.parse(null).isEmpty())
         assertTrue(DeviceProfileCodec.parse("").isEmpty())
-        assertTrue(DeviceProfileCodec.parse("AMDEV6\nB|12:34|1|-|-|-|-|-|1|50|1|X").isEmpty())
+        assertTrue(DeviceProfileCodec.parse("AMDEV7\nB|12:34|1|-|-|-|-|-|1|50|1|1|X").isEmpty())
         assertTrue(DeviceProfileCodec.parse("AMDEV4").isEmpty())
         assertTrue(DeviceProfileCodec.parse("AMDEV2").isEmpty())
         assertTrue(DeviceProfileCodec.parse("AMDEV3").isEmpty())
@@ -502,6 +502,83 @@ class DeviceProfileCodecTest {
             val book = DeviceProfileCodec.parse("AMDEV5\n$bad\nB|AB:CD|1|-|60|-|-|-|0|-|1|Buona")
             assertEquals(bad, listOf(b("Buona", "AB:CD")), book.map { it.key })
             assertTrue(bad, book.single().saveManualVolume)
+        }
+    }
+
+    @Test
+    fun `AMDEV6 - disc 0 1 2, nome con barra verticale, andata e ritorno identica`() {
+        val raw = listOf(
+            "AMDEV6",
+            "B|AB:CD|1|-|60|0|-|-|0|-|1|1|Autoradio|VW",
+            "W||1|-|-|-|-|-|0|50|0|2|USB-C",
+            "C||1|-|-|-|15|-|0|-|0|0|",
+            "S||1|-|20|0|-|-|0|-|1|2|",
+        ).joinToString("\n")
+        val book = DeviceProfileCodec.parse(raw)
+        assertEquals(4, book.size)
+        assertEquals(DisconnectVolumeMode.RESTORE, book[0].disconnectVolumeMode)
+        assertTrue(book[0].saveManualVolume)
+        assertEquals(DisconnectVolumeMode.LEARN, book[1].disconnectVolumeMode)
+        assertEquals(DisconnectVolumeMode.LEAVE, book[2].disconnectVolumeMode)
+        // Altoparlante: disc 2 letto si normalizza a lascia, riga valida.
+        assertEquals(DisconnectVolumeMode.LEAVE, book[3].disconnectVolumeMode)
+        assertFalse(book[3].saveManualVolume)
+        // In scrittura l'altoparlante scrive disc 0 e save 0; il resto identico.
+        assertEquals(
+            raw.replace("S||1|-|20|0|-|-|0|-|1|2|", "S||1|-|20|0|-|-|0|-|0|0|"),
+            DeviceProfileCodec.write(book),
+        )
+    }
+
+    @Test
+    fun `AMDEV6 solo se disc diverso da lascia su un profilo scritto non altoparlante`() {
+        val restore = DeviceProfile(
+            b("Autoradio", "AB:CD"), volumePercent = 60,
+            disconnectVolumeMode = DisconnectVolumeMode.RESTORE,
+        )
+        val wired = DeviceProfile(w2(), maxVolumePercent = 50, saveManualVolume = true)
+        assertEquals(
+            "AMDEV6\nB|AB:CD|1|-|60|-|-|-|0|-|0|1|Autoradio\nW||1|-|-|-|-|-|0|50|1|0|USB-C",
+            DeviceProfileCodec.write(listOf(restore, wired)),
+        )
+        // Lascia ovunque: formati precedenti byte identici (downgrade).
+        val leave = restore.copy(disconnectVolumeMode = DisconnectVolumeMode.LEAVE)
+        assertEquals(
+            "AMDEV5\nB|AB:CD|1|-|60|-|-|-|0|-|0|Autoradio\nW||1|-|-|-|-|-|0|50|1|USB-C",
+            DeviceProfileCodec.write(listOf(leave, wired)),
+        )
+        assertEquals(
+            "AMDEV1\nB|AB:CD|1|-|60|-|-|Autoradio",
+            DeviceProfileCodec.write(listOf(leave)),
+        )
+        // Il solo altoparlante con disc acceso non fa salire il formato.
+        val speaker = DeviceProfile(
+            DeviceKey.SPEAKER, volumePercent = 20,
+            disconnectVolumeMode = DisconnectVolumeMode.LEARN,
+        )
+        assertTrue(DeviceProfileCodec.write(listOf(speaker)).startsWith("AMDEV1\n"))
+        // Formati precedenti: lascia per tutti.
+        assertTrue(
+            DeviceProfileCodec.parse(example).all {
+                it.disconnectVolumeMode == DisconnectVolumeMode.LEAVE
+            },
+        )
+    }
+
+    @Test
+    fun `AMDEV6 - disc fuori intervallo o meno di 13 campi, riga scartata da sola`() {
+        for (bad in listOf(
+            "B|12:34|1|-|-|-|-|-|0|-|0|-|Cattiva",
+            "B|12:34|1|-|-|-|-|-|0|-|0|3|Cattiva",
+            "B|12:34|1|-|-|-|-|-|0|-|0|-1|Cattiva",
+            "B|12:34|1|-|-|-|-|-|0|-|0|x|Cattiva",
+            "B|12:34|1|-|-|-|-|-|0|-|0|Cattiva", // 12 campi AMDEV5: manca disc
+        )) {
+            val book = DeviceProfileCodec.parse(
+                "AMDEV6\n$bad\nB|AB:CD|1|-|60|-|-|-|0|-|1|2|Buona",
+            )
+            assertEquals(bad, listOf(b("Buona", "AB:CD")), book.map { it.key })
+            assertEquals(bad, DisconnectVolumeMode.LEARN, book.single().disconnectVolumeMode)
         }
     }
 }

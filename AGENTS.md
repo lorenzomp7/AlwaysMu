@@ -96,7 +96,7 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   `scripts/test_session_error.py` e `scripts/test_free_text_status.py`.
 - `ConnectionTimingPolicy.kt`: apprendimento della finestra di connessione per app dalle ultime 3–5 ripartenze autonome tempestive, percentile 80° con margine di 1 s e tetto di 30 s; misura esclusa se la sessione identifica un'altra app o il pacchetto non è noto, senza allargare la soglia di armamento della pausa; attesa scelta dall'utente come minimo, app non auto-riprendenti invariate; pura e testata.
 - `DeviceProfiles.kt`: profili per dispositivo (Piano N° 10). Chiave tipo B/W/C/S + nome + ultimi
-  2 byte dell'indirizzo; formato AMDEV1/AMDEV2/AMDEV3/AMDEV4/AMDEV5 nel file `alwaysmu_devices` (chiave
+  2 byte dell'indirizzo; formato AMDEV1/AMDEV2/AMDEV3/AMDEV4/AMDEV5/AMDEV6 nel file `alwaysmu_devices` (chiave
   `device_profiles`, escluso dal backup, al massimo 20 dispositivi e nomi di 40 caratteri); uscita attiva
   (instradata, poi ultima collegata); regola «per dispositivo, altrimenti globale»; `DEVICE_OFF`;
   l'altoparlante attivo = «Avvia la musica su»; «apri l'app prima» scelta manuale tri-stato per profilo
@@ -116,9 +116,14 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   cambiato a mano» opt-in per profilo (Piano N° 11: `saveManualVolume` spento di default,
   solo uscite esterne, mai altoparlante, indipendente dal volume proprio), scritto in
   AMDEV5 (`save` 0/1 dopo `max`) solo se almeno un profilo scritto non altoparlante lo
-  accende, altrimenti formati precedenti byte-identici (downgrade: una versione vecchia
-  non legge AMDEV2/AMDEV3/AMDEV4/AMDEV5, rubrica vuota e sovrascritta alla prima
-  scrittura); pura e testata.
+  accende, altrimenti formati precedenti byte-identici; volume alla disconnessione
+  tri-stato per profilo (Piano N° 30: `disconnectVolumeMode` LEAVE di default, RESTORE,
+  LEARN, solo uscite esterne, mai altoparlante, indipendente dal volume proprio), scritto
+  in AMDEV6 (`disc` 0/1/2 dopo `save`) solo se almeno un profilo scritto non altoparlante
+  lo usa, altrimenti formati precedenti byte-identici (in lettura un disc 1/2
+  sull'altoparlante si normalizza a LEAVE, fuori da 0–2 scarta la riga; downgrade: una
+  versione vecchia non legge AMDEV2/AMDEV3/AMDEV4/AMDEV5/AMDEV6, rubrica vuota e
+  sovrascritta alla prima scrittura); pura e testata.
 - `AskOnConnectPolicy.kt`: «chiedi alla connessione» (Piano N° 25): episodio solo in memoria armato
   solo a una connessione vera del dispositivo attivo (`AddedOutput.CONNECT`, ingresso in modalità auto solo se riapre la
   finestra, `startupConnect` al boot; mai blip, doppione, companion o dispositivo disattivato); un
@@ -143,7 +148,10 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   compaiono i nomi dei dispositivi (righe con l'altoparlante sempre primo, app, «apri l'app prima»,
   volume «solo all'avvio / sempre», nota di sorveglianza e «salva il volume cambiato a
   mano» (Piano N° 11, nascosti per l'altoparlante; avviso volume fisso se il dispositivo
-  collegato ora lo è), tetto al volume anche per l'altoparlante (Piano N° 29), attesa, «chiedi alla connessione» nascosta per l'altoparlante come l'attesa con avviso se le
+  collegato ora lo è), volume alla disconnessione tri-stato «lascia com'è / ripristina /
+  salva come mio» dopo «salva a mano» (Piano N° 30, nascosto per l'altoparlante, nota coi
+  limiti: ripristino solo tornando all'uscita precedente, solo col volume ancora imposto
+  da AlwaysMu e solo abbassandolo), tetto al volume anche per l'altoparlante (Piano N° 29), attesa, «chiedi alla connessione» nascosta per l'altoparlante come l'attesa con avviso se le
   notifiche sono disattivate o il canale `ask_on_connect` ha importanza NONE, interruttore attivo
   sì/no; per l'altoparlante è «Avvia la musica su»);
   `DeviceRows` pura e testata.
@@ -223,6 +231,38 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   (`AudioManager.isVolumeFixed`): nessuna imposizione, sorveglianza o tetto, mostrato
   nello stato del servizio e nel dialogo del dispositivo collegato. Una finestra per
   connessione e dispositivo; wake lock tenuto per attesa e finestra (pochi secondi).
+- `VolumeDisconnectPolicy.kt`: volume alla disconnessione (Piano N° 30), pura e testata,
+  guardie in `scripts/test_volume_disconnect.py`. Tri-stato per profilo LEAVE (default) /
+  RESTORE / LEARN, solo uscite esterne. Nel servizio, solo in memoria: ultimo volume
+  osservato su uscita attiva stabile ai controlli/refresh (mai nella finestra di
+  sorveglianza N° 11, mai in chiamata o con volume fisso), congelato come snapshot di
+  ripiego a una connessione vera in `openConnectGrace` (mai alla prima applicazione;
+  assente, stessa uscita o più vecchio di 15 min = nessun ripristino per quella
+  connessione, LEARN resta possibile), indice imposto registrato solo da
+  `noteAppliedVolume` dopo un'applicazione riuscita (immediata, riapplicazione della
+  sorveglianza, ogni passo della rampa N° 28, tetto N° 29; già al target validato solo a
+  scadenza della sorveglianza senza cambio dell'utente, guardie cadute = nessuna
+  approvazione, fallimento = invariato) e ultimo osservato del dispositivo da controlli e
+  osservazioni della sorveglianza (mai letto allo scollegamento). Trigger in
+  `refreshOutput`: attivo esterno con modo diverso da LEAVE che cambia solo per un evento
+  reale di scollegamento di quel dispositivo (rimozione, noisy, uscita dalla modalità
+  auto, evento recente con provenienza per dispositivo; cambio di instradamento manuale
+  con Bluetooth ancora collegato = niente, ingresso in modalità auto = niente). Pending
+  singolo con token dedicato, fuoco a +3 s, wake lock solo finché è vivo; ricollegamento
+  dello stesso dispositivo prima del fuoco, «Ferma» e `onDestroy` lo annullano, un nuovo
+  scollegamento lo sostituisce. Al fuoco modo riletto (deve essere lo stesso), servizio
+  attivo e volume non fisso: RESTORE abbassa l'uscita di ripiego a min(precedente, tetto
+  del ripiego N° 29) solo se è ancora l'uscita attuale, ultimo osservato e corrente sono
+  esattamente l'indice imposto e il precedente non era sopra l'imposto (mai alzare;
+  silenzio, pausa temporanea e «chiedi» non bloccano l'abbassamento, chiamata/squillo
+  skip definitivo, ripiego DEVICE_OFF non blocca); LEARN salva
+  `VolumeMath.percentFor(ultimo osservato)` come volume proprio solo se diverso
+  dall'imposto (mai il tetto in sé, sopra il tetto il valore grezzo), solo su profilo
+  esistente con resto intatto, distinto dal salvataggio dei 4 s N° 11 e valido anche con
+  quello spento, idempotente. Registro `VOL` al massimo una riga per scollegamento con
+  modo diverso da LEAVE (RESTORE|LEARN|SKIP_USER|SKIP_CALL|SKIP_RAISE|SKIP_OUTPUT|
+  SKIP_STALE|FAILED, value indice ripristinato o percentuale imparata, mai nome o
+  indirizzo del dispositivo).
 - `PlaybackPhase.kt`, `StartupVerify.kt`: fase della riproduzione (suona, sta partendo con
   caricamento o connessione, ferma) e verifica a passi di 500 ms dopo ogni comando (fino a 8 s se
   sta partendo), attesa iniziale di 6 s per le app note auto-riprendenti e 3 s per le altre; pure
@@ -268,7 +308,8 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   solo tipo di uscita, pacchetti, orari, durate e codici chiusi), buffer in memoria, prima nota dopo
   la connessione, righe `QUIET` START|END solo ai cambi delle ore di silenzio osservati dal
   controllo (Piano N° 16: il primo controllo di un'istanza inizializza lo stato senza riga, niente
-  START duplicato al riavvio in fascia né END spurio fuori) e testi italiani delle righe
+  START duplicato al riavvio in fascia né END spurio fuori), righe `VOL` del volume alla
+  disconnessione (Piano N° 30, codici chiusi e indice/percentuale, mai dispositivi) e testi italiani delle righe
   (`EventLogFormat`); pura e testata.
 - `ReceiverPicker.kt`: tasti multimediali (`MediaKeys`) e scelta del ricevitore MEDIA_BUTTON
   esportato a cui inviare il tasto all'app; pura e testata.

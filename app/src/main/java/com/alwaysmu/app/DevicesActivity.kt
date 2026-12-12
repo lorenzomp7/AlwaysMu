@@ -26,7 +26,8 @@ import com.google.android.material.snackbar.Snackbar
 
 /**
  * Schermata «Dispositivi» (Piano N° 10, passo 2), non esportata: per ogni uscita vista app, «apri
- * l'app prima» (Piano N° 24), volume, tetto al volume (Piano N° 29, anche altoparlante),
+ * l'app prima» (Piano N° 24), volume, volume alla disconnessione (Piano N° 30, solo
+ * uscite esterne), tetto al volume (Piano N° 29, anche altoparlante),
  * attesa, «chiedi alla connessione» (Piano N° 25, solo uscite esterne) e attivo sì/no. È l'unico posto, con il file
  * `alwaysmu_devices`, dove compaiono i nomi dei dispositivi: mai in Toast, log, stato o notifica. La logica sta in [DeviceRows] e [DeviceProfiles];
  * ogni scrittura rilegge il file prima (il servizio lo aggiorna alle connessioni).
@@ -237,6 +238,11 @@ class DevicesActivity : AppCompatActivity() {
             },
             if (s.askOnConnect) getString(R.string.device_summary_ask) else null,
             if (s.saveManualVolume) getString(R.string.device_summary_save_manual) else null,
+            when (s.disconnectVolumeMode) {
+                DisconnectVolumeMode.LEAVE -> null
+                DisconnectVolumeMode.RESTORE -> getString(R.string.device_summary_disconnect_restore)
+                DisconnectVolumeMode.LEARN -> getString(R.string.device_summary_disconnect_learn)
+            },
         ).joinToString(" · ")
     }
 
@@ -315,6 +321,7 @@ class DevicesActivity : AppCompatActivity() {
         val volumeBar = view.findViewById<SeekBar>(R.id.profVolume)
         val enforce = view.findViewById<CheckBox>(R.id.profEnforce)
         val saveManual = view.findViewById<CheckBox>(R.id.profSaveManual)
+        val disconnectButton = view.findViewById<Button>(R.id.profDisconnectVolume)
         val maxOwn = view.findViewById<CheckBox>(R.id.profMaxOwn)
         val maxLabel = view.findViewById<TextView>(R.id.profMaxLabel)
         val maxBar = view.findViewById<SeekBar>(R.id.profMax)
@@ -442,6 +449,45 @@ class DevicesActivity : AppCompatActivity() {
         view.findViewById<View>(R.id.profVolumeFixed).visibility =
             if (row.connected && music.isVolumeFixed()) View.VISIBLE else View.GONE
 
+        // Volume alla disconnessione (Piano N° 30): tri-stato come «apri
+        // l'app prima», solo uscite esterne (nascosto per l'altoparlante
+        // sotto), «lascia com'è» di default. La nota dichiara i limiti:
+        // ripristino solo abbassando e solo col volume ancora di AlwaysMu.
+        var chosenDisconnect: DisconnectVolumeMode =
+            if (speaker) DisconnectVolumeMode.LEAVE else start.disconnectVolumeMode
+        fun disconnectText(value: DisconnectVolumeMode): String = getString(
+            when (value) {
+                DisconnectVolumeMode.LEAVE -> R.string.device_disconnect_leave
+                DisconnectVolumeMode.RESTORE -> R.string.device_disconnect_restore
+                DisconnectVolumeMode.LEARN -> R.string.device_disconnect_learn
+            },
+        )
+        fun showDisconnect() {
+            disconnectButton.text =
+                getString(R.string.device_disconnect_volume, disconnectText(chosenDisconnect))
+        }
+        showDisconnect()
+        disconnectButton.setOnClickListener {
+            val choices = listOf(
+                DisconnectVolumeMode.LEAVE,
+                DisconnectVolumeMode.RESTORE,
+                DisconnectVolumeMode.LEARN,
+            )
+            track(
+                AlertDialog.Builder(this)
+                    .setTitle(name)
+                    .setSingleChoiceItems(
+                        choices.map(::disconnectText).toTypedArray(),
+                        choices.indexOf(chosenDisconnect).coerceAtLeast(0),
+                    ) { d, which ->
+                        chosenDisconnect = choices[which]
+                        showDisconnect()
+                        d.dismiss()
+                    }
+                    .setNegativeButton(R.string.device_cancel, null)
+            )
+        }
+
         // Tetto al volume (Piano N° 29): opt-in indipendente dal volume proprio, anche per
         // l'altoparlante; slider indipendenti (muovere il volume non muove il tetto e viceversa).
         // Valore iniziale: tetto salvato, altrimenti volume proprio, altrimenti generale.
@@ -483,6 +529,7 @@ class DevicesActivity : AppCompatActivity() {
                 R.id.profGraceLabel, R.id.profGrace, R.id.profGraceEmptyNote, R.id.profGraceNote,
                 R.id.profAsk, R.id.profAskNote, R.id.profAskNoNotif,
                 R.id.profVolumeGuardNote, R.id.profSaveManual, R.id.profSaveManualNote,
+                R.id.profDisconnectVolume, R.id.profDisconnectVolumeNote,
             )) {
                 view.findViewById<View>(id).visibility = View.GONE
             }
@@ -505,6 +552,7 @@ class DevicesActivity : AppCompatActivity() {
                         chosenOpenFirst, ask.isChecked,
                         maxVolumePercent = if (maxOwn.isChecked) maxBar.progress else null,
                         saveManualVolume = saveManual.isChecked,
+                        disconnectVolumeMode = chosenDisconnect,
                     )
                     prefs.deviceProfilesRaw = DeviceProfileCodec.write(DeviceProfiles.put(book, edited))
                     // Un solo Toast, senza nome del dispositivo (può finire nelle registrazioni dello schermo).

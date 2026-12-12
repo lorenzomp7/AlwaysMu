@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Dialogo di un dispositivo (Piano N° 10, passo 2): app, «apri l'app prima» (Piano N° 24),
-     volume proprio, «mantieni», tetto al volume (Piano N° 29), attesa, «chiedi alla
-     connessione» (Piano N° 25). Per l'altoparlante DevicesActivity nasconde attesa e «chiedi»
+     volume proprio, «mantieni», volume alla disconnessione (Piano N° 30), tetto al volume
+     (Piano N° 29), attesa, «chiedi alla
+     connessione» (Piano N° 25). Per l'altoparlante DevicesActivity nasconde attesa, «chiedi» e volume alla disconnessione
      (solo uscite esterne); «apri l'app prima» e il tetto restano visibili anche per lui. -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
@@ -81,6 +82,21 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/device_save_manual_note"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/profDisconnectVolume"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:layout_marginTop="8dp" />
+
+        <TextView
+            android:id="@+id/profDisconnectVolumeNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/device_disconnect_note"
             android:textSize="12sp" />
 
         <TextView

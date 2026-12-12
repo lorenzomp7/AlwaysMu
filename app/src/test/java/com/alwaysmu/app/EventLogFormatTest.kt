@@ -382,4 +382,47 @@ class EventLogFormatTest {
         assertTrue(raw.contains("|TRK|$spotify|PSAME_ID_POS|2"))
         assertEquals(events, EventLog.parse(raw))
     }
+
+    @Test
+    fun `righe VOL del volume alla disconnessione`() {
+        assertEquals(
+            "Volume alla disconnessione: uscita di ripiego abbassata (indice 4)",
+            text(LogType.VOLUME, detail = "RESTORE", value = 4),
+        )
+        assertEquals(
+            "Volume alla disconnessione: volume finale salvato come volume del dispositivo (60%)",
+            text(LogType.VOLUME, detail = "LEARN", value = 60),
+        )
+        assertEquals(
+            "Volume alla disconnessione: non toccato, volume cambiato da te",
+            text(LogType.VOLUME, detail = "SKIP_USER"),
+        )
+        assertEquals(
+            "Volume alla disconnessione: non toccato, chiamata o squillo",
+            text(LogType.VOLUME, detail = "SKIP_CALL"),
+        )
+        assertEquals(
+            "Volume alla disconnessione: non toccato, lo avrebbe alzato",
+            text(LogType.VOLUME, detail = "SKIP_RAISE"),
+        )
+        assertEquals(
+            "Volume alla disconnessione: non toccato, uscita diversa da quella di ripiego",
+            text(LogType.VOLUME, detail = "SKIP_OUTPUT"),
+        )
+        assertEquals(
+            "Volume alla disconnessione: non toccato, dati non sufficienti",
+            text(LogType.VOLUME, detail = "SKIP_STALE"),
+        )
+        assertEquals(
+            "Volume alla disconnessione: operazione rifiutata",
+            text(LogType.VOLUME, detail = "FAILED", value = 4),
+        )
+        assertEquals("Volume alla disconnessione", text(LogType.VOLUME, detail = "BOH"))
+        // Riga scritta e riletta: il codice VOL si conserva, senza dispositivo.
+        val raw = EventLog.write(listOf(LogEvent(1_764_590_400_000L, LogType.VOLUME, "", "RESTORE", 4)))
+        assertEquals(
+            listOf(LogEvent(1_764_590_400_000L, LogType.VOLUME, "", "RESTORE", 4)),
+            EventLog.parse(raw),
+        )
+    }
 }
