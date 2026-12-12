@@ -6,4 +6,6 @@
     <dimen name="header_padding_top">16dp</dimen>
     <dimen name="header_padding_bottom">14dp</dimen>
     <dimen name="page_title_text_size">28sp</dimen>
+    <!-- Altezza dell'elenco nel dialogo di scelta app (Piano N° 63): più bassa in orizzontale. -->
+    <dimen name="app_picker_list_height">360dp</dimen>
 </resources>

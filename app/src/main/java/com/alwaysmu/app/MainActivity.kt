@@ -813,25 +813,38 @@ class MainActivity : AppCompatActivity() {
         playFromSearch.setOnCheckedChangeListener { _, checked -> prefs.setPlayFromSearch(key, checked) }
     }
 
-    /** Elenco di tutte le app installate, per scegliere un'app non presente nella lista. */
+    /**
+     * Elenco cercabile di tutte le app installate (Piano N° 63), per scegliere
+     * un'app non presente nella lista: app note installate (pacchetto reale,
+     * etichetta canonica) unite a quelle del launcher, senza AlwaysMu.
+     */
     private fun pickOtherApp() {
+        val known = MusicApp.KNOWN.mapNotNull { app ->
+            app.installedPackage(packageManager)?.let { pkg -> AppPickerEntry(pkg, app.label) }
+        }
         val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val apps = packageManager.queryIntentActivities(launcher, 0)
-            .map { it.activityInfo.packageName to it.loadLabel(packageManager).toString() }
-            .filter { it.first != packageName }
-            .distinctBy { it.first }
-            .sortedBy { it.second.lowercase() }
-        AlertDialog.Builder(this)
-            .setTitle(R.string.other_app_title)
-            .setItems(apps.map { it.second }.toTypedArray()) { _, which ->
-                val (pkg, label) = apps[which]
-                prefs.selectedApp = MusicApp.findKnown(pkg) ?: MusicApp(label, listOf(pkg))
+        val installed = packageManager.queryIntentActivities(launcher, 0)
+            .map { AppPickerEntry(it.activityInfo.packageName, it.loadLabel(packageManager).toString()) }
+        val entries = AppSearchPolicy.mergeKnownAndInstalled(known, installed, packageName)
+        val selected = prefs.selectedApp
+        val checkedIndex = entries.indexOfFirst { entry ->
+            val key = entry.key
+            key != null && (key == selected.key || MusicApp.findKnown(key)?.key == selected.key)
+        }
+        showAppPicker(
+            context = this,
+            titleRes = R.string.other_app_title,
+            entries = entries,
+            checkedIndex = checkedIndex,
+            onPick = { entry ->
+                val pkg = entry.key ?: return@showAppPicker
+                prefs.selectedApp = MusicApp.findKnown(pkg) ?: MusicApp(entry.label, listOf(pkg))
                 restartIfRunning()
                 refreshAppList()
                 onFirstRunAppChosen()
-            }
-            .setOnCancelListener { refreshAppList() }
-            .show()
+            },
+            onCancel = { refreshAppList() },
+        )
     }
 
     /** Android 15 disegna l'app sotto barra di stato e di navigazione: lasciamo lo spazio giusto. */

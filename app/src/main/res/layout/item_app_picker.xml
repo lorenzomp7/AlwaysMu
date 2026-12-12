@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Riga del dialogo di scelta app (Piano N° 63): spunta di scelta singola del
+     tema, nessun colore hardcoded, bersaglio di almeno 48dp. -->
+<CheckedTextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="?attr/selectableItemBackground"
+    android:checkMark="?attr/listChoiceIndicatorSingle"
+    android:gravity="center_vertical"
+    android:minHeight="48dp"
+    android:paddingStart="8dp"
+    android:paddingEnd="8dp"
+    android:textSize="16sp" />

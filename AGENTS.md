@@ -319,6 +319,22 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   con helper `showActionSnackbar` per attività: `Snackbar.make` su `root`/`devicesRoot`, niente
   CoordinatorLayout, una alla volta, `activeSnackbar` chiusa in `onPause`, colori Material di
   default, nessun annuncio TalkBack aggiuntivo; guardie in `scripts/test_snackbars.py`.
+- `AppSearchPolicy.kt` e `AppPickerDialog.kt`: dialogo di scelta app con ricerca (Piano N° 63),
+  solo nel dialogo condiviso `showAppPicker` («Altra app…» in `MainActivity` e pulsante app del
+  profilo in `DevicesActivity`, registrato in `openDialogs`); menù principale non modificabile
+  (`inputType="none"`) e prima configurazione intatti. `AppSearchPolicy` pura e testata:
+  `AppPickerEntry(key, label)`, normalizzazione (spazi ridotti, minuscolo `Locale.ROOT`, NFD senza
+  segni Mn), filtro a parole in AND come sottostringa dell'etichetta (ricerca vuota = tutte in
+  ordine), `mergeKnownAndInstalled` con deduplica per pacchetto ed etichetta canonica delle note
+  installate (pacchetto reale), AlwaysMu esclusa, ordine per etichetta normalizzata con spareggio
+  etichetta originale e chiave. Dialogo: `TextInputLayout` OutlinedBox con `clear_text`, elenco a
+  scelta singola (`CheckedTextView` 48dp/16sp, spunta del tema, nessun colore hardcoded), testo
+  vuoto come `emptyView` in regione live polite, un solo adapter filtrato con clear/addAll/notify
+  e spunta che segue la voce selezionata se resta visibile (altrimenti `clearChoices`), scelta che
+  chiude, «Annulla» (`android.R.string.cancel`) con `onCancel` una volta sola e mai dopo la
+  scelta, tastiera chiusa all'apertura (`STATE_HIDDEN|ADJUST_RESIZE`) e «Cerca» che la chiude,
+  altezza elenco 360dp (200dp in `values-land`); in «Dispositivi» solo le scelte del profilo,
+  nessuna «Altra app…» per dispositivo; guardie in `scripts/test_app_picker.py`.
 - `Prefs.kt`, `MusicApp.kt`: impostazioni e catalogo app; la logica nel companion è testata.
 - `MainActivity.kt`: interfaccia e permessi. Interfaccia (Piano N° 66): predictive back
   dichiarato nel manifest (`enableOnBackInvokedCallback`, nessuna gestione personalizzata

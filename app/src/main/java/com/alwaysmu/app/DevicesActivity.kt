@@ -311,18 +311,21 @@ class DevicesActivity : AppCompatActivity() {
         appButton.setOnClickListener {
             val installed = MusicApp.KNOWN.filter { it.isInstalled(packageManager) }.map { it.key }
             val choices = DeviceRows.appChoices(installed, prefs.selectedApp.key, start.appKey)
-            track(
-                AlertDialog.Builder(this)
-                    .setTitle(R.string.section_app)
-                    .setSingleChoiceItems(
-                        choices.map(::appText).toTypedArray(), choices.indexOf(chosenApp).coerceAtLeast(0)
-                    ) { d, which ->
-                        chosenApp = choices[which]
-                        showApp()
-                        d.dismiss()
-                    }
-                    .setNegativeButton(R.string.device_cancel, null)
+            // Dialogo condiviso con ricerca (Piano N° 63): solo le scelte del
+            // profilo, nessuna «Altra app…» per dispositivo.
+            val dialog = showAppPicker(
+                context = this,
+                titleRes = R.string.section_app,
+                entries = choices.map { AppPickerEntry(it, appText(it)) },
+                checkedIndex = choices.indexOf(chosenApp),
+                onPick = { entry ->
+                    chosenApp = entry.key
+                    showApp()
+                },
+                onCancel = {},
             )
+            openDialogs += dialog
+            dialog.setOnDismissListener { openDialogs.remove(it) }
         }
 
         // «Apri l'app prima» (Piano N° 24): null = come le impostazioni generali (col valore corrente),

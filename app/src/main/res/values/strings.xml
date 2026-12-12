@@ -36,6 +36,9 @@
     <string name="other_app">Altra app…</string>
     <string name="other_app_selected">Altra app: %1$s</string>
     <string name="other_app_title">Scegli l\'app da avviare</string>
+    <string name="app_picker_search_hint">Cerca app</string>
+    <string name="app_picker_empty">Nessuna app corrisponde alla ricerca.</string>
+    <string name="app_picker_clear_search">Cancella la ricerca</string>
     <string name="not_installed">%1$s (non installata)</string>
     <string name="play_pause_fallback">Tasto di riserva PLAY_PAUSE per questa app (solo se ignora il tasto PLAY: una volta per tentativo, mai durante una chiamata o se la musica sta già partendo)</string>
     <string name="play_from_search">Se non c\'è niente da riprendere, chiedi a questa app di suonare con una ricerca vuota (ultima risorsa, una volta per tentativo e solo dopo un\'apertura: può aprire l\'app e far partire un contenuto scelto da lei)</string>
