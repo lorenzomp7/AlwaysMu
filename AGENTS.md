@@ -545,6 +545,42 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   vuota) e metodo ricordato valgono per il pacchetto risolto; non risolta = opzioni disattivate,
   mai annotate sulla chiave speciale. Guardie in `scripts/test_default_music_app.py`, logica nei
   test JVM `DefaultMusicAppPolicyTest`.
+- `CompatibilityPolicy.kt` (pura e testata) e `CompatibilityActivity.kt` (non esportata,
+  parent `MainActivity`): controllo di compatibilità in sola lettura (Piano N° 21, Fase A),
+  pulsante «Prova questa app» in «App musicale» sotto le checkbox per-app. Bersaglio congelato
+  all'apertura (anche a rotazione via `savedInstanceState`): app selezionata, predefinita
+  risolta fresca con etichetta+pacchetto; non risolta/AlwaysMu stessa/selettore = schermata
+  esplicativa, controllo disabilitato, nessuna persistenza, mai `@default_music_app` in
+  tabella. `MusicController.compatibilityProbe(pkg, optInRicercaVuota, optInNotifica)` riusa
+  `commandableEvidence` (Piano N° 42) in sola lettura: righe S N R B K L + Q con enum chiusa
+  DICHIARATO/NON_DICHIARATO/PRESENTE_ORA/ASSENTE_ORA/NON_VERIFICABILE/PERMESSO_MANCANTE/
+  OPT_IN_SPENTO/SEMPRE_POSSIBILE/NON_APPLICABILE e dettagli a codici chiusi, poi permessi
+  AlwaysMu (`canLaunchFromBackground`, accesso notifiche solo completa) e contesto «Adesso»
+  (chiamata/fase/quiet/snooze, solo informativo, mai salvato); sintesi pura senza punteggi,
+  nota fissa Brave (sessione solo scheda audio, Piano N° 33, nessuna classificazione generica
+  browser), installazione rilevata/non rilevata da `getPackageInfo` senza affermazioni
+  assolute. S: completa+accesso sessioni filtrate sul pacchetto con solo codice di stato,
+  completa senza accesso permesso mancante, standard non verificabile mai assente e nessun
+  accesso notifiche. N: solo completa, solo opt-in Piano N° 12 acceso e accesso concesso,
+  classificazione `NotificationPlayPolicy.pickActionIndex` presente/assente ora senza
+  distinguere ambiguo/Pause; opt-in spento = notifiche mai guardate, standard = non
+  applicabile. Mai PLAY/PLAY_PAUSE/tasti/PendingIntent/aperture/collegamento MediaBrowser/
+  cambi di app, opt-in o metodo/righe di registro come tentativo/permessi chiesti in
+  schermata; `method_stats` mai toccato, #21 non spuntato (Fase B = decisione Lorenzo +
+  Pixel). Controllo fuori dal thread UI, pulsante disabilitato durante, risultato scartato
+  se la schermata si chiude. Tabella «Ultimi controlli» sola lettura (tocco non cambia app
+  selezionata, ordine etichetta/pacchetto, versione cambiata = «da ricontrollare»): chiave
+  `compat_checks` in `alwaysmu_diag` accanto a `method_stats`/`event_log`, codec puro
+  `AMCOMP1` solo pacchetti+codici (mai etichette/titoli/testi notifica/dispositivi/modello),
+  ultimo per pacchetto, tetto 32 via le più vecchie, parsing fail-closed riga per riga con
+  codice sconosciuto ignorato e resto conservato, intestazione sbagliata = tabella vuota,
+  riscrittura solo dopo controllo esplicito riuscito; `clearDiagnostics` azzera anche la
+  tabella (testo di conferma aggiornato), backup invariato. Accessibilità Piano N° 62:
+  intestazioni TalkBack, riga unico focalizzabile titolo+esito+dettaglio, sintesi in regione
+  live polite con focus sul pulsante, esito sempre a parole, niente maxLines/ellipsize, sp,
+  bersagli ≥48dp, scroll col testo grande. Test JVM `CompatibilityPolicyTest`, guardie in
+  `scripts/test_compatibility.py`; significato dichiarato/presente-ora/non verificabile in
+  `docs/compatibilita.md` (celle «provato» restano –, trascrizione solo dopo prova reale).
 - `Prefs.kt`, `MusicApp.kt`: impostazioni e catalogo app; la logica nel companion è testata.
 - `MainActivity.kt`: interfaccia e permessi. Interfaccia (Piano N° 66): predictive back
   dichiarato nel manifest (`enableOnBackInvokedCallback`, nessuna gestione personalizzata

@@ -118,6 +118,42 @@ Per ogni metodo: ✓ parte, ✗ non parte, – non provato. Prova con l'app chiu
 Le differenze tra «dichiarato» e «provato» vanno spiegate nelle note (per esempio un
 MediaBrowserService esportato che rifiuta i client sconosciuti).
 
+## Controllo in app (#21)
+
+Fase A, in sola lettura: in *App musicale* il pulsante «Prova questa app» apre una schermata
+sull'app selezionata (per «App musicale predefinita», il pacchetto risolto fresco all'apertura,
+con etichetta e pacchetto; se non si risolve, è AlwaysMu stessa o il selettore di sistema, la
+schermata lo spiega e il controllo resta disabilitato). «Controlla compatibilità» controlla cosa
+dichiara l'app, senza avviare la musica e senza aprirla: nessun comando, nessun tasto, nessuna
+apertura, nessun collegamento al suo servizio, nessun permesso chiesto da lì.
+
+Significato degli esiti, righe S N R B K L più Q (ricerca vuota), poi permessi di AlwaysMu e
+contesto «Adesso» (chiamata, fase, ore di silenzio, pausa: solo informativo):
+
+- **dichiarato / non dichiarato**: l'app dichiara o no quel modo (servizio multimediale per la
+  ripresa, ricevitore MEDIA_BUTTON per il tasto diretto, icona nel launcher per l'apertura —
+  «senza icona nel launcher» non vuol dire «non installata» —, attività play-from-search per la
+  ricerca vuota, con l'opzione per app accesa o spenta nel dettaglio). Il tasto di sistema è
+  sempre possibile da inviare, con esito non garantito.
+- **presente ora / assente ora**: sessione multimediale dell'app (solo versione completa con
+  accesso alle notifiche, con il solo codice di stato, mai il titolo) o unico pulsante Play
+  sicuro sulla sua notifica multimediale (solo completa, solo con l'opzione per app accesa;
+  non si distingue tra pulsante ambiguo, Pause presente o nessun pulsante).
+- **non verificabile / permesso mancante / opzione spenta / non applicabile**: nella standard
+  la sessione è non verificabile (mai «assente»: senza accesso alle notifiche AlwaysMu non la
+  vede) e il Play dalla notifica non è applicabile; nella completa senza accesso è permesso
+  mancante, con l'opzione spenta le notifiche non vengono guardate.
+
+Dichiarato non vuol dire provato, e presente ora non vuol dire che il comando faccia partire
+la musica: l'esito vero si vede solo sul telefono. La tabella «Ultimi controlli» in schermata
+salva solo pacchetto, data, flavor, versione dell'app e codici degli esiti (ultimo controllo
+per app, sola lettura; se l'app si aggiorna dopo il controllo, «da ricontrollare») e si azzera
+con la diagnostica. Non riempie le celle «Provato sul telefono» qui sopra — restano – — né la
+tabella «Dichiarato nel manifest» del punto 54: la trascrizione manuale in «provato» si fa
+solo dopo una prova reale sul telefono, app per app. Per Brave vale la nota fissa in
+schermata: è un browser, un'eventuale sessione riguarda solo la scheda con l'audio (punto 33).
+La prova attiva è la Fase B, da decidere con Lorenzo e da fare sul Pixel.
+
 ## Ripresa automatica alla connessione (punto 47)
 
 App che alla connessione di cuffie o auto possono far ripartire la musica da sole. AlwaysMu usa

@@ -228,6 +228,16 @@
             android:text="@string/notification_play"
             android:visibility="gone" />
 
+        <!-- Controllo di compatibilità in sola lettura (Piano N° 21, Fase A) -->
+        <Button
+            android:id="@+id/compatTryButton"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:minHeight="48dp"
+            android:text="@string/compat_try_button" />
+
         <!-- Volume -->
         <TextView
             android:id="@+id/sectionVolume"

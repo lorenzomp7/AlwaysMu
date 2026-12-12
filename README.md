@@ -69,7 +69,15 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
   tasto di sistema o apertura dell'app);
   lo dimentica dopo 3 fallimenti di fila e ogni 10 tentativi riprova l'ordine standard.
   L'apertura dell'app va per prima solo dopo 2 successi di fila; prima resta il secondo passo.
-  *Azzera metodi ricordati e registro* riparte da zero.
+  *Azzera metodi ricordati, registro e controlli* riparte da zero.
+- *Prova questa app* (in *App musicale*): schermata di controllo in sola lettura sull'app
+  selezionata — *Controlla compatibilità* dice cosa dichiara l'app (sessione, Play dalla
+  notifica, ripresa senza aprirla, tasto all'app, tasto di sistema, apertura, ricerca vuota),
+  senza avviare la musica e senza aprirla, e salva l'esito in una tabella *Ultimi controlli*
+  di sola lettura. Nella versione standard, senza accesso alle notifiche, la sessione risulta
+  non verificabile e il Play dalla notifica non è applicabile; nella completa la sessione si
+  vede con l'accesso concesso e i pulsanti della notifica si guardano solo con l'opzione per
+  quell'app accesa. Dichiarato non vuol dire provato: l'esito vero si vede solo sul telefono.
 
 ## Come fa partire la musica
 
@@ -143,6 +151,8 @@ Struttura del codice (`app/src/main/java/com/alwaysmu/app/`):
 - `MusicWatchdogService.kt`: servizio in primo piano con il controllo periodico
 - `MusicController.kt`: rilevamento musica, volume, comandi play, apertura app
 - `MusicApp.kt`: elenco app supportate con i nomi dei pacchetti
+- `CompatibilityPolicy.kt`, `CompatibilityActivity.kt`: controllo di compatibilità in sola
+  lettura («Prova questa app») e tabella degli ultimi controlli
 - `MediaListenerService.kt`: sessioni multimediali e, solo con l'opt-in per app, pulsanti della sua notifica multimediale
 - `BootReceiver.kt`: riavvio automatico dopo il boot
 

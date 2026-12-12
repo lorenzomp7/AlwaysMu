@@ -272,6 +272,12 @@ class MainActivity : AppCompatActivity() {
         notificationPlay = findViewById(R.id.notificationPlay)
         // Play dalla notifica (Piano N° 12): solo versione completa, nascosto nella standard.
         notificationPlay.visibility = if (BuildConfig.HAS_MEDIA_LISTENER) View.VISIBLE else View.GONE
+        // «Prova questa app» (Piano N° 21, Fase A): apre il controllo di
+        // compatibilità in sola lettura sull'app selezionata (bersaglio
+        // congelato all'apertura, predefinita risolta fresca lì).
+        findViewById<Button>(R.id.compatTryButton).setOnClickListener {
+            startActivity(Intent(this, CompatibilityActivity::class.java))
+        }
         applyInsets()
         volumeLabel = findViewById(R.id.volumeLabel)
         volumeBar = findViewById(R.id.volumeBar)

@@ -1033,6 +1033,106 @@ class MusicController(
         return DefaultMusicAppResolution(decision, label)
     }
 
+    /**
+     * `versionCode` di [pkg] (`longVersionCode` da Android 9), oppure
+     * [CompatibilityPolicy.UNKNOWN_VERSION_CODE] se il pacchetto non risulta
+     * o la lettura fallisce. Sola lettura.
+     */
+    @Suppress("DEPRECATION") // versionCode: longVersionCode esiste solo da Android 9.
+    fun packageVersionCode(pkg: String): Long = try {
+        val info = context.packageManager.getPackageInfo(pkg, 0)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode
+        else info.versionCode.toLong()
+    } catch (_: Exception) {
+        CompatibilityPolicy.UNKNOWN_VERSION_CODE
+    }
+
+    /**
+     * Controllo di compatibilità in sola lettura (Piano N° 21, Fase A,
+     * [CompatibilityPolicy]): che cosa [pkg] dichiara e che cosa risulta
+     * presente ora, senza avviare la musica e senza aprirla. Riusa le
+     * evidenze dichiarate di [commandableEvidence] (Piano N° 42: servizio
+     * multimediale, ricevitore MEDIA_BUTTON, attività play-from-search) e
+     * aggiunge icona nel launcher (`getLaunchIntentForPackage`),
+     * installazione rilevata o no (`getPackageInfo`, senza affermare in
+     * assoluto «non installata») e permessi di AlwaysMu. Sessione solo nella
+     * completa con accesso alle notifiche (stati di [sessionSnapshots]
+     * filtrati sul pacchetto, mai il titolo); nella standard non verificabile
+     * e nessun accesso alle notifiche. Play dalla notifica solo nella
+     * completa, solo con l'opt-in per app [optInNotifica] acceso e con
+     * l'accesso concesso: classificazione di
+     * [NotificationPlayPolicy.pickActionIndex] (presente ora o assente ora,
+     * senza distinguere pulsante ambiguo o Pause); opt-in spento o standard
+     * = notifiche mai guardate. [optInRicercaVuota] è l'opt-in Piano N° 13
+     * dell'app, riportato nel dettaglio della riga Q.
+     *
+     * Mai, qui: PLAY o PLAY_PAUSE, tasti, PendingIntent, apertura dell'app
+     * o della ricerca, collegamento a un MediaBrowser, cambi di app, opt-in
+     * o metodo, righe di registro come tentativo, richieste di permesso.
+     * Da chiamare fuori dal thread dell'interfaccia.
+     */
+    fun compatibilityProbe(
+        pkg: String,
+        optInRicercaVuota: Boolean,
+        optInNotifica: Boolean,
+    ): CompatibilityProbe {
+        val completa = BuildConfig.HAS_MEDIA_LISTENER
+        val evidence = commandableEvidence()
+        val versionCode = packageVersionCode(pkg)
+        val installedDetected = versionCode != CompatibilityPolicy.UNKNOWN_VERSION_CODE ||
+            try {
+                context.packageManager.getPackageInfo(pkg, 0)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        val notificationAccess = completa && hasNotificationAccess()
+        val sessionStates = if (completa && notificationAccess) {
+            sessionSnapshots().filter { it.pkg == pkg }.map { it.state }
+        } else {
+            null
+        }
+        val notificationPlayPresent =
+            if (completa && notificationAccess && optInNotifica) {
+                val mapped = mappedNotifications(pkg)
+                NotificationPlayPolicy.pickActionIndex(mapped.map { it.second }, pkg) != null
+            } else {
+                null
+            }
+        val launcherDeclared = try {
+            context.packageManager.getLaunchIntentForPackage(pkg) != null
+        } catch (_: Exception) {
+            false
+        }
+        val rows = CompatibilityPolicy.rows(
+            CompatibilityProbeInput(
+                completa = completa,
+                notificationAccess = notificationAccess,
+                sessionStates = sessionStates,
+                notificationPlayPresent = notificationPlayPresent,
+                browserDeclared = pkg in evidence.browser,
+                mediaButtonDeclared = pkg in evidence.mediaButton,
+                launcherDeclared = launcherDeclared,
+                emptySearchDeclared = pkg in evidence.playFromSearch,
+                emptySearchOptIn = optInRicercaVuota,
+                notificationOptIn = optInNotifica,
+                installedDetected = installedDetected,
+            ),
+        )
+        return CompatibilityProbe(
+            pkg = pkg,
+            installedDetected = installedDetected,
+            versionCode = versionCode,
+            completa = completa,
+            rows = rows,
+            synthesis = CompatibilityPolicy.synthesis(rows, installedDetected),
+            permissions = CompatibilityPermissions(
+                canLaunchFromBackground = canLaunchFromBackground(),
+                notificationAccess = if (completa) notificationAccess else null,
+            ),
+        )
+    }
+
     /** Apre l'app musicale. Da background funziona solo con il permesso "mostra sopra altre app". */
     fun launchApp(pkg: String): Boolean {
         val intent = context.packageManager.getLaunchIntentForPackage(pkg) ?: return false

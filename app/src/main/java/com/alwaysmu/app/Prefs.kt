@@ -389,6 +389,20 @@ class Prefs(context: Context) {
         get() = diag.getString(KEY_METHOD_STATS, null)
         set(v) = diag.edit().putString(KEY_METHOD_STATS, v).apply()
 
+    /**
+     * Ultimi controlli di compatibilità (Piano N° 21, Fase A), formato di
+     * [CompatibilityChecksCodec]: solo pacchetti e codici, nello stesso file
+     * [diag] di registro e metodi ricordati (nessun file nuovo, backup
+     * invariato). Si scrive solo dopo un controllo esplicito riuscito.
+     */
+    var compatChecksRaw: String?
+        get() = try {
+            diag.getString(KEY_COMPAT_CHECKS, null)
+        } catch (_: ClassCastException) {
+            null
+        }
+        set(v) = diag.edit().putString(KEY_COMPAT_CHECKS, v).apply()
+
     /** Generazione della diagnostica, incrementata da [clearDiagnostics] ([DiagGeneration]). */
     val diagGeneration: Int
         get() = diag.getInt(KEY_DIAG_GENERATION, 0)
@@ -441,12 +455,14 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putString(KEY_PERM_ASKED, v).apply()
 
     /**
-     * «Azzera metodi ricordati e registro»: registro con la sola riga dell'azzeramento, statistiche
-     * tolte e generazione nuova (il servizio scarta gli eventi in memoria e non apprende dal tentativo in corso).
+     * «Azzera metodi ricordati, registro e controlli di compatibilità»: registro con la sola
+     * riga dell'azzeramento, statistiche e tabella dei controlli tolte e generazione nuova
+     * (il servizio scarta gli eventi in memoria e non apprende dal tentativo in corso).
      */
     fun clearDiagnostics(nowWallMs: Long) = diag.edit()
         .putString(KEY_EVENT_LOG, EventLog.write(listOf(LogEvent(nowWallMs, LogType.CLEARED))))
         .remove(KEY_METHOD_STATS)
+        .remove(KEY_COMPAT_CHECKS)
         .putInt(KEY_DIAG_GENERATION, diagGeneration + 1)
         .apply()
 
@@ -496,6 +512,7 @@ class Prefs(context: Context) {
         const val KEY_NOTIFICATION_PLAY = "notification_play_pkgs"
         const val KEY_EVENT_LOG = "event_log"
         const val KEY_METHOD_STATS = "method_stats"
+        const val KEY_COMPAT_CHECKS = "compat_checks"
         const val KEY_METHOD_MEMORY = "method_memory"
         const val KEY_DIAG_GENERATION = "diag_generation"
         const val KEY_PERM_ASKED = "perm_asked"

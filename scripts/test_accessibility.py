@@ -38,7 +38,10 @@ def dp(value: str | None) -> float:
 
 class BersagliTattiliTest(unittest.TestCase):
     def test_ogni_button_almeno_48dp(self):
-        for name in ("activity_main.xml", "item_permission.xml", "dialog_device_profile.xml"):
+        for name in (
+            "activity_main.xml", "item_permission.xml", "dialog_device_profile.xml",
+            "activity_compatibility.xml",
+        ):
             for el in layout(name).iter("Button"):
                 with self.subTest(layout=name, id=el.get(f"{AND}id")):
                     self.assertGreaterEqual(dp(el.get(f"{AND}minHeight")), 48)
@@ -102,6 +105,7 @@ class EtichetteTest(unittest.TestCase):
         for name, children in (
             ("item_permission.xml", ("permTitle", "permReason")),
             ("item_device.xml", ("deviceName", "deviceConnected", "deviceSummary")),
+            ("item_compatibility_row.xml", ("compatRowTitle", "compatRowDetail")),
         ):
             root = layout(name)
             for child in children:
@@ -162,6 +166,7 @@ class IntestazioniERegioniLiveTest(unittest.TestCase):
         for name, view_id in (
             ("dialog_quiet_hours.xml", "quietInvalidNote"),
             ("dialog_device_profile.xml", "profAskNoNotif"),
+            ("activity_compatibility.xml", "compatSynthesis"),
         ):
             with self.subTest(id=view_id):
                 self.assertEqual(

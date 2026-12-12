@@ -102,6 +102,15 @@
             android:parentActivityName=".MainActivity"
             android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
 
+        <!-- Schermata «Prova questa app» (Piano N° 21, Fase A): controllo di
+             compatibilità in sola lettura, solo dall'app, nessun permesso o
+             query nuovi. -->
+        <activity
+            android:name=".CompatibilityActivity"
+            android:exported="false"
+            android:parentActivityName=".MainActivity"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
+
         <!-- Trampolino delle scorciatoie dinamiche del launcher (Piano N° 64): non
              esportato (lo raggiunge solo la scorciatoia pubblicata dall'app, col token
              segreto dell'azione), traslucido, fuori dai recenti, senza storia e chiuso
