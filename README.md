@@ -26,8 +26,12 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
 - Non avvia la musica durante chiamate o con il telefono che squilla.
 - Riparte da solo dopo il riavvio del telefono, se era attivo.
 - Pulsante *Controlla ora* per un controllo immediato.
-- *Dispositivi*: profili per dispositivo con app, «apri l'app prima», volume, attesa e attivo sì/no
-  per auto, cuffie, casse e altoparlante (dove non scegli nulla valgono le impostazioni generali). Per
+- *Dispositivi*: profili per dispositivo con app, «apri l'app prima», volume, tetto al volume,
+  attesa e attivo sì/no per auto, cuffie, casse e altoparlante (dove non scegli nulla valgono le
+  impostazioni generali). Il *tetto al volume* (spento di default, anche per l'altoparlante) fa
+  applicare il volume scelto al massimo al tetto e a ogni controllo abbassa un volume corrente
+  sopra il tetto, anche alzato a mano, senza mai alzarlo; non agisce durante chiamate o squillo
+  né su un dispositivo escluso. Per
   auto, cuffie e casse puoi anche accendere *Chiedi prima di avviare la musica su questo dispositivo*
   (spento di default): alla connessione AlwaysMu chiede con una notifica (*Avvia* / *Non ora*) e senza
   risposta entro 2 minuti non avvia la musica finché il dispositivo resta collegato; se le notifiche

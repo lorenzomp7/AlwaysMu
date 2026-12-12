@@ -33,10 +33,12 @@ data class RowSummary(
     val openAppFirst: Boolean?,
     /** «Chiedi alla connessione» (Piano N° 25); per l'altoparlante sempre false. */
     val askOnConnect: Boolean = false,
+    /** Tetto al volume (Piano N° 29); null = nessun tetto, anche per l'altoparlante. */
+    val maxVolumePercent: Int? = null,
 ) {
     val isGlobal: Boolean
         get() = !off && appKey == null && volumePercent == null && graceSec == null &&
-            openAppFirst == null && !askOnConnect
+            openAppFirst == null && !askOnConnect && maxVolumePercent == null
 }
 
 /**
@@ -128,11 +130,13 @@ object DeviceRows {
     /**
      * Profilo dopo «Salva»: [enabled] e chiave invariati; «mantieni» solo con il volume proprio;
      * l'altoparlante non ha attesa propria, ma ha «apri l'app prima» come gli altri; «chiedi alla
-     * connessione» (Piano N° 25) per l'altoparlante è forzato spento.
+     * connessione» (Piano N° 25) per l'altoparlante è forzato spento. Il tetto al volume
+     * (Piano N° 29, [maxVolumePercent] null = nessun tetto) è indipendente dal volume proprio
+     * e vale anche per l'altoparlante.
      */
     fun edited(
         p: DeviceProfile, appKey: String?, volumeOwn: Boolean, volume: Int, enforce: Boolean, grace: Int?,
-        openAppFirst: Boolean?, askOnConnect: Boolean = false,
+        openAppFirst: Boolean?, askOnConnect: Boolean = false, maxVolumePercent: Int? = null,
     ): DeviceProfile =
         p.copy(
             appKey = appKey,
@@ -141,6 +145,7 @@ object DeviceRows {
             graceSec = if (p.key.kind == DeviceKind.SPEAKER) null else grace?.let(ConnectGrace::clampSeconds),
             openAppFirst = openAppFirst,
             askOnConnect = askOnConnect && p.key.kind != DeviceKind.SPEAKER,
+            maxVolumePercent = maxVolumePercent?.coerceIn(0, 100),
         )
 
     /** Riassunto della riga: spento prima di tutto, poi le scelte proprie. */
@@ -154,6 +159,7 @@ object DeviceRows {
             graceSec = if (row.key.kind == DeviceKind.SPEAKER) null else p?.graceSec,
             openAppFirst = p?.openAppFirst,
             askOnConnect = row.key.kind != DeviceKind.SPEAKER && p?.askOnConnect == true,
+            maxVolumePercent = p?.maxVolumePercent?.coerceIn(0, 100),
         )
     }
 }

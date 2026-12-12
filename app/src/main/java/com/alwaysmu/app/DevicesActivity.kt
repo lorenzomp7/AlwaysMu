@@ -25,8 +25,8 @@ import com.google.android.material.materialswitch.MaterialSwitch
 
 /**
  * Schermata «Dispositivi» (Piano N° 10, passo 2), non esportata: per ogni uscita vista app, «apri
- * l'app prima» (Piano N° 24), volume, attesa, «chiedi alla connessione» (Piano N° 25, solo
- * uscite esterne) e attivo sì/no. È l'unico posto, con il file
+ * l'app prima» (Piano N° 24), volume, tetto al volume (Piano N° 29, anche altoparlante),
+ * attesa, «chiedi alla connessione» (Piano N° 25, solo uscite esterne) e attivo sì/no. È l'unico posto, con il file
  * `alwaysmu_devices`, dove compaiono i nomi dei dispositivi: mai in Toast, log, stato o notifica. La logica sta in [DeviceRows] e [DeviceProfiles];
  * ogni scrittura rilegge il file prima (il servizio lo aggiorna alle connessioni).
  */
@@ -217,6 +217,7 @@ class DevicesActivity : AppCompatActivity() {
             s.volumePercent?.let {
                 getString(if (s.keepVolume) R.string.device_summary_volume_keep else R.string.device_summary_volume, it)
             },
+            s.maxVolumePercent?.let { getString(R.string.device_summary_max, it) },
             s.graceSec?.let { graceSummary(row, it) },
             s.openAppFirst?.let {
                 getString(if (it) R.string.device_summary_open_first else R.string.device_summary_no_open_first)
@@ -282,6 +283,9 @@ class DevicesActivity : AppCompatActivity() {
         val volumeLabel = view.findViewById<TextView>(R.id.profVolumeLabel)
         val volumeBar = view.findViewById<SeekBar>(R.id.profVolume)
         val enforce = view.findViewById<CheckBox>(R.id.profEnforce)
+        val maxOwn = view.findViewById<CheckBox>(R.id.profMaxOwn)
+        val maxLabel = view.findViewById<TextView>(R.id.profMaxLabel)
+        val maxBar = view.findViewById<SeekBar>(R.id.profMax)
         val graceInput = view.findViewById<EditText>(R.id.profGrace)
         val ask = view.findViewById<CheckBox>(R.id.profAsk)
         val askNoNotif = view.findViewById<TextView>(R.id.profAskNoNotif)
@@ -362,6 +366,26 @@ class DevicesActivity : AppCompatActivity() {
             override fun onStopTrackingTouch(sb: SeekBar) {}
         })
 
+        // Tetto al volume (Piano N° 29): opt-in indipendente dal volume proprio, anche per
+        // l'altoparlante; slider indipendenti (muovere il volume non muove il tetto e viceversa).
+        // Valore iniziale: tetto salvato, altrimenti volume proprio, altrimenti generale.
+        maxOwn.isChecked = start.maxVolumePercent != null
+        maxBar.max = 100
+        maxBar.progress = start.maxVolumePercent ?: start.volumePercent ?: prefs.volumePercent
+        maxBar.contentDescription = getString(R.string.device_max_cd, name)
+        fun showMax() {
+            maxLabel.text = getString(R.string.device_max_label, maxBar.progress)
+            maxLabel.isEnabled = maxOwn.isChecked
+            maxBar.isEnabled = maxOwn.isChecked
+        }
+        showMax()
+        maxOwn.setOnCheckedChangeListener { _, _ -> showMax() }
+        maxBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar, progress: Int, fromUser: Boolean) = showMax()
+            override fun onStartTrackingTouch(sb: SeekBar) {}
+            override fun onStopTrackingTouch(sb: SeekBar) {}
+        })
+
         // Attesa: vuoto = come le impostazioni generali (nota sempre visibile); l'altoparlante non ne ha una propria.
         // «Chiedi alla connessione» (Piano N° 25) è solo per le uscite esterne: nascosto per
         // l'altoparlante come l'attesa. Con le notifiche disattivate, o col canale della
@@ -402,6 +426,7 @@ class DevicesActivity : AppCompatActivity() {
                     val edited = DeviceRows.edited(
                         base, chosenApp, volumeOwn.isChecked, volumeBar.progress, enforce.isChecked, grace,
                         chosenOpenFirst, ask.isChecked,
+                        maxVolumePercent = if (maxOwn.isChecked) maxBar.progress else null,
                     )
                     prefs.deviceProfilesRaw = DeviceProfileCodec.write(DeviceProfiles.put(book, edited))
                     // Un solo Toast, senza nome del dispositivo (può finire nelle registrazioni dello schermo).

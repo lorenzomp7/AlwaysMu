@@ -63,4 +63,13 @@ object VolumeOverridePolicy {
 
     fun onApplied(state: VolumeOverrideState): VolumeOverrideState =
         state.copy(expectedIndex = state.targetIndex)
+
+    /**
+     * Volume corrente abbassato al tetto (Piano N° 29), da chiamare solo se l'applicazione è
+     * riuscita: l'indice atteso diventa quello del tetto, così l'abbassamento non si legge come
+     * un cambio a mano e un volume sotto il tetto alzato o abbassato a mano resta rispettato
+     * (sopra il tetto lo riabbassa il tetto a ogni controllo). Il resto dello stato non cambia.
+     */
+    fun onCapped(state: VolumeOverrideState, capIndex: Int): VolumeOverrideState =
+        state.copy(expectedIndex = capIndex)
 }

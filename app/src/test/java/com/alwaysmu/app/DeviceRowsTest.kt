@@ -342,4 +342,82 @@ class DeviceRowsTest {
         assertFalse(DeviceRows.summary(spRow).askOnConnect)
         assertTrue(DeviceRows.summary(spRow).isGlobal)
     }
+
+    // ---------- tetto al volume (Piano N° 29) ----------
+
+    @Test
+    fun `edited tetto - indipendente dal volume proprio, altoparlante consentito, limiti`() {
+        // Senza volume proprio il tetto resta; col volume proprio sono scelte separate.
+        val e = DeviceRows.edited(
+            p(w("USB")), null, volumeOwn = false, volume = 20, enforce = false, grace = null,
+            openAppFirst = null, maxVolumePercent = 40,
+        )
+        assertNull(e.volumePercent)
+        assertEquals(40, e.maxVolumePercent)
+        assertFalse(e.isDefault)
+        val both = DeviceRows.edited(
+            p(w("USB")), null, volumeOwn = true, volume = 80, enforce = true, grace = null,
+            openAppFirst = null, maxVolumePercent = 50,
+        )
+        assertEquals(80, both.volumePercent)
+        assertEquals(50, both.maxVolumePercent)
+        // Tetto tolto (null): torna nessun tetto.
+        val cleared = DeviceRows.edited(
+            both, null, volumeOwn = true, volume = 80, enforce = true, grace = null,
+            openAppFirst = null, maxVolumePercent = null,
+        )
+        assertNull(cleared.maxVolumePercent)
+        // Fuori scala limitato; altoparlante: tetto sì (attesa no, «chiedi» no).
+        val sp = DeviceRows.edited(
+            DeviceProfile(DeviceKey.SPEAKER), null, volumeOwn = false, volume = 20, enforce = false,
+            grace = 10, openAppFirst = null, askOnConnect = true, maxVolumePercent = 150,
+        )
+        assertEquals(100, sp.maxVolumePercent)
+        assertNull(sp.graceSec)
+        assertFalse(sp.askOnConnect)
+        assertFalse(sp.hasNoChoices)
+        assertEquals(
+            0,
+            DeviceRows.edited(
+                p(w("USB")), null, volumeOwn = false, volume = 20, enforce = false, grace = null,
+                openAppFirst = null, maxVolumePercent = -5,
+            ).maxVolumePercent,
+        )
+    }
+
+    @Test
+    fun `edited e put - altoparlante col solo tetto resta, senza scelte esce`() {
+        val only = DeviceRows.edited(
+            DeviceProfile(DeviceKey.SPEAKER), null, volumeOwn = false, volume = 20, enforce = false,
+            grace = null, openAppFirst = null, maxVolumePercent = 30,
+        )
+        assertEquals(listOf(only), DeviceProfiles.put(emptyList(), only))
+        val cleared = DeviceRows.edited(
+            only, null, volumeOwn = false, volume = 20, enforce = false, grace = null,
+            openAppFirst = null, maxVolumePercent = null,
+        )
+        assertEquals(emptyList<DeviceProfile>(), DeviceProfiles.put(listOf(only), cleared))
+    }
+
+    @Test
+    fun `summary tetto - mostrato anche per altoparlante, non come le generali, limiti`() {
+        val row = DeviceRows.build(
+            listOf(DeviceProfile(w("USB"), maxVolumePercent = 40)), null, speakerEnabled = true,
+        )[1]
+        val s = DeviceRows.summary(row)
+        assertEquals(40, s.maxVolumePercent)
+        assertFalse(s.isGlobal)
+        val plain = DeviceRows.build(listOf(p(w("USB"))), null, speakerEnabled = true)[1]
+        assertNull(DeviceRows.summary(plain).maxVolumePercent)
+        assertTrue(DeviceRows.summary(plain).isGlobal)
+        val spRow = DeviceRows.build(
+            listOf(DeviceProfile(DeviceKey.SPEAKER, maxVolumePercent = 30)), null, speakerEnabled = true,
+        )[0]
+        assertEquals(30, DeviceRows.summary(spRow).maxVolumePercent)
+        assertFalse(DeviceRows.summary(spRow).isGlobal)
+        val overRow = DeviceRows.build(
+            listOf(DeviceProfile(w("USB"), maxVolumePercent = 150)), null, speakerEnabled = true,
+        )[1]
+        assertEquals(100, DeviceRows.summary(overRow).maxVolumePercent)
+    }
 }

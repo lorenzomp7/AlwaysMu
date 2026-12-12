@@ -158,10 +158,10 @@
 
     <!-- Schermata «Dispositivi» (Piano N° 10, passo 2): l'unico posto dove compaiono i nomi dei dispositivi -->
     <string name="section_devices">Dispositivi</string>
-    <string name="devices_note">Auto, cuffie, casse e altoparlante del telefono possono avere app e volume propri e si possono escludere uno per uno; auto, cuffie e casse anche un\'attesa propria. Dove non scegli nulla valgono le impostazioni di questa schermata.</string>
+    <string name="devices_note">Auto, cuffie, casse e altoparlante del telefono possono avere app, volume e un tetto al volume propri e si possono escludere uno per uno; auto, cuffie e casse anche un\'attesa propria. Dove non scegli nulla valgono le impostazioni di questa schermata.</string>
     <string name="devices_open">Impostazioni per dispositivo</string>
     <string name="devices_title">Dispositivi</string>
-    <string name="devices_intro">Qui compaiono le uscite audio collegate almeno una volta con il controllo attivo. Tocca un dispositivo per scegliere app, volume e attesa; con l\'interruttore lo escludi.</string>
+    <string name="devices_intro">Qui compaiono le uscite audio collegate almeno una volta con il controllo attivo. Tocca un dispositivo per scegliere app, volume, tetto al volume e attesa; con l\'interruttore lo escludi.</string>
     <string name="devices_empty">Nessun dispositivo visto finora: collega auto, cuffie o una cassa con il controllo attivo e comparirà qui.</string>
     <string name="section_companion_wake">Risveglio con dispositivo associato</string>
     <string name="companion_wake_description">L\'associazione è gestita da Android. Se attivo, AlwaysMu può riavviare il controllo quando il dispositivo è vicino.</string>
@@ -196,6 +196,7 @@
     <string name="device_summary_open_first">apri l\'app prima</string>
     <string name="device_summary_no_open_first">play senza aprire l\'app</string>
     <string name="device_summary_ask">chiedi prima di avviare</string>
+    <string name="device_summary_max">tetto volume %1$d%%</string>
     <string name="device_grace_none">senza attesa</string>
     <!-- %1$s attesa scelta, %2$s attesa effettiva, %3$s app che riprende da sola -->
     <string name="device_summary_grace_min">%1$s (almeno %2$s con %3$s)</string>
@@ -217,6 +218,10 @@
     <string name="device_volume_label">Volume: %1$d%%</string>
     <string name="device_volume_cd">Volume per %1$s</string>
     <string name="device_enforce">Mantieni questo volume ad ogni controllo</string>
+    <string name="device_max_own">Tetto al volume per questo dispositivo</string>
+    <string name="device_max_label">Tetto: %1$d%%</string>
+    <string name="device_max_cd">Tetto volume per %1$s</string>
+    <string name="device_max_note">A ogni controllo AlwaysMu abbassa il volume sopra il tetto, anche se lo hai alzato a mano; non lo alza mai. Un volume scelto sopra il tetto viene applicato al tetto.</string>
     <string name="device_ask_on_connect">Chiedi prima di avviare la musica su questo dispositivo</string>
     <string name="device_ask_note">Alla connessione AlwaysMu chiede con una notifica se avviare la musica; senza risposta entro 2 minuti non la avvia finché il dispositivo resta collegato.</string>
     <string name="device_ask_no_notif">Notifiche disattivate: senza notifica AlwaysMu non avvierà la musica su questo dispositivo. Attiva le notifiche per poter rispondere.</string>

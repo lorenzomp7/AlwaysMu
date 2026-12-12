@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Formati AMDEV1/AMDEV2/AMDEV3 dei profili per dispositivo (Piano N° 10, 24 e 25), nel file alwaysmu_devices. */
+/** Formati AMDEV1/AMDEV2/AMDEV3/AMDEV4 dei profili per dispositivo (Piano N° 10, 24, 25 e 29), nel file alwaysmu_devices. */
 class DeviceProfileCodecTest {
 
     private val ytm = "com.google.android.apps.youtube.music"
@@ -27,7 +27,8 @@ class DeviceProfileCodecTest {
     fun `null vuoto intestazione sbagliata o troppo lungo - nessun profilo`() {
         assertTrue(DeviceProfileCodec.parse(null).isEmpty())
         assertTrue(DeviceProfileCodec.parse("").isEmpty())
-        assertTrue(DeviceProfileCodec.parse("AMDEV4\nB|12:34|1|-|-|-|-|-|1|X").isEmpty())
+        assertTrue(DeviceProfileCodec.parse("AMDEV5\nB|12:34|1|-|-|-|-|-|1|50|X").isEmpty())
+        assertTrue(DeviceProfileCodec.parse("AMDEV4").isEmpty())
         assertTrue(DeviceProfileCodec.parse("AMDEV2").isEmpty())
         assertTrue(DeviceProfileCodec.parse("AMDEV3").isEmpty())
         assertTrue(DeviceProfileCodec.parse("B|12:34|1|-|-|-|-|X").isEmpty())
@@ -50,6 +51,8 @@ class DeviceProfileCodecTest {
         // «chiedi alla connessione» non c'è, è spento per tutti.
         assertTrue(book.all { it.openAppFirst == null })
         assertTrue(book.all { !it.askOnConnect })
+        // AMDEV1: nessun tetto al volume (Piano N° 29).
+        assertTrue(book.all { it.maxVolumePercent == null })
     }
 
     @Test
@@ -320,5 +323,130 @@ class DeviceProfileCodecTest {
         assertEquals("D6", book.first().key.name)
         assertEquals("D25", book.last().key.name)
         assertTrue(book.all { it.askOnConnect })
+    }
+
+    // ---------- AMDEV4: tetto al volume (Piano N° 29) ----------
+
+    @Test
+    fun `AMDEV4 - max trattino 0 e valori per B C S W, nome con barra verticale, andata e ritorno identica`() {
+        val raw = listOf(
+            "AMDEV4",
+            "B|AB:CD|1|-|80|1|-|1|1|50|Cassa | soggiorno|2",
+            "C||1|-|-|-|15|0|1|0|",
+            "S||1|$ytm|20|0|-|1|0|30|",
+            "W||1|-|-|-|-|-|0|-|USB-C",
+        ).joinToString("\n")
+        val book = DeviceProfileCodec.parse(raw)
+        assertEquals(listOf(50, 0, 30, null), book.map { it.maxVolumePercent })
+        assertEquals(listOf(true, true, false, false), book.map { it.askOnConnect })
+        assertEquals(listOf(true, false, true, null), book.map { it.openAppFirst })
+        assertEquals("Cassa | soggiorno|2", book[0].key.name)
+        assertEquals(raw, DeviceProfileCodec.write(book))
+    }
+
+    @Test
+    fun `parse AMDEV1 AMDEV2 AMDEV3 - tetto null per tutti`() {
+        for (raw in listOf(
+            "AMDEV1\nB|AB:CD|1|-|-|-|-|Autoradio",
+            "AMDEV2\nB|AB:CD|1|-|-|-|-|1|Autoradio",
+            "AMDEV3\nB|AB:CD|1|-|-|-|-|1|1|Autoradio",
+        )) {
+            assertEquals(raw, null, DeviceProfileCodec.parse(raw).single().maxVolumePercent)
+        }
+    }
+
+    @Test
+    fun `write mista - un tetto scrive AMDEV4, gli altri max trattino e ask 0`() {
+        val book = listOf(
+            DeviceProfile(b("Cuffie", "12:34")),
+            DeviceProfile(DeviceKey.SPEAKER, volumePercent = 20),
+            DeviceProfile(b("Autoradio", "AB:CD"), maxVolumePercent = 50),
+        )
+        assertEquals(
+            "AMDEV4\nB|12:34|1|-|-|-|-|-|0|-|Cuffie\nS||1|-|20|-|-|-|0|-|\nB|AB:CD|1|-|-|-|-|-|0|50|Autoradio",
+            DeviceProfileCodec.write(book),
+        )
+        assertEquals(book, DeviceProfileCodec.parse(DeviceProfileCodec.write(book)))
+    }
+
+    @Test
+    fun `write solo altoparlante con tetto - AMDEV4, il tetto per lui vale`() {
+        val book = listOf(
+            DeviceProfile(DeviceKey.SPEAKER, maxVolumePercent = 30),
+            DeviceProfile(b("Cuffie", "12:34")),
+        )
+        assertEquals(
+            "AMDEV4\nS||1|-|-|-|-|-|0|30|\nB|12:34|1|-|-|-|-|-|0|-|Cuffie",
+            DeviceProfileCodec.write(book),
+        )
+        assertEquals(book, DeviceProfileCodec.parse(DeviceProfileCodec.write(book)))
+    }
+
+    @Test
+    fun `write discesa - senza tetto AMDEV3 se ask, AMDEV2 se open, AMDEV1 byte identici`() {
+        val capped = listOf(
+            DeviceProfile(b("Autoradio", "AB:CD"), openAppFirst = true, askOnConnect = true, maxVolumePercent = 50),
+            DeviceProfile(w2()),
+        )
+        assertTrue(DeviceProfileCodec.write(capped).startsWith("AMDEV4\n"))
+        // Tolto l'unico tetto resta ask: AMDEV3 come prima del Piano N° 29.
+        val noCap = capped.map { it.copy(maxVolumePercent = null) }
+        assertEquals(
+            "AMDEV3\nB|AB:CD|1|-|-|-|-|1|1|Autoradio\nW||1|-|-|-|-|-|0|USB-C",
+            DeviceProfileCodec.write(noCap),
+        )
+        // Tolto anche ask resta open: AMDEV2. Tolto anche open: AMDEV1 byte-identico.
+        val noAsk = noCap.map { it.copy(askOnConnect = false) }
+        assertEquals(
+            "AMDEV2\nB|AB:CD|1|-|-|-|-|1|Autoradio\nW||1|-|-|-|-|-|USB-C",
+            DeviceProfileCodec.write(noAsk),
+        )
+        val plain = noAsk.map { it.copy(openAppFirst = null) }
+        assertEquals(
+            "AMDEV1\nB|AB:CD|1|-|-|-|-|Autoradio\nW||1|-|-|-|-|USB-C",
+            DeviceProfileCodec.write(plain),
+        )
+    }
+
+    @Test
+    fun `write tetto fuori scala limitato a 0-100`() {
+        val book = listOf(
+            DeviceProfile(b("Autoradio", "AB:CD"), maxVolumePercent = 150),
+            DeviceProfile(w2(), maxVolumePercent = -5),
+        )
+        assertEquals(
+            "AMDEV4\nB|AB:CD|1|-|-|-|-|-|0|100|Autoradio\nW||1|-|-|-|-|-|0|0|USB-C",
+            DeviceProfileCodec.write(book),
+        )
+    }
+
+    @Test
+    fun `AMDEV4 - max non valido o meno di 11 campi, riga scartata da sola`() {
+        for (bad in listOf(
+            "B|12:34|1|-|-|-|-|-|0|101|Cattiva",
+            "B|12:34|1|-|-|-|-|-|0|-1|Cattiva",
+            "B|12:34|1|-|-|-|-|-|0|x|Cattiva",
+            "B|12:34|1|-|-|-|-|-|0||Cattiva",
+            "B|12:34|1|-|-|-|-|-|1|Cattiva", // 10 campi AMDEV3: manca max
+            "B|12:34|1|-|-|-|-|-|0|50", // 10 campi, nome vuoto
+            "C||1|-|-|-|-|-|0|50|Auto", // nome sulla modalità auto
+        )) {
+            val book = DeviceProfileCodec.parse("AMDEV4\n$bad\nB|AB:CD|1|-|-|-|-|-|0|40|Buona")
+            assertEquals(bad, listOf(b("Buona", "AB:CD")), book.map { it.key })
+            assertEquals(bad, 40, book.single().maxVolumePercent)
+        }
+    }
+
+    @Test
+    fun `AMDEV4 oltre 20 righe si tengono le ultime 20, tetto del solo scartato non fa salire`() {
+        val raw = "AMDEV4\n" + (1..25).joinToString("\n") { "B|00:%02d|1|-|-|-|-|-|0|50|D$it".format(it) }
+        val book = DeviceProfileCodec.parse(raw)
+        assertEquals(DeviceProfiles.MAX_DEVICES, book.size)
+        assertEquals("D6", book.first().key.name)
+        assertTrue(book.all { it.maxVolumePercent == 50 })
+        // In scrittura conta solo il profilo scritto: tetto oltre le ultime 20 righe, formato giù.
+        val many = listOf(DeviceProfile(b("Vecchia", "00:01"), maxVolumePercent = 50)) +
+            (2..21).map { DeviceProfile(b("D$it", "00:%02d".format(it))) }
+        assertTrue(DeviceProfileCodec.write(many).startsWith("AMDEV1\n"))
     }
 }

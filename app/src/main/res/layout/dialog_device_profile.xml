@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Dialogo di un dispositivo (Piano N° 10, passo 2): app, «apri l'app prima» (Piano N° 24),
-     volume proprio, «mantieni», attesa, «chiedi alla connessione» (Piano N° 25). Per
-     l'altoparlante DevicesActivity nasconde attesa e «chiedi» (solo uscite esterne); «apri
-     l'app prima» resta visibile anche per lui. -->
+     volume proprio, «mantieni», tetto al volume (Piano N° 29), attesa, «chiedi alla
+     connessione» (Piano N° 25). Per l'altoparlante DevicesActivity nasconde attesa e «chiedi»
+     (solo uscite esterne); «apri l'app prima» e il tetto restano visibili anche per lui. -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content">
@@ -58,6 +58,33 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/device_enforce" />
+
+        <CheckBox
+            android:id="@+id/profMaxOwn"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/device_max_own" />
+
+        <TextView
+            android:id="@+id/profMaxLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="16sp" />
+
+        <SeekBar
+            android:id="@+id/profMax"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="100"
+            android:paddingVertical="12dp" />
+
+        <TextView
+            android:id="@+id/profMaxNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/device_max_note"
+            android:textSize="12sp" />
 
         <TextView
             android:id="@+id/profGraceLabel"

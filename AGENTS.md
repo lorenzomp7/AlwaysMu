@@ -20,7 +20,8 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
 - `NotificationSessionRegistry.kt`: sessioni multimediali recuperate dalle notifiche (solo completa,
   `MediaListenerService`): token per chiave della notifica, aggiunti, tolti e sostituiti in blocco,
   aggiunti alle sessioni attive in `MusicController`; pura e testata.
-- `VolumeMath.kt`: conversione percentuale ↔ indice volume, pura e testata.
+- `VolumeMath.kt`: conversione percentuale ↔ indice volume e `cappedPercent` (min scelto/tetto,
+  Piano N° 29), pura e testata.
 - `IntervalPolicy.kt`: preset dell'intervallo di controllo (chip) e stepper −/+ verso il preset più vicino, limiti da `Prefs` (`const val`); pura e testata.
 - `OutputPolicy.kt`: uscita audio (Bluetooth, cablata, modalità auto/Android Auto, altoparlante), quando avviare o mettere in pausa, sorveglianza di 20 s dopo la perdita di cuffie o auto; pura e testata.
 - `SnoozePolicy.kt`, `PauseDetector.kt`: pausa temporanea dalla notifica (15 min, 1 h, fino alla connessione) e riconoscimento della pausa dell'utente con pausa automatica (nella completa dalla sessione seguita; il flusso audio solo dopo un avvio di AlwaysMu o una ripartenza da sola dopo la connessione, `PauseArming`, con la prima fermata entro 15 s dall'avvio con un comando; una pausa dell'utente durante una pausa a tempo la allunga); pure e testate.
@@ -31,7 +32,7 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   quando è visto (`errorSince`, solo in memoria), poi tentativi normali col backoff; pure e testate.
 - `ConnectionTimingPolicy.kt`: apprendimento della finestra di connessione per app dalle ultime 3–5 ripartenze autonome tempestive, percentile 80° con margine di 1 s e tetto di 30 s; misura esclusa se la sessione identifica un'altra app o il pacchetto non è noto, senza allargare la soglia di armamento della pausa; attesa scelta dall'utente come minimo, app non auto-riprendenti invariate; pura e testata.
 - `DeviceProfiles.kt`: profili per dispositivo (Piano N° 10). Chiave tipo B/W/C/S + nome + ultimi
-  2 byte dell'indirizzo; formato AMDEV1/AMDEV2/AMDEV3 nel file `alwaysmu_devices` (chiave
+  2 byte dell'indirizzo; formato AMDEV1/AMDEV2/AMDEV3/AMDEV4 nel file `alwaysmu_devices` (chiave
   `device_profiles`, escluso dal backup, al massimo 20 dispositivi e nomi di 40 caratteri); uscita attiva
   (instradata, poi ultima collegata); regola «per dispositivo, altrimenti globale»; `DEVICE_OFF`;
   l'altoparlante attivo = «Avvia la musica su»; «apri l'app prima» scelta manuale tri-stato per profilo
@@ -40,8 +41,14 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   spento di default, solo uscite esterne, mai altoparlante), scritta in AMDEV3 (`ask` 0/1 dopo `open`)
   solo se almeno un profilo non altoparlante la accende (il solo altoparlante con ask acceso resta
   AMDEV2/AMDEV1 secondo `open`; in lettura un ask 1 sull'altoparlante si normalizza a spento),
-  altrimenti AMDEV2/AMDEV1 come prima (downgrade: una versione
-  vecchia non legge AMDEV2/AMDEV3, rubrica vuota e sovrascritta alla prima scrittura); pura e testata.
+  altrimenti AMDEV2/AMDEV1 come prima; tetto al volume opt-in per profilo (Piano N° 29:
+  `maxVolumePercent` null = nessun tetto, indipendente dal volume proprio, anche altoparlante;
+  `resolve` espone il volume già min(scelto, tetto) e `capsVolume` solo con `ALLOW` fuori
+  chiamata/squillo, mai DEVICE_OFF/WAIT/HOLD, attivo anche in snooze come «mantieni», nessun
+  polling nuovo), scritto in AMDEV4 (`max` `-`/0–100 dopo `ask`) solo se almeno un profilo
+  scritto ha un tetto, altrimenti AMDEV3/AMDEV2/AMDEV1 byte-identici (downgrade: una versione
+  vecchia non legge AMDEV2/AMDEV3/AMDEV4, rubrica vuota e sovrascritta alla prima scrittura);
+  pura e testata.
 - `AskOnConnectPolicy.kt`: «chiedi alla connessione» (Piano N° 25): episodio solo in memoria armato
   solo a una connessione vera del dispositivo attivo (`AddedOutput.CONNECT`, ingresso in modalità auto solo se riapre la
   finestra, `startupConnect` al boot; mai blip, doppione, companion o dispositivo disattivato); un
@@ -64,7 +71,7 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   `ACTION_ASK_PLAY`/`ACTION_ASK_SKIP` con id episodio, `deleteIntent` = «Non ora».
 - `DeviceRows.kt` e `DevicesActivity.kt` (non esportata): schermata «Dispositivi», l'unico posto dove
   compaiono i nomi dei dispositivi (righe con l'altoparlante sempre primo, app, «apri l'app prima»,
-  volume, attesa, «chiedi alla connessione» nascosta per l'altoparlante come l'attesa con avviso se le
+  volume, tetto al volume anche per l'altoparlante (Piano N° 29), attesa, «chiedi alla connessione» nascosta per l'altoparlante come l'attesa con avviso se le
   notifiche sono disattivate o il canale `ask_on_connect` ha importanza NONE, interruttore attivo
   sì/no; per l'altoparlante è «Avvia la musica su»);
   `DeviceRows` pura e testata.
@@ -78,7 +85,8 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   scadenza: `SnoozePolicy.nextCheckDelayMs`); pura e testata.
 - `VolumeOverridePolicy.kt`: con «Mantieni questo volume ad ogni controllo» il volume si impone
   sempre; spento, un volume cambiato a mano resta fino al cambio di uscita, connessione o volume
-  scelto (il volume si imposta solo all'avvio della musica); pura e testata.
+  scelto (il volume si imposta solo all'avvio della musica); `onCapped` sincronizza l'indice
+  atteso col tetto (Piano N° 29) solo dopo un abbassamento riuscito; pura e testata.
 - `PlaybackPhase.kt`, `StartupVerify.kt`: fase della riproduzione (suona, sta partendo con
   caricamento o connessione, ferma) e verifica a passi di 500 ms dopo ogni comando (fino a 8 s se
   sta partendo), attesa iniziale di 6 s per le app note auto-riprendenti e 3 s per le altre; pure

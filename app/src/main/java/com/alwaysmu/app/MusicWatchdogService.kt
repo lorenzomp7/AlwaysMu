@@ -1211,6 +1211,24 @@ class MusicWatchdogService : Service() {
         }
     }
 
+    /**
+     * Tetto al volume (Piano N° 29): a ogni controllo esistente, dopo «mantieni», abbassa il
+     * volume corrente sopra il tetto del dispositivo attivo, anche alzato a mano; mai lo alza
+     * (confronto per indice, non per percentuale). Solo [DeviceProfiles.capsVolume]: uscita
+     * ammessa e dispositivo attivo, mai in chiamata o con squillo; in pausa temporanea resta
+     * attivo come «mantieni» (questo punto del controllo precede il ramo snooze). Se
+     * l'applicazione fallisce lo stato override non si sincronizza e si riprova al prossimo
+     * controllo. Nessun controllo nuovo.
+     */
+    private fun applyVolumeCap(eff: EffectiveSettings, decision: OutputDecision, inCall: Boolean) {
+        if (!DeviceProfiles.capsVolume(decision, eff, inCall)) return
+        val cap = eff.maxVolumePercent ?: return
+        val capIndex = music.volumeIndexFor(cap)
+        if (music.currentVolumeIndex() > capIndex && music.applyVolume(cap)) {
+            volumeOverride = VolumeOverridePolicy.onCapped(volumeOverride, capIndex)
+        }
+    }
+
     private fun applyAttemptVolume() {
         val eff = checkNotNull(attemptEff)
         if (eff.enforceVolume && startDecision(SystemClock.elapsedRealtime()) == OutputDecision.DEVICE_OFF) return
@@ -1710,6 +1728,10 @@ class MusicWatchdogService : Service() {
         if (DeviceProfiles.enforcesVolume(startDecision(now), eff)) {
             applyVolumeWithOverride(eff.volumePercent, enforce = true)
         }
+        // Tetto al volume (Piano N° 29), dopo «mantieni» e dopo refreshOutput: abbassa il
+        // corrente sopra il tetto anche in pausa temporanea, mai in chiamata o su uscita non
+        // ammessa o dispositivo disattivato.
+        applyVolumeCap(eff, startDecision(now), inCall)
         watchSelectedSession(selectedPackage)
         // Standard: una pausa appena fatta (prima del controllo di 1 s) porta alla conferma, non a un avvio.
         probeStream()

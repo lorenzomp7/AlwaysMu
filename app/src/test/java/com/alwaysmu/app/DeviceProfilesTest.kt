@@ -595,4 +595,98 @@ class DeviceProfilesTest {
         assertFalse(DeviceProfiles.cancelsAttempt(true, e, e.copy(askOnConnect = true)))
         assertFalse(DeviceProfiles.cancelsAttempt(true, e.copy(askOnConnect = true), e))
     }
+
+    // ---------- tetto al volume (Piano N° 29) ----------
+
+    @Test
+    fun `resolve tetto - volume applicato min scelto tetto, indipendente dal volume proprio`() {
+        // Tetto senza volume proprio: limita il volume generale (50), «mantieni» generale invariato.
+        val onlyCap = DeviceProfiles.resolve(DeviceProfile(carKey, maxVolumePercent = 30), carKey, g)
+        assertEquals(30, onlyCap.volumePercent)
+        assertEquals(30, onlyCap.maxVolumePercent)
+        assertFalse(onlyCap.enforceVolume)
+        // Volume proprio sopra il tetto: applicato al tetto; sotto il tetto: invariato.
+        val own = DeviceProfile(carKey, volumePercent = 80, enforceVolume = true, maxVolumePercent = 50)
+        val effOwn = DeviceProfiles.resolve(own, carKey, g)
+        assertEquals(50, effOwn.volumePercent)
+        assertTrue(effOwn.enforceVolume)
+        assertEquals(40, DeviceProfiles.resolve(own.copy(volumePercent = 40), carKey, g).volumePercent)
+        // Tetto sopra lo scelto: volume invariato, tetto comunque esposto per il controllo.
+        val high = DeviceProfiles.resolve(DeviceProfile(carKey, maxVolumePercent = 90), carKey, g)
+        assertEquals(50, high.volumePercent)
+        assertEquals(90, high.maxVolumePercent)
+        // Nessun tetto: come prima, anche senza profilo.
+        assertNull(DeviceProfiles.resolve(DeviceProfile(carKey), carKey, g).maxVolumePercent)
+        assertNull(DeviceProfiles.resolve(null, carKey, g).maxVolumePercent)
+        assertEquals(50, DeviceProfiles.resolve(null, carKey, g).volumePercent)
+    }
+
+    @Test
+    fun `resolve tetto - limiti 0 e 100, fuori scala limitato, altoparlante consentito`() {
+        assertEquals(0, DeviceProfiles.resolve(DeviceProfile(carKey, maxVolumePercent = 0), carKey, g).volumePercent)
+        assertEquals(50, DeviceProfiles.resolve(DeviceProfile(carKey, maxVolumePercent = 100), carKey, g).volumePercent)
+        val over = DeviceProfiles.resolve(DeviceProfile(carKey, maxVolumePercent = 150), carKey, g)
+        assertEquals(100, over.maxVolumePercent)
+        assertEquals(50, over.volumePercent)
+        val under = DeviceProfiles.resolve(DeviceProfile(carKey, maxVolumePercent = -5), carKey, g)
+        assertEquals(0, under.maxVolumePercent)
+        assertEquals(0, under.volumePercent)
+        // Altoparlante: tetto consentito (a differenza di attesa e «chiedi»).
+        val sp = DeviceProfiles.resolve(
+            DeviceProfile(DeviceKey.SPEAKER, maxVolumePercent = 20), DeviceKey.SPEAKER,
+            g.copy(speakerEnabled = true),
+        )
+        assertEquals(20, sp.volumePercent)
+        assertEquals(20, sp.maxVolumePercent)
+    }
+
+    @Test
+    fun `capsVolume - solo ALLOW con tetto e fuori chiamata`() {
+        val capped = EffectiveSettings(true, ytm, 30, false, 10, false, maxVolumePercent = 30)
+        assertTrue(DeviceProfiles.capsVolume(OutputDecision.ALLOW, capped, inCall = false))
+        // Mai in chiamata o con squillo, mai su uscita non ammessa o dispositivo disattivato.
+        assertFalse(DeviceProfiles.capsVolume(OutputDecision.ALLOW, capped, inCall = true))
+        for (d in listOf(OutputDecision.DEVICE_OFF, OutputDecision.WAIT_FOR_OUTPUT, OutputDecision.HOLD_AFTER_NOISY)) {
+            assertFalse("$d", DeviceProfiles.capsVolume(d, capped, inCall = false))
+            assertFalse("$d chiamata", DeviceProfiles.capsVolume(d, capped, inCall = true))
+        }
+        // Senza tetto mai, in nessun caso; «mantieni» acceso o spento non conta.
+        val plain = capped.copy(maxVolumePercent = null)
+        for (d in OutputDecision.values()) assertFalse("$d", DeviceProfiles.capsVolume(d, plain, inCall = false))
+        assertTrue(DeviceProfiles.capsVolume(OutputDecision.ALLOW, capped.copy(enforceVolume = true), inCall = false))
+        // Dispositivo disattivato via gate: ALLOW diventa DEVICE_OFF e il tetto non agisce.
+        val off = capped.copy(enabled = false)
+        assertFalse(DeviceProfiles.capsVolume(DeviceProfiles.gate(OutputDecision.ALLOW, off.enabled), off, inCall = false))
+    }
+
+    @Test
+    fun `isDefault e hasNoChoices - il solo tetto conta come scelta`() {
+        assertFalse(DeviceProfile(carKey, maxVolumePercent = 50).isDefault)
+        assertFalse(DeviceProfile(carKey, maxVolumePercent = 50).hasNoChoices)
+        assertFalse(DeviceProfile(carKey, maxVolumePercent = 0).isDefault)
+        assertFalse(DeviceProfile(DeviceKey.SPEAKER, enabled = false, maxVolumePercent = 30).hasNoChoices)
+        // Altoparlante col solo tetto: la riga resta; senza scelte esce.
+        val only = DeviceProfile(DeviceKey.SPEAKER, maxVolumePercent = 30)
+        assertEquals(listOf(only), DeviceProfiles.put(emptyList(), only))
+        assertEquals(emptyList<DeviceProfile>(), DeviceProfiles.put(listOf(only), DeviceProfile(DeviceKey.SPEAKER)))
+        // Chi ha il solo tetto non è il primo a uscire dallo sfoltimento.
+        val book = listOf(DeviceProfile(b("D1", "00:01"), maxVolumePercent = 50)) +
+            (2..20).map { DeviceProfile(b("D$it", "00:%02d".format(it))) }
+        val (after, _) = DeviceProfiles.touch(book, b("Nuovo", "99:99"))
+        assertEquals(listOf("D1", "D3", "D4"), after.take(3).map { it.key.name })
+    }
+
+    @Test
+    fun `cancelsAttempt - solo tetto diverso non annulla, volume effettivo diverso sì`() {
+        val e = EffectiveSettings(true, spotify, 50, false, 10, false, maxVolumePercent = 90)
+        // Tetto cambiato ma volume effettivo uguale (scelto sotto entrambi): nessun annullamento.
+        assertFalse(DeviceProfiles.cancelsAttempt(true, e, e.copy(maxVolumePercent = 80)))
+        assertFalse(DeviceProfiles.cancelsAttempt(true, e, e.copy(maxVolumePercent = null)))
+        // Tetto abbassato sotto lo scelto: cambia il volume effettivo e annulla, come un cambio volume.
+        val lowered = DeviceProfiles.resolve(
+            DeviceProfile(carKey, volumePercent = 80, maxVolumePercent = 40), carKey, g,
+        )
+        val before = DeviceProfiles.resolve(DeviceProfile(carKey, volumePercent = 80), carKey, g)
+        assertTrue(DeviceProfiles.cancelsAttempt(true, before, lowered))
+    }
 }

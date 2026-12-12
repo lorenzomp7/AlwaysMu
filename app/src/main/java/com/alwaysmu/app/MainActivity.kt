@@ -724,6 +724,9 @@ class MainActivity : AppCompatActivity() {
         enforceVolume.isChecked = prefs.enforceVolume
         enforceVolume.setOnCheckedChangeListener { _, checked -> prefs.enforceVolume = checked }
 
+        // «Applica ora» imposta il volume generale scelto così com'è, senza il tetto per
+        // dispositivo (Piano N° 29): è un'azione manuale esplicita; il tetto lo riabbassa
+        // al prossimo controllo del servizio se l'uscita attiva ne ha uno.
         findViewById<Button>(R.id.applyVolumeButton).setOnClickListener {
             prefs.volumePercent = volumeBar.progress
             val ok = music.applyVolume(volumeBar.progress)

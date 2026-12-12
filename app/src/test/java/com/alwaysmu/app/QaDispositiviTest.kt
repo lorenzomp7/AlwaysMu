@@ -543,4 +543,90 @@ class QaDispositiviTest {
         assertFalse(row.name.last().isHighSurrogate())
         if (row.name.isEmpty()) fail("nome non vuoto atteso")
     }
+
+    // ================= tetto al volume (Piano N° 29) =================
+
+    @Test
+    fun `tetto - edited put write parse uguale per esterne e altoparlante, tolto il tetto formato giù`() {
+        var book = listOf(p(w("USB")), DeviceProfile(DeviceKey.SPEAKER, volumePercent = 20))
+        val usb = DeviceRows.edited(
+            book[0], null, volumeOwn = true, volume = 80, enforce = false, grace = null,
+            openAppFirst = null, maxVolumePercent = 50,
+        )
+        book = DeviceProfiles.put(book, usb)
+        val sp = DeviceRows.edited(
+            book[1], null, volumeOwn = true, volume = 20, enforce = false, grace = null,
+            openAppFirst = null, maxVolumePercent = 30,
+        )
+        book = DeviceProfiles.put(book, sp)
+        val raw = DeviceProfileCodec.write(book)
+        assertTrue(raw.startsWith("AMDEV4\n"))
+        assertEquals(book, DeviceProfileCodec.parse(raw))
+        // Tolti entrambi i tetti dal dialogo: si torna al formato senza tetto, scelte intatte.
+        val noCap = book.map {
+            DeviceRows.edited(
+                it, it.appKey, volumeOwn = it.volumePercent != null, volume = it.volumePercent ?: 0,
+                enforce = it.enforceVolume ?: false, grace = it.graceSec, openAppFirst = it.openAppFirst,
+                askOnConnect = it.askOnConnect, maxVolumePercent = null,
+            )
+        }
+        assertTrue(DeviceProfileCodec.write(noCap).startsWith("AMDEV1\n"))
+        assertEquals(noCap, DeviceProfileCodec.parse(DeviceProfileCodec.write(noCap)))
+    }
+
+    @Test
+    fun `tetto - summary e resolve coerenti, volume effettivo mai sopra il tetto`() {
+        val g = GlobalSettings(ytm, 70, false, 10, speakerEnabled = true, openAppFirst = false)
+        for (cap in listOf(null, 0, 30, 70, 100)) for (own in listOf(null, 20, 90)) {
+            val profile = DeviceProfile(w("USB"), volumePercent = own, maxVolumePercent = cap)
+            val row = DeviceRows.build(listOf(profile), null, speakerEnabled = true)[1]
+            val summary = DeviceRows.summary(row)
+            assertEquals("cap=$cap own=$own", cap, summary.maxVolumePercent)
+            assertEquals("cap=$cap own=$own", cap == null && own == null, summary.isGlobal)
+            val eff = DeviceProfiles.resolve(profile, w("USB"), g)
+            assertEquals("cap=$cap own=$own", cap, eff.maxVolumePercent)
+            assertEquals("cap=$cap own=$own", minOf(own ?: 70, cap ?: 100), eff.volumePercent)
+            if (cap != null) assertTrue("cap=$cap own=$own", eff.volumePercent <= cap)
+        }
+    }
+
+    @Test
+    fun `tetto - sequenza di controlli simulata, alza a mano riabbassato, sotto rispettato, chiamata e spento no`() {
+        // Simula runCheck: enforce spento, tetto 50% su indice massimo 15 (indice 8),
+        // volume scelto 80 già limitato a 50 da resolve.
+        val g = GlobalSettings(ytm, 80, false, 10, speakerEnabled = true, openAppFirst = false)
+        val eff = DeviceProfiles.resolve(DeviceProfile(w("USB"), maxVolumePercent = 50), w("USB"), g)
+        assertEquals(50, eff.volumePercent)
+        val capIndex = VolumeMath.indexFor(eff.maxVolumePercent!!, 15)
+        var current = VolumeMath.indexFor(eff.volumePercent, 15)
+        var state = VolumeOverridePolicy.onApplied(
+            VolumeOverridePolicy.plan(VolumeOverrideState(), w("USB"), 1L, current, 0).state
+        )
+        fun check(decision: OutputDecision, inCall: Boolean) {
+            if (DeviceProfiles.capsVolume(decision, eff, inCall) && current > capIndex) {
+                current = capIndex // applyVolume(tetto) riuscito
+                state = VolumeOverridePolicy.onCapped(state, capIndex)
+            }
+        }
+        // Alzato a mano sopra il tetto: al controllo si riabbassa, anche in pausa (ALLOW resta).
+        current = 14
+        check(OutputDecision.ALLOW, inCall = false)
+        assertEquals(capIndex, current)
+        // In chiamata o squillo, dispositivo spento, attesa uscita, noisy: il tetto non tocca nulla.
+        for ((decision, inCall) in listOf(
+            OutputDecision.ALLOW to true,
+            OutputDecision.DEVICE_OFF to false,
+            OutputDecision.WAIT_FOR_OUTPUT to false,
+            OutputDecision.HOLD_AFTER_NOISY to false,
+        )) {
+            current = 14
+            check(decision, inCall)
+            assertEquals("$decision inCall=$inCall", 14, current)
+        }
+        // Abbassato a mano sotto il tetto: resta, il tetto non alza mai.
+        current = 3
+        check(OutputDecision.ALLOW, inCall = false)
+        assertEquals(3, current)
+        assertFalse(VolumeOverridePolicy.plan(state, w("USB"), 1L, capIndex, current).shouldApply)
+    }
 }

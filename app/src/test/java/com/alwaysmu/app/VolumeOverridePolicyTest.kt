@@ -89,4 +89,50 @@ class VolumeOverridePolicyTest {
         assertTrue(VolumeOverridePolicy.plan(overridden, output, connectionId, target, 3, enforceVolume = true).shouldApply)
         assertFalse(VolumeOverridePolicy.plan(overridden, output, connectionId, target, 3, enforceVolume = false).shouldApply)
     }
+
+    // ---------- tetto al volume (Piano N° 29) ----------
+
+    @Test
+    fun `onCapped - indice atteso diventa quello del tetto, resto invariato`() {
+        val capIndex = 5
+        val applied = VolumeOverridePolicy.onApplied(
+            VolumeOverridePolicy.plan(VolumeOverrideState(), output, connectionId, target, 4).state
+        )
+        // L'utente alza a mano sopra il tetto (12): il tetto abbassa a 5 e sincronizza.
+        val capped = VolumeOverridePolicy.onCapped(applied, capIndex)
+        assertEquals(capIndex, capped.expectedIndex)
+        assertEquals(target, capped.targetIndex)
+        assertEquals(output, capped.outputKey)
+        assertEquals(connectionId, capped.connectionId)
+        assertFalse(capped.userOverride)
+        // Al tetto il tentativo non riapplica e non segna un cambio a mano.
+        val atCap = VolumeOverridePolicy.plan(capped, output, connectionId, target, capIndex)
+        assertFalse(atCap.shouldApply)
+        assertFalse(atCap.state.userOverride)
+        // Sotto il tetto un cambio a mano resta rispettato (override dal prossimo piano).
+        val lowered = VolumeOverridePolicy.plan(capped, output, connectionId, target, 3)
+        assertFalse(lowered.shouldApply)
+        assertTrue(lowered.state.userOverride)
+    }
+
+    @Test
+    fun `onCapped - con override manuale in corso il tetto sincronizza senza riabilitare il target`() {
+        val overridden = VolumeOverrideState(output, connectionId, target, target, userOverride = true)
+        val capped = VolumeOverridePolicy.onCapped(overridden, 5)
+        assertEquals(5, capped.expectedIndex)
+        assertTrue(capped.userOverride)
+        // Sotto il tetto il volume manuale resta; sopra lo riabbassa il tetto, non il piano.
+        assertFalse(VolumeOverridePolicy.plan(capped, output, connectionId, target, 3).shouldApply)
+        assertFalse(VolumeOverridePolicy.plan(capped, output, connectionId, target, 12).shouldApply)
+        // Nuova connessione o nuovo target: il piano torna ad applicare (già col tetto).
+        assertTrue(VolumeOverridePolicy.plan(capped, output, connectionId + 1, target, 3).shouldApply)
+    }
+
+    @Test
+    fun `onCapped - stato fresco senza target, il tentativo successivo applica lo scelto col tetto`() {
+        val capped = VolumeOverridePolicy.onCapped(VolumeOverrideState(), 5)
+        assertEquals(5, capped.expectedIndex)
+        assertNull(capped.targetIndex)
+        assertTrue(VolumeOverridePolicy.plan(capped, output, connectionId, target, 5).shouldApply)
+    }
 }
