@@ -1972,7 +1972,7 @@ class MusicWatchdogService : Service() {
             )
         if (idleCheckDelay == null && !askDeferred) {
             handler.removeCallbacks(checkRunnable)
-        } else if (idleCheckDelay != plannedDelay) {
+        } else if (idleCheckDelay != null && idleCheckDelay != plannedDelay) {
             scheduleNext(idleCheckDelay)
         }
     }
