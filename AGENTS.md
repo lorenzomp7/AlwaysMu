@@ -218,7 +218,10 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   (`page_padding` 20dp, 48dp da `values-w600dp`; intestazione 16/14dp e titolo 28sp,
   10/8dp e 22sp in `values-land`, stessi valori in `MainActivity` e «Dispositivi»,
   nessun `layout-land` né `configChanges`); insets con tastiera (`ime`) sul fondo
-  scorrevole di entrambe le schermate. Accessibilità (Piano N° 62): titolo e sezioni intestazioni
+  scorrevole di entrambe le schermate. Header fisso (Piano N° 55): titolo, stato
+  (`statusText`) e pulsante Avvia/Ferma (`toggleButton`) sempre visibili sopra lo
+  ScrollView, introduzione in cima allo scroll e «Controlla ora» nella sezione
+  «Servizio». Accessibilità (Piano N° 62): titolo e sezioni intestazioni
   TalkBack (`setupHeadings`, anche «Giorni» nel dialogo ore di silenzio), `labelFor` su
   intervallo/pausa automatica/attesa, descrizione su slider volume e chip preset, figli
   delle righe permessi/dispositivi fuori dall'albero (descrizione sul genitore), regioni

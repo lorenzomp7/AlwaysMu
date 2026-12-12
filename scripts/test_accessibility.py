@@ -1,8 +1,9 @@
 """Controlli di accessibilità sui layout (Piano N° 62): python3 -m unittest discover -s scripts
 
 Verifica senza telefono: bersagli tattili di almeno 48dp, etichette collegate ai campi,
-niente troncamenti che rompano il testo grande, intestazioni TalkBack, regioni live e
-annuncio di stato senza doppio annuncio enabled → stato stantio.
+niente troncamenti che rompano il testo grande, intestazioni TalkBack, regioni live,
+annuncio di stato senza doppio annuncio enabled → stato stantio e header fisso con
+stato e azione principale sopra lo scroll (Piano N° 55).
 """
 
 import re
@@ -163,6 +164,87 @@ class IntestazioniERegioniLiveTest(unittest.TestCase):
                 self.assertEqual(
                     by_id(layout(name), view_id).get(f"{AND}accessibilityLiveRegion"), "polite"
                 )
+
+
+class HeaderFissoTest(unittest.TestCase):
+    """Piano N° 55: titolo, stato e Avvia/Ferma fissi in alto; il resto scorre."""
+
+    def setUp(self):
+        self.root = layout("activity_main.xml")
+        self.elements = list(self.root.iter())
+        self.order = {id(el): index for index, el in enumerate(self.elements)}
+        self.parents = {child: parent for parent in self.elements for child in parent}
+
+    def ancestors(self, el: ET.Element) -> list[ET.Element]:
+        result = []
+        while el in self.parents:
+            el = self.parents[el]
+            result.append(el)
+        return result
+
+    def test_stato_e_toggle_nell_header_fuori_dallo_scroll(self):
+        header = by_id(self.root, "header")
+        scroll = by_id(self.root, "scroll")
+        for view_id in ("statusText", "toggleButton"):
+            with self.subTest(id=view_id):
+                ancestors = self.ancestors(by_id(self.root, view_id))
+                self.assertIn(header, ancestors)
+                self.assertNotIn(scroll, ancestors)
+
+    def test_ordine_titolo_stato_toggle_scroll(self):
+        positions = [
+            self.order[id(by_id(self.root, view_id))]
+            for view_id in ("mainTitle", "statusText", "toggleButton", "scroll")
+        ]
+        self.assertEqual(positions, sorted(positions))
+        self.assertEqual(len(set(positions)), len(positions))
+
+    def test_intro_in_cima_allo_scroll_e_controlla_ora_in_servizio(self):
+        scroll = by_id(self.root, "scroll")
+        intros = [el for el in self.elements if el.get(f"{AND}text") == "@string/intro"]
+        self.assertEqual(len(intros), 1)
+        intro = intros[0]
+        self.assertIn(scroll, self.ancestors(intro))
+        # In cima allo scroll: prima della prima sezione.
+        self.assertLess(
+            self.order[id(intro)], self.order[id(by_id(self.root, "sectionApp"))]
+        )
+        check_now = by_id(self.root, "checkNowButton")
+        self.assertIn(scroll, self.ancestors(check_now))
+        self.assertLess(
+            self.order[id(by_id(self.root, "sectionService"))],
+            self.order[id(check_now)],
+        )
+        self.assertLess(
+            self.order[id(check_now)], self.order[id(by_id(self.root, "sectionDiag"))]
+        )
+
+    def test_id_unici(self):
+        ids = [
+            el.get(f"{AND}id").removeprefix("@+id/").removeprefix("@id/")
+            for el in self.elements
+            if el.get(f"{AND}id") is not None
+        ]
+        duplicates = sorted({view_id for view_id in ids if ids.count(view_id) > 1})
+        self.assertEqual(duplicates, [])
+
+    def test_toggle_piena_larghezza_almeno_48dp(self):
+        toggle = by_id(self.root, "toggleButton")
+        self.assertEqual(toggle.get(f"{AND}layout_width"), "match_parent")
+        self.assertGreaterEqual(dp(toggle.get(f"{AND}minHeight")), 48)
+        self.assertEqual(dp(toggle.get(f"{AND}layout_marginTop")), 8)
+
+    def test_status_senza_live_region_ne_troncamento_ne_intestazione(self):
+        status = by_id(self.root, "statusText")
+        self.assertEqual(status.get(f"{AND}textSize"), "14sp")
+        self.assertEqual(dp(status.get(f"{AND}layout_marginTop")), 8)
+        for attr in ("accessibilityLiveRegion", "maxLines", "ellipsize"):
+            with self.subTest(attr=attr):
+                self.assertIsNone(status.get(f"{AND}{attr}"))
+        code = MAIN_KT.read_text(encoding="utf-8")
+        setup = re.search(r"private fun setupHeadings\(\) \{(.*?)\n    \}", code, re.S)
+        self.assertIsNotNone(setup, "setupHeadings non trovata in MainActivity")
+        self.assertNotIn("R.id.statusText", setup.group(1))
 
 
 class AnnuncioStatoTest(unittest.TestCase):

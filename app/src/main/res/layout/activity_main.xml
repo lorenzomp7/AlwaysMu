@@ -7,8 +7,9 @@
     android:layout_height="match_parent"
     android:orientation="vertical">
 
-    <!-- Titolo + spiegazione, sempre in alto sotto la barra di stato -->
+    <!-- Titolo, stato e azione principale (Piano N° 55), sempre in alto sotto la barra di stato -->
     <LinearLayout
+        android:id="@+id/header"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="?attr/colorSurfaceContainer"
@@ -26,11 +27,19 @@
             android:textStyle="bold" />
 
         <TextView
+            android:id="@+id/statusText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:text="@string/intro"
+            android:layout_marginTop="8dp"
             android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/toggleButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:minHeight="48dp"
+            android:textSize="17sp" />
     </LinearLayout>
 
     <ScrollView
@@ -47,6 +56,13 @@
         android:orientation="vertical"
         android:paddingHorizontal="@dimen/page_padding"
         android:paddingBottom="20dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="@string/intro"
+            android:textSize="14sp" />
 
         <!-- App musicale: menù a tendina -->
         <TextView
@@ -445,26 +461,12 @@
             android:textSize="12sp" />
 
         <Button
-            android:id="@+id/toggleButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="48dp"
-            android:textSize="17sp" />
-
-        <Button
             android:id="@+id/checkNowButton"
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:minHeight="48dp"
             android:text="@string/check_now" />
-
-        <TextView
-            android:id="@+id/statusText"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:textSize="14sp" />
 
         <!-- Diagnostica: metodo ricordato (Piano N° 9) e registro «Ultimi comandi» (N° 7) -->
         <TextView
