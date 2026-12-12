@@ -512,6 +512,20 @@
                 android:text="@string/success_feedback_note"
                 android:textSize="12sp" />
 
+            <!-- Volume graduale (Piano N° 28): opt-in, spento di default -->
+            <CheckBox
+                android:id="@+id/gradualVolume"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/gradual_volume" />
+
+            <TextView
+                android:id="@+id/gradualVolumeNote"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/gradual_volume_note"
+                android:textSize="12sp" />
+
             <!-- Ore di silenzio (Piano N° 16): interruttore, riepilogo fascia e scelta orari/giorni -->
             <CheckBox
                 android:id="@+id/quietHours"

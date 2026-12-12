@@ -94,6 +94,8 @@
     <string name="network_aware_retry">Aspetta la connessione per avviare la musica</string>
     <string name="success_feedback">Feedback quando la musica parte</string>
     <string name="success_feedback_note">Solo con l\'app aperta: una breve vibrazione e un\'evidenziazione dello stato quando AlwaysMu fa partire la musica.</string>
+    <string name="gradual_volume">Alza il volume gradualmente</string>
+    <string name="gradual_volume_note">Quando AlwaysMu imposta un volume più alto, lo alza di un passo al secondo circa invece che tutto insieme. Abbassarlo resta immediato; se lo cambi a mano durante la salita, AlwaysMu si ferma e lascia il tuo volume.</string>
     <string name="quiet_hours">Ore di silenzio: nella fascia AlwaysMu non avvia la musica (quella già in riproduzione continua)</string>
     <string name="quiet_hours_summary">Fascia: %1$s</string>
     <string name="quiet_choose">Scegli orari e giorni</string>

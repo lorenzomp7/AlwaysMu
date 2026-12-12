@@ -116,6 +116,24 @@ class MusicWatchdogService : Service() {
     /** Impostazioni effettive a inizio tentativo: se cambiano app, volume o attivo sì/no si annulla. */
     private var attemptEff: EffectiveSettings? = null
     private var volumeOverride = VolumeOverrideState()
+
+    /**
+     * Salita graduale del volume in corso (Piano N° 28, [VolumeRampPolicy]),
+     * solo in memoria: passi restanti, indice atteso (ultimo passo riuscito),
+     * target, uscita e connessione a cui appartiene. Un nuovo controllo o
+     * tentativo che riapplica il volume la cancella e ridecide da capo; i
+     * passi programmati portano [VOLUME_RAMP_TOKEN].
+     */
+    private class VolumeRamp(
+        val steps: List<Int>,
+        var nextStep: Int,
+        var expectedIndex: Int,
+        val targetIndex: Int,
+        val outputKey: DeviceKey?,
+        val connectionId: Long,
+    )
+
+    private var volumeRamp: VolumeRamp? = null
     /**
      * «Chiedi alla connessione» (Piano N° 25), solo in memoria: episodio corrente, dispositivo a
      * cui appartiene (mai in stato, notifica o registro), contatore degli episodi per scartare
@@ -1292,21 +1310,178 @@ class MusicWatchdogService : Service() {
         handler.postDelayed(checkRunnable, delayMs)
     }
 
-    /** Con [enforce] («Mantieni») il volume si impone sempre; senza, un cambio a mano resta ([VolumeOverridePolicy]). */
+    /**
+     * Con [enforce] («Mantieni») il volume si impone sempre; senza, un cambio a mano resta
+     * ([VolumeOverridePolicy]). Unico punto che imposta il volume scelto (tentativo e
+     * «mantieni»; il tetto del Piano N° 29 abbassa a parte e resta immediato): con
+     * l'opt-in «Alza il volume gradualmente» (Piano N° 28) una salita di più di un indice
+     * si fa a passi ([VolumeRampPolicy]), se le guardie della rampa valgono già ora;
+     * altrimenti (discesa, un solo indice, opt-in spento, oppure pausa temporanea,
+     * domanda, chiamata o silenzio in corso, dove «mantieni» valeva già prima) si applica
+     * subito come prima, così nessun volume resta a metà in attesa di passi che le
+     * guardie fermerebbero. [percent] è già min(scelto, tetto) ([EffectiveSettings]).
+     */
     private fun applyVolumeWithOverride(percent: Int, enforce: Boolean) {
         val targetIndex = music.volumeIndexFor(percent)
+        val currentIndex = music.currentVolumeIndex()
         val plan = VolumeOverridePolicy.plan(
             state = volumeOverride,
             outputKey = activeKey,
             connectionId = volumeConnectionId,
             targetIndex = targetIndex,
-            currentIndex = music.currentVolumeIndex(),
+            currentIndex = currentIndex,
             enforceVolume = enforce,
         )
         volumeOverride = plan.state
-        if (plan.shouldApply && music.applyVolume(percent)) {
+        if (!plan.shouldApply) return
+        // Nuovo controllo o tentativo che riapplica il volume: i passi della
+        // rampa precedente non valgono più, si ridecide dal volume corrente.
+        cancelVolumeRamp()
+        val maxIndex = music.maxVolumeIndex()
+        if (prefs.gradualVolumeEnabled &&
+            VolumeRampPolicy.isGradual(currentIndex, targetIndex, maxIndex) &&
+            volumeRampGuardsPass(activeKey, volumeConnectionId, targetIndex)
+        ) {
+            startVolumeRamp(currentIndex, targetIndex, maxIndex)
+        } else if (music.applyVolume(percent)) {
             volumeOverride = VolumeOverridePolicy.onApplied(volumeOverride)
         }
+    }
+
+    /**
+     * Guardie fresche della salita graduale (Piano N° 28), rilette a inizio
+     * rampa e a ogni passo: opt-in ancora acceso, servizio attivo, mai in
+     * chiamata o squillo, fuori dalle ore di silenzio, nessuna pausa
+     * temporanea e nessuna domanda «chiedi alla connessione» in corso,
+     * stessa uscita e stessa connessione di inizio rampa e indice target
+     * invariato: conta solo l'indice della percentuale effettiva del
+     * dispositivo attivo (già col tetto) sul flusso attuale, così un cambio
+     * di percentuale che resta sullo stesso indice non ferma la rampa.
+     */
+    private fun volumeRampGuardsPass(
+        outputKey: DeviceKey?,
+        connectionId: Long,
+        targetIndex: Int,
+    ): Boolean {
+        if (!prefs.gradualVolumeEnabled) return false
+        if (destroyed || !prefs.enabled) return false
+        if (music.isInCall() || isQuietNow()) return false
+        val now = SystemClock.elapsedRealtime()
+        if (SnoozePolicy.isActive(prefs.snoozeUntil, prefs.snoozeUntilReconnect, now)) return false
+        if (askEpisode.phase != AskPhase.NONE) return false
+        if (connectionId != volumeConnectionId) return false
+        val kind = music.currentOutputKind()
+        val freshKey = music.activeOutputKey(kind, lastConnectedKey)
+        if (freshKey != outputKey && !matchesKey(freshKey, outputKey)) return false
+        val effectivePercent = effectiveFor(freshKey).volumePercent
+        return music.volumeIndexFor(effectivePercent) == targetIndex
+    }
+
+    /**
+     * Avvia la salita graduale (Piano N° 28): primo passo subito, i successivi
+     * circa uno al secondo con [VOLUME_RAMP_TOKEN]. Ogni passo riuscito
+     * sincronizza l'indice atteso ([VolumeOverridePolicy.onRampStep]); se un
+     * passo fallisce non si programma nulla e si riprova al prossimo
+     * controllo o tentativo, come un'applicazione immediata fallita
+     * ([stopVolumeRampForRetry], mai un cambio a mano permanente).
+     */
+    private fun startVolumeRamp(fromIndex: Int, targetIndex: Int, maxIndex: Int) {
+        val steps = VolumeRampPolicy.plan(fromIndex, targetIndex, maxIndex)
+        if (steps.isEmpty()) return
+        val ramp = VolumeRamp(
+            steps = steps,
+            nextStep = 0,
+            expectedIndex = fromIndex,
+            targetIndex = targetIndex,
+            outputKey = activeKey,
+            connectionId = volumeConnectionId,
+        )
+        volumeRamp = ramp
+        applyVolumeRampStep(ramp)
+    }
+
+    /** Un passo della salita graduale: guardie fresche, poi un indice in su. */
+    private fun applyVolumeRampStep(ramp: VolumeRamp) {
+        if (volumeRamp !== ramp) return
+        if (!prefs.gradualVolumeEnabled) {
+            // Opt-in spento a rampa in corso: la salita si ferma qui, senza
+            // cambio a mano permanente; al prossimo controllo il target si
+            // applica subito, come prevede l'override senza opt-in.
+            stopVolumeRampForRetry(ramp)
+            return
+        }
+        if (!volumeRampGuardsPass(ramp.outputKey, ramp.connectionId, ramp.targetIndex)) {
+            abortVolumeRamp(ramp)
+            return
+        }
+        val currentIndex = music.currentVolumeIndex()
+        if (VolumeRampPolicy.shouldAbort(ramp.expectedIndex, currentIndex)) {
+            // Cambio a mano durante la salita (oltre la tolleranza per il
+            // ritardo Bluetooth): si lascia il volume com'è.
+            abortVolumeRamp(ramp)
+            return
+        }
+        if (currentIndex >= ramp.targetIndex) {
+            // Già al target (o un indice sopra entro la tolleranza): rampa
+            // finita, atteso = target; un volume sopra si legge poi come
+            // cambio a mano, o lo riabbassa «mantieni»/il tetto.
+            volumeOverride = VolumeOverridePolicy.onApplied(volumeOverride)
+            cancelVolumeRamp()
+            return
+        }
+        val step = ramp.steps[ramp.nextStep]
+        if (!music.applyVolumeIndex(step)) {
+            // Passo rifiutato da Android: non è un cambio a mano, si riprova
+            // al prossimo controllo o tentativo come un immediato fallito.
+            stopVolumeRampForRetry(ramp)
+            return
+        }
+        ramp.expectedIndex = step
+        ramp.nextStep++
+        volumeOverride = VolumeOverridePolicy.onRampStep(volumeOverride, step)
+        if (ramp.nextStep >= ramp.steps.size) {
+            cancelVolumeRamp()
+        } else {
+            HandlerCompat.postDelayed(
+                handler,
+                { applyVolumeRampStep(ramp) },
+                VOLUME_RAMP_TOKEN,
+                VolumeRampPolicy.STEP_DELAY_MS,
+            )
+        }
+    }
+
+    /**
+     * Interrompe la salita graduale lasciando il volume dov'è: vale come un
+     * cambio a mano ([VolumeOverrideState.userOverride]), senza ripresa
+     * finché non cambiano connessione, uscita o target. Con «Mantieni» il
+     * prossimo controllo reimpone comunque il volume, come per ogni cambio a
+     * mano sotto «mantieni».
+     */
+    private fun abortVolumeRamp(ramp: VolumeRamp) {
+        if (volumeRamp !== ramp) return
+        cancelVolumeRamp()
+        volumeOverride = volumeOverride.copy(userOverride = true)
+    }
+
+    /**
+     * Ferma la salita graduale senza segnarla come cambio a mano: passo
+     * fallito o opt-in spento a rampa in corso
+     * ([VolumeOverridePolicy.onRampRetryableStop]). L'indice atteso si
+     * azzera, così il prossimo controllo o tentativo riapplica il target
+     * (a passi con l'opt-in acceso, subito con l'opt-in spento) se
+     * l'override lo prevede.
+     */
+    private fun stopVolumeRampForRetry(ramp: VolumeRamp) {
+        if (volumeRamp !== ramp) return
+        cancelVolumeRamp()
+        volumeOverride = VolumeOverridePolicy.onRampRetryableStop(volumeOverride)
+    }
+
+    /** Cancella i passi programmati della salita graduale, senza toccare il volume. */
+    private fun cancelVolumeRamp() {
+        volumeRamp = null
+        handler.removeCallbacksAndMessages(VOLUME_RAMP_TOKEN)
     }
 
     /**
@@ -2704,6 +2879,9 @@ class MusicWatchdogService : Service() {
     /** Annulla il tentativo di avvio in corso (es. cuffie o auto scollegate). */
     private fun cancelAttempt(status: String? = null) {
         handler.removeCallbacksAndMessages(ATTEMPT_TOKEN)
+        // Anche la salita graduale si ferma (Piano N° 28): volume lasciato
+        // dov'è, nessuna ripresa nello stesso ambito.
+        volumeRamp?.let { abortVolumeRamp(it) }
         // Sempre, anche senza tentativo: nessun collegamento della ripresa resta aperto e nessun
         // controllo della fermata alla chiusura dopo una chiamata, uno scollegamento, una pausa o «Ferma».
         closeBrowser()
@@ -2918,6 +3096,8 @@ class MusicWatchdogService : Service() {
         private val LOSS_TOKEN = Any()
         /** Segna il secondo controllo dell'uscita dopo una rimozione. */
         private val ROUTING_TOKEN = Any()
+        /** Segna i passi della salita graduale del volume (Piano N° 28). */
+        private val VOLUME_RAMP_TOKEN = Any()
         /** Attesa dopo l'ultimo cambio di riproduzione prima di guardare il flusso audio. */
         private const val PAUSE_PROBE_DELAY_MS = 1_000L
 

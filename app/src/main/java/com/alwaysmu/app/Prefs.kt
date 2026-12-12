@@ -108,6 +108,21 @@ class Prefs(context: Context) {
     fun incrementSuccessSeq() = sp.edit().putLong(KEY_SUCCESS_SEQ, successSeq + 1).apply()
 
     /**
+     * «Alza il volume gradualmente» (Piano N° 28, [VolumeRampPolicy]): spento
+     * di default; acceso, quando AlwaysMu imposta un volume più alto di quello
+     * corrente lo alza di un indice alla volta, circa un passo al secondo,
+     * invece che tutto insieme. La discesa resta immediata. Un valore di tipo
+     * corrotto vale spento.
+     */
+    var gradualVolumeEnabled: Boolean
+        get() = try {
+            sp.getBoolean(KEY_GRADUAL_VOLUME_ENABLED, false)
+        } catch (_: ClassCastException) {
+            false
+        }
+        set(v) = sp.edit().putBoolean(KEY_GRADUAL_VOLUME_ENABLED, v).apply()
+
+    /**
      * Prima configurazione (Piano N° 57, [FirstRunPolicy]): null = chiave assente
      * (mai vista, o versione precedente senza la chiave), false = in corso,
      * true = completata o saltata. Un valore di tipo corrotto vale true: meglio
@@ -424,6 +439,7 @@ class Prefs(context: Context) {
         const val KEY_NETWORK_AWARE_RETRY = "network_aware_retry"
         const val KEY_SUCCESS_FEEDBACK_ENABLED = "success_feedback_enabled"
         const val KEY_SUCCESS_SEQ = "success_seq"
+        const val KEY_GRADUAL_VOLUME_ENABLED = "gradual_volume_enabled"
         const val KEY_FIRST_RUN_SETUP_DONE = "first_run_setup_done"
         const val KEY_QUIET_HOURS_ENABLED = "quiet_hours_enabled"
         const val KEY_QUIET_HOURS_START = "quiet_hours_start"

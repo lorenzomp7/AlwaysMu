@@ -435,9 +435,16 @@ class MusicController(
 
     // ---------- Volume ----------
 
-    fun applyVolume(percent: Int): Boolean {
-        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-        val target = VolumeMath.indexFor(percent, max)
+    fun applyVolume(percent: Int): Boolean =
+        applyVolumeIndex(VolumeMath.indexFor(percent, maxVolumeIndex()))
+
+    /**
+     * Imposta direttamente un indice del flusso musica (passi della salita
+     * graduale, Piano N° 28), limitato a 0..massimo. false se Android rifiuta
+     * (es. modalità «Non disturbare»).
+     */
+    fun applyVolumeIndex(index: Int): Boolean {
+        val target = index.coerceIn(0, maxVolumeIndex())
         return try {
             if (audio.getStreamVolume(AudioManager.STREAM_MUSIC) != target) {
                 audio.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
@@ -448,6 +455,9 @@ class MusicController(
             false
         }
     }
+
+    /** Indice massimo del flusso musica. */
+    fun maxVolumeIndex(): Int = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
 
     fun currentVolumePercent(): Int {
         val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)

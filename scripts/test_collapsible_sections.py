@@ -30,7 +30,8 @@ GROUPS = {
         "@string/section_service_advanced",
         (
             "openAppFirst", "networkAwareRetry", "successFeedback",
-            "successFeedbackNote", "quietHours", "quietHoursSummary",
+            "successFeedbackNote", "gradualVolume", "gradualVolumeNote",
+            "quietHours", "quietHoursSummary",
             "quietHoursButton", "startOutputLabel", "startOutputGroup",
             "startOutputExternal", "startOutputAny", "autoPauseLabel",
             "autoPauseInput", "autoPauseButton", "graceLabel", "graceInput",

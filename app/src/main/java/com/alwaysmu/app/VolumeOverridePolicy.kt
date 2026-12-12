@@ -72,4 +72,27 @@ object VolumeOverridePolicy {
      */
     fun onCapped(state: VolumeOverrideState, capIndex: Int): VolumeOverrideState =
         state.copy(expectedIndex = capIndex)
+
+    /**
+     * Passo della salita graduale riuscito (Piano N° 28, [VolumeRampPolicy]):
+     * l'indice atteso diventa quello del passo, così la salita stessa non si
+     * legge come un cambio a mano e un cambio vero durante la rampa resta
+     * riconoscibile ([VolumeRampPolicy.shouldAbort]). All'ultimo passo
+     * l'atteso è il target, come [onApplied]. Il resto dello stato non cambia.
+     */
+    fun onRampStep(state: VolumeOverrideState, stepIndex: Int): VolumeOverrideState =
+        state.copy(expectedIndex = stepIndex)
+
+    /**
+     * Salita graduale fermata senza un cambio a mano (Piano N° 28): un passo
+     * rifiutato da Android ([MusicController.applyVolumeIndex] false) oppure
+     * l'opt-in spento a rampa in corso. L'indice atteso si azzera e
+     * [VolumeOverrideState.userOverride] non si segna, così al prossimo
+     * controllo o tentativo il piano torna ad applicare il target (a passi se
+     * l'opt-in è acceso, subito se è spento), come dopo un'applicazione
+     * immediata fallita; se nel frattempo il volume è già al target il piano
+     * lo osserva senza applicare. Il resto dello stato non cambia.
+     */
+    fun onRampRetryableStop(state: VolumeOverrideState): VolumeOverrideState =
+        state.copy(expectedIndex = null)
 }

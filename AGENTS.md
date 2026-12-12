@@ -97,7 +97,30 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
 - `VolumeOverridePolicy.kt`: con «Mantieni questo volume a ogni controllo» il volume si impone
   sempre; spento, un volume cambiato a mano resta fino al cambio di uscita, connessione o volume
   scelto (il volume si imposta solo all'avvio della musica); `onCapped` sincronizza l'indice
-  atteso col tetto (Piano N° 29) solo dopo un abbassamento riuscito; pura e testata.
+  atteso col tetto (Piano N° 29) solo dopo un abbassamento riuscito, `onRampStep` a ogni passo
+  riuscito della salita graduale (Piano N° 28) e `onRampRetryableStop` (atteso azzerato, nessun
+  `userOverride`) quando un passo fallisce o l'opt-in si spegne a rampa in corso, così il
+  prossimo controllo riprova come dopo un'applicazione immediata fallita; pura e testata.
+- `VolumeRampPolicy.kt`: salita graduale del volume (Piano N° 28), opt-in «Alza il volume
+  gradualmente» nelle opzioni avanzate del servizio (chiave `gradual_volume_enabled`, spento di
+  default, corrotto = spento): `plan(from,to,max)` solo salita a passi di un indice circa al
+  secondo, monotona, mai sopra il target (già min(scelto, tetto N° 29)) né sopra il massimo del
+  flusso; discesa e salto di un indice immediati; `shouldAbort` con tolleranza ±1 per il ritardo
+  di riporto Bluetooth, oltre è un cambio a mano. Nel servizio solo da `applyVolumeWithOverride`
+  (tentativo e «mantieni»; il tetto resta immediato) quando l'override applica e il target è
+  sopra il corrente di più di un indice, con guardie già valide all'avvio (altrimenti immediato
+  come prima, es. «mantieni» in pausa temporanea/domanda/chiamata); passi Handler con token
+  dedicato cancellati a nuovo controllo/tentativo che riapplica il volume e ad annullamento del
+  tentativo; a ogni passo guardie fresche (opt-in ancora acceso, mai in chiamata, fuori
+  silenzio, nessuno snooze/ask, stessa uscita e connessione, indice target invariato — conta
+  solo `volumeIndexFor(percentuale effettiva) == targetIndex`, un cambio di percentuale sullo
+  stesso indice non ferma la rampa) e indice atteso sincronizzato; abort (cambio a mano o altre
+  guardie cadute) lascia il volume, vale come cambio a mano senza ripresa finché non cambiano
+  connessione, uscita o indice target («mantieni» reimpone al controllo successivo); passo
+  rifiutato da Android (`applyVolumeIndex` false) o opt-in spento a rampa in corso fermano la
+  salita senza cambio a mano permanente (`onRampRetryableStop`: atteso azzerato, prossimo
+  controllo riprova a passi o subito se l'opt-in è spento); pura e testata, guardie in
+  `scripts/test_volume_ramp.py`.
 - `PlaybackPhase.kt`, `StartupVerify.kt`: fase della riproduzione (suona, sta partendo con
   caricamento o connessione, ferma) e verifica a passi di 500 ms dopo ogni comando (fino a 8 s se
   sta partendo), attesa iniziale di 6 s per le app note auto-riprendenti e 3 s per le altre; pure

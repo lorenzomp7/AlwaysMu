@@ -272,6 +272,11 @@ class MainActivity : AppCompatActivity() {
             setOnCheckedChangeListener { _, checked -> prefs.successFeedbackEnabled = checked }
         }
 
+        findViewById<CheckBox>(R.id.gradualVolume).apply {
+            isChecked = prefs.gradualVolumeEnabled
+            setOnCheckedChangeListener { _, checked -> prefs.gradualVolumeEnabled = checked }
+        }
+
         setupQuietHours()
 
         keepAwake.isChecked = prefs.keepAwake
