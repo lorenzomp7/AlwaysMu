@@ -24,7 +24,7 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   Piano N° 29), pura e testata.
 - `IntervalPolicy.kt`: preset dell'intervallo di controllo (chip) e stepper −/+ verso il preset più vicino, limiti da `Prefs` (`const val`); pura e testata.
 - `OutputPolicy.kt`: uscita audio (Bluetooth, cablata, modalità auto/Android Auto, altoparlante), quando avviare o mettere in pausa, sorveglianza di 20 s dopo la perdita di cuffie o auto; pura e testata.
-- `SnoozePolicy.kt`, `PauseDetector.kt`: pausa temporanea dalla notifica (15 min, 1 h, fino alla connessione) e riconoscimento della pausa dell'utente con pausa automatica (nella completa dalla sessione seguita; il flusso audio solo dopo un avvio di AlwaysMu o una ripartenza da sola dopo la connessione, `PauseArming`, con la prima fermata entro 15 s dall'avvio con un comando; una pausa dell'utente durante una pausa a tempo la allunga); pure e testate.
+- `SnoozePolicy.kt`, `PauseDetector.kt`: pausa temporanea dalla notifica (15 min, 1 h, fino alla connessione) e riconoscimento della pausa dell'utente con pausa automatica (nella completa dalla sessione seguita; il flusso audio solo dopo un avvio di AlwaysMu o una ripartenza da sola dopo la connessione, `PauseArming`, con la prima fermata entro 15 s dall'avvio con un comando; una pausa dell'utente durante una pausa a tempo la allunga); allarme di fine pausa a tempo (Piano N° 18 residuo: `alarmAtMs` = scadenza elapsedRealtime, null se «fino alla connessione», scaduta o stantia oltre il massimo; `shouldRearm` con sentinella `ALARM_UNKNOWN_MS` come `QuietHoursPolicy`, `isAlarmArmed` solo alla scadenza attiva; nel servizio armamento idempotente unico punto `syncSnoozeAlarm` — pausa manuale, conferma automatica, «Riprendi», «fino alla connessione», fine pausa alla connessione (pausa manuale rimasta: allarme intatto), avvio del servizio con pausa valida dello stesso boot, ogni controllo con scarto stantia/altro boot — allarme inesatto `setAndAllowWhileIdle` ELAPSED_REALTIME_WAKEUP alla scadenza, PendingIntent al servizio `ACTION_SNOOZE_END` motivo RESTART request code 10 (quiet = 9), `FLAG_IMMUTABLE`, nessun permesso di allarme esatto, cancellato a «Ferma»/`onDestroy` e alla consegna a controllo fermo senza riaccenderlo; consegna = solo risveglio, controllo fresco con tutte le guardie e priorità invariata (chiamata > pausa dopo la perdita > pausa temporanea > silenzio > errore di sessione/conferma > uscita, attesa all'avvio, rete, domanda; nessun bypass quiet/chiamata/«chiedi»), se la pausa si è allungata il controllo riarma alla nuova scadenza e non avvia; formato preferenze invariato, nessuna chiave nuova; ritardo Doze possibile, mai anticipo sulla scadenza); pure e testate, guardie in `scripts/test_snooze_alarm.py`.
 - `ConnectGrace.kt`: finestra di tolleranza dopo la connessione di cuffie o auto (0–30 s, almeno 10 s con le app che riprendono da sole), filtro dei doppioni di connessione (3 s), ingresso in modalità auto come connessione, ricollegamento entro 5 s che non toglie la pausa (`AddedOutput`), avvio del servizio entro 5 min dal boot con un'uscita esterna come connessione di avvio (non azzera il backoff); una connessione vera azzera il backoff delle aperture; pura e testata.
 - `SessionCheckPolicy.kt`, `SessionErrorPolicy.kt` (completa, sessione dell'app scelta): solo ERROR e
   il cambio della sessione o dell'app seguita anticipano il controllo (STOPPED, NONE, pausa e PLAYING
@@ -44,8 +44,10 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   altrimenti AMDEV2/AMDEV1 come prima; tetto al volume opt-in per profilo (Piano N° 29:
   `maxVolumePercent` null = nessun tetto, indipendente dal volume proprio, anche altoparlante;
   `resolve` espone il volume già min(scelto, tetto) e `capsVolume` solo con `ALLOW` fuori
-  chiamata/squillo, mai DEVICE_OFF/WAIT/HOLD, attivo anche in snooze come «mantieni», nessun
-  polling nuovo), scritto in AMDEV4 (`max` `-`/0–100 dopo `ask`) solo se almeno un profilo
+  chiamata/squillo, mai DEVICE_OFF/WAIT/HOLD, attivo anche in snooze come «mantieni»: in pausa
+  a tempo è l'eccezione periodica al Piano N° 18 (`capPollNeeded`, cadenza pianificata attuale
+  e wake lock tenuto, così un volume alzato a mano sopra il tetto si abbassa anche a schermo
+  spento; nelle ore di silenzio solo ai controlli da eventi, come prima), scritto in AMDEV4 (`max` `-`/0–100 dopo `ask`) solo se almeno un profilo
   scritto ha un tetto, altrimenti AMDEV3/AMDEV2/AMDEV1 byte-identici (downgrade: una versione
   vecchia non legge AMDEV2/AMDEV3/AMDEV4, rubrica vuota e sovrascritta alla prima scrittura);
   pura e testata.
@@ -77,13 +79,21 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   `DeviceRows` pura e testata.
 - `WakePolicy.kt`: quando tenere il wake lock (rilasciato in attesa di cuffie o auto, con la pausa
   «fino alla connessione», in attesa di risposta a «chiedi alla connessione» o dopo un «Non ora»
-  (`askHold`) e nelle ore di silenzio (`quietHold`, Piano N° 16), salvo lavoro in corso); pura e testata.
+  (`askHold`), nelle ore di silenzio (`quietHold`, Piano N° 16) e con la pausa a tempo il cui
+  allarme di fine pausa è armato (`timedSnoozeHold`, Piano N° 18; il servizio lo passa solo
+  senza tetto al volume attivo sul dispositivo), salvo lavoro in corso — tentativo, sorveglianza
+  dopo una perdita, conferma di pausa, chiamata; senza allarme armato la pausa a tempo lo tiene
+  come prima); pura e testata.
 - `IdleCheckPolicy.kt`: prossimo controllo a riposo: nessuno nelle ore di silenzio (`quietHold`,
-  Piano N° 16, priorità massima: risveglia l'allarme di fine fascia), con la pausa «fino alla
-  connessione» o con `askHold` (Piano N° 25; lo risveglia l'evento di sistema: connessione, risposta,
-  scollegamento, scadenza), controllo lento (60 s) in attesa d'uscita o con `DEVICE_OFF`,
-  invariato in chiamata sotto Android 12 e con la pausa a tempo (ogni intervallo, l'ultimo alla
-  scadenza: `SnoozePolicy.nextCheckDelayMs`); pura e testata.
+  Piano N° 16, priorità massima anche su tetto e chiamata: risveglia l'allarme di fine fascia),
+  con la pausa «fino alla connessione» o con `askHold` (Piano N° 25; lo risveglia l'evento di
+  sistema: connessione, risposta, scollegamento, scadenza) e con la pausa a tempo con allarme
+  armato (`timedSnoozeAlarmArmed`, Piano N° 18: risveglia l'allarme alla scadenza); eccezioni
+  periodiche in pausa a tempo alla cadenza pianificata attuale (ogni intervallo, l'ultimo alla
+  scadenza: `SnoozePolicy.nextCheckDelayMs`): tetto al volume attivo sul dispositivo
+  (`capPollNeeded`, Piano N° 29) e chiamata sotto Android 12 senza listener
+  (`callRequiresPolling`); senza allarme armato la pausa a tempo segue la cadenza pianificata
+  come prima, controllo lento (60 s) in attesa d'uscita o con `DEVICE_OFF`; pura e testata.
 - `VolumeOverridePolicy.kt`: con «Mantieni questo volume a ogni controllo» il volume si impone
   sempre; spento, un volume cambiato a mano resta fino al cambio di uscita, connessione o volume
   scelto (il volume si imposta solo all'avvio della musica); `onCapped` sincronizza l'indice

@@ -2,6 +2,7 @@ package com.alwaysmu.app
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -38,7 +39,8 @@ class SnoozePolicyTest {
 
     @Test
     fun `pausa lunga con intervallo breve controlla a ogni intervallo`() {
-        // Mai un solo controllo alla scadenza: il wake lock (intervallo × 2 + 60 s) scadrebbe prima.
+        // Cadenza pianificata delle eccezioni periodiche (Piano N° 18): senza eccezioni
+        // decide IdleCheckPolicy, che con l'allarme armato non programma controlli.
         assertEquals(30_000L, SnoozePolicy.nextCheckDelayMs(now + 5 * 60_000L, false, now, 30_000L, 10_000L))
         assertEquals(30_000L, SnoozePolicy.nextCheckDelayMs(now + SnoozePolicy.MAX_SNOOZE_MS, false, now, 30_000L, 10_000L))
     }
@@ -64,6 +66,93 @@ class SnoozePolicyTest {
     @Test
     fun `pausa fino alla connessione segue l'intervallo`() {
         assertEquals(30_000L, SnoozePolicy.nextCheckDelayMs(0L, true, now, 30_000L, 10_000L))
+    }
+
+    // ---------- allarme di fine pausa (Piano N° 18) ----------
+
+    @Test
+    fun `allarme alla scadenza della pausa a tempo`() {
+        assertEquals(now + SnoozePolicy.SHORT_MS, SnoozePolicy.alarmAtMs(now + SnoozePolicy.SHORT_MS, false, now))
+        assertEquals(now + SnoozePolicy.LONG_MS, SnoozePolicy.alarmAtMs(now + SnoozePolicy.LONG_MS, false, now))
+        assertEquals(now + 1, SnoozePolicy.alarmAtMs(now + 1, false, now))
+        // Il massimo possibile (pausa automatica di 120 min) si arma ancora.
+        assertEquals(
+            now + SnoozePolicy.MAX_SNOOZE_MS,
+            SnoozePolicy.alarmAtMs(now + SnoozePolicy.MAX_SNOOZE_MS, false, now),
+        )
+    }
+
+    @Test
+    fun `nessun allarme senza pausa a tempo attiva`() {
+        // Assente, scaduta, in scadenza adesso: nessun allarme, il controllo decide subito.
+        assertNull(SnoozePolicy.alarmAtMs(0L, false, now))
+        assertNull(SnoozePolicy.alarmAtMs(now - 1, false, now))
+        assertNull(SnoozePolicy.alarmAtMs(now, false, now))
+        // «Fino alla connessione»: la risveglia la connessione, mai un allarme, anche
+        // con una scadenza a tempo residua salvata.
+        assertNull(SnoozePolicy.alarmAtMs(0L, true, now))
+        assertNull(SnoozePolicy.alarmAtMs(now + SnoozePolicy.SHORT_MS, true, now))
+        // Oltre il massimo possibile è stantia (altro boot): non si arma, si scarta.
+        assertNull(SnoozePolicy.alarmAtMs(now + SnoozePolicy.MAX_SNOOZE_MS + 1, false, now))
+    }
+
+    @Test
+    fun `riarma solo se listante voluto cambia o e sconosciuto`() {
+        val until = now + SnoozePolicy.SHORT_MS
+        // Stato sconosciuto (mai deciso o allarme consegnato): riprogramma sempre.
+        assertTrue(SnoozePolicy.shouldRearm(SnoozePolicy.ALARM_UNKNOWN_MS, until))
+        assertTrue(SnoozePolicy.shouldRearm(SnoozePolicy.ALARM_UNKNOWN_MS, null))
+        assertEquals(-1L, SnoozePolicy.ALARM_UNKNOWN_MS)
+        // Nessun allarme -> pausa a tempo: arma. Pausa tolta o scaduta: cancella.
+        assertTrue(SnoozePolicy.shouldRearm(null, until))
+        assertTrue(SnoozePolicy.shouldRearm(until, null))
+        // Stesso istante o nessun allarme voluto e nessuno programmato: idempotente.
+        assertFalse(SnoozePolicy.shouldRearm(until, until))
+        assertFalse(SnoozePolicy.shouldRearm(null, null))
+        // Pausa allungata o accorciata (nuova pausa manuale): sposta l'allarme.
+        assertTrue(SnoozePolicy.shouldRearm(until, until + 60_000L))
+        assertTrue(SnoozePolicy.shouldRearm(until, until - 60_000L))
+    }
+
+    @Test
+    fun `allarme armato solo alla scadenza attiva`() {
+        val until = now + SnoozePolicy.SHORT_MS
+        assertTrue(SnoozePolicy.isAlarmArmed(until, until, false, now))
+        // Sconosciuto, nessuno, o programmato a un altro istante: non si può dormire.
+        assertFalse(SnoozePolicy.isAlarmArmed(SnoozePolicy.ALARM_UNKNOWN_MS, until, false, now))
+        assertFalse(SnoozePolicy.isAlarmArmed(null, until, false, now))
+        assertFalse(SnoozePolicy.isAlarmArmed(until - 60_000L, until, false, now))
+        assertFalse(SnoozePolicy.isAlarmArmed(until + 60_000L, until, false, now))
+        // «Fino alla connessione», scaduta o stantia: mai armato.
+        assertFalse(SnoozePolicy.isAlarmArmed(until, until, true, now))
+        assertFalse(SnoozePolicy.isAlarmArmed(until, until, false, until))
+        assertFalse(SnoozePolicy.isAlarmArmed(now + SnoozePolicy.MAX_SNOOZE_MS + 1, now + SnoozePolicy.MAX_SNOOZE_MS + 1, false, now))
+    }
+
+    @Test
+    fun `pausa allungata dalla pausa dellutente sposta lallarme senza avviare`() {
+        // Pausa manuale di 15 min, allarme armato; a 14 min l'utente mette in pausa:
+        // la scadenza si allunga e il vecchio allarme non vale più (alla consegna il
+        // controllo riarma alla nuova scadenza invece di avviare la musica).
+        val t0 = now
+        val programmed = t0 + SnoozePolicy.SHORT_MS
+        val extended = SnoozePolicy.onUserPause(programmed, currentIsAuto = false, nowMs = t0 + 14 * 60_000L, minutes = 10)
+        assertEquals(t0 + 24 * 60_000L, extended.untilMs)
+        val wanted = SnoozePolicy.alarmAtMs(extended.untilMs, false, t0 + 14 * 60_000L)
+        assertEquals(extended.untilMs, wanted)
+        assertTrue(SnoozePolicy.shouldRearm(programmed, wanted))
+        assertFalse(SnoozePolicy.isAlarmArmed(programmed, extended.untilMs, false, t0 + 14 * 60_000L))
+        // Dopo il riarma è armato alla nuova scadenza, anche oltre la vecchia.
+        assertTrue(SnoozePolicy.isAlarmArmed(wanted, extended.untilMs, false, programmed))
+        assertFalse(SnoozePolicy.shouldRearm(wanted, SnoozePolicy.alarmAtMs(extended.untilMs, false, programmed)))
+    }
+
+    @Test
+    fun `pausa automatica rinnovata sposta lallarme`() {
+        val programmed = now + 2 * 60_000L
+        val renewed = SnoozePolicy.onUserPause(programmed, currentIsAuto = true, nowMs = now, minutes = 10)
+        assertTrue(SnoozePolicy.shouldRearm(programmed, SnoozePolicy.alarmAtMs(renewed.untilMs, false, now)))
+        assertTrue(SnoozePolicy.isAlarmArmed(renewed.untilMs, renewed.untilMs, false, now))
     }
 
     // ---------- clearOnConnect ----------

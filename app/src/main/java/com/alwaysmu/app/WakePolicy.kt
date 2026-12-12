@@ -7,22 +7,28 @@ package com.alwaysmu.app
  * ora» (Piano N° 25, [askHold]) il telefono può dormire: lo risveglia l'evento di sistema
  * (collegamento di cuffie o auto, ingresso in modalità auto, risposta o scollegamento).
  * Nelle ore di silenzio (Piano N° 16, [quietHold]) rilascia allo stesso modo, salvo lavoro
- * in corso: risveglia l'allarme di fine fascia.
+ * in corso: risveglia l'allarme di fine fascia. Con la pausa a tempo e il suo allarme di
+ * fine pausa armato (Piano N° 18, [timedSnoozeHold]) rilascia allo stesso modo: risveglia
+ * l'allarme alla scadenza, senza wake lock né controlli periodici.
  */
 object WakePolicy {
     /**
      * [busy]: tentativo in corso, sorveglianza dopo una perdita, conferma di pausa in attesa, chiamata.
-     * La pausa a tempo lo tiene: la sua fine la segnala solo il Handler, che conta l'uptime.
+     * [timedSnoozeHold] lo passa il servizio solo con pausa a tempo attiva, allarme armato
+     * alla sua scadenza e nessuna eccezione periodica (tetto al volume attivo sul
+     * dispositivo, Piano N° 29: lì i controlli restano e il wake lock li fa scattare;
+     * la chiamata è già [busy]). Senza allarme armato la pausa a tempo lo tiene come prima.
      */
     fun shouldHold(
         keepAwake: Boolean, busy: Boolean, reconnectSnooze: Boolean, decision: OutputDecision,
         askHold: Boolean = false,
         quietHold: Boolean = false,
+        timedSnoozeHold: Boolean = false,
     ): Boolean = when {
         !keepAwake -> false
         busy -> true
         quietHold -> false
-        reconnectSnooze || askHold -> false
+        reconnectSnooze || askHold || timedSnoozeHold -> false
         decision == OutputDecision.WAIT_FOR_OUTPUT || decision == OutputDecision.DEVICE_OFF -> false
         else -> true
     }
