@@ -1,6 +1,8 @@
 package com.alwaysmu.app
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.ZoneId
@@ -80,9 +82,74 @@ class DiagnosticsEdgeTest {
         assertEquals("AlwaysMu 1.0 (standard) · Android API 26 · ultimo evento", EventLogFormat.header("1.0", "standard", 26, 1))
     }
 
+    @Test
+    fun `sequenza massima sette comandi con N nessun ottavo`() {
+        // S, N, R, L, B, PP, Q: il massimo con opt-in completa (Piano N° 12).
+        val b = AttemptBudget()
+        val stopped = PlaybackPhase.STOPPED
+        assertTrue(b.allowsPlay(PlayMethod.SESSION, stopped, inCall = false, notificationEnabled = true))
+        b.record(StartCommand.PLAY, PlayMethod.SESSION)
+        assertTrue(b.allowsPlay(PlayMethod.NOTIFICATION, stopped, inCall = false, notificationEnabled = true))
+        b.record(StartCommand.PLAY, PlayMethod.NOTIFICATION)
+        assertTrue(b.allows(StartCommand.RESUME, stopped, inCall = false))
+        b.record(StartCommand.RESUME)
+        assertTrue(b.allows(StartCommand.LAUNCH, stopped, inCall = false))
+        b.record(StartCommand.LAUNCH)
+        assertTrue(b.allowsPlay(PlayMethod.APP_BUTTON, stopped, inCall = false, notificationEnabled = true))
+        b.record(StartCommand.PLAY, PlayMethod.APP_BUTTON)
+        assertTrue(b.allows(StartCommand.PLAY_PAUSE, stopped, inCall = false, playPauseEnabled = true))
+        b.record(StartCommand.PLAY_PAUSE, PlayMethod.SYSTEM_KEY)
+        assertTrue(b.allows(StartCommand.SEARCH, stopped, inCall = false, searchEnabled = true))
+        b.record(StartCommand.SEARCH)
+        assertEquals(7, b.steps.size)
+        assertEquals(2, b.plays)
+        assertEquals(1, b.notificationPlays)
+        // Nessun ottavo comando, con nessun metodo e nessun ripiego sul tasto di sistema.
+        for (cmd in StartCommand.entries) {
+            assertFalse(
+                cmd.name,
+                b.allows(cmd, stopped, inCall = false, playPauseEnabled = true, searchEnabled = true),
+            )
+        }
+        for (method in PlayMethod.entries) {
+            assertFalse(
+                method.name,
+                b.allowsPlay(method, stopped, inCall = false, notificationEnabled = true),
+            )
+        }
+        assertNull(
+            PlayMethods.pick(
+                PlayMethod.entries.toSet(),
+                avoid = b.avoidMethods(notificationEnabled = true),
+                order = MethodRanker.playOrder(MethodRanker.DEFAULT_ORDER),
+            ),
+        )
+    }
+
+    @Test
+    fun `PP dopo il solo N e gate chiamata e fase`() {
+        val b = AttemptBudget()
+        b.record(StartCommand.PLAY, PlayMethod.NOTIFICATION)
+        assertTrue(
+            b.allows(StartCommand.PLAY_PAUSE, PlaybackPhase.STOPPED, inCall = false, playPauseEnabled = true),
+        )
+        val fresh = AttemptBudget()
+        assertFalse(
+            fresh.allowsPlay(PlayMethod.NOTIFICATION, PlaybackPhase.STOPPED, inCall = true, notificationEnabled = true),
+        )
+        assertFalse(
+            fresh.allowsPlay(PlayMethod.NOTIFICATION, PlaybackPhase.PLAYING, inCall = false, notificationEnabled = true),
+        )
+        assertFalse(
+            fresh.allowsPlay(PlayMethod.NOTIFICATION, PlaybackPhase.STARTING, inCall = false, notificationEnabled = true),
+        )
+        // Pick esaurito: null, non il tasto di sistema.
+        assertNull(PlayMethods.pick(setOf(PlayMethod.SYSTEM_KEY), avoid = setOf(PlayMethod.SYSTEM_KEY)))
+    }
+
     // ---------- Fuzz (seme fisso): mai eccezioni, mai oltre i limiti ----------
 
-    private val alphabet = "AMLOG1METHSRBKLP|;=,.-_ \n\r\t0123456789abcxyzàé€\u0000￿"
+    private val alphabet = "AMLOG1METHSNRBKLP|;=,.-_ \n\r\t0123456789abcxyzàé€\u0000￿"
 
     private fun randomText(r: Random, max: Int): String =
         buildString { repeat(r.nextInt(max)) { append(alphabet[r.nextInt(alphabet.length)]) } }
@@ -143,8 +210,13 @@ class DiagnosticsEdgeTest {
                 assertEquals(book, MethodStatsCodec.parse(MethodStatsCodec.write(book)))
                 for (s in book.values) {
                     assertEquals(MethodRanker.DEFAULT_ORDER.toSet(), MethodRanker.order(s).toSet())
-                    assertEquals(5, MethodRanker.order(s).size)
+                    assertEquals(6, MethodRanker.order(s).size)
+                    // Standard: 5 metodi, mai N, statistiche N conservate nel codec.
+                    val standard = MethodRanker.order(s, includeNotification = false)
+                    assertEquals(5, standard.size)
+                    assertFalse(StartMethod.NOTIFICATION in standard)
                     MethodRanker.summary(s)
+                    MethodRanker.summary(s, includeNotification = false)
                 }
             }
         }

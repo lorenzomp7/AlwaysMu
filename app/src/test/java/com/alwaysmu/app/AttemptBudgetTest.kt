@@ -323,4 +323,168 @@ class AttemptBudgetTest {
         assertEquals(1, o.plays)
         assertEquals(0, AttemptBudget().outcome(AttemptResult.NO_MUSIC, 0L).resumes)
     }
+
+    // ---------- SEARCH (ricerca vuota play-from-search, Piano N° 13) ----------
+
+    private fun afterLaunch(): AttemptBudget = AttemptBudget().apply { record(StartCommand.LAUNCH) }
+
+    @Test
+    fun `ricerca vuota negata con opt-in spento anche dopo un'apertura`() {
+        val b = afterLaunch()
+        assertFalse(b.allows(StartCommand.SEARCH, stopped, inCall = false, searchEnabled = false))
+        // Spento di default: senza il parametro non si invia mai.
+        assertFalse(b.allows(StartCommand.SEARCH, stopped, inCall = false))
+    }
+
+    @Test
+    fun `ricerca vuota negata senza un'apertura nel tentativo`() {
+        assertFalse(AttemptBudget().allows(StartCommand.SEARCH, stopped, inCall = false, searchEnabled = true))
+        // PLAY e ripresa non bastano: serve un'apertura (cadenza del backoff).
+        val b = AttemptBudget()
+        b.record(StartCommand.RESUME)
+        b.record(StartCommand.PLAY, PlayMethod.SESSION)
+        b.record(StartCommand.PLAY_PAUSE, PlayMethod.SYSTEM_KEY)
+        assertFalse(b.allows(StartCommand.SEARCH, stopped, inCall = false, searchEnabled = true))
+    }
+
+    @Test
+    fun `ricerca vuota permessa una volta dopo un'apertura mai due`() {
+        val b = afterLaunch()
+        assertEquals(1, b.maxSearches)
+        assertTrue(b.allows(StartCommand.SEARCH, stopped, inCall = false, searchEnabled = true))
+        b.record(StartCommand.SEARCH)
+        assertFalse(b.allows(StartCommand.SEARCH, stopped, inCall = false, searchEnabled = true))
+        assertEquals(1, b.searches)
+    }
+
+    @Test
+    fun `ricerca vuota negata se sta partendo suona o in chiamata`() {
+        val b = afterLaunch()
+        assertFalse(b.allows(StartCommand.SEARCH, PlaybackPhase.STARTING, inCall = false, searchEnabled = true))
+        assertFalse(b.allows(StartCommand.SEARCH, PlaybackPhase.PLAYING, inCall = false, searchEnabled = true))
+        assertFalse(b.allows(StartCommand.SEARCH, stopped, inCall = true, searchEnabled = true))
+    }
+
+    @Test
+    fun `ricerca vuota negata con tetto zero`() {
+        val b = AttemptBudget(maxSearches = 0).apply { record(StartCommand.LAUNCH) }
+        assertFalse(b.allows(StartCommand.SEARCH, stopped, inCall = false, searchEnabled = true))
+    }
+
+    @Test
+    fun `passo della ricerca vuota senza metodo e conteggio nell'esito`() {
+        val b = AttemptBudget(startedAtMs = 10L, pkg = "com.spotify.music")
+        b.record(StartCommand.PLAY, PlayMethod.SESSION)
+        b.record(StartCommand.LAUNCH)
+        // Il metodo passato per errore con SEARCH non finisce tra i metodi di play.
+        b.record(StartCommand.SEARCH, PlayMethod.SYSTEM_KEY)
+        assertEquals(
+            listOf(
+                AttemptStep(StartCommand.PLAY, PlayMethod.SESSION),
+                AttemptStep(StartCommand.LAUNCH, null),
+                AttemptStep(StartCommand.SEARCH, null),
+            ),
+            b.steps,
+        )
+        assertEquals(listOf(PlayMethod.SESSION), b.methods)
+        val o = b.outcome(AttemptResult.PLAYING, 500L)
+        assertEquals(1, o.searches)
+        assertEquals(1, o.launches)
+        assertEquals(0, AttemptBudget().outcome(AttemptResult.NO_MUSIC, 0L).searches)
+        assertNull(MediaKeys.keyFor(StartCommand.SEARCH))
+    }
+
+    // ---------- NOTIFICATION (Play dalla notifica, Piano N° 12) ----------
+
+    @Test
+    fun `play dalla notifica tetto separato non consuma i PLAY normali`() {
+        val b = AttemptBudget()
+        assertEquals(1, b.maxNotificationPlays)
+        assertFalse(b.allowsPlay(PlayMethod.NOTIFICATION, stopped, inCall = false))
+        assertTrue(
+            b.allowsPlay(PlayMethod.NOTIFICATION, stopped, inCall = false, notificationEnabled = true),
+        )
+        b.record(StartCommand.PLAY, PlayMethod.NOTIFICATION)
+        assertEquals(1, b.notificationPlays)
+        assertEquals(0, b.plays)
+        assertFalse(
+            b.allowsPlay(PlayMethod.NOTIFICATION, stopped, inCall = false, notificationEnabled = true),
+        )
+        // I due PLAY normali restano interi.
+        assertTrue(b.allowsPlay(PlayMethod.SESSION, stopped, inCall = false))
+        b.record(StartCommand.PLAY, PlayMethod.SESSION)
+        b.record(StartCommand.PLAY, PlayMethod.SYSTEM_KEY)
+        assertEquals(2, b.plays)
+        assertFalse(b.allowsPlay(PlayMethod.SYSTEM_KEY, stopped, inCall = false))
+        val o = b.outcome(AttemptResult.NO_MUSIC, 1_000L)
+        assertEquals(1, o.notificationPlays)
+        assertEquals(2, o.plays)
+        assertEquals(
+            listOf(PlayMethod.NOTIFICATION, PlayMethod.SESSION, PlayMethod.SYSTEM_KEY),
+            o.methods,
+        )
+    }
+
+    @Test
+    fun `play dalla notifica negato in chiamata o se non e ferma`() {
+        val b = AttemptBudget()
+        assertFalse(
+            b.allowsPlay(PlayMethod.NOTIFICATION, stopped, inCall = true, notificationEnabled = true),
+        )
+        assertFalse(
+            b.allowsPlay(PlayMethod.NOTIFICATION, PlaybackPhase.STARTING, inCall = false, notificationEnabled = true),
+        )
+        assertFalse(
+            b.allowsPlay(PlayMethod.NOTIFICATION, PlaybackPhase.PLAYING, inCall = false, notificationEnabled = true),
+        )
+        assertFalse(b.allowsPlay(PlayMethod.SESSION, stopped, inCall = true))
+        assertFalse(b.allowsPlay(PlayMethod.SESSION, PlaybackPhase.PLAYING, inCall = false))
+    }
+
+    @Test
+    fun `PLAY_PAUSE di riserva anche dopo il solo play dalla notifica`() {
+        val b = AttemptBudget()
+        assertFalse(b.allows(StartCommand.PLAY_PAUSE, stopped, inCall = false, playPauseEnabled = true))
+        b.record(StartCommand.PLAY, PlayMethod.NOTIFICATION)
+        assertTrue(b.allows(StartCommand.PLAY_PAUSE, stopped, inCall = false, playPauseEnabled = true))
+    }
+
+    @Test
+    fun `avoid del budget separa PLAY normali e notifica`() {
+        val b = AttemptBudget()
+        // Opt-in spento: N da evitare, gli altri no.
+        assertEquals(setOf(PlayMethod.NOTIFICATION), b.avoidMethods(notificationEnabled = false))
+        assertEquals(emptySet<PlayMethod>(), b.avoidMethods(notificationEnabled = true))
+        b.record(StartCommand.PLAY, PlayMethod.SESSION)
+        b.record(StartCommand.PLAY, PlayMethod.SYSTEM_KEY)
+        // PLAY normali esauriti: S B K da evitare, N ancora possibile con opt-in.
+        assertEquals(
+            setOf(PlayMethod.SESSION, PlayMethod.APP_BUTTON, PlayMethod.SYSTEM_KEY),
+            b.avoidMethods(notificationEnabled = true),
+        )
+        b.record(StartCommand.PLAY, PlayMethod.NOTIFICATION)
+        assertEquals(PlayMethod.entries.toSet(), b.avoidMethods(notificationEnabled = true))
+    }
+
+    @Test
+    fun `tetto totale sei comandi con ricerca vuota`() {
+        val b = AttemptBudget()
+        b.record(StartCommand.RESUME)
+        b.record(StartCommand.PLAY, PlayMethod.APP_BUTTON)
+        b.record(StartCommand.LAUNCH)
+        b.record(StartCommand.PLAY, PlayMethod.SYSTEM_KEY)
+        b.record(StartCommand.PLAY_PAUSE, PlayMethod.SYSTEM_KEY)
+        assertTrue(b.allows(StartCommand.SEARCH, stopped, inCall = false, searchEnabled = true))
+        b.record(StartCommand.SEARCH)
+        assertEquals(6, b.steps.size)
+        // Senza opt-in completa il Play dalla notifica non si aggiunge: massimo 6.
+        assertEquals(0, b.notificationPlays)
+        assertFalse(b.allowsPlay(PlayMethod.NOTIFICATION, stopped, inCall = false))
+        for (cmd in StartCommand.entries) {
+            assertFalse(
+                cmd.name,
+                b.allows(cmd, stopped, inCall = false, playPauseEnabled = true, searchEnabled = true),
+            )
+        }
+    }
 }

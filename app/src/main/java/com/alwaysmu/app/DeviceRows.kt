@@ -30,8 +30,22 @@ data class RowSummary(
     val volumePercent: Int?,
     val keepVolume: Boolean,
     val graceSec: Int?,
+    val openAppFirst: Boolean?,
+    /** «Chiedi alla connessione» (Piano N° 25); per l'altoparlante sempre false. */
+    val askOnConnect: Boolean = false,
+    /** Tetto al volume (Piano N° 29); null = nessun tetto, anche per l'altoparlante. */
+    val maxVolumePercent: Int? = null,
+    /** «Salva il volume cambiato a mano» (Piano N° 11); per l'altoparlante sempre false. */
+    val saveManualVolume: Boolean = false,
+    /** Volume alla disconnessione (Piano N° 30); per l'altoparlante sempre LEAVE. */
+    val disconnectVolumeMode: DisconnectVolumeMode = DisconnectVolumeMode.LEAVE,
+    /** «Ri-sincronizza il volume alla connessione» (Piano N° 43); solo Bluetooth, altrimenti sempre false. */
+    val volumeNudge: Boolean = false,
 ) {
-    val isGlobal: Boolean get() = !off && appKey == null && volumePercent == null && graceSec == null
+    val isGlobal: Boolean
+        get() = !off && appKey == null && volumePercent == null && graceSec == null &&
+            openAppFirst == null && !askOnConnect && maxVolumePercent == null && !saveManualVolume &&
+            disconnectVolumeMode == DisconnectVolumeMode.LEAVE && !volumeNudge
 }
 
 /**
@@ -86,12 +100,15 @@ object DeviceRows {
     }
 
     /**
-     * Voci del pulsante «App»: null (come le impostazioni generali), le app note installate, l'app
-     * generale se fuori elenco («Altra app…») e quella del profilo se fuori elenco (es. disinstallata).
-     * Nessun «Altra app…» per dispositivo.
+     * Voci del pulsante «App»: null (come le impostazioni generali), la voce
+     * «App musicale predefinita» (Piano N° 42, chiave speciale in testa
+     * subito dopo la generale), le app note installate, l'app generale se
+     * fuori elenco («Altra app…») e quella del profilo se fuori elenco (es.
+     * disinstallata). Nessun «Altra app…» per dispositivo.
      */
     fun appChoices(installedKnown: List<String>, globalKey: String, profileKey: String?): List<String?> {
         val keys = LinkedHashSet<String>()
+        keys += DefaultMusicAppPolicy.KEY
         keys += installedKnown
         keys += globalKey
         if (profileKey != null) keys += profileKey
@@ -122,14 +139,37 @@ object DeviceRows {
 
     /**
      * Profilo dopo «Salva»: [enabled] e chiave invariati; «mantieni» solo con il volume proprio;
-     * l'altoparlante non ha attesa propria.
+     * l'altoparlante non ha attesa propria, ma ha «apri l'app prima» come gli altri; «chiedi alla
+     * connessione» (Piano N° 25) per l'altoparlante è forzato spento. Il tetto al volume
+     * (Piano N° 29, [maxVolumePercent] null = nessun tetto) è indipendente dal volume proprio
+     * e vale anche per l'altoparlante. «Salva il volume cambiato a mano» (Piano N° 11,
+     * [saveManualVolume]) è indipendente dal volume proprio e per l'altoparlante è
+     * forzato spento. «Ri-sincronizza il volume alla connessione» (Piano
+     * N° 43, [volumeNudge]) è indipendente dal volume proprio e vale solo
+     * Bluetooth: per gli altri tipi è forzato spento. [enforce] è la scelta «solo all'avvio / sempre» (false/true).
      */
-    fun edited(p: DeviceProfile, appKey: String?, volumeOwn: Boolean, volume: Int, enforce: Boolean, grace: Int?): DeviceProfile =
+    fun edited(
+        p: DeviceProfile, appKey: String?, volumeOwn: Boolean, volume: Int, enforce: Boolean, grace: Int?,
+        openAppFirst: Boolean?, askOnConnect: Boolean = false, maxVolumePercent: Int? = null,
+        saveManualVolume: Boolean = false,
+        disconnectVolumeMode: DisconnectVolumeMode = DisconnectVolumeMode.LEAVE,
+        volumeNudge: Boolean = false,
+    ): DeviceProfile =
         p.copy(
             appKey = appKey,
             volumePercent = if (volumeOwn) volume.coerceIn(0, 100) else null,
             enforceVolume = if (volumeOwn) enforce else null,
             graceSec = if (p.key.kind == DeviceKind.SPEAKER) null else grace?.let(ConnectGrace::clampSeconds),
+            openAppFirst = openAppFirst,
+            askOnConnect = askOnConnect && p.key.kind != DeviceKind.SPEAKER,
+            maxVolumePercent = maxVolumePercent?.coerceIn(0, 100),
+            saveManualVolume = saveManualVolume && p.key.kind != DeviceKind.SPEAKER,
+            disconnectVolumeMode = if (p.key.kind == DeviceKind.SPEAKER) {
+                DisconnectVolumeMode.LEAVE
+            } else {
+                disconnectVolumeMode
+            },
+            volumeNudge = volumeNudge && p.key.kind == DeviceKind.BLUETOOTH,
         )
 
     /** Riassunto della riga: spento prima di tutto, poi le scelte proprie. */
@@ -141,6 +181,16 @@ object DeviceRows {
             volumePercent = p?.volumePercent,
             keepVolume = p?.volumePercent != null && p.enforceVolume == true,
             graceSec = if (row.key.kind == DeviceKind.SPEAKER) null else p?.graceSec,
+            openAppFirst = p?.openAppFirst,
+            askOnConnect = row.key.kind != DeviceKind.SPEAKER && p?.askOnConnect == true,
+            maxVolumePercent = p?.maxVolumePercent?.coerceIn(0, 100),
+            saveManualVolume = row.key.kind != DeviceKind.SPEAKER && p?.saveManualVolume == true,
+            disconnectVolumeMode = if (row.key.kind == DeviceKind.SPEAKER) {
+                DisconnectVolumeMode.LEAVE
+            } else {
+                p?.disconnectVolumeMode ?: DisconnectVolumeMode.LEAVE
+            },
+            volumeNudge = row.key.kind == DeviceKind.BLUETOOTH && p?.volumeNudge == true,
         )
     }
 }

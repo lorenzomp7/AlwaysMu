@@ -27,6 +27,51 @@ object SnoozePolicy {
     fun isActive(untilElapsedMs: Long, untilReconnect: Boolean, nowElapsedMs: Long): Boolean =
         untilReconnect || nowElapsedMs < untilElapsedMs
 
+    /**
+     * Stato dell'allarme di fine pausa sconosciuto (Piano N° 18): non ancora deciso in
+     * questa istanza oppure allarme già consegnato e consumato, come
+     * [QuietHoursPolicy.ALARM_UNKNOWN_MS]. Diverso da null (nessun allarme programmato):
+     * con lo stato sconosciuto il prossimo armamento riprogramma sempre.
+     */
+    const val ALARM_UNKNOWN_MS = -1L
+
+    /**
+     * Istante (elapsedRealtime) dell'allarme di fine pausa a tempo (Piano N° 18): la
+     * scadenza stessa, così a schermo spento risveglia l'allarme e non servono né wake
+     * lock né controlli periodici. Null se la pausa non è a tempo («fino alla
+     * connessione»: la risveglia l'evento di connessione) o è già scaduta o assente
+     * (scadenza = adesso inclusa: la pausa è finita, il controllo decide subito).
+     * Una scadenza stantia o di un altro boot va scartata prima ([isStale],
+     * [fromOtherBoot], nel servizio `dropStaleSnooze`): qui non si arma nulla oltre
+     * il massimo possibile.
+     */
+    fun alarmAtMs(untilMs: Long, untilReconnect: Boolean, nowMs: Long): Long? =
+        if (!untilReconnect && untilMs > nowMs && !isStale(untilMs, nowMs)) untilMs else null
+
+    /**
+     * true se l'allarme va (ri)programmato o cancellato: l'istante voluto
+     * ([alarmAtMs], null = nessun allarme) differisce da quello programmato
+     * ([programmedAtMs], null = nessuno, [ALARM_UNKNOWN_MS] = sconosciuto o già
+     * consegnato). Una pausa allungata (manuale o automatica) sposta l'istante voluto,
+     * quindi alla consegna del vecchio allarme il controllo riarma alla nuova scadenza
+     * invece di avviare la musica.
+     */
+    fun shouldRearm(programmedAtMs: Long?, alarmAtMs: Long?): Boolean =
+        programmedAtMs != alarmAtMs
+
+    /**
+     * true se l'allarme programmato è proprio quello della pausa a tempo attiva:
+     * solo allora il servizio può dormire senza controlli periodici (Piano N° 18).
+     * Stato sconosciuto, nessun allarme, pausa «fino alla connessione», scaduta o
+     * allungata dopo l'armamento danno false finché non si riarma.
+     */
+    fun isAlarmArmed(
+        programmedAtMs: Long?, untilMs: Long, untilReconnect: Boolean, nowMs: Long,
+    ): Boolean {
+        val wanted = alarmAtMs(untilMs, untilReconnect, nowMs) ?: return false
+        return programmedAtMs == wanted
+    }
+
     /** Fermate fino a 5 s dopo un'azione di pausa della notifica: pausa data da AlwaysMu (pauseIfPlaying). */
     const val OWN_PAUSE_MS = 5_000L
 
@@ -82,10 +127,12 @@ object SnoozePolicy {
         savedBoot >= 0 && currentBoot >= 0 && savedBoot != currentBoot
 
     /**
-     * Ritardo del prossimo controllo: con una pausa a tempo attiva si controlla alla scadenza
-     * (non prima di [minMs], non dopo l'intervallo), altrimenti si segue l'intervallo. Mai un solo
-     * controllo lontano: il wake lock (timeout intervallo × 2 + 60 s) scadrebbe prima e a schermo
-     * spento la pausa finirebbe in ritardo.
+     * Cadenza pianificata del prossimo controllo: con una pausa a tempo attiva non oltre
+     * la scadenza (non prima di [minMs], non dopo l'intervallo), altrimenti l'intervallo.
+     * Con l'allarme di fine pausa armato (Piano N° 18) questa cadenza vale solo per le
+     * eccezioni che restano periodiche (tetto al volume attivo sul dispositivo, chiamata
+     * sotto Android 12: [IdleCheckPolicy]); senza eccezioni non si programma nessun
+     * controllo e risveglia l'allarme alla scadenza.
      */
     fun nextCheckDelayMs(
         untilElapsedMs: Long, untilReconnect: Boolean, nowElapsedMs: Long, intervalMs: Long, minMs: Long,
@@ -115,6 +162,9 @@ object SnoozePolicy {
      * perdita di cuffie o auto), musica ripartita, evento di uscita vicino ([outputEventNear]),
      * indipendentemente dalla provenienza del segnale e dallo stato dello schermo. [source] e
      * [screenOn] restano parametri espliciti per verificare questa indipendenza nei test.
+     * Nelle ore di silenzio ([quiet], Piano N° 16) la pausa automatica è soppressa: una pausa
+     * fatta a mano nella fascia non crea nessuna attesa e a fine fascia si ricontrolla come
+     * sempre (le pause manuali dalla notifica restano possibili).
      */
     @Suppress("UNUSED_PARAMETER")
     fun confirmAutoSnooze(
@@ -129,7 +179,9 @@ object SnoozePolicy {
         eventAtMs: Long,
         pendingAtMs: Long,
         nowMs: Long,
+        quiet: Boolean = false,
     ): Boolean = when {
+        quiet -> false
         autoMinutes <= 0 -> false
         alreadySnoozed -> false
         busy -> false

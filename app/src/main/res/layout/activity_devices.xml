@@ -11,16 +11,16 @@
         android:layout_height="wrap_content"
         android:background="?attr/colorSurfaceContainer"
         android:orientation="vertical"
-        android:paddingHorizontal="20dp"
-        android:paddingTop="16dp"
-        android:paddingBottom="14dp">
+        android:paddingHorizontal="@dimen/page_padding"
+        android:paddingTop="@dimen/header_padding_top"
+        android:paddingBottom="@dimen/header_padding_bottom">
 
         <TextView
             android:id="@+id/devicesTitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/devices_title"
-            android:textSize="24sp"
+            android:textSize="@dimen/page_title_text_size"
             android:textStyle="bold" />
 
         <TextView
@@ -44,7 +44,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:paddingHorizontal="20dp"
+            android:paddingHorizontal="@dimen/page_padding"
             android:paddingTop="8dp"
             android:paddingBottom="20dp">
 

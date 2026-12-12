@@ -1,6 +1,14 @@
 <resources>
     <style name="Theme.AlwaysMu" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">@color/brand</item>
+        <item name="colorOnPrimary">@color/on_brand</item>
+    </style>
+
+    <!-- Chip dei preset dell'intervallo, create da codice: stile Filter (stato selezionato
+         visibile), non l'Assist predefinito di chipStyle. -->
+    <style name="ThemeOverlay.AlwaysMu.IntervalChip" parent="">
+        <item name="chipStyle">@style/Widget.Material3.Chip.Filter</item>
+        <item name="chipMinHeight">48dp</item>
     </style>
 
     <style name="SectionTitle">

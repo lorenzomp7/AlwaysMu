@@ -126,6 +126,61 @@ class ConnectionTimingPolicyTest {
         )
     }
 
+    @Test
+    fun `predefinita - packages risolto, vuota se non risolta, normale invariata`() {
+        // Piano N° 42: alla connessione il servizio deriva resolvedPackage
+        // una volta e passa packages = listOfNotNull(resolvedPackage) con
+        // chiave = resolvedPackage (vuoti se non risolta), non
+        // @default_music_app; per le chiavi normali packages resta
+        // installedOrAllPackages e la chiave è quella scelta. Qui gli
+        // ingressi sono quelli derivati da openConnectGrace (guardia in
+        // scripts/test_default_music_app.py).
+        val events = listOf(
+            note(spotify, "SELF", 12_000L),
+            note(spotify, "SELF", 14_000L),
+            note(spotify, "SELF", 16_000L),
+        )
+        // Risolta: packages e chiave sul pacchetto vero, misure apprese.
+        assertEquals(
+            17_000L,
+            ConnectionTimingPolicy.timings(0, listOf(spotify), spotify, events).connectionGraceMs,
+        )
+        for (key in listOf(DefaultMusicAppPolicy.KEY, "")) {
+            assertEquals(
+                10_000L,
+                ConnectionTimingPolicy.timings(0, listOf(spotify), key, events).connectionGraceMs,
+            )
+        }
+        // Misure vecchie registrate sulla chiave speciale non si apprendono.
+        val specialEvents = events.map { it.copy(pkg = DefaultMusicAppPolicy.KEY) }
+        assertEquals(
+            10_000L,
+            ConnectionTimingPolicy.timings(0, listOf(spotify), spotify, specialEvents)
+                .connectionGraceMs,
+        )
+        // Non risolta: packages vuota e chiave vuota, solo l'attesa
+        // dell'utente (niente minimo da app auto-riprendente né misure).
+        val unresolved = ConnectionTimingPolicy.timings(5, emptyList(), "", events)
+        assertEquals(5_000L, unresolved.connectionGraceMs)
+        assertEquals(5_000L, unresolved.pauseArmingGraceMs)
+        assertEquals(
+            0L,
+            ConnectionTimingPolicy.timings(0, emptyList(), "", events).connectionGraceMs,
+        )
+        // Normale: packages da installedOrAllPackages e chiave scelta,
+        // comportamento di sempre (Deezer non riprende da sola).
+        val normalEvents = listOf(
+            note(otherApp, "SELF", 12_000L),
+            note(otherApp, "SELF", 14_000L),
+            note(otherApp, "SELF", 16_000L),
+        )
+        assertEquals(
+            5_000L,
+            ConnectionTimingPolicy.timings(5, listOf(otherApp), otherApp, normalEvents)
+                .connectionGraceMs,
+        )
+    }
+
     private fun note(pkg: String, detail: String, value: Long) =
         LogEvent(1_000L, LogType.FIRST_NOTE, pkg = pkg, detail = detail, value = value)
 }

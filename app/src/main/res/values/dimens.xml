@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Misure delle schermate (Piano N° 66): stessi margini, intestazione e titolo
+     in MainActivity e «Dispositivi». Varianti in values-land e values-w600dp. -->
+<resources>
+    <dimen name="page_padding">20dp</dimen>
+    <dimen name="header_padding_top">16dp</dimen>
+    <dimen name="header_padding_bottom">14dp</dimen>
+    <dimen name="page_title_text_size">28sp</dimen>
+    <!-- Altezza dell'elenco nel dialogo di scelta app (Piano N° 63): più bassa in orizzontale. -->
+    <dimen name="app_picker_list_height">360dp</dimen>
+</resources>

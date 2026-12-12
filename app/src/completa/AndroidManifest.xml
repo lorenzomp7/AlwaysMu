@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Solo versione "completa": l'accesso alle notifiche permette di vedere le sessioni
-     multimediali e premere play con precisione, ma fa bloccare l'APK da Play Protect. -->
+     multimediali e premere play con precisione, ma fa bloccare l'APK da Play Protect.
+     Con l'opt-in per app (Piano N° 12) AlwaysMu guarda anche i pulsanti della notifica
+     multimediale di quell'app per premere Play; non legge il contenuto delle altre notifiche. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
-        <!-- Usato solo per leggere le sessioni multimediali attive (play/pausa delle app musicali) -->
+        <!-- Sessioni multimediali attive e, solo con opt-in per app, pulsanti Play della sua notifica multimediale -->
         <service
             android:name=".MediaListenerService"
             android:exported="true"

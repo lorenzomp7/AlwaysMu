@@ -211,4 +211,15 @@ class EventLogTest {
             lines.drop(1),
         )
     }
+
+    @Test
+    fun `ore di silenzio QUIET START END sopravvivono a scrittura e lettura`() {
+        // Piano N° 16: codice QUIET, detail chiuso START|END.
+        val events = listOf(
+            LogEvent(t0, LogType.QUIET, detail = "START"),
+            LogEvent(t0 + 10, LogType.QUIET, detail = "END"),
+        )
+        assertEquals(events, EventLog.parse(EventLog.write(events)))
+        assertEquals(LogType.QUIET, LogType.fromCode("QUIET"))
+    }
 }

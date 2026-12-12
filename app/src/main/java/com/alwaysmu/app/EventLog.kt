@@ -10,7 +10,8 @@ enum class LogType(val code: String) {
     SERVICE_ON("ON"), SERVICE_OFF("OFF"), OUTPUT_ON("OUT+"), OUTPUT_DUP("DUP"), OUTPUT_OFF("OUT-"), NOISY("NOISY"),
     GRACE("GRACE"), CALL("CALL"), CALL_END("CALL-"), SNOOZE("SNOOZE"), RESUME("RESUME"),
     ATTEMPT("TRY"), COMMAND("CMD"), RESULT("RES"), FIRST_NOTE("NOTE"), CLEARED("CLR"), BROWSER("BRW"),
-    HOLD("HOLD");
+    HOLD("HOLD"), ASK("ASK"), QUIET("QUIET"), SESSION_ERROR("ERR"), SPOTIFY("SPOT"), LAUNCH("LNCH"),
+    TRACK("TRK"), HOME("HOME"), VOLUME("VOL");
 
     companion object {
         fun fromCode(c: String): LogType? = entries.firstOrNull { it.code == c }
@@ -21,11 +22,43 @@ enum class LogType(val code: String) {
  * Un evento del registro. Mai nomi o indirizzi dei dispositivi né testo libero: [pkg] è un nome di
  * pacchetto, [detail] un codice chiuso (OutputKind, metodo, esito…), [value] ms o minuti.
  * - OUT+/DUP/OUT-: detail = OutputKind; GRACE: value = ms; SNOOZE: detail M15|M60|RECONNECT|AUTO, value = minuti;
- * - TRY: pkg, detail = ordine ([MethodRanker.codes]), value 1 se esplorazione; CMD: pkg, detail S|R|B|K|L|PP;
+ * - TRY: pkg, detail = ordine ([MethodRanker.codes], SNRBKL nella completa e SRBKL nella standard), value 1 se esplorazione; CMD: pkg, detail S|N|R|B|K|L|PP|Q|U (N = Play dalla notifica, Piano N° 12, solo completa con opt-in; Q = ricerca vuota play-from-search, Piano N° 13; U = apertura della pagina scelta, Piano N° 33, mai indirizzo o host); mai titolo o icona della notifica;
  * - NOTE: pkg = app selezionata, detail CMD|SELF|LATE|OTHER|UNKNOWN, value = ms dalla connessione;
  * - BRW: pkg, detail = [BrowserResume.logDetail] (esito e tipo di servizio, mai la classe), value = ms;
  * - RES: pkg, detail = [AttemptResult], value = durata ms.
  * - HOLD: detail = [StartReason] arrivato BOOT|UPDATE, value = ms dell'attesa del solo motivo arrivato (Piano N° 37).
+ * - ASK: detail = SHOWN|YES|NO|TIMEOUT|NONOTIF («chiedi alla connessione», Piano N° 25); mai il nome del dispositivo.
+ * - QUIET: detail = START|END (ore di silenzio, Piano N° 16), solo ai cambi di stato osservati
+ *   dal controllo: il primo controllo di un'istanza inizializza lo stato senza riga.
+ * - ERR: pkg = app scelta in STATE_ERROR, detail = MSG|NONE (c'era un messaggio o no, Piano
+ *   N° 41), value = ms del blocco degli avvii; mai il messaggio, che sta solo nello stato live in memoria.
+ * - SPOT: pkg = Spotify, detail = PLAY|PAUSE dal suo broadcast (solo standard, Piano N° 27),
+ *   ai cambi di stato e al massimo una riga ogni 30 s; mai il titolo, solo nello stato live in memoria.
+ * - LNCH: pkg = app da aprire, detail = PI|DIRECT (invio accettato, Piano N° 23: PendingIntent
+ *   con opt-in BAL o avvio diretto; non vuol dire app aperta) con value = API Android, oppure
+ *   SHOWN|TAP|DISMISS|TIMEOUT|NONOTIF (avviso di ripartenza, Piano N° 39) con value = ms di
+ *   presentazione per TAP e TIMEOUT; mai etichette dell'app né dispositivi.
+ * - TRK: pkg = app comandata, detail = prefisso P (confronto col brano prima del tentativo),
+ *   L (ultimo brano visto) o N (nessun confronto) + esito di [TrackResumePolicy.OUTCOMES]
+ *   (diagnostica di ripresa, Piano N° 22, solo completa con accesso alle notifiche, una riga
+ *   per tentativo comandato riuscito), value = fascia dello scarto di posizione osservato
+ *   (0 = ignoto, 1 ≤10 s … 6 oltre 60 min; per RST la posizione persa osservata). Mai titolo,
+ *   artista, mediaId, hash o posizione assoluta: solo pacchetto, codice e fascia.
+ * - VOL: volume alla disconnessione (Piano N° 30), detail = RESTORE|LEARN|
+ *   SKIP_USER|SKIP_CALL|SKIP_RAISE|SKIP_OUTPUT|SKIP_STALE|FAILED, value =
+ *   indice ripristinato o percentuale imparata (0 per gli skip); al massimo
+ *   una riga per scollegamento con modo diverso da «lascia», mai nome o
+ *   indirizzo del dispositivo. Oppure ri-sincronizzazione del volume
+ *   Bluetooth alla connessione (Piano N° 43), detail = NUDGE (completata)
+ *   o NUDGE_FAILED (passo giù o ripristino rifiutati), value = indice
+ *   target; al massimo una riga per connessione, gli skip non si
+ *   registrano, mai nome o indirizzo del dispositivo.
+ * - HOME: pkg = app aperta, detail = SENT_L|SENT_Q|SENT_TAP|SENT_U (richiesta Home accettata,
+ *   Piano N° 40: non vuol dire Home mostrata) oppure SKIP_SCREEN|SKIP_LOCKED|SKIP_CALL|
+ *   SKIP_QUIET|SKIP_SNOOZE|SKIP_CHANGED|SKIP_NOT_PLAYING|SKIP_STALE|SKIP_COOLDOWN|FAILED,
+ *   value = ms dall'apertura all'invio o alla decisione di non inviare. Al massimo una riga
+ *   per tentativo riuscito, solo con opt-in acceso e candidato armato; mai etichette o
+ *   dispositivi, e il testo formattato non mostra nemmeno l'etichetta dell'app.
  * [atMs] è l'ora reale (solo per mostrarla); le durate vengono da elapsedRealtime.
  */
 data class LogEvent(
@@ -214,8 +247,12 @@ object EventLogFormat {
             "Musica ferma: tentativo con ${app(e.pkg)}$ordine$explore"
         }
         LogType.COMMAND -> {
-            val how = if (e.detail == "PP") "PLAY_PAUSE di riserva"
-            else e.detail.singleOrNull()?.let(StartMethod::fromCode)?.let(::method) ?: "comando"
+            val how = when (e.detail) {
+                "PP" -> "PLAY_PAUSE di riserva"
+                "Q" -> "ricerca vuota (play-from-search)"
+                "U" -> "apertura della pagina scelta"
+                else -> e.detail.singleOrNull()?.let(StartMethod::fromCode)?.let(::method) ?: "comando"
+            }
             "Comando a ${app(e.pkg)}: $how"
         }
         LogType.RESULT -> {
@@ -245,11 +282,140 @@ object EventLogFormat {
             else "Ripresa senza aprire ${app(e.pkg)}: ${browserOutcome(parsed.first)} " +
                 "(${browserKind(parsed.second)}, ${duration(e.value)})"
         }
+        LogType.ASK -> when (e.detail) {
+            "SHOWN" -> "Chiesto se avviare la musica alla connessione"
+            "YES" -> "Risposta alla domanda: avvia la musica"
+            "NO" -> "Risposta alla domanda: non ora"
+            "TIMEOUT" -> "Nessuna risposta alla domanda: musica non avviata"
+            "NONOTIF" -> "Notifiche disattivate: domanda non mostrata, musica non avviata"
+            else -> "Domanda alla connessione"
+        }
+        LogType.QUIET -> when (e.detail) {
+            "START" -> "Ore di silenzio: inizio, non avvio la musica"
+            "END" -> "Ore di silenzio: fine, riprendo i controlli"
+            else -> "Ore di silenzio"
+        }
+        LogType.SESSION_ERROR -> {
+            val block = if (e.value > 0L) ": non riavvio per ${duration(e.value)}, poi riprovo" else ""
+            val msg = if (e.detail == "MSG") " (messaggio nello stato)" else ""
+            "Errore segnalato da ${app(e.pkg)}$msg$block"
+        }
+        LogType.SPOTIFY -> when (e.detail) {
+            "PLAY" -> "Spotify (broadcast): in riproduzione"
+            "PAUSE" -> "Spotify (broadcast): in pausa"
+            else -> "Spotify (broadcast)"
+        }
+        LogType.LAUNCH -> when (e.detail) {
+            "PI" -> "Apertura dell'app: invio con PendingIntent (Android API ${e.value})"
+            "DIRECT" -> "Apertura dell'app: avvio diretto (Android API ${e.value})"
+            "SHOWN" -> "Avviso di ripartenza mostrato: tocco per riprovare l'apertura"
+            "TAP" -> "Avviso di ripartenza toccato dopo ${duration(e.value)}: riprovo"
+            "DISMISS" -> "Avviso di ripartenza chiuso senza tocco"
+            "TIMEOUT" -> "Avviso di ripartenza scaduto dopo ${duration(e.value)}"
+            "NONOTIF" -> "Notifiche disattivate: avviso di ripartenza non mostrato"
+            else -> "Apertura dell'app"
+        }
+        LogType.TRACK -> trackText(e)
+        LogType.HOME -> homeText(e)
+        LogType.VOLUME -> volumeText(e)
         LogType.HOLD -> when (e.detail) {
             StartReason.BOOT.name -> "Telefono acceso: nessun avvio per ${wholeSeconds(e.value)}"
             StartReason.UPDATE.name -> "AlwaysMu aggiornata: nessun avvio per ${wholeSeconds(e.value)}"
             else -> "Attesa all'avvio"
         }
+    }
+
+    /**
+     * Riga TRK (Piano N° 22): testo «osservato», mai un'accusa all'app.
+     * Prefisso P = confronto col brano prima del tentativo, L = ultimo brano
+     * visto, N = nessun confronto; esiti di [TrackResumePolicy.OUTCOMES].
+     */
+    private fun trackText(e: LogEvent): String {
+        val prefix = e.detail.firstOrNull()
+        val outcome = e.detail.drop(1)
+        val confronto = when (prefix) {
+            'P' -> "rispetto a prima del tentativo"
+            'L' -> "rispetto all'ultimo brano visto"
+            else -> "senza brano di confronto"
+        }
+        val osservato = when (outcome) {
+            "SAME_ID_POS", "SAME_TX_POS" -> "stesso brano osservato, posizione coerente"
+            "SAME_ID_RST", "SAME_TX_RST" -> "stesso brano osservato, posizione vicino all'inizio"
+            "SAME_ID_BACK", "SAME_TX_BACK" -> "stesso brano osservato, posizione indietro"
+            "SAME_ID_FWD", "SAME_TX_FWD" -> "stesso brano osservato, posizione avanti"
+            "SAME_ID_UNKPOS", "SAME_TX_UNKPOS" -> "stesso brano osservato, posizione non confrontabile"
+            "SAME_ID_LIVE", "SAME_TX_LIVE" -> "stesso brano o flusso osservato, durata non nota"
+            "ID_UNSTABLE" -> "stesso brano osservato dal testo, identificativo cambiato"
+            "ID_REUSED" -> "identificativo uguale ma testo diverso osservato, brano non provato"
+            "DIFF_ID", "DIFF_TX" -> "brano diverso osservato"
+            "NEXT_ENDED" -> "altro brano osservato, fine naturale possibile"
+            "OTHER_APP" -> "in riproduzione un'altra app osservata"
+            "UNK_NOBASE" -> "nessun brano di confronto osservato"
+            "UNK_NOAFTER" -> "nessun brano osservato dopo il tentativo"
+            "UNK_NOIDENT" -> "identità del brano non confrontabile"
+            "UNK_DURDIFF" -> "durate troppo diverse per confrontare il brano"
+            "UNK_AMBIG" -> "più sessioni ambigue osservate"
+            else -> return "Brano osservato (${app(e.pkg)})"
+        }
+        val fascia = when (e.value) {
+            1L -> "fino a 10 s"
+            2L -> "fino a 30 s"
+            3L -> "fino a 2 min"
+            4L -> "fino a 10 min"
+            5L -> "fino a 60 min"
+            6L -> "oltre 60 min"
+            else -> null
+        }
+        val scarto = when {
+            fascia == null -> ""
+            outcome.endsWith("_RST") -> " (posizione persa osservata: $fascia)"
+            outcome.endsWith("_POS") || outcome.endsWith("_BACK") ||
+                outcome.endsWith("_FWD") || outcome == "ID_UNSTABLE" ->
+                " (scarto osservato: $fascia)"
+            else -> ""
+        }
+        return "Brano osservato (${app(e.pkg)}, $confronto): $osservato$scarto"
+    }
+
+    /**
+     * Riga HOME (Piano N° 40): «Home richiesta» dice solo che l'invio è stato
+     * accettato, non che la Home si sia mostrata; mai etichette o pacchetti
+     * nel testo, solo il motivo chiuso.
+     */
+    private fun homeText(e: LogEvent): String {
+        val d = duration(e.value)
+        return when (e.detail) {
+            "SENT_L", "SENT_Q", "SENT_TAP", "SENT_U" -> "Home richiesta dopo l'avvio ($d dall'apertura)"
+            "SKIP_SCREEN" -> "Home non richiesta: schermo spento ($d dall'apertura)"
+            "SKIP_LOCKED" -> "Home non richiesta: telefono bloccato ($d dall'apertura)"
+            "SKIP_CALL" -> "Home non richiesta: chiamata o audio da chiamata ($d dall'apertura)"
+            "SKIP_QUIET" -> "Home non richiesta: ore di silenzio ($d dall'apertura)"
+            "SKIP_SNOOZE" -> "Home non richiesta: pausa temporanea ($d dall'apertura)"
+            "SKIP_CHANGED" -> "Home non richiesta: contesto cambiato ($d dall'apertura)"
+            "SKIP_NOT_PLAYING" -> "Home non richiesta: musica non più in riproduzione ($d dall'apertura)"
+            "SKIP_STALE" -> "Home non richiesta: troppo tardi ($d dall'apertura)"
+            "SKIP_COOLDOWN" -> "Home non richiesta: richiesta recente ($d dall'apertura)"
+            "FAILED" -> "Home non richiesta: invio rifiutato ($d dall'apertura)"
+            else -> "Home non richiesta"
+        }
+    }
+
+    /**
+     * Riga VOL (Piani N° 30 e 43): solo esito chiuso e indice/percentuale,
+     * mai nome o indirizzo del dispositivo.
+     */
+    private fun volumeText(e: LogEvent): String = when (e.detail) {
+        "RESTORE" -> "Volume alla disconnessione: uscita di ripiego abbassata (indice ${e.value})"
+        "LEARN" -> "Volume alla disconnessione: volume finale salvato come volume del dispositivo (${e.value}%)"
+        "SKIP_USER" -> "Volume alla disconnessione: non toccato, volume cambiato da te"
+        "SKIP_CALL" -> "Volume alla disconnessione: non toccato, chiamata o squillo"
+        "SKIP_RAISE" -> "Volume alla disconnessione: non toccato, lo avrebbe alzato"
+        "SKIP_OUTPUT" -> "Volume alla disconnessione: non toccato, uscita diversa da quella di ripiego"
+        "SKIP_STALE" -> "Volume alla disconnessione: non toccato, dati non sufficienti"
+        "FAILED" -> "Volume alla disconnessione: operazione rifiutata"
+        "NUDGE" -> "Volume Bluetooth ri-sincronizzato alla connessione (indice ${e.value})"
+        "NUDGE_FAILED" -> "Ri-sincronizzazione del volume Bluetooth non riuscita (indice ${e.value})"
+        else -> "Volume alla disconnessione"
     }
 
     private fun browserOutcome(o: BrowserOutcome): String = when (o) {
@@ -278,6 +444,7 @@ object EventLogFormat {
 
     private fun method(m: StartMethod): String = when (m) {
         StartMethod.SESSION -> "sessione"
+        StartMethod.NOTIFICATION -> "Play dalla notifica"
         StartMethod.BROWSER -> "ripresa senza aprire l'app"
         StartMethod.APP_BUTTON -> "tasto all'app"
         StartMethod.SYSTEM_KEY -> "tasto di sistema"

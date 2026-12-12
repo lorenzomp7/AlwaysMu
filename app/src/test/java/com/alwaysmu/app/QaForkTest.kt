@@ -496,7 +496,7 @@ class QaForkTest {
         assertEquals(5_000L, IdleCheckPolicy.nextCheckDelayMs(OutputDecision.WAIT_FOR_OUTPUT, false, false, true, 5_000L))
         // L'attesa dopo il noisy non viene rallentata.
         assertEquals(2_000L, IdleCheckPolicy.nextCheckDelayMs(OutputDecision.HOLD_AFTER_NOISY, false, false, false, 2_000L))
-        assertFalse(DeviceProfiles.enforcesVolume(off, EffectiveSettings(enabled = true, appKey = spotify, volumePercent = 50, enforceVolume = true, graceSeconds = 0)))
+        assertFalse(DeviceProfiles.enforcesVolume(off, EffectiveSettings(enabled = true, appKey = spotify, volumePercent = 50, enforceVolume = true, graceSeconds = 0, openAppFirst = false)))
     }
 
     // =====================================================================

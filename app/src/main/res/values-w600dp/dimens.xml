@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Schermi larghi (Piano N° 66): margini laterali più ampi, contenuto meno
+     stirato su tablet e telefoni grandi in orizzontale. -->
+<resources>
+    <dimen name="page_padding">48dp</dimen>
+</resources>

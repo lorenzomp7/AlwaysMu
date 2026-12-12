@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Dialogo di un dispositivo (Piano N° 10, passo 2): app, volume proprio, «mantieni», attesa.
-     Per l'altoparlante DevicesActivity nasconde l'attesa (non ne ha una propria). -->
+<!-- Dialogo di un dispositivo (Piano N° 10, passo 2): app, «apri l'app prima» (Piano N° 24),
+     volume proprio, «mantieni», volume alla disconnessione (Piano N° 30),
+     ri-sincronizzazione del volume (Piano N° 43, solo Bluetooth), tetto al volume
+     (Piano N° 29), attesa, «chiedi alla
+     connessione» (Piano N° 25). Per l'altoparlante DevicesActivity nasconde attesa, «chiedi» e volume alla disconnessione
+     (solo uscite esterne); «apri l'app prima» e il tetto restano visibili anche per lui. -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content">
@@ -15,7 +19,23 @@
             android:id="@+id/profApp"
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content" />
+            android:layout_height="wrap_content"
+            android:minHeight="48dp" />
+
+        <Button
+            android:id="@+id/profOpenFirst"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:layout_marginTop="8dp" />
+
+        <TextView
+            android:id="@+id/profOpenFirstNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/device_open_first_note"
+            android:textSize="12sp" />
 
         <CheckBox
             android:id="@+id/profVolumeOwn"
@@ -34,6 +54,7 @@
             android:id="@+id/profVolume"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:minHeight="48dp"
             android:max="100"
             android:paddingVertical="12dp" />
 
@@ -42,6 +63,94 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/device_enforce" />
+
+        <TextView
+            android:id="@+id/profVolumeGuardNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/device_volume_guard_note"
+            android:textSize="12sp" />
+
+        <CheckBox
+            android:id="@+id/profSaveManual"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/device_save_manual" />
+
+        <TextView
+            android:id="@+id/profSaveManualNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/device_save_manual_note"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/profDisconnectVolume"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:layout_marginTop="8dp" />
+
+        <TextView
+            android:id="@+id/profDisconnectVolumeNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/device_disconnect_note"
+            android:textSize="12sp" />
+
+        <!-- Solo Bluetooth (Piano N° 43): DevicesActivity lo nasconde per gli altri tipi -->
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/profVolumeNudge"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:minHeight="48dp"
+            android:text="@string/device_volume_nudge" />
+
+        <TextView
+            android:id="@+id/profVolumeNudgeNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/device_volume_nudge_note"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/profVolumeFixed"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/device_volume_fixed"
+            android:textSize="12sp"
+            android:visibility="gone" />
+
+        <CheckBox
+            android:id="@+id/profMaxOwn"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/device_max_own" />
+
+        <TextView
+            android:id="@+id/profMaxLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="16sp" />
+
+        <SeekBar
+            android:id="@+id/profMax"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:max="100"
+            android:paddingVertical="12dp" />
+
+        <TextView
+            android:id="@+id/profMaxNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/device_max_note"
+            android:textSize="12sp" />
 
         <TextView
             android:id="@+id/profGraceLabel"
@@ -56,6 +165,7 @@
             android:id="@+id/profGrace"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:minHeight="48dp"
             android:importantForAutofill="no"
             android:imeOptions="actionDone"
             android:inputType="number"
@@ -74,5 +184,29 @@
             android:layout_height="wrap_content"
             android:text="@string/grace_note"
             android:textSize="12sp" />
+
+        <CheckBox
+            android:id="@+id/profAsk"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/device_ask_on_connect" />
+
+        <TextView
+            android:id="@+id/profAskNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/device_ask_note"
+            android:textSize="12sp" />
+
+        <!-- Visibile solo con «chiedi» acceso e notifiche disattivate (DevicesActivity) -->
+        <TextView
+            android:id="@+id/profAskNoNotif"
+            android:accessibilityLiveRegion="polite"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/device_ask_no_notif"
+            android:textSize="12sp"
+            android:visibility="gone" />
     </LinearLayout>
 </ScrollView>

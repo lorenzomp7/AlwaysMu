@@ -1,0 +1,218 @@
+"""Guardie sul ritorno alla Home (Piano N° 40): python3 -m unittest discover -s scripts
+
+Verifica senza telefono: opt-in globale spento di default, nessun permesso
+o componente nuovo, intent Home con solo FLAG_ACTIVITY_NEW_TASK e request
+code 40 nell'helper BAL parametrizzato, guardie fail-closed nel controller
+(schermo, keyguard, primo piano), armamento solo da apertura riuscita
+L/TAP/Q, scheduling dopo finishAttempt PLAYING senza wake lock, token
+dedicato, testi italiani con il limite dichiarato. La matrice delle
+guardie e i confini sono nei test JVM HomeReturnPolicyTest.
+"""
+
+import unittest
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+ROOT = Path(__file__).parent.parent
+MAIN = ROOT / "app" / "src" / "main"
+KT = MAIN / "java" / "com" / "alwaysmu" / "app"
+AND = "{http://schemas.android.com/apk/res/android}"
+
+
+def sorgente(name: str) -> str:
+    return (KT / name).read_text(encoding="utf-8")
+
+
+def corpo(testo: str, inizio: str, fine: str) -> str:
+    return testo[testo.index(inizio):testo.index(fine, testo.index(inizio))]
+
+
+class PrefsTest(unittest.TestCase):
+    def test_opt_in_globale_spento_di_default_e_corrotto_spento(self):
+        prefs = sorgente("Prefs.kt")
+        self.assertIn('KEY_HOME_RETURN_ENABLED = "home_return_enabled"', prefs)
+        blocco = corpo(prefs, "var homeReturnEnabled", "var launchFallbackLastShownAt")
+        self.assertIn("getBoolean(KEY_HOME_RETURN_ENABLED, false)", blocco)
+        self.assertIn("ClassCastException", blocco)
+        # Globale, non per-dispositivo: nessuna chiave nei profili device.
+        self.assertNotIn("home_return", sorgente("DeviceProfiles.kt"))
+
+
+class NessunPermessoTest(unittest.TestCase):
+    def test_nessun_permesso_o_componente_nuovo_nei_manifest(self):
+        for path in (MAIN / "AndroidManifest.xml",
+                     ROOT / "app" / "src" / "completa" / "AndroidManifest.xml"):
+            with self.subTest(manifest=str(path)):
+                testo = path.read_text(encoding="utf-8")
+                self.assertNotIn("home_return", testo.lower())
+                self.assertNotIn("CATEGORY_HOME", testo)
+
+
+class ControllerTest(unittest.TestCase):
+    def test_go_home_intent_minimo_e_request_code_40(self):
+        controller = sorgente("MusicController.kt")
+        go_home = corpo(controller, "fun goHome()", "private fun startActivityWithBalOptIn")
+        self.assertIn("Intent(Intent.ACTION_MAIN)", go_home)
+        self.assertIn(".addCategory(Intent.CATEGORY_HOME)", go_home)
+        self.assertIn(".addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)", go_home)
+        # Solo quel flag: niente reset task, niente clear top.
+        self.assertNotIn("FLAG_ACTIVITY_RESET_TASK_IF_NEEDED", go_home)
+        self.assertNotIn("FLAG_ACTIVITY_CLEAR_TOP", go_home)
+        self.assertIn("startActivityWithBalOptIn(intent, REQ_HOME)", go_home)
+        self.assertIn("const val REQ_HOME = 40", controller)
+        self.assertIn("const val REQ_LAUNCH = 23", controller)
+
+    def test_helper_bal_parametrizzato(self):
+        controller = sorgente("MusicController.kt")
+        self.assertIn(
+            "private fun startActivityWithBalOptIn(intent: Intent, requestCode: Int)",
+            controller,
+        )
+        self.assertIn("context, requestCode, intent,", controller)
+        # Apertura, ricerca vuota e pagina scelta (Piano N° 33) restano sul
+        # request code storico 23.
+        self.assertEqual(
+            controller.count("startActivityWithBalOptIn(intent, REQ_LAUNCH)"), 3)
+
+    def test_guardie_fail_closed(self):
+        controller = sorgente("MusicController.kt")
+        interattivo = corpo(
+            controller, "fun isInteractiveFailClosed()", "fun isKeyguardLocked()")
+        self.assertIn("?.isInteractive ?: false", interattivo)
+        self.assertIn("catch (_: Exception)", interattivo)
+        # Il default permissivo di isScreenOn resta solo lì.
+        self.assertEqual(controller.count("?.isInteractive ?: true"), 1)
+        keyguard = corpo(
+            controller, "fun isKeyguardLocked()", "fun isOwnAppForeground()")
+        self.assertIn("KeyguardManager", keyguard)
+        self.assertIn("?.isKeyguardLocked ?: true", keyguard)
+        primo_piano = corpo(
+            controller, "fun isOwnAppForeground()", "// ---------- Volume ----------")
+        self.assertIn("runningAppProcesses", primo_piano)
+        self.assertIn("Process.myPid()", primo_piano)
+        self.assertIn("IMPORTANCE_FOREGROUND", primo_piano)
+        self.assertIn("own == null", primo_piano)
+
+
+class ServizioTest(unittest.TestCase):
+    def test_armamento_solo_apertura_riuscita(self):
+        servizio = sorgente("MusicWatchdogService.kt")
+        # Un solo punto di armamento, chiamato da openAndPlay (dispatch L
+        # riuscito), openChosenPageAndPlay (dispatch U riuscito, Piano
+        # N° 33) e sendSearch (invio riuscito): mai da altri comandi.
+        self.assertEqual(servizio.count("armHomeReturn("), 4)  # def + 3 chiamate
+        open_and_play = corpo(
+            servizio, "private fun openAndPlay", "private fun playThenVerify")
+        self.assertIn("if (dispatch != LaunchDispatch.FAILED)", open_and_play)
+        self.assertIn("HomeReturnPolicy.launchSource(tapWindowActive, otherPrivilege)",
+                      open_and_play)
+        send_search = corpo(
+            servizio, "private fun sendSearch", "private fun launch(")
+        self.assertIn("if (music.playFromSearch(pkg))", send_search)
+        self.assertIn("HomeReturnPolicy.Source.SEARCH", send_search)
+
+    def test_scheduling_dopo_finish_attempt_playing_senza_wake_lock(self):
+        servizio = sorgente("MusicWatchdogService.kt")
+        finish = corpo(
+            servizio, "private fun finishPlaying", "private fun clearAttemptTrack")
+        self.assertLess(finish.index("finishAttempt("),
+                        finish.index("scheduleHomeReturn(budget.pkg)"))
+        schedule = corpo(
+            servizio, "private fun scheduleHomeReturn", "private fun fireHomeReturn")
+        self.assertIn("HOME_TOKEN, HomeReturnPolicy.HOME_DELAY_MS", schedule)
+        self.assertNotIn("wakeLock", schedule)
+        self.assertNotIn("acquire", schedule)
+        # Il pending non tiene sveglia la CPU.
+        wake = corpo(servizio, "private fun updateWakeLock()", "private fun releaseWakeLock()")
+        self.assertNotIn("homeReturn", wake)
+
+    def test_fuoco_guardie_fresche_e_log(self):
+        servizio = sorgente("MusicWatchdogService.kt")
+        fire = corpo(
+            servizio, "private fun fireHomeReturn", "// Ore di silenzio (Piano N° 16)")
+        for guardia in (
+            "prefs.homeReturnEnabled", "prefs.enabled", "destroyed",
+            "music.isInteractiveFailClosed()", "music.isKeyguardLocked()",
+            "music.isInCall()", "music.isCallLikeAudio()", "isQuietNow()",
+            "SnoozePolicy.isActive", "effectivePackage()", "OutputDecision.ALLOW",
+            "deviceKeyChanged", "music.playbackPhase()",
+            "BuildConfig.HAS_MEDIA_LISTENER && music.hasNotificationAccess()",
+            "music.playingPackage()", "music.isOwnAppForeground()",
+            "homeReturnLastSentAtMs",
+        ):
+            self.assertIn(guardia, fire)
+        self.assertIn("music.goHome()", fire)
+        self.assertIn("candidate.source.sentDetail", fire)
+        self.assertIn('"FAILED"', fire)
+        # Nessun testo di stato dichiara la Home richiesta o mostrata.
+        self.assertNotIn("setStatus", fire)
+
+    def test_cancellazioni_e_token(self):
+        servizio = sorgente("MusicWatchdogService.kt")
+        self.assertIn("private val HOME_TOKEN = Any()", servizio)
+        clear = corpo(
+            servizio, "private fun clearHomeReturn()", "private fun armHomeReturn")
+        self.assertIn("homeReturnCandidate = null", clear)
+        self.assertIn("homeReturnPending = null", clear)
+        self.assertIn("handler.removeCallbacksAndMessages(HOME_TOKEN)", clear)
+        # Nuovo tentativo, annullamento, fine senza musica, Ferma, distruzione,
+        # chiamata, silenzio, pause: cancellazioni presenti in più punti.
+        self.assertGreaterEqual(servizio.count("clearHomeReturn()"), 10)
+        finish_attempt = corpo(
+            servizio, "private fun finishAttempt", "private fun onAttemptFinished")
+        self.assertIn(
+            "if (result != AttemptResult.PLAYING) clearHomeReturn()", finish_attempt)
+        cancel = corpo(
+            servizio, "private fun cancelAttempt", "// Wakelock")
+        self.assertIn("clearHomeReturn()", cancel)
+
+
+class InterfacciaTest(unittest.TestCase):
+    def test_checkbox_dopo_avviso_ripartenza_in_avanzate(self):
+        layout = ET.parse(MAIN / "res" / "layout" / "activity_main.xml").getroot()
+        ids = [el.get(f"{AND}id") or "" for el in layout.iter()]
+        self.assertIn("@+id/homeReturn", ids)
+        self.assertIn("@+id/homeReturnNote", ids)
+        self.assertLess(ids.index("@+id/launchFallbackNotificationNote"),
+                        ids.index("@+id/homeReturn"))
+        self.assertLess(ids.index("@+id/homeReturn"),
+                        ids.index("@+id/quietHours"))
+        self.assertLess(ids.index("@+id/serviceAdvancedContent"),
+                        ids.index("@+id/homeReturn"))
+
+    def test_stringhe_italiane_con_limite_dichiarato(self):
+        strings = ET.parse(MAIN / "res" / "values" / "strings.xml").getroot()
+        valori = {el.get("name"): (el.text or "").replace("\\'", "'")
+                  for el in strings.iter("string")}
+        self.assertEqual(valori["home_return"], "Torna alla Home dopo l'avvio")
+        nota = valori["home_return_note"]
+        self.assertIn("schermo acceso e telefono sbloccato", nota)
+        self.assertIn("circa un secondo e mezzo", nota)
+        self.assertIn("Non posso tornare all'app di prima", nota)
+        self.assertIn("cambiato app o stai usando il telefono", nota)
+        self.assertIn("lascia spenta questa opzione", nota)
+
+    def test_main_activity_e_configurazione_attiva(self):
+        main = sorgente("MainActivity.kt")
+        self.assertIn("R.id.homeReturn", main)
+        self.assertIn("prefs.homeReturnEnabled", main)
+        attive = corpo(
+            main, "private fun hasActiveSectionConfig", "private fun expandSection")
+        self.assertIn("prefs.homeReturnEnabled", attive)
+
+
+class RegistroTest(unittest.TestCase):
+    def test_tipo_home_e_codici_chiusi(self):
+        event_log = sorgente("EventLog.kt")
+        self.assertIn('HOME("HOME")', event_log)
+        for detail in ("SENT_L", "SENT_Q", "SENT_TAP", "SKIP_SCREEN",
+                       "SKIP_LOCKED", "SKIP_CALL", "SKIP_QUIET", "SKIP_SNOOZE",
+                       "SKIP_CHANGED", "SKIP_NOT_PLAYING", "SKIP_STALE",
+                       "SKIP_COOLDOWN", "FAILED"):
+            self.assertIn(detail, event_log)
+        self.assertIn("Home richiesta dopo l'avvio", event_log)
+        self.assertIn("Home non richiesta", event_log)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -118,6 +118,49 @@ Per ogni metodo: ✓ parte, ✗ non parte, – non provato. Prova con l'app chiu
 Le differenze tra «dichiarato» e «provato» vanno spiegate nelle note (per esempio un
 MediaBrowserService esportato che rifiuta i client sconosciuti).
 
+## Controllo in app (#21)
+
+Fase A, in sola lettura: in *App musicale* il pulsante «Prova questa app» apre una schermata
+sull'app selezionata (per «App musicale predefinita», il pacchetto risolto fresco all'apertura,
+con etichetta e pacchetto; se non si risolve, è AlwaysMu stessa o il selettore di sistema, la
+schermata lo spiega e il controllo resta disabilitato). «Controlla compatibilità» controlla cosa
+dichiara l'app, senza avviare la musica e senza aprirla: nessun comando, nessun tasto, nessuna
+apertura, nessun collegamento al suo servizio, nessun permesso chiesto da lì.
+
+Significato degli esiti, righe S N R B K L più Q (ricerca vuota) e U (pagina scelta, punto 33), poi permessi di AlwaysMu e
+contesto «Adesso» (chiamata, fase, ore di silenzio, pausa: solo informativo):
+
+- **dichiarato / non dichiarato**: l'app dichiara o no quel modo (servizio multimediale per la
+  ripresa, ricevitore MEDIA_BUTTON per il tasto diretto, icona nel launcher per l'apertura —
+  «senza icona nel launcher» non vuol dire «non installata» —, attività play-from-search per la
+  ricerca vuota, con l'opzione per app accesa o spenta nel dettaglio). Il tasto di sistema è
+  sempre possibile da inviare, con esito non garantito. Per la pagina scelta U: nessuna pagina
+  impostata = opzione spenta; pagina impostata e gestore https dichiarato nell'app = dichiarato;
+  pagina impostata senza gestore = non dichiarato (al tentativo AlwaysMu apre l'app come sempre).
+  Il gestore si interroga solo se una pagina è impostata e nella tabella finiscono solo codici:
+  mai l'indirizzo o il sito. La sintesi non cambia per U.
+- **presente ora / assente ora**: sessione multimediale dell'app (solo versione completa con
+  accesso alle notifiche, con il solo codice di stato, mai il titolo) o unico pulsante Play
+  sicuro sulla sua notifica multimediale (solo completa, solo con l'opzione per app accesa;
+  non si distingue tra pulsante ambiguo, Pause presente o nessun pulsante).
+- **non verificabile / permesso mancante / opzione spenta / non applicabile**: nella standard
+  la sessione è non verificabile (mai «assente»: senza accesso alle notifiche AlwaysMu non la
+  vede) e il Play dalla notifica non è applicabile; nella completa senza accesso è permesso
+  mancante, con l'opzione spenta le notifiche non vengono guardate.
+
+Dichiarato non vuol dire provato, e presente ora non vuol dire che il comando faccia partire
+la musica: l'esito vero si vede solo sul telefono. La tabella «Ultimi controlli» in schermata
+salva solo pacchetto, data, flavor, versione dell'app e codici degli esiti (ultimo controllo
+per app, sola lettura; se l'app si aggiorna dopo il controllo, «da ricontrollare») e si azzera
+con la diagnostica. Non riempie le celle «Provato sul telefono» qui sopra — restano – — né la
+tabella «Dichiarato nel manifest» del punto 54: la trascrizione manuale in «provato» si fa
+solo dopo una prova reale sul telefono, app per app. Per Brave vale la nota fissa in
+schermata: è un browser, un'eventuale sessione riguarda solo la scheda con l'audio; con una
+pagina scelta impostata per Brave (punto 33) AlwaysMu la apre al posto dell'app quando gli
+altri comandi non bastano, senza pagina apre Brave come sempre. Le celle «provato» di Brave
+restano – finché non c'è una prova reale sul Pixel.
+La prova attiva è la Fase B, da decidere con Lorenzo e da fare sul Pixel.
+
 ## Ripresa automatica alla connessione (punto 47)
 
 App che alla connessione di cuffie o auto possono far ripartire la musica da sole. AlwaysMu usa
@@ -178,9 +221,15 @@ controllo successivo (al massimo 35 s), per non interrompere la partenza.
 
 ## Ordine iniziale dei metodi (`MethodRanker`, punto 9)
 
-Implementato (Piano N° 9 e 8): l'ordine iniziale per tutte le app è `MethodRanker.DEFAULT_ORDER`,
-sessione → ripresa senza aprire l'app → tasto all'app → tasto di sistema → apertura (codici
-`S R B K L`; i dati salvati dalla 1.0.12, senza `R`, restano validi). Sul telefono ogni app
+Implementato (Piano N° 9, 8 e 12): nella versione completa l'ordine iniziale per tutte le
+app è `MethodRanker.DEFAULT_ORDER`, sessione → Play dalla notifica → ripresa senza aprire
+l'app → tasto all'app → tasto di sistema → apertura (codici `S N R B K L`); nella standard
+il Play dalla notifica non c'è e l'ordine resta `S R B K L` (i dati salvati dalla 1.0.12,
+senza `R`, restano validi; le statistiche `N` si conservano anche nella standard, ma un
+preferito `N` lì si ignora). Il Play dalla notifica (punto 12) è solo completa e solo con
+l'opt-in per app acceso (spento di default): guarda solo i pulsanti della notifica
+multimediale di quell'app, una volta per tentativo; nessuna colonna nelle tabelle qui
+sopra, perché non ci sono ancora dati provati sul telefono per questo metodo. Sul telefono ogni app
 impara da sola: prima l'ultimo metodo riuscito, dimenticato dopo 3 fallimenti di fila, ordine
 standard ogni 10 tentativi (opzione «Ricorda il metodo…», acceso di default). Un ordine iniziale
 diverso per app resta da decidere con i dati delle due tabelle.
@@ -192,6 +241,7 @@ comandi precedenti dello stesso tentativo e a tutti quelli prima di «Esito: nes
 dopo «apertura dell'app» il risultato vale per la colonna «Apertura + play». Annota telefono e
 versione dell'app; righe «Tentativo annullato» o «ancora in caricamento» non contano.
 
-La ripresa con `EXTRA_RECENT` subito dopo la sessione è ora l'ordine standard per tutte le app
-che hanno un servizio esportato (punto 8); per Brave, senza servizio, non si prova. Con nulla da
-riprendere resta da fare la ricerca vuota (punto 13).
+La ripresa con `EXTRA_RECENT` dopo sessione e Play dalla notifica (solo completa con
+opt-in) è ora l'ordine standard per tutte le app che hanno un servizio esportato
+(punto 8); per Brave, senza servizio, non si prova. Con nulla da riprendere resta da
+fare la ricerca vuota (punto 13).

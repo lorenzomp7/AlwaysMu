@@ -3,11 +3,16 @@ package com.alwaysmu.app
 /**
  * Metodi con cui un tentativo può far partire la musica, con il codice di una lettera usato nelle
  * preferenze e nel registro. LAUNCH è l'apertura dell'app e BROWSER la ripresa senza aprirla
- * (Piano N° 8, [BrowserResume]): nessun metodo di play. R non c'è nei dati della 1.0.12, che
- * scarta da sola una voce R=… o un preferito R.
+ * (Piano N° 8, [BrowserResume]): nessun metodo di play. NOTIFICATION è il Play dalla
+ * notifica multimediale (Piano N° 12, solo versione completa con opt-in per app): nella
+ * standard non è mai disponibile e un preferito N salvato si ignora, ma le sue statistiche
+ * si conservano nel codec. R non c'è nei dati della 1.0.12, che scarta da sola una voce
+ * R=… o un preferito R; allo stesso modo una versione vecchia senza N scarta una voce
+ * N=… e un preferito N diventa nullo.
  */
 enum class StartMethod(val code: Char, val playMethod: PlayMethod?) {
     SESSION('S', PlayMethod.SESSION),
+    NOTIFICATION('N', PlayMethod.NOTIFICATION),
     BROWSER('R', null),
     APP_BUTTON('B', PlayMethod.APP_BUTTON),
     SYSTEM_KEY('K', PlayMethod.SYSTEM_KEY),
@@ -16,6 +21,7 @@ enum class StartMethod(val code: Char, val playMethod: PlayMethod?) {
     companion object {
         fun of(p: PlayMethod): StartMethod = when (p) {
             PlayMethod.SESSION -> SESSION
+            PlayMethod.NOTIFICATION -> NOTIFICATION
             PlayMethod.APP_BUTTON -> APP_BUTTON
             PlayMethod.SYSTEM_KEY -> SYSTEM_KEY
         }
@@ -44,9 +50,14 @@ data class MethodSummary(val method: StartMethod, val ok: Int, val total: Int)
  * Deterministico: nessun numero casuale.
  */
 object MethodRanker {
-    /** Ordine standard (anche quello di scrittura del codec): sessione, ripresa, tasto all'app, tasto di sistema, apertura. */
+    /**
+     * Ordine standard della versione completa (anche quello di scrittura del codec):
+     * sessione, Play dalla notifica, ripresa, tasto all'app, tasto di sistema, apertura
+     * (SNRBKL). Nella standard N si toglie e resta SRBKL, come prima.
+     */
     val DEFAULT_ORDER = listOf(
-        StartMethod.SESSION, StartMethod.BROWSER, StartMethod.APP_BUTTON, StartMethod.SYSTEM_KEY, StartMethod.LAUNCH,
+        StartMethod.SESSION, StartMethod.NOTIFICATION, StartMethod.BROWSER,
+        StartMethod.APP_BUTTON, StartMethod.SYSTEM_KEY, StartMethod.LAUNCH,
     )
     const val FORGET_AFTER_FAILS = 3
     const val EXPLORE_EVERY = 10
@@ -56,20 +67,34 @@ object MethodRanker {
     const val LAUNCH_FIRST_AFTER_OKS = 2
     private const val MAX_STREAK = 999
 
-    /** Con un metodo ricordato, un tentativo ogni 10 riprova l'ordine standard. */
-    fun isExploration(s: AppMethodStats?): Boolean =
-        s?.preferred != null && s.attempts % EXPLORE_EVERY == EXPLORE_EVERY - 1
+    /**
+     * Con un metodo ricordato, un tentativo ogni 10 riprova l'ordine standard.
+     * Nella standard ([includeNotification] false) un preferito N salvato si ignora:
+     * non fa scattare l'esplorazione e non entra nell'ordine.
+     */
+    fun isExploration(s: AppMethodStats?, includeNotification: Boolean = true): Boolean {
+        val preferred = s?.preferred ?: return false
+        if (!includeNotification && preferred == StartMethod.NOTIFICATION) return false
+        return s.attempts % EXPLORE_EVERY == EXPLORE_EVERY - 1
+    }
 
-    /** Ordine dei 5 metodi per il prossimo tentativo (la disponibilità si applica dopo). */
-    fun order(s: AppMethodStats?): List<StartMethod> {
-        if (s == null || isExploration(s)) return DEFAULT_ORDER
-        val first = listOfNotNull(s.preferred)
-        val rest = DEFAULT_ORDER - first.toSet()
+    /**
+     * Ordine dei metodi per il prossimo tentativo (la disponibilità si applica dopo):
+     * 6 nella completa, 5 nella standard ([includeNotification] false, ordine SRBKL e
+     * preferito N salvato ignorato; le statistiche N restano nel codec).
+     */
+    fun order(s: AppMethodStats?, includeNotification: Boolean = true): List<StartMethod> {
+        val standard = if (includeNotification) DEFAULT_ORDER
+            else DEFAULT_ORDER - StartMethod.NOTIFICATION
+        if (s == null || isExploration(s, includeNotification)) return standard
+        val preferred = s.preferred?.takeIf { includeNotification || it != StartMethod.NOTIFICATION }
+        val first = listOfNotNull(preferred)
+        val rest = standard - first.toSet()
         val (good, failing) = rest.partition { (s.counts[it]?.streakKo ?: 0) < FORGET_AFTER_FAILS }
         return first + good + failing
     }
 
-    /** Solo i metodi di play, nello stesso ordine (sempre 3: ripresa e apertura escluse). */
+    /** Solo i metodi di play, nello stesso ordine (ripresa e apertura escluse). */
     fun playOrder(order: List<StartMethod>): List<PlayMethod> = order.mapNotNull { it.playMethod }
 
     /** Primo metodo del piano disponibile ora; nessuno → tasto di sistema (sempre possibile). */
@@ -107,13 +132,20 @@ object MethodRanker {
         return r >= 0 && (l < 0 || r < l)
     }
 
-    /** «SRBKL»: l'ordine per il registro. */
+    /** «SNRBKL» nella completa, «SRBKL» nella standard: l'ordine per il registro. */
     fun codes(order: List<StartMethod>): String = order.joinToString("") { it.code.toString() }
 
     /**
      * Verdetti di un tentativo, distinti, nell'ordine in cui i metodi sono stati provati.
-     * Un PLAY o una ripresa (R) prima dell'apertura conta per il suo metodo; l'apertura e tutti i
-     * comandi dopo contano come una sola apertura; il PLAY_PAUSE di riserva non è classificato. Annullato, ancora in
+     * Un PLAY o una ripresa (R) prima dell'apertura conta per il suo metodo (il Play
+     * dalla notifica N prima dell'apertura conta come N, via [StartMethod.of]); l'apertura e tutti i
+     * comandi dopo contano come una sola apertura (anche un N dopo l'apertura conta
+     * come apertura, non come N); il PLAY_PAUSE di riserva, la ricerca vuota
+     * play-from-search (Piano N° 13) e la pagina scelta U (Piano N° 33) non
+     * sono classificati: U segna solo che un'apertura è avvenuta, così i PLAY
+     * successivi non premiano S/B/K e un suo successo non premia L, il
+     * preferito o l'apertura anticipata, né un fallimento penalizza L.
+     * Annullato, ancora in
      * caricamento o senza comandi: nessun verdetto. Senza musica: tutti falliti. Musica partita:
      * successo all'ultimo comando (se classificato e se non suona un'altra app, [appMatches]
      * false), falliti gli altri.
@@ -121,7 +153,7 @@ object MethodRanker {
     fun judge(o: AttemptOutcome, appMatches: Boolean?): List<Pair<StartMethod, Boolean>> {
         if (o.result != AttemptResult.PLAYING && o.result != AttemptResult.NO_MUSIC) return emptyList()
         if (o.steps.isEmpty()) return emptyList()
-        // Voci nell'ordine di prova; null = PLAY_PAUSE (non classificato).
+        // Voci nell'ordine di prova; null = PLAY_PAUSE, ricerca vuota o pagina U (non classificati).
         val entries = mutableListOf<StartMethod?>()
         var launched = false
         for (step in o.steps) {
@@ -133,6 +165,14 @@ object MethodRanker {
                 StartCommand.PLAY -> if (!launched) step.method?.let { entries += StartMethod.of(it) }
                 StartCommand.RESUME -> if (!launched) entries += StartMethod.BROWSER
                 StartCommand.PLAY_PAUSE -> entries += null
+                // Ricerca vuota (Piano N° 13): non classificata, un suo successo non premia nessuno.
+                StartCommand.SEARCH -> entries += null
+                // Pagina scelta (Piano N° 33): non classificata come Q, ma da qui in
+                // poi è «dopo un'apertura»: i PLAY successivi non sono classificati.
+                StartCommand.URL -> {
+                    launched = true
+                    entries += null
+                }
             }
         }
         val classified = entries.filterNotNull().distinct()
@@ -188,9 +228,14 @@ object MethodRanker {
         return AppMethodStats(preferred, (base.attempts + 1) % ATTEMPTS_MOD, counts)
     }
 
-    /** Metodo ricordato con successi e prove; null se non c'è. */
-    fun summary(s: AppMethodStats?): MethodSummary? {
+    /**
+     * Metodo ricordato con successi e prove; null se non c'è. Nella standard
+     * ([includeNotification] false) un preferito N salvato si ignora (null), ma le
+     * sue statistiche restano nel codec per la completa.
+     */
+    fun summary(s: AppMethodStats?, includeNotification: Boolean = true): MethodSummary? {
         val m = s?.preferred ?: return null
+        if (!includeNotification && m == StartMethod.NOTIFICATION) return null
         val c = s.counts[m] ?: MethodCount()
         return MethodSummary(m, c.ok, c.ok + c.ko)
     }
@@ -200,7 +245,9 @@ object MethodRanker {
  * Statistiche dei metodi nelle preferenze, a righe (niente org.json):
  * `AMMETH1`, poi `pacchetto;preferito o -;tentativi;S=ok,ko,serieKo,serieOk;…`. Le voci vecchie
  * con 3 numeri (senza serieOk) valgono serieOk 0. Righe o voci non valide si scartano da sole;
- * al massimo [MAX_APPS] app (le ultime aggiornate).
+ * al massimo [MAX_APPS] app (le ultime aggiornate). Formato invariato con N (Piano N° 12):
+ * le voci N si leggono e si riscrivono anche nella standard; una versione vecchia senza
+ * N le scarta e un preferito N le diventa nullo.
  */
 object MethodStatsCodec {
     const val HEADER = "AMMETH1"

@@ -9,6 +9,6 @@
         android:fillColor="@color/brand"
         android:pathData="M12,2A10,10 0 1,0 12,22A10,10 0 1,0 12,2z" />
     <path
-        android:fillColor="#FFFFFFFF"
+        android:fillColor="@color/on_brand"
         android:pathData="M10,15.17L6.83,12l-1.41,1.41L10,18l8.59,-8.59L17.17,8z" />
 </vector>

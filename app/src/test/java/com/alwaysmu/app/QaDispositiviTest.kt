@@ -59,7 +59,7 @@ class QaDispositiviTest {
     private fun randomProfile(r: Random): DeviceProfile = DeviceProfile(
         key = randomKey(r),
         enabled = r.nextBoolean(),
-        appKey = listOf(null, ytm, spotify)[r.nextInt(3)],
+        appKey = listOf(null, DefaultMusicAppPolicy.KEY, ytm, spotify)[r.nextInt(4)],
         volumePercent = listOf(null, 0, 55, 100)[r.nextInt(4)],
         enforceVolume = listOf(null, true, false)[r.nextInt(3)],
         graceSec = listOf(null, 0, 12, 30)[r.nextInt(4)],
@@ -283,18 +283,20 @@ class QaDispositiviTest {
             assertTrue(global in c)
             if (profile != null) assertTrue(profile in c)
             assertTrue(c.containsAll(installed))
-            // Ordine: le installate nell'ordine dato, prima di globale e profilo fuori elenco.
-            assertEquals(installed.distinct(), c.drop(1).take(installed.distinct().size))
+            // Ordine: predefinita dopo la generale, poi le installate
+            // nell'ordine dato, prima di globale e profilo fuori elenco.
+            assertEquals(DefaultMusicAppPolicy.KEY, c[1])
+            assertEquals(installed.distinct(), c.drop(2).take(installed.distinct().size))
         }
     }
 
     @Test
     fun `appChoices - liste vuote e casi singoli`() {
-        assertEquals(listOf(null, spotify), DeviceRows.appChoices(emptyList(), spotify, null))
-        assertEquals(listOf(null, spotify), DeviceRows.appChoices(emptyList(), spotify, spotify))
-        assertEquals(listOf(null, spotify, radio), DeviceRows.appChoices(emptyList(), spotify, radio))
-        assertEquals(listOf(null, ytm, spotify), DeviceRows.appChoices(listOf(ytm, spotify, ytm), ytm, spotify))
-        assertEquals(listOf(null, ytm, radio, tidal), DeviceRows.appChoices(listOf(ytm), radio, tidal))
+        assertEquals(listOf(null, DefaultMusicAppPolicy.KEY, spotify), DeviceRows.appChoices(emptyList(), spotify, null))
+        assertEquals(listOf(null, DefaultMusicAppPolicy.KEY, spotify), DeviceRows.appChoices(emptyList(), spotify, spotify))
+        assertEquals(listOf(null, DefaultMusicAppPolicy.KEY, spotify, radio), DeviceRows.appChoices(emptyList(), spotify, radio))
+        assertEquals(listOf(null, DefaultMusicAppPolicy.KEY, ytm, spotify), DeviceRows.appChoices(listOf(ytm, spotify, ytm), ytm, spotify))
+        assertEquals(listOf(null, DefaultMusicAppPolicy.KEY, ytm, radio, tidal), DeviceRows.appChoices(listOf(ytm), radio, tidal))
     }
 
     // ================= parseGrace =================
@@ -360,7 +362,7 @@ class QaDispositiviTest {
             for (vol in listOf(-50, 0, 1, 99, 100, 101, Int.MAX_VALUE, Int.MIN_VALUE)) for (enf in listOf(true, false))
                 for (grace in listOf(null, -1, 0, 15, 30, 31, Int.MAX_VALUE)) {
                     val base = s(k)
-                    val e = DeviceRows.edited(base, app, own, vol, enf, grace)
+                    val e = DeviceRows.edited(base, app, own, vol, enf, grace, null)
                     val ctx = "k=$k own=$own vol=$vol enf=$enf grace=$grace"
                     assertEquals(ctx, base.key, e.key)
                     assertEquals(ctx, base.enabled, e.enabled)
@@ -387,11 +389,11 @@ class QaDispositiviTest {
     fun `edited - altoparlante - niente attesa, senza scelte la riga S esce dal file`() {
         val sp = DeviceProfile(DeviceKey.SPEAKER, enabled = false, appKey = ytm, volumePercent = 40, enforceVolume = true)
         val book = listOf(p(b("A", "11:11")), sp)
-        val e = DeviceRows.edited(sp, spotify, true, 70, false, 25)
+        val e = DeviceRows.edited(sp, spotify, true, 70, false, 25, null)
         assertNull("altoparlante senza attesa propria", e.graceSec)
         assertEquals(spotify, e.appKey)
         assertEquals(e, roundTrip(book, e))
-        val cleared = DeviceRows.edited(sp, null, false, 70, true, 25)
+        val cleared = DeviceRows.edited(sp, null, false, 70, true, 25, null)
         assertTrue(cleared.appKey == null && cleared.volumePercent == null && cleared.enforceVolume == null && cleared.graceSec == null)
         val parsed = DeviceProfileCodec.parse(DeviceProfileCodec.write(DeviceProfiles.put(book, cleared)))
         assertNull(DeviceProfiles.find(parsed, DeviceKey.SPEAKER))
@@ -403,7 +405,7 @@ class QaDispositiviTest {
 
     @Test
     fun `edited - enforce senza volume proprio diventa null anche se spuntato`() {
-        val e = DeviceRows.edited(DeviceProfile(w("USB"), volumePercent = 30, enforceVolume = true), null, false, 30, true, null)
+        val e = DeviceRows.edited(DeviceProfile(w("USB"), volumePercent = 30, enforceVolume = true), null, false, 30, true, null, null)
         assertNull(e.volumePercent)
         assertNull(e.enforceVolume)
         assertTrue(e.isDefault)
@@ -413,7 +415,7 @@ class QaDispositiviTest {
     fun `edited - dispositivo nuovo (dimenticato mentre il dialogo era aperto) torna in fondo, rubrica piena sfoltita`() {
         val full = (1..20).map { p(b("Cassa $it", "%02X:%02X".format(it, it))) }
         val ghost = DeviceProfile(b("Fantasma", "FE:FE"))
-        val e = DeviceRows.edited(ghost, ytm, true, 50, true, 10)
+        val e = DeviceRows.edited(ghost, ytm, true, 50, true, 10, null)
         val after = DeviceProfileCodec.parse(DeviceProfileCodec.write(DeviceProfiles.put(full, e)))
         assertEquals(20, after.size)
         assertEquals(e, after.last())
@@ -465,7 +467,7 @@ class QaDispositiviTest {
         assertEquals(1, book.size)
         val row = DeviceRows.build(book, null, true)[1]
         val s = DeviceRows.summary(row)
-        val g = GlobalSettings(spotify, 50, enforceVolume = false, graceSeconds = 5, speakerEnabled = true)
+        val g = GlobalSettings(spotify, 50, enforceVolume = false, graceSeconds = 5, speakerEnabled = true, openAppFirst = false)
         val eff = DeviceProfiles.resolve(row.profile, row.key, g)
         val differsFromGlobal = eff.enforceVolume != g.enforceVolume
         assertFalse(
@@ -477,7 +479,7 @@ class QaDispositiviTest {
     @Test
     fun `summary - riassunto coerente con resolve su rubriche casuali (dispositivo acceso, app installate)`() {
         val r = Random(99)
-        val g = GlobalSettings(spotify, 50, enforceVolume = false, graceSeconds = 5, speakerEnabled = true)
+        val g = GlobalSettings(spotify, 50, enforceVolume = false, graceSeconds = 5, speakerEnabled = true, openAppFirst = false)
         var bad: String? = null
         repeat(3000) {
             for (row in DeviceRows.build(randomBook(r), null, true)) {
@@ -542,5 +544,91 @@ class QaDispositiviTest {
         assertFalse(row.name.any { it.isISOControl() || it == '￾' || it == '￿' })
         assertFalse(row.name.last().isHighSurrogate())
         if (row.name.isEmpty()) fail("nome non vuoto atteso")
+    }
+
+    // ================= tetto al volume (Piano N° 29) =================
+
+    @Test
+    fun `tetto - edited put write parse uguale per esterne e altoparlante, tolto il tetto formato giù`() {
+        var book = listOf(p(w("USB")), DeviceProfile(DeviceKey.SPEAKER, volumePercent = 20))
+        val usb = DeviceRows.edited(
+            book[0], null, volumeOwn = true, volume = 80, enforce = false, grace = null,
+            openAppFirst = null, maxVolumePercent = 50,
+        )
+        book = DeviceProfiles.put(book, usb)
+        val sp = DeviceRows.edited(
+            book[1], null, volumeOwn = true, volume = 20, enforce = false, grace = null,
+            openAppFirst = null, maxVolumePercent = 30,
+        )
+        book = DeviceProfiles.put(book, sp)
+        val raw = DeviceProfileCodec.write(book)
+        assertTrue(raw.startsWith("AMDEV4\n"))
+        assertEquals(book, DeviceProfileCodec.parse(raw))
+        // Tolti entrambi i tetti dal dialogo: si torna al formato senza tetto, scelte intatte.
+        val noCap = book.map {
+            DeviceRows.edited(
+                it, it.appKey, volumeOwn = it.volumePercent != null, volume = it.volumePercent ?: 0,
+                enforce = it.enforceVolume ?: false, grace = it.graceSec, openAppFirst = it.openAppFirst,
+                askOnConnect = it.askOnConnect, maxVolumePercent = null,
+            )
+        }
+        assertTrue(DeviceProfileCodec.write(noCap).startsWith("AMDEV1\n"))
+        assertEquals(noCap, DeviceProfileCodec.parse(DeviceProfileCodec.write(noCap)))
+    }
+
+    @Test
+    fun `tetto - summary e resolve coerenti, volume effettivo mai sopra il tetto`() {
+        val g = GlobalSettings(ytm, 70, false, 10, speakerEnabled = true, openAppFirst = false)
+        for (cap in listOf(null, 0, 30, 70, 100)) for (own in listOf(null, 20, 90)) {
+            val profile = DeviceProfile(w("USB"), volumePercent = own, maxVolumePercent = cap)
+            val row = DeviceRows.build(listOf(profile), null, speakerEnabled = true)[1]
+            val summary = DeviceRows.summary(row)
+            assertEquals("cap=$cap own=$own", cap, summary.maxVolumePercent)
+            assertEquals("cap=$cap own=$own", cap == null && own == null, summary.isGlobal)
+            val eff = DeviceProfiles.resolve(profile, w("USB"), g)
+            assertEquals("cap=$cap own=$own", cap, eff.maxVolumePercent)
+            assertEquals("cap=$cap own=$own", minOf(own ?: 70, cap ?: 100), eff.volumePercent)
+            if (cap != null) assertTrue("cap=$cap own=$own", eff.volumePercent <= cap)
+        }
+    }
+
+    @Test
+    fun `tetto - sequenza di controlli simulata, alza a mano riabbassato, sotto rispettato, chiamata e spento no`() {
+        // Simula runCheck: enforce spento, tetto 50% su indice massimo 15 (indice 8),
+        // volume scelto 80 già limitato a 50 da resolve.
+        val g = GlobalSettings(ytm, 80, false, 10, speakerEnabled = true, openAppFirst = false)
+        val eff = DeviceProfiles.resolve(DeviceProfile(w("USB"), maxVolumePercent = 50), w("USB"), g)
+        assertEquals(50, eff.volumePercent)
+        val capIndex = VolumeMath.indexFor(eff.maxVolumePercent!!, 15)
+        var current = VolumeMath.indexFor(eff.volumePercent, 15)
+        var state = VolumeOverridePolicy.onApplied(
+            VolumeOverridePolicy.plan(VolumeOverrideState(), w("USB"), 1L, current, 0).state
+        )
+        fun check(decision: OutputDecision, inCall: Boolean) {
+            if (DeviceProfiles.capsVolume(decision, eff, inCall) && current > capIndex) {
+                current = capIndex // applyVolume(tetto) riuscito
+                state = VolumeOverridePolicy.onCapped(state, capIndex)
+            }
+        }
+        // Alzato a mano sopra il tetto: al controllo si riabbassa, anche in pausa (ALLOW resta).
+        current = 14
+        check(OutputDecision.ALLOW, inCall = false)
+        assertEquals(capIndex, current)
+        // In chiamata o squillo, dispositivo spento, attesa uscita, noisy: il tetto non tocca nulla.
+        for ((decision, inCall) in listOf(
+            OutputDecision.ALLOW to true,
+            OutputDecision.DEVICE_OFF to false,
+            OutputDecision.WAIT_FOR_OUTPUT to false,
+            OutputDecision.HOLD_AFTER_NOISY to false,
+        )) {
+            current = 14
+            check(decision, inCall)
+            assertEquals("$decision inCall=$inCall", 14, current)
+        }
+        // Abbassato a mano sotto il tetto: resta, il tetto non alza mai.
+        current = 3
+        check(OutputDecision.ALLOW, inCall = false)
+        assertEquals(3, current)
+        assertFalse(VolumeOverridePolicy.plan(state, w("USB"), 1L, capIndex, current).shouldApply)
     }
 }

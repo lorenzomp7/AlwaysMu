@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Backup fino ad Android 11: i profili per dispositivo (nomi dei dispositivi) restano fuori dal backup (Piano N° 10); il resto come prima. -->
+<!-- Backup fino ad Android 11: i profili per dispositivo (nomi dei dispositivi, Piano N° 10),
+     i token delle scorciatoie del launcher (Piano N° 64) e le pagine scelte da aprire
+     (Piano N° 33) restano fuori dal backup;
+     il resto come prima. -->
 <full-backup-content>
     <exclude domain="sharedpref" path="alwaysmu_devices.xml" />
+    <exclude domain="sharedpref" path="alwaysmu_shortcuts.xml" />
+    <exclude domain="sharedpref" path="alwaysmu_urls.xml" />
 </full-backup-content>

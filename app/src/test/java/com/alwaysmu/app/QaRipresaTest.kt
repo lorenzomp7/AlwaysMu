@@ -27,6 +27,7 @@ class QaRipresaTest {
     private val MS = BrowserPicker.ACTION_MEDIA3_SESSION
 
     private val S = StartMethod.SESSION
+    private val N = StartMethod.NOTIFICATION
     private val R = StartMethod.BROWSER
     private val B = StartMethod.APP_BUTTON
     private val K = StartMethod.SYSTEM_KEY
@@ -434,7 +435,7 @@ class QaRipresaTest {
         assertEquals(L, st.preferred)
         assertEquals(3, st.counts[R]!!.streakKo)
         val plan = MethodRanker.order(st)
-        assertEquals(listOf(L, S, K, R, B), plan)
+        assertEquals(listOf(L, S, N, K, R, B), plan)
         assertFalse(MethodRanker.resumeBeforeLaunch(plan, setOf(R)))
         assertTrue(MethodRanker.launchFirst(plan, setOf(R, B, K, L), noSession = true, openAppFirst = false, stats = st))
         // Esplorazione: ordine standard, R di nuovo prima dell'apertura e niente apertura per prima.
@@ -456,7 +457,7 @@ class QaRipresaTest {
         }
         val plan = MethodRanker.order(s)
         assertNull(s!!.preferred)
-        assertEquals(listOf(S, K, R, B, L), plan)
+        assertEquals(listOf(S, N, K, R, B, L), plan)
         assertTrue(MethodRanker.resumeBeforeLaunch(plan, setOf(R)))
     }
 
@@ -469,7 +470,10 @@ class QaRipresaTest {
         assertEquals(R, MethodRanker.first(plan, setOf(R, B, K)))
         // Con la sessione disponibile (completa) R non è disponibile: primo S.
         assertEquals(S, MethodRanker.first(plan, setOf(S, B, K)))
-        assertEquals(listOf(PlayMethod.SESSION, PlayMethod.APP_BUTTON, PlayMethod.SYSTEM_KEY), MethodRanker.playOrder(plan))
+        assertEquals(
+            listOf(PlayMethod.SESSION, PlayMethod.NOTIFICATION, PlayMethod.APP_BUTTON, PlayMethod.SYSTEM_KEY),
+            MethodRanker.playOrder(plan),
+        )
         assertFalse(MethodRanker.launchFirst(plan, setOf(R, L), true, false, s))
     }
 
@@ -506,7 +510,7 @@ class QaRipresaTest {
         assertEquals(0, st.counts[R]!!.ok)
         assertEquals(3, st.counts[R]!!.ko)
         val plan = MethodRanker.order(st)
-        assertEquals(listOf(S, B, K, L, R), plan)
+        assertEquals(listOf(S, N, B, K, L, R), plan)
         assertFalse(MethodRanker.resumeBeforeLaunch(plan, setOf(R)))
     }
 
@@ -521,7 +525,7 @@ class QaRipresaTest {
         val book = MethodStatsCodec.parse(ameth1012)
         assertEquals(ameth1012, MethodStatsCodec.write(book))
         assertFalse(MethodStatsCodec.write(book).contains("R="))
-        assertEquals(listOf(L, R, B, K, S), MethodRanker.order(book[pkg]))
+        assertEquals(listOf(L, StartMethod.NOTIFICATION, R, B, K, S), MethodRanker.order(book[pkg]))
         // La 1.0.12 vera legge lo stesso testo allo stesso modo.
         assertEquals(ameth1012, MethodStatsCodec1012.write(MethodStatsCodec1012.parse(ameth1012)))
     }

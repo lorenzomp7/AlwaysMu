@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/root"
     android:focusable="true"
     android:focusableInTouchMode="true"
@@ -7,29 +8,39 @@
     android:layout_height="match_parent"
     android:orientation="vertical">
 
-    <!-- Titolo + spiegazione, sempre in alto sotto la barra di stato -->
+    <!-- Titolo, stato e azione principale (Piano N° 55), sempre in alto sotto la barra di stato -->
     <LinearLayout
+        android:id="@+id/header"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="?attr/colorSurfaceContainer"
         android:orientation="vertical"
-        android:paddingHorizontal="20dp"
-        android:paddingTop="16dp"
-        android:paddingBottom="14dp">
+        android:paddingHorizontal="@dimen/page_padding"
+        android:paddingTop="@dimen/header_padding_top"
+        android:paddingBottom="@dimen/header_padding_bottom">
 
         <TextView
+            android:id="@+id/mainTitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/app_name"
-            android:textSize="28sp"
+            android:textSize="@dimen/page_title_text_size"
             android:textStyle="bold" />
 
         <TextView
+            android:id="@+id/statusText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:text="@string/intro"
+            android:layout_marginTop="8dp"
             android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/toggleButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:minHeight="48dp"
+            android:textSize="17sp" />
     </LinearLayout>
 
     <ScrollView
@@ -44,11 +55,125 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:paddingHorizontal="20dp"
+        android:paddingHorizontal="@dimen/page_padding"
         android:paddingBottom="20dp">
+
+        <!-- Prima configurazione (Piano N° 57): carta inline non modale in cima allo
+             scroll, prima dell'introduzione; gone di default, la mostra MainActivity
+             solo alla prima installazione. L'header fisso resta sempre raggiungibile
+             e il resto della schermata si può usare mentre la carta è visibile.
+             Testi di passo, dettaglio e nota li imposta MainActivity da strings.xml. -->
+        <LinearLayout
+            android:id="@+id/firstRunCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:layout_marginBottom="8dp"
+            android:background="?attr/colorSurfaceContainer"
+            android:orientation="vertical"
+            android:padding="16dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/firstRunTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/first_run_title"
+                android:textSize="18sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/firstRunProgress"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/firstRunStepTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/firstRunBody"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/firstRunDetail"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/firstRunNote"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:textSize="14sp"
+                android:visibility="gone" />
+
+            <Button
+                android:id="@+id/firstRunPrimaryButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:minHeight="48dp"
+                android:text="@string/first_run_continue" />
+
+            <Button
+                android:id="@+id/firstRunSecondaryButton"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:minHeight="48dp"
+                android:text="@string/first_run_choose_app" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/firstRunBackButton"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:minHeight="48dp"
+                    android:text="@string/first_run_back"
+                    android:visibility="gone" />
+
+                <Button
+                    android:id="@+id/firstRunSkipButton"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:minHeight="48dp"
+                    android:text="@string/first_run_skip" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="@string/intro"
+            android:textSize="14sp" />
 
         <!-- App musicale: menù a tendina -->
         <TextView
+            android:id="@+id/sectionApp"
             style="@style/SectionTitle"
             android:text="@string/section_app" />
 
@@ -74,14 +199,115 @@
             android:layout_marginTop="4dp"
             android:textSize="12sp" />
 
+        <!-- Suggerimento Spotify (Piano N° 27): solo standard, visibile da MainActivity -->
+        <TextView
+            android:id="@+id/spotifyBroadcastNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="@string/spotify_broadcast_note"
+            android:textSize="12sp"
+            android:visibility="gone" />
+
         <CheckBox
             android:id="@+id/playPauseFallback"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/play_pause_fallback" />
 
+        <CheckBox
+            android:id="@+id/playFromSearch"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/play_from_search" />
+
+        <!-- Play dalla notifica (Piano N° 12): solo completa, visibile da MainActivity -->
+        <CheckBox
+            android:id="@+id/notificationPlay"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/notification_play"
+            android:visibility="gone" />
+
+        <!-- Pagina scelta da aprire al posto dell'app (Piano N° 33): opt-in per
+             app dopo le checkbox, salvataggio esplicito con conferma. -->
+        <com.google.android.material.textfield.TextInputLayout
+            android:id="@+id/browserUrlLayout"
+            style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:hint="@string/browser_url_hint"
+            app:errorEnabled="true">
+
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/browserUrlInput"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:imeOptions="actionDone"
+                android:importantForAutofill="no"
+                android:inputType="textUri"
+                android:minHeight="48dp"
+                android:singleLine="true"
+                android:textSize="16sp" />
+        </com.google.android.material.textfield.TextInputLayout>
+
+        <TextView
+            android:id="@+id/browserUrlNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="@string/browser_url_note"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/browserUrlStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:accessibilityLiveRegion="polite"
+            android:textSize="14sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/browserUrlSave"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:minHeight="48dp"
+                android:text="@string/browser_url_save" />
+
+            <Button
+                android:id="@+id/browserUrlDelete"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:enabled="false"
+                android:minHeight="48dp"
+                android:text="@string/browser_url_delete" />
+        </LinearLayout>
+
+        <!-- Controllo di compatibilità in sola lettura (Piano N° 21, Fase A) -->
+        <Button
+            android:id="@+id/compatTryButton"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:minHeight="48dp"
+            android:text="@string/compat_try_button" />
+
         <!-- Volume -->
         <TextView
+            android:id="@+id/sectionVolume"
             style="@style/SectionTitle"
             android:text="@string/section_volume" />
 
@@ -95,6 +321,8 @@
             android:id="@+id/volumeBar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:contentDescription="@string/volume_cd"
+            android:minHeight="48dp"
             android:paddingVertical="12dp" />
 
         <CheckBox
@@ -108,6 +336,7 @@
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:minHeight="48dp"
             android:text="@string/apply_volume" />
 
         <!-- Dispositivi (Piano N° 10): app, volume e attesa per auto, cuffie, casse e altoparlante -->
@@ -128,57 +357,86 @@
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:minHeight="48dp"
             android:text="@string/devices_open" />
 
-        <TextView
-            style="@style/SectionTitle"
-            android:text="@string/section_companion_wake" />
-
-        <TextView
+        <!-- Risveglio con dispositivo associato collassabile (Piano N° 59): toggle col titolo di sezione -->
+        <Button
+            android:id="@+id/sectionCompanion"
+            style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/companion_wake_description"
-            android:textSize="14sp" />
+            android:layout_marginTop="24dp"
+            android:layout_marginBottom="6dp"
+            android:minHeight="48dp"
+            android:drawableEnd="@drawable/ic_expand_more"
+            android:drawablePadding="8dp"
+            android:drawableTint="?attr/colorOnSurface"
+            android:gravity="start|center_vertical"
+            android:paddingStart="0dp"
+            android:paddingEnd="0dp"
+            android:text="@string/section_companion_wake"
+            android:textAllCaps="false"
+            android:textColor="?attr/colorOnSurface"
+            android:textSize="18sp"
+            android:textStyle="bold" />
 
-        <TextView
-            android:id="@+id/companionUnavailable"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/companion_unavailable"
-            android:textSize="14sp"
-            android:visibility="gone" />
-
+        <!-- Contenuto companion: descrizione, avviso non disponibile e controlli -->
         <LinearLayout
-            android:id="@+id/companionControls"
+            android:id="@+id/companionContent"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical">
+            android:orientation="vertical"
+            android:visibility="gone">
 
             <TextView
-                android:id="@+id/companionStatus"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:text="@string/companion_wake_description"
                 android:textSize="14sp" />
 
-            <CheckBox
-                android:id="@+id/companionWake"
+            <TextView
+                android:id="@+id/companionUnavailable"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="@string/companion_wake_opt_in" />
+                android:text="@string/companion_unavailable"
+                android:textSize="14sp"
+                android:visibility="gone" />
 
-            <Button
-                android:id="@+id/companionAssociate"
-                style="@style/Widget.Material3.Button.OutlinedButton"
+            <LinearLayout
+                android:id="@+id/companionControls"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="@string/companion_associate" />
+                android:orientation="vertical">
 
-            <Button
-                android:id="@+id/companionRemove"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/companion_remove" />
+                <TextView
+                    android:id="@+id/companionStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textSize="14sp" />
+
+                <CheckBox
+                    android:id="@+id/companionWake"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/companion_wake_opt_in" />
+
+                <Button
+                    android:id="@+id/companionAssociate"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="@string/companion_associate" />
+
+                <Button
+                    android:id="@+id/companionRemove"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="@string/companion_remove" />
+            </LinearLayout>
         </LinearLayout>
 
         <!-- Per funzionare bene: righe create da MainActivity (item_permission.xml) -->
@@ -209,11 +467,13 @@
 
         <!-- Servizio -->
         <TextView
+            android:id="@+id/sectionService"
             style="@style/SectionTitle"
             android:text="@string/section_service" />
 
         <TextView
             android:id="@+id/intervalLabel"
+            android:labelFor="@+id/intervalInput"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:textSize="16sp" />
@@ -224,11 +484,23 @@
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
+            <Button
+                android:id="@+id/intervalMinus"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:contentDescription="@string/interval_decrease_cd"
+                android:minWidth="48dp"
+                android:minHeight="48dp"
+                android:text="@string/interval_minus" />
+
             <EditText
                 android:id="@+id/intervalInput"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:minWidth="64dp"
+                android:minHeight="48dp"
                 android:hint="@string/interval_hint"
                 android:importantForAutofill="no"
                 android:imeOptions="actionDone"
@@ -236,171 +508,355 @@
                 android:maxLength="4" />
 
             <Button
+                android:id="@+id/intervalPlus"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:contentDescription="@string/interval_increase_cd"
+                android:minWidth="48dp"
+                android:minHeight="48dp"
+                android:text="@string/interval_plus" />
+
+            <Button
                 android:id="@+id/intervalButton"
                 style="@style/Widget.Material3.Button.OutlinedButton"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:minHeight="48dp"
                 android:text="@string/interval_set" />
         </LinearLayout>
 
-        <CheckBox
-            android:id="@+id/openAppFirst"
+        <!-- Preset dell'intervallo (chip create da MainActivity da IntervalPolicy): scorrono
+             in orizzontale, così stanno anche sugli schermi piccoli. -->
+        <HorizontalScrollView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/open_app_first" />
+            android:scrollbars="none">
 
-        <TextView
-            android:id="@+id/startOutputLabel"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="@string/start_output_label"
-            android:textSize="16sp" />
-
-        <!-- saveEnabled=false: la scelta viene sempre da Prefs (anche l'interruttore dell'altoparlante
-             in «Dispositivi» la cambia); lo stato ripristinato non deve riscriverla. -->
-        <RadioGroup
-            android:id="@+id/startOutputGroup"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical">
-
-            <RadioButton
-                android:id="@+id/startOutputExternal"
-                android:layout_width="match_parent"
-                android:saveEnabled="false"
-                android:layout_height="wrap_content"
-                android:text="@string/start_output_external" />
-
-            <RadioButton
-                android:id="@+id/startOutputAny"
-                android:layout_width="match_parent"
-                android:saveEnabled="false"
-                android:layout_height="wrap_content"
-                android:text="@string/start_output_any" />
-        </RadioGroup>
-
-        <TextView
-            android:id="@+id/autoPauseLabel"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:textSize="16sp" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <EditText
-                android:id="@+id/autoPauseInput"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:hint="@string/auto_pause_hint"
-                android:importantForAutofill="no"
-                android:imeOptions="actionDone"
-                android:inputType="number"
-                android:maxLength="3" />
-
-            <Button
-                android:id="@+id/autoPauseButton"
-                style="@style/Widget.Material3.Button.OutlinedButton"
+            <com.google.android.material.chip.ChipGroup
+                xmlns:app="http://schemas.android.com/apk/res-auto"
+                android:id="@+id/intervalPresets"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="@string/auto_pause_set" />
-        </LinearLayout>
-
-        <TextView
-            android:id="@+id/graceLabel"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:textSize="16sp" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <EditText
-                android:id="@+id/graceInput"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:hint="@string/grace_hint"
-                android:importantForAutofill="no"
-                android:imeOptions="actionDone"
-                android:inputType="number"
-                android:maxLength="2" />
-
-            <Button
-                android:id="@+id/graceButton"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/grace_set" />
-        </LinearLayout>
-
-        <TextView
-            android:id="@+id/graceNote"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/grace_note"
-            android:textSize="12sp" />
-
-        <Button
-            android:id="@+id/toggleButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:textSize="17sp" />
+                android:saveEnabled="false"
+                app:selectionRequired="false"
+                app:singleSelection="true" />
+        </HorizontalScrollView>
 
         <Button
             android:id="@+id/checkNowButton"
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:minHeight="48dp"
             android:text="@string/check_now" />
 
-        <TextView
-            android:id="@+id/statusText"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:textSize="14sp" />
-
-        <!-- Diagnostica: metodo ricordato (Piano N° 9) e registro «Ultimi comandi» (N° 7) -->
-        <TextView
-            style="@style/SectionTitle"
-            android:text="@string/section_diag" />
-
-        <TextView
-            android:id="@+id/methodSummary"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:textSize="14sp" />
-
-        <CheckBox
-            android:id="@+id/methodMemory"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/method_memory" />
-
+        <!-- Opzioni avanzate del servizio collassabili (Piano N° 59), dentro «Servizio» dopo intervallo e «Controlla ora» -->
         <Button
-            android:id="@+id/logButton"
-            style="@style/Widget.Material3.Button.OutlinedButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/log_button" />
-
-        <Button
-            android:id="@+id/diagResetButton"
+            android:id="@+id/sectionServiceAdvanced"
             style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/diag_reset" />
+            android:layout_marginTop="12dp"
+            android:layout_marginBottom="6dp"
+            android:minHeight="48dp"
+            android:drawableEnd="@drawable/ic_expand_more"
+            android:drawablePadding="8dp"
+            android:drawableTint="?attr/colorOnSurface"
+            android:gravity="start|center_vertical"
+            android:paddingStart="0dp"
+            android:paddingEnd="0dp"
+            android:text="@string/section_service_advanced"
+            android:textAllCaps="false"
+            android:textColor="?attr/colorOnSurface"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <!-- Contenuto avanzato: apri prima, rete, feedback, silenzio, uscita, pause, attesa, scorciatoie -->
+        <LinearLayout
+            android:id="@+id/serviceAdvancedContent"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <CheckBox
+                android:id="@+id/openAppFirst"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/open_app_first" />
+
+            <CheckBox
+                android:id="@+id/networkAwareRetry"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/network_aware_retry" />
+
+            <!-- Feedback di successo (Piano N° 67): solo con l'app aperta -->
+            <CheckBox
+                android:id="@+id/successFeedback"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/success_feedback" />
+
+            <TextView
+                android:id="@+id/successFeedbackNote"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/success_feedback_note"
+                android:textSize="12sp" />
+
+            <!-- Volume graduale (Piano N° 28): opt-in, spento di default -->
+            <CheckBox
+                android:id="@+id/gradualVolume"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/gradual_volume" />
+
+            <TextView
+                android:id="@+id/gradualVolumeNote"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/gradual_volume_note"
+                android:textSize="12sp" />
+
+            <!-- Avviso di ripartenza (Piano N° 39): opt-in, spento di default -->
+            <CheckBox
+                android:id="@+id/launchFallbackNotification"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/launch_fallback_notification" />
+
+            <TextView
+                android:id="@+id/launchFallbackNotificationNote"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/launch_fallback_notification_note"
+                android:textSize="12sp" />
+
+            <!-- Ritorno alla Home (Piano N° 40): opt-in globale, spento di default -->
+            <CheckBox
+                android:id="@+id/homeReturn"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/home_return" />
+
+            <TextView
+                android:id="@+id/homeReturnNote"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/home_return_note"
+                android:textSize="12sp" />
+
+            <!-- Ore di silenzio (Piano N° 16): interruttore, riepilogo fascia e scelta orari/giorni -->
+            <CheckBox
+                android:id="@+id/quietHours"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/quiet_hours" />
+
+            <TextView
+                android:id="@+id/quietHoursSummary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/quietHoursButton"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="@string/quiet_choose" />
+
+            <TextView
+                android:id="@+id/startOutputLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/start_output_label"
+                android:textSize="16sp" />
+
+            <!-- saveEnabled=false: la scelta viene sempre da Prefs (anche l'interruttore dell'altoparlante
+                 in «Dispositivi» la cambia); lo stato ripristinato non deve riscriverla. -->
+            <RadioGroup
+                android:id="@+id/startOutputGroup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <RadioButton
+                    android:id="@+id/startOutputExternal"
+                    android:layout_width="match_parent"
+                    android:saveEnabled="false"
+                    android:layout_height="wrap_content"
+                    android:text="@string/start_output_external" />
+
+                <RadioButton
+                    android:id="@+id/startOutputAny"
+                    android:layout_width="match_parent"
+                    android:saveEnabled="false"
+                    android:layout_height="wrap_content"
+                    android:text="@string/start_output_any" />
+            </RadioGroup>
+
+            <TextView
+                android:id="@+id/autoPauseLabel"
+                android:labelFor="@+id/autoPauseInput"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:textSize="16sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <EditText
+                    android:id="@+id/autoPauseInput"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:minWidth="56dp"
+                    android:minHeight="48dp"
+                    android:hint="@string/auto_pause_hint"
+                    android:importantForAutofill="no"
+                    android:imeOptions="actionDone"
+                    android:inputType="number"
+                    android:maxLength="3" />
+
+                <Button
+                    android:id="@+id/autoPauseButton"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="@string/auto_pause_set" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/graceLabel"
+                android:labelFor="@+id/graceInput"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:textSize="16sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <EditText
+                    android:id="@+id/graceInput"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:minWidth="56dp"
+                    android:minHeight="48dp"
+                    android:hint="@string/grace_hint"
+                    android:importantForAutofill="no"
+                    android:imeOptions="actionDone"
+                    android:inputType="number"
+                    android:maxLength="2" />
+
+                <Button
+                    android:id="@+id/graceButton"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="@string/grace_set" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/graceNote"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/grace_note"
+                android:textSize="12sp" />
+
+            <!-- Scorciatoie del launcher (Piano N° 64): spiegazione e rigenerazione
+                 manuale dei codici segreti; la pubblicazione avviene all'apertura. -->
+            <TextView
+                android:id="@+id/shortcutNote"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="@string/shortcut_note"
+                android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/shortcutRegenerateButton"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="@string/shortcut_regenerate" />
+        </LinearLayout>
+
+        <!-- Diagnostica: metodo ricordato (Piano N° 9) e registro «Ultimi comandi» (N° 7) -->
+        <!-- Diagnostica collassabile (Piano N° 59): toggle col titolo di sezione, contenuto gone di default -->
+        <Button
+            android:id="@+id/sectionDiag"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:layout_marginBottom="6dp"
+            android:minHeight="48dp"
+            android:drawableEnd="@drawable/ic_expand_more"
+            android:drawablePadding="8dp"
+            android:drawableTint="?attr/colorOnSurface"
+            android:gravity="start|center_vertical"
+            android:paddingStart="0dp"
+            android:paddingEnd="0dp"
+            android:text="@string/section_diag"
+            android:textAllCaps="false"
+            android:textColor="?attr/colorOnSurface"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <!-- Contenuto diagnostica: metodo ricordato, registro e azzeramento -->
+        <LinearLayout
+            android:id="@+id/diagContent"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/methodSummary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textSize="14sp" />
+
+            <CheckBox
+                android:id="@+id/methodMemory"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/method_memory" />
+
+            <Button
+                android:id="@+id/logButton"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="@string/log_button" />
+
+            <Button
+                android:id="@+id/diagResetButton"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="@string/diag_reset" />
+        </LinearLayout>
     </LinearLayout>
     </ScrollView>
 </LinearLayout>

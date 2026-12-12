@@ -75,6 +75,7 @@ class EventLogFormatTest {
         assertEquals("Comando a Spotify: tasto di sistema", text(LogType.COMMAND, spotify, "K"))
         assertEquals("Comando a Spotify: apertura dell'app", text(LogType.COMMAND, spotify, "L"))
         assertEquals("Comando a Spotify: PLAY_PAUSE di riserva", text(LogType.COMMAND, spotify, "PP"))
+        assertEquals("Comando a Spotify: ricerca vuota (play-from-search)", text(LogType.COMMAND, spotify, "Q"))
     }
 
     @Test
@@ -101,6 +102,13 @@ class EventLogFormatTest {
         assertEquals("Pausa fino alla connessione", text(LogType.SNOOZE, detail = "RECONNECT"))
         assertEquals("Pausa tua riconosciuta: non riavvio per 30 min", text(LogType.SNOOZE, detail = "AUTO", value = 30))
         assertEquals("Pausa tolta", text(LogType.RESUME))
+        assertEquals(
+            "Ore di silenzio: inizio, non avvio la musica", text(LogType.QUIET, detail = "START"),
+        )
+        assertEquals(
+            "Ore di silenzio: fine, riprendo i controlli", text(LogType.QUIET, detail = "END"),
+        )
+        assertEquals("Ore di silenzio", text(LogType.QUIET))
         assertEquals(
             "Prima nota 13,2 s dopo la connessione (dopo un comando di AlwaysMu)",
             text(LogType.FIRST_NOTE, detail = "CMD", value = 13_200),
@@ -146,6 +154,16 @@ class EventLogFormatTest {
     }
 
     @Test
+    fun `tentativo e comando con il play dalla notifica`() {
+        assertEquals(
+            "Musica ferma: tentativo con Spotify (ordine: sessione → Play dalla notifica → " +
+                "ripresa senza aprire l'app → tasto all'app → tasto di sistema → apertura dell'app)",
+            text(LogType.ATTEMPT, spotify, "SNRBKL", 0),
+        )
+        assertEquals("Comando a Spotify: Play dalla notifica", text(LogType.COMMAND, spotify, "N"))
+    }
+
+    @Test
     fun `righe BRW con esito e tipo di servizio`() {
         assertEquals(
             "Ripresa senza aprire Spotify: comando inviato (classico e Media3, 412 ms)",
@@ -181,5 +199,245 @@ class EventLogFormatTest {
         // Riga scritta e riletta: il codice HOLD si conserva.
         val raw = EventLog.write(listOf(LogEvent(1_764_590_400_000L, LogType.HOLD, "", "BOOT", 12_000)))
         assertEquals(listOf(LogEvent(1_764_590_400_000L, LogType.HOLD, "", "BOOT", 12_000)), EventLog.parse(raw))
+    }
+    @Test
+    fun `righe LNCH apertura con PendingIntent o diretta`() {
+        assertEquals(
+            "Apertura dell'app: invio con PendingIntent (Android API 34)",
+            text(LogType.LAUNCH, spotify, "PI", 34),
+        )
+        assertEquals(
+            "Apertura dell'app: avvio diretto (Android API 33)",
+            text(LogType.LAUNCH, spotify, "DIRECT", 33),
+        )
+        assertEquals(
+            "Avviso di ripartenza mostrato: tocco per riprovare l'apertura",
+            text(LogType.LAUNCH, spotify, "SHOWN"),
+        )
+        assertEquals(
+            "Avviso di ripartenza toccato dopo 3,2 s: riprovo",
+            text(LogType.LAUNCH, spotify, "TAP", 3_200),
+        )
+        assertEquals(
+            "Avviso di ripartenza chiuso senza tocco",
+            text(LogType.LAUNCH, spotify, "DISMISS"),
+        )
+        assertEquals(
+            "Avviso di ripartenza scaduto dopo 1 min",
+            text(LogType.LAUNCH, spotify, "TIMEOUT", 60_000),
+        )
+        assertEquals(
+            "Notifiche disattivate: avviso di ripartenza non mostrato",
+            text(LogType.LAUNCH, spotify, "NONOTIF"),
+        )
+        assertEquals("Apertura dell'app", text(LogType.LAUNCH, spotify, "ALTRO", 34))
+        // Mai etichette o dispositivi nelle righe LNCH: solo codici chiusi.
+        for (detail in listOf("PI", "DIRECT", "SHOWN", "TAP", "DISMISS", "TIMEOUT", "NONOTIF")) {
+            val line = text(LogType.LAUNCH, spotify, detail, 34)
+            assertTrue(detail, !line.contains("Spotify") && !line.contains(spotify))
+        }
+        val raw = EventLog.write(listOf(LogEvent(1_764_590_400_000L, LogType.LAUNCH, spotify, "PI", 34)))
+        assertEquals(
+            listOf(LogEvent(1_764_590_400_000L, LogType.LAUNCH, spotify, "PI", 34)),
+            EventLog.parse(raw),
+        )
+    }
+
+    @Test
+    fun `righe HOME richiesta e non richiesta senza etichette`() {
+        // Piano N° 40: «richiesta» è l'invio accettato, non la Home mostrata.
+        for (detail in listOf("SENT_L", "SENT_Q", "SENT_TAP", "SENT_U")) {
+            assertEquals(
+                "Home richiesta dopo l'avvio (6,5 s dall'apertura)",
+                text(LogType.HOME, spotify, detail, 6_500),
+            )
+        }
+        assertEquals(
+            "Home non richiesta: schermo spento (6,5 s dall'apertura)",
+            text(LogType.HOME, spotify, "SKIP_SCREEN", 6_500),
+        )
+        assertEquals(
+            "Home non richiesta: telefono bloccato (6,5 s dall'apertura)",
+            text(LogType.HOME, spotify, "SKIP_LOCKED", 6_500),
+        )
+        assertEquals(
+            "Home non richiesta: chiamata o audio da chiamata (6,5 s dall'apertura)",
+            text(LogType.HOME, spotify, "SKIP_CALL", 6_500),
+        )
+        assertEquals(
+            "Home non richiesta: ore di silenzio (6,5 s dall'apertura)",
+            text(LogType.HOME, spotify, "SKIP_QUIET", 6_500),
+        )
+        assertEquals(
+            "Home non richiesta: pausa temporanea (6,5 s dall'apertura)",
+            text(LogType.HOME, spotify, "SKIP_SNOOZE", 6_500),
+        )
+        assertEquals(
+            "Home non richiesta: contesto cambiato (6,5 s dall'apertura)",
+            text(LogType.HOME, spotify, "SKIP_CHANGED", 6_500),
+        )
+        assertEquals(
+            "Home non richiesta: musica non più in riproduzione (6,5 s dall'apertura)",
+            text(LogType.HOME, spotify, "SKIP_NOT_PLAYING", 6_500),
+        )
+        assertEquals(
+            "Home non richiesta: troppo tardi (6,5 s dall'apertura)",
+            text(LogType.HOME, spotify, "SKIP_STALE", 6_500),
+        )
+        assertEquals(
+            "Home non richiesta: richiesta recente (6,5 s dall'apertura)",
+            text(LogType.HOME, spotify, "SKIP_COOLDOWN", 6_500),
+        )
+        assertEquals(
+            "Home non richiesta: invio rifiutato (6,5 s dall'apertura)",
+            text(LogType.HOME, spotify, "FAILED", 6_500),
+        )
+        assertEquals("Home non richiesta", text(LogType.HOME, spotify, "ALTRO", 6_500))
+        // Mai etichette o pacchetti nel testo HOME: solo codici chiusi.
+        val details = listOf(
+            "SENT_L", "SENT_Q", "SENT_TAP", "SENT_U", "SKIP_SCREEN", "SKIP_LOCKED", "SKIP_CALL",
+            "SKIP_QUIET", "SKIP_SNOOZE", "SKIP_CHANGED", "SKIP_NOT_PLAYING", "SKIP_STALE",
+            "SKIP_COOLDOWN", "FAILED",
+        )
+        for (detail in details) {
+            val line = text(LogType.HOME, spotify, detail, 6_500)
+            assertTrue(detail, !line.contains("Spotify") && !line.contains(spotify))
+            assertTrue(detail, EventLog.isValidDetail(detail))
+        }
+        // Andata e ritorno nel formato salvato, codice HOME conservato.
+        val events = details.map { LogEvent(1_700_000_000_000L, LogType.HOME, spotify, it, 6_500) }
+        assertEquals(events, EventLog.parse(EventLog.write(events)))
+    }
+
+    @Test
+    fun `domanda alla connessione - testi ASK senza nome del dispositivo`() {
+        assertEquals("Chiesto se avviare la musica alla connessione", text(LogType.ASK, detail = "SHOWN"))
+        assertEquals("Risposta alla domanda: avvia la musica", text(LogType.ASK, detail = "YES"))
+        assertEquals("Risposta alla domanda: non ora", text(LogType.ASK, detail = "NO"))
+        assertEquals("Nessuna risposta alla domanda: musica non avviata", text(LogType.ASK, detail = "TIMEOUT"))
+        assertEquals(
+            "Notifiche disattivate: domanda non mostrata, musica non avviata",
+            text(LogType.ASK, detail = "NONOTIF"),
+        )
+        assertEquals("Domanda alla connessione", text(LogType.ASK, detail = "ALTRO"))
+        // Andata e ritorno nel formato salvato.
+        val events = listOf("SHOWN", "YES", "NO", "TIMEOUT", "NONOTIF")
+            .map { LogEvent(1_700_000_000_000L, LogType.ASK, detail = it) }
+        assertEquals(events, EventLog.parse(EventLog.write(events)))
+    }
+
+    // ---------- Diagnostica del brano (Piano N° 22) ----------
+
+    @Test
+    fun `righe TRK testi osservato senza accusa`() {
+        assertEquals(
+            "Brano osservato (Spotify, rispetto a prima del tentativo): " +
+                "stesso brano osservato, posizione coerente (scarto osservato: fino a 30 s)",
+            text(LogType.TRACK, spotify, "PSAME_ID_POS", 2),
+        )
+        assertEquals(
+            "Brano osservato (Spotify, rispetto a prima del tentativo): " +
+                "stesso brano osservato, posizione vicino all'inizio " +
+                "(posizione persa osservata: fino a 2 min)",
+            text(LogType.TRACK, spotify, "PSAME_TX_RST", 3),
+        )
+        assertEquals(
+            "Brano osservato (Spotify, rispetto all'ultimo brano visto): " +
+                "stesso brano osservato, posizione non confrontabile",
+            text(LogType.TRACK, spotify, "LSAME_ID_UNKPOS", 0),
+        )
+        assertEquals(
+            "Brano osservato (Spotify, senza brano di confronto): " +
+                "nessun brano di confronto osservato",
+            text(LogType.TRACK, spotify, "NUNK_NOBASE", 0),
+        )
+        assertEquals(
+            "Brano osservato (Spotify, rispetto a prima del tentativo): brano diverso osservato",
+            text(LogType.TRACK, spotify, "PDIFF_ID", 0),
+        )
+        assertEquals(
+            "Brano osservato (Spotify, rispetto a prima del tentativo): " +
+                "altro brano osservato, fine naturale possibile",
+            text(LogType.TRACK, spotify, "PNEXT_ENDED", 0),
+        )
+        assertEquals(
+            "Brano osservato (Spotify, rispetto a prima del tentativo): " +
+                "in riproduzione un'altra app osservata",
+            text(LogType.TRACK, spotify, "POTHER_APP", 0),
+        )
+        // Ogni detail della policy ha un testo dedicato, mai il generico.
+        for (detail in TrackResumePolicy.DETAILS) {
+            val line = text(LogType.TRACK, spotify, detail, 1)
+            assertTrue(detail, line.startsWith("Brano osservato (Spotify, "))
+            assertTrue(detail, line.contains("osservat") || line.contains("confrontabil"))
+        }
+        assertEquals("Brano osservato (Spotify)", text(LogType.TRACK, spotify, "PALTRO", 0))
+        // Andata e ritorno nel formato salvato AMLOG1 invariato: solo pkg, codice, fascia.
+        val events = listOf(
+            LogEvent(1_700_000_000_000L, LogType.TRACK, spotify, "PSAME_ID_POS", 2),
+            LogEvent(1_700_000_001_000L, LogType.TRACK, spotify, "NUNK_NOBASE", 0),
+        )
+        val raw = EventLog.write(events)
+        assertTrue(raw.startsWith("AMLOG1\n"))
+        assertTrue(raw.contains("|TRK|$spotify|PSAME_ID_POS|2"))
+        assertEquals(events, EventLog.parse(raw))
+    }
+
+    @Test
+    fun `righe VOL del volume alla disconnessione`() {
+        assertEquals(
+            "Volume alla disconnessione: uscita di ripiego abbassata (indice 4)",
+            text(LogType.VOLUME, detail = "RESTORE", value = 4),
+        )
+        assertEquals(
+            "Volume alla disconnessione: volume finale salvato come volume del dispositivo (60%)",
+            text(LogType.VOLUME, detail = "LEARN", value = 60),
+        )
+        assertEquals(
+            "Volume alla disconnessione: non toccato, volume cambiato da te",
+            text(LogType.VOLUME, detail = "SKIP_USER"),
+        )
+        assertEquals(
+            "Volume alla disconnessione: non toccato, chiamata o squillo",
+            text(LogType.VOLUME, detail = "SKIP_CALL"),
+        )
+        assertEquals(
+            "Volume alla disconnessione: non toccato, lo avrebbe alzato",
+            text(LogType.VOLUME, detail = "SKIP_RAISE"),
+        )
+        assertEquals(
+            "Volume alla disconnessione: non toccato, uscita diversa da quella di ripiego",
+            text(LogType.VOLUME, detail = "SKIP_OUTPUT"),
+        )
+        assertEquals(
+            "Volume alla disconnessione: non toccato, dati non sufficienti",
+            text(LogType.VOLUME, detail = "SKIP_STALE"),
+        )
+        assertEquals(
+            "Volume alla disconnessione: operazione rifiutata",
+            text(LogType.VOLUME, detail = "FAILED", value = 4),
+        )
+        assertEquals(
+            "Volume Bluetooth ri-sincronizzato alla connessione (indice 8)",
+            text(LogType.VOLUME, detail = "NUDGE", value = 8),
+        )
+        assertEquals(
+            "Ri-sincronizzazione del volume Bluetooth non riuscita (indice 8)",
+            text(LogType.VOLUME, detail = "NUDGE_FAILED", value = 8),
+        )
+        assertEquals("Volume alla disconnessione", text(LogType.VOLUME, detail = "BOH"))
+        // Riga scritta e riletta: il codice VOL si conserva, senza dispositivo.
+        // Anche NUDGE si conserva senza dispositivo: solo codice e target.
+        val nudgeRaw = EventLog.write(listOf(LogEvent(1_764_590_400_000L, LogType.VOLUME, "", "NUDGE", 8)))
+        assertTrue(nudgeRaw.contains("|VOL||NUDGE|8"))
+        assertEquals(
+            listOf(LogEvent(1_764_590_400_000L, LogType.VOLUME, "", "NUDGE", 8)),
+            EventLog.parse(nudgeRaw),
+        )
+        val raw = EventLog.write(listOf(LogEvent(1_764_590_400_000L, LogType.VOLUME, "", "RESTORE", 4)))
+        assertEquals(
+            listOf(LogEvent(1_764_590_400_000L, LogType.VOLUME, "", "RESTORE", 4)),
+            EventLog.parse(raw),
+        )
     }
 }

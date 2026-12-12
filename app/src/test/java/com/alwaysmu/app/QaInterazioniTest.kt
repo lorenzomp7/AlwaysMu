@@ -329,7 +329,7 @@ class QaInterazioniTest {
         val raw = EventLog.write(events)
         assertTrue("lunghezza ${raw.length}", raw.length <= EventLog.MAX_RAW_CHARS)
         assertEquals(EventLog.MAX_EVENTS, EventLog.parse(raw).size)
-        // Statistiche: 30 app con nome massimo e 5 metodi (anche R) con contatori massimi.
+        // Statistiche: 30 app con nome massimo e 6 metodi (anche N e R) con contatori massimi.
         val c = MethodCount(999, 999, 999, 999)
         val book = (0 until 40).associate { i ->
             ("a.p$i" + "x".repeat(95 - "$i".length)) to
@@ -354,7 +354,7 @@ class QaInterazioniTest {
         assertEquals(setOf("com.spotify.music", "deezer.android.app"), book.keys)
         assertEquals(MethodCount(5, 1, 0, 0), book["com.spotify.music"]!!.counts[StartMethod.APP_BUTTON])
         // S con 3 fallimenti di fila va in fondo; R mai provato resta tra i buoni.
-        assertEquals(listOf(StartMethod.APP_BUTTON, StartMethod.BROWSER, StartMethod.SYSTEM_KEY, StartMethod.LAUNCH, StartMethod.SESSION),
+        assertEquals(listOf(StartMethod.APP_BUTTON, StartMethod.NOTIFICATION, StartMethod.BROWSER, StartMethod.SYSTEM_KEY, StartMethod.LAUNCH, StartMethod.SESSION),
             MethodRanker.order(book["com.spotify.music"]))
         assertNull(book["deezer.android.app"]!!.counts[StartMethod.SESSION])
         val updated = MethodRanker.update(book["deezer.android.app"], listOf(StartMethod.SYSTEM_KEY to true))

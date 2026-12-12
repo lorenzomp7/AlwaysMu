@@ -66,6 +66,11 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
+    // Piano N° 65: già presente come dipendenza transitiva (appcompat) alla
+    // stessa versione 1.3.1; dichiararla esplicita non aggiorna nulla e
+    // rende stabile l'installazione del Baseline Profile manuale
+    // (src/main/baseline-prof.txt) nelle build release.
+    implementation("androidx.profileinstaller:profileinstaller:1.3.1")
 
     testImplementation("junit:junit:4.13.2")
 }

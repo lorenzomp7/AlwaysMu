@@ -11,6 +11,10 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- Serve per sapere se c'è connessione (Piano N° 26): con l'opzione «Aspetta la connessione
+         per avviare la musica» accesa, senza rete l'avvio aspetta che la rete torni. Solo stato
+         della rete predefinita, nessun dato sul traffico. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE" />
     <uses-permission android:name="android.permission.REQUEST_COMPANION_START_FOREGROUND_SERVICES_FROM_BACKGROUND" />
 
@@ -46,10 +50,35 @@
         <intent>
             <action android:name="androidx.media3.session.MediaSessionService" />
         </intent>
+        <!-- Play-from-search con ricerca vuota (Piano N° 13, opt-in per app): attività che
+             dichiarano di gestire MEDIA_PLAY_FROM_SEARCH. Nessun permesso in più. -->
+        <intent>
+            <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
+        </intent>
+        <!-- App musicale predefinita (Piano N° 42): risoluzione del selettore
+             principale ACTION_MAIN/CATEGORY_APP_MUSIC a ogni tentativo, se
+             l'utente ha scelto quella voce. Nessun permesso in più. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.APP_MUSIC" />
+        </intent>
+        <!-- Pagina scelta da aprire al posto dell'app (Piano N° 33, opt-in per
+             app): attività che dichiarano di gestire un indirizzo https nel
+             browser. Solo visibilità per il preflight nell'app scelta;
+             nessun permesso e nessun componente nuovi. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
     </queries>
 
+    <!-- Predictive back (Piano N° 66): da Android 13 il gesto indietro mostra
+         l'anteprima della schermata precedente; nessuna gestione personalizzata
+         del tasto indietro, quindi basta dichiararlo qui. -->
     <application
         android:allowBackup="true"
+        android:enableOnBackInvokedCallback="true"
         android:fullBackupContent="@xml/backup_rules"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
@@ -68,6 +97,11 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Pressione lunga sul riquadro delle impostazioni rapide (Piano N° 32):
+                 apre AlwaysMu come dal launcher, nessun ramo speciale sull'azione. -->
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
+            </intent-filter>
         </activity>
 
         <!-- Schermata «Dispositivi» (Piano N° 10): solo dall'app, nome e icona quelli di AlwaysMu -->
@@ -77,6 +111,31 @@
             android:parentActivityName=".MainActivity"
             android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
 
+        <!-- Schermata «Prova questa app» (Piano N° 21, Fase A): controllo di
+             compatibilità in sola lettura, solo dall'app, nessun permesso o
+             query nuovi. -->
+        <activity
+            android:name=".CompatibilityActivity"
+            android:exported="false"
+            android:parentActivityName=".MainActivity"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
+
+        <!-- Trampolino delle scorciatoie dinamiche del launcher (Piano N° 64): non
+             esportato (lo raggiunge solo la scorciatoia pubblicata dall'app, col token
+             segreto dell'azione), traslucido, fuori dai recenti, senza storia e chiuso
+             subito. Nessuna scorciatoia statica (niente meta-data su MainActivity):
+             solo dinamiche da ShortcutPublisher, così i token restano nascosti.
+             Non directBootAware: prima dello sblocco le scorciatoie non agiscono. -->
+        <activity
+            android:name=".ShortcutActivity"
+            android:directBootAware="false"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:launchMode="singleTop"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <service
             android:name=".MusicWatchdogService"
             android:exported="false"
@@ -84,6 +143,24 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="A intervalli regolari (da 10 secondi a 1 ora) controlla che ci sia musica in riproduzione e, se non c'è, avvia l'app musicale scelta dall'utente." />
+        </service>
+
+        <!-- Riquadro delle impostazioni rapide (Piano N° 32): tile non attivo (nessun
+             ACTIVE_TILE), collegato solo mentre il pannello è visibile; esportato ma
+             protetto da BIND_QUICK_SETTINGS_TILE, solo il sistema può collegarsi.
+             TOGGLEABLE_TILE: il tocco accende/spegne, anche a telefono bloccato. -->
+        <service
+            android:name=".AlwaysMuTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_notification"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
         </service>
 
         <service

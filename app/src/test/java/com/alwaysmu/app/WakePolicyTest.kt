@@ -45,4 +45,41 @@ class WakePolicyTest {
         assertTrue(WakePolicy.shouldHold(true, false, false, OutputDecision.ALLOW))
         assertTrue(WakePolicy.shouldHold(true, false, false, OutputDecision.HOLD_AFTER_NOISY))
     }
+    @Test
+    fun `attesa risposta o non ora rilascia, lavoro in corso tiene`() {
+        // Piano N° 25: in attesa di risposta o dopo un «Non ora» il telefono può dormire;
+        // risvegliano risposta, scollegamento o scadenza. Come la pausa fino alla connessione,
+        // un lavoro in corso (tentativo, chiamata) tiene il wake lock.
+        for (d in all) {
+            assertFalse("$d", WakePolicy.shouldHold(true, false, false, d, askHold = true))
+            assertTrue("$d busy", WakePolicy.shouldHold(true, true, false, d, askHold = true))
+        }
+        assertTrue(WakePolicy.shouldHold(true, false, false, OutputDecision.ALLOW, askHold = false))
+    }
+
+    @Test
+    fun `pausa a tempo con allarme armato rilascia salvo lavoro in corso`() {
+        // Piano N° 18: risveglia l'allarme di fine pausa; un lavoro in corso
+        // (tentativo, conferma di pausa, chiamata) tiene il wake lock.
+        for (d in all) {
+            assertFalse("$d", WakePolicy.shouldHold(true, false, false, d, timedSnoozeHold = true))
+            assertTrue("$d busy", WakePolicy.shouldHold(true, true, false, d, timedSnoozeHold = true))
+            assertFalse("$d spento", WakePolicy.shouldHold(false, true, false, d, timedSnoozeHold = true))
+        }
+        // Senza allarme armato (default) la pausa a tempo tiene come prima su
+        // uscita ammessa: mai dormire senza un risveglio programmato. Col tetto al
+        // volume attivo il servizio non passa timedSnoozeHold e tiene allo stesso modo.
+        assertTrue(WakePolicy.shouldHold(true, false, false, OutputDecision.ALLOW, timedSnoozeHold = false))
+        assertTrue(WakePolicy.shouldHold(true, false, false, OutputDecision.ALLOW))
+    }
+
+    @Test
+    fun `ore di silenzio rilascia salvo lavoro in corso`() {
+        // Piano N° 16: nella fascia il telefono dorme, risveglia l'allarme di fine fascia.
+        for (d in all) {
+            assertFalse("$d", WakePolicy.shouldHold(true, false, false, d, quietHold = true))
+            assertTrue("$d busy", WakePolicy.shouldHold(true, true, false, d, quietHold = true))
+        }
+        assertTrue(WakePolicy.shouldHold(true, false, false, OutputDecision.ALLOW, quietHold = false))
+    }
 }
