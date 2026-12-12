@@ -137,7 +137,7 @@ class DialogoTest(unittest.TestCase):
         self.assertEqual("CheckedTextView", root.tag)
         self.assertEqual("48dp", root.get(f"{ANDROID}minHeight"))
         self.assertEqual("16sp", root.get(f"{ANDROID}textSize"))
-        self.assertEqual("?attr/listChoiceIndicatorSingle", root.get(f"{ANDROID}checkMark"))
+        self.assertEqual("?android:attr/listChoiceIndicatorSingle", root.get(f"{ANDROID}checkMark"))
         testo = (RES / "layout" / "item_app_picker.xml").read_text(encoding="utf-8")
         self.assertNotIn("textColor", testo)
         self.assertNotIn("#", testo.split("-->")[-1])

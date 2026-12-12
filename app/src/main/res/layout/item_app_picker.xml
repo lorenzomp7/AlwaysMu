@@ -5,7 +5,7 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="?attr/selectableItemBackground"
-    android:checkMark="?attr/listChoiceIndicatorSingle"
+    android:checkMark="?android:attr/listChoiceIndicatorSingle"
     android:gravity="center_vertical"
     android:minHeight="48dp"
     android:paddingStart="8dp"
