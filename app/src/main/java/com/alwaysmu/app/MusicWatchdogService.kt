@@ -130,6 +130,28 @@ class MusicWatchdogService : Service() {
     private var attemptAppKey = ""
     /** Impostazioni effettive a inizio tentativo: se cambiano app, volume o attivo sì/no si annulla. */
     private var attemptEff: EffectiveSettings? = null
+
+    /**
+     * Diagnostica di ripresa del brano (Piano N° 22, solo osservazione): brano
+     * di confronto catturato a inizio tentativo (solo completa con accesso
+     * alle notifiche), istante di inizio e osservazione in corso dopo un
+     * tentativo comandato riuscito. Solo hash in memoria nel confronto; una
+     * sola riga TRK per tentativo, nessun comando correttivo, verdetto e
+     * statistiche invariati. SELF e STILL_STARTING non si osservano.
+     */
+    private var attemptTrackEligible = false
+    private var attemptTrackBaseline: TrackBaseline? = null
+    private var attemptTrackStartedAtMs = 0L
+
+    private class TrackObservation(
+        val seq: Int,
+        val pkg: String,
+        val baseline: TrackBaseline?,
+        val attemptStartedAtMs: Long,
+        val diagGen: Int,
+    )
+
+    private var trackObservation: TrackObservation? = null
     private var volumeOverride = VolumeOverrideState()
 
     /**
@@ -697,6 +719,10 @@ class MusicWatchdogService : Service() {
             }
         }
         if (intent?.action == ACTION_STOP) {
+            // «Ferma»: osservazione del brano annullata senza riga e ultimo
+            // brano visto azzerato (Piano N° 22).
+            clearTrackObservation()
+            music.clearLastTrack()
             // «Ferma» chiude la sorveglianza del volume (Piano N° 11), salvando
             // l'eventuale cambio a mano già visto se il profilo lo chiede.
             finishVolumeGuard()
@@ -809,6 +835,9 @@ class MusicWatchdogService : Service() {
     }
 
     override fun onDestroy() {
+        // Osservazione del brano annullata senza riga, ultimo brano azzerato (N° 22).
+        clearTrackObservation()
+        music.clearLastTrack()
         // Sorveglianza del volume chiusa e observer tolto (Piano N° 11).
         finishVolumeGuard()
         cancelPendingVolumeApply()
@@ -909,6 +938,8 @@ class MusicWatchdogService : Service() {
         activeKey = music.activeOutputKey(outputKind, lastConnectedKey)
         if (OutputPolicy.clearsNoisyHold(before, outputKind)) lastNoisyAt = 0L
         if (OutputPolicy.isLoss(before, outputKind)) {
+            // Perdita dell'uscita: osservazione del brano annullata senza riga (N° 22).
+            clearTrackObservation()
             // La musica che si ferma perché cuffie o auto si scollegano non è una pausa dell'utente.
             pauseDetector.reset()
             cancelPauseConfirm()
@@ -959,6 +990,8 @@ class MusicWatchdogService : Service() {
             resetLossWatch()
             unconfirmedLossAt = 0L
         } else if (OutputPolicy.lostAllowedOutput(before, outputKind, prefs.startOutput)) {
+            // Uscita ammessa persa: osservazione del brano annullata senza riga (N° 22).
+            clearTrackObservation()
             // Solo perdite dovute a un evento reale: non chi sposta di proposito l'audio sull'altoparlante.
             // Senza evento recente la perdita resta in sospeso finché un evento non la conferma.
             if (OutputPolicy.lossFromEvent(lastOutputEventAt, now)) startLossWatch(now, now)
@@ -969,6 +1002,9 @@ class MusicWatchdogService : Service() {
         // non quello dell'uscita nuova) e l'applicazione in attesa si annulla.
         volumeGuard?.let { if (!matchesKey(it.outputKey, activeKey)) finishVolumeGuard() }
         pendingVolumeApply?.let { if (!matchesKey(it.key, activeKey)) cancelPendingVolumeApply() }
+        // Cambio dell'app effettiva durante l'osservazione del brano (N° 22):
+        // annullata senza riga, il confronto non appartiene più all'app scelta.
+        trackObservation?.let { if (effectivePackage() != it.pkg) clearTrackObservation() }
         // «Chiedi alla connessione» (Piano N° 25): cambio di dispositivo attivo visto qui, da
         // qualunque evento (rimozione, noisy, ricontrollo dell'instradamento, controllo). Poi
         // l'attesa del nuovo attivo, se si era collegato mentre un altro era attivo: si arma
@@ -1233,6 +1269,8 @@ class MusicWatchdogService : Service() {
         if (inCall) {
             if (!lastSeenInCall) log(LogType.CALL)
             lastSeenInCall = true
+            // Chiamata: osservazione del brano annullata senza riga (N° 22).
+            clearTrackObservation()
             // Mai musica in chiamata: un tentativo in corso si ferma subito.
             cancelAttempt(getString(R.string.status_in_call))
         } else if (AfterCall.isCallEnd(lastSeenInCall, inCall)) {
@@ -1269,6 +1307,8 @@ class MusicWatchdogService : Service() {
     private fun onCallSeen() {
         if (!lastSeenInCall) log(LogType.CALL)
         lastSeenInCall = true
+        // Chiamata: osservazione del brano annullata senza riga (N° 22).
+        clearTrackObservation()
         // Ingresso in chiamata: avviso di ripartenza cancellato (Piano N° 39).
         clearLaunchFallback()
         cancelAttempt(getString(R.string.status_in_call))
@@ -1432,12 +1472,18 @@ class MusicWatchdogService : Service() {
 
     private fun watchSelectedSession(selectedPackage: String? = effectivePackage()) {
         if (music.hasNotificationAccess()) {
+            // Generazione diagnostica allineata: dopo un azzeramento l'ultimo
+            // brano visto non vale più come confronto (Piano N° 22).
+            if (BuildConfig.HAS_MEDIA_LISTENER) music.trackDiagGeneration = prefs.diagGeneration
             music.watchSession(selectedPackage, handler) { state, attached, errorMessage ->
                 onSessionState(selectedPackage, state, attached, errorMessage)
             }
         } else {
-            // Accesso alle notifiche revocato: si torna al flusso audio.
+            // Accesso alle notifiche revocato: si torna al flusso audio;
+            // ultimo brano visto azzerato e osservazione annullata (N° 22).
             music.unwatchSession()
+            music.clearLastTrack()
+            clearTrackObservation()
         }
     }
 
@@ -2929,6 +2975,8 @@ class MusicWatchdogService : Service() {
         // lo cancellano subito, anche con un tentativo in corso o in finestra
         // di tolleranza: per questo sta prima dei ritorni qui sotto.
         syncLaunchFallback()
+        // Inizio ore di silenzio: osservazione del brano annullata senza riga (N° 22).
+        if (quietState.quiet) clearTrackObservation()
         if (quietState.quiet && attemptInProgress) cancelAttempt()
         if (prefs.relaunchFailureCount >= RelaunchBackoff.MAX_FAILURES && !prefs.relaunchFailureNoticeSent) {
             notifyRelaunchFailures()
@@ -2949,6 +2997,8 @@ class MusicWatchdogService : Service() {
             log(LogType.CALL_END)
         }
         lastSeenInCall = inCall
+        // Chiamata in corso: osservazione del brano annullata senza riga (N° 22).
+        if (inCall) clearTrackObservation()
         flushLog()
         if (holdAfterCall(now)) return
         dropStaleSnooze(now)
@@ -3179,6 +3229,23 @@ class MusicWatchdogService : Service() {
         if (pkg == null) {
             setStatus(getString(R.string.status_app_not_installed, app.label))
             return
+        }
+        // Nuovo tentativo: l'osservazione del brano precedente si annulla
+        // senza riga (Piano N° 22). Brano di confronto catturato ora, dopo la
+        // risoluzione del pacchetto e prima di comandi e riga TRY: solo
+        // completa con accesso alle notifiche; nella standard e nella
+        // completa senza accesso nessuna lettura di sessione o metadata e
+        // nessuna riga TRK, comportamento identico. PRE con identità vince,
+        // altrimenti l'ultimo brano visto valido; nessuno = NUNK_NOBASE.
+        clearTrackObservation()
+        attemptGen = prefs.diagGeneration
+        if (BuildConfig.HAS_MEDIA_LISTENER) music.trackDiagGeneration = attemptGen
+        attemptTrackEligible = BuildConfig.HAS_MEDIA_LISTENER && music.hasNotificationAccess()
+        attemptTrackStartedAtMs = SystemClock.elapsedRealtime()
+        attemptTrackBaseline = if (attemptTrackEligible) {
+            music.trackBaseline(pkg, music.trackSnapshot(pkg), attemptGen)
+        } else {
+            null
         }
         attemptCanOpenApp = defaultResolution?.decision?.canOpen ?: true
         attemptAppKey = app.key
@@ -3816,6 +3883,10 @@ class MusicWatchdogService : Service() {
         if (awaitingFirstNote) noteFirstMusic(FirstNote.who(budget.steps.isNotEmpty(), false), flush = false)
         val commanded = budget.steps.isNotEmpty()
         finishAttempt("${app.label} avviata$warn", AttemptResult.PLAYING)
+        // Diagnostica del brano (Piano N° 22): osservazione armata solo per un
+        // tentativo comandato riuscito, solo completa con accesso alle
+        // notifiche; partita da sola (SELF, nessun comando) non si osserva.
+        if (commanded) armTrackObservation(budget.pkg) else clearAttemptTrack()
         // Feedback di successo (Piano N° 67): solo musica partita con un comando,
         // opt-in acceso e fuori da chiamata e ore di silenzio (guardie fresche).
         // Il segnale è il solo incremento della sequenza, dopo lo stato nuovo:
@@ -3825,8 +3896,98 @@ class MusicWatchdogService : Service() {
         }
     }
 
+    /** Scarta il brano di confronto del tentativo senza osservazione (N° 22). */
+    private fun clearAttemptTrack() {
+        attemptTrackEligible = false
+        attemptTrackBaseline = null
+        attemptTrackStartedAtMs = 0L
+    }
+
+    /**
+     * Annulla l'osservazione del brano senza riga (Piano N° 22): nuovo
+     * tentativo, «Ferma», distruzione, chiamata, inizio ore di silenzio,
+     * perdita dell'uscita, cambio app, revoca dell'accesso.
+     */
+    private fun clearTrackObservation() {
+        trackObservation = null
+        handler.removeCallbacksAndMessages(TRACK_TOKEN)
+    }
+
+    /**
+     * Arma l'osservazione del brano dopo un tentativo comandato riuscito
+     * (Piano N° 22): solo completa con accesso alle notifiche, token
+     * dedicato, stadio 1 a +5 s. Nessun wake lock: solo `postDelayed`, se il
+     * telefono dorme lo stadio slitta e la finestra si misura sull'istante
+     * reale dell'istantanea. Il confronto del tentativo si consuma qui.
+     */
+    private fun armTrackObservation(pkg: String) {
+        clearTrackObservation()
+        val eligible = attemptTrackEligible
+        val baseline = attemptTrackBaseline
+        val startedAtMs = attemptTrackStartedAtMs
+        clearAttemptTrack()
+        if (!eligible || pkg.isEmpty()) return
+        if (!BuildConfig.HAS_MEDIA_LISTENER || !music.hasNotificationAccess()) return
+        val observation = TrackObservation(attemptSeq, pkg, baseline, startedAtMs, attemptGen)
+        trackObservation = observation
+        HandlerCompat.postDelayed(
+            handler, { checkTrackObservation(observation, finalStage = false) },
+            TRACK_TOKEN, TrackResumePolicy.STAGE1_MS,
+        )
+    }
+
+    /**
+     * Stadio dell'osservazione del brano (Piano N° 22): a +5 s conclusivo
+     * solo stesso brano coerente/indietro/avanti (o nessun confronto); DIFF,
+     * ripartenza, sconosciuti e incompleti aspettano lo stadio finale a
+     * +15 s. Solo l'esito finale scrive una riga TRK (pacchetto, codice,
+     * fascia dello scarto; mai titolo/artista/mediaId/hash/posizione
+     * assoluta), con generazione diagnostica del tentativo: un azzeramento
+     * nel frattempo annulla senza riga. Annullamenti senza riga ricontrollati
+     * qui: chiamata, ore di silenzio, perdita dell'uscita, cambio app,
+     * revoca dell'accesso, nuovo tentativo.
+     */
+    private fun checkTrackObservation(observation: TrackObservation, finalStage: Boolean) {
+        if (trackObservation !== observation || destroyed || !prefs.enabled) return
+        val now = SystemClock.elapsedRealtime()
+        if (observation.seq != attemptSeq || music.isInCall() || isQuietNow() ||
+            !BuildConfig.HAS_MEDIA_LISTENER || !music.hasNotificationAccess() ||
+            prefs.diagGeneration != observation.diagGen ||
+            effectivePackage() != observation.pkg ||
+            startDecision(now) != OutputDecision.ALLOW
+        ) {
+            clearTrackObservation()
+            return
+        }
+        val after = music.trackSnapshot(observation.pkg)
+        val playingPkg = music.playingPackage()
+        val windowMs = ((after?.capturedAtElapsedMs ?: now) - observation.attemptStartedAtMs)
+            .coerceAtLeast(0L)
+        val verdict = TrackResumePolicy.evaluate(
+            baseline = observation.baseline,
+            after = after,
+            otherAppPlaying = playingPkg != null && playingPkg != observation.pkg,
+            windowMs = windowMs,
+            finalStage = finalStage,
+        )
+        if (!verdict.conclusive && !finalStage) {
+            HandlerCompat.postDelayed(
+                handler, { checkTrackObservation(observation, finalStage = true) },
+                TRACK_TOKEN, TrackResumePolicy.STAGE2_MS - TrackResumePolicy.STAGE1_MS,
+            )
+            return
+        }
+        trackObservation = null
+        handler.removeCallbacksAndMessages(TRACK_TOKEN)
+        log(LogType.TRACK, observation.pkg, verdict.detail, verdict.bucket)
+        flushLog()
+    }
+
     private fun finishAttempt(status: String, result: AttemptResult) {
         attemptInProgress = false
+        // Solo il tentativo comandato riuscito si osserva (N° 22): NO_MUSIC e
+        // STILL_STARTING scartano il brano di confronto senza riga TRK.
+        if (result != AttemptResult.PLAYING) clearAttemptTrack()
         // Ancora in caricamento dopo la ripresa: il collegamento resta aperto fino al tetto.
         val closedKept = if (BrowserResume.keepsOpenAtEnd(result, budget.steps.lastOrNull()?.cmd)) false else closeBrowser()
         val retry = RelaunchBackoff.onAttemptFinished(relaunchBackoffState(), result, budget.launches)
@@ -3978,6 +4139,10 @@ class MusicWatchdogService : Service() {
     private fun cancelAttempt(status: String? = null) {
         // Tentativo annullato: nessun avviso di ripartenza da questo tentativo.
         launchFallbackCandidate = null
+        // Osservazione del brano annullata senza riga e confronto scartato (N° 22):
+        // copre chiamata, ore di silenzio, perdita dell'uscita, pausa, «Ferma».
+        clearTrackObservation()
+        clearAttemptTrack()
         handler.removeCallbacksAndMessages(ATTEMPT_TOKEN)
         // Anche la salita graduale si ferma (Piano N° 28): volume lasciato
         // dov'è, nessuna ripresa nello stesso ambito.
@@ -4246,6 +4411,8 @@ class MusicWatchdogService : Service() {
         private val VOLUME_SETTLE_TOKEN = Any()
         /** Segna la scadenza dell'avviso di ripartenza (Piano N° 39). */
         private val LAUNCH_FALLBACK_TOKEN = Any()
+        /** Segna gli stadi dell'osservazione del brano (Piano N° 22). */
+        private val TRACK_TOKEN = Any()
         /** Rilettura del volume nella finestra di sorveglianza (Piano N° 11). */
         private const val VOLUME_GUARD_POLL_MS = 500L
         /** Impostazione di sistema del volume musica osservata nella finestra (Piano N° 11). */

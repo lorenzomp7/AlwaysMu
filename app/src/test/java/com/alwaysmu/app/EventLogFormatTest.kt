@@ -259,4 +259,61 @@ class EventLogFormatTest {
             .map { LogEvent(1_700_000_000_000L, LogType.ASK, detail = it) }
         assertEquals(events, EventLog.parse(EventLog.write(events)))
     }
+
+    // ---------- Diagnostica del brano (Piano N° 22) ----------
+
+    @Test
+    fun `righe TRK testi osservato senza accusa`() {
+        assertEquals(
+            "Brano osservato (Spotify, rispetto a prima del tentativo): " +
+                "stesso brano osservato, posizione coerente (scarto osservato: fino a 30 s)",
+            text(LogType.TRACK, spotify, "PSAME_ID_POS", 2),
+        )
+        assertEquals(
+            "Brano osservato (Spotify, rispetto a prima del tentativo): " +
+                "stesso brano osservato, posizione vicino all'inizio " +
+                "(posizione persa osservata: fino a 2 min)",
+            text(LogType.TRACK, spotify, "PSAME_TX_RST", 3),
+        )
+        assertEquals(
+            "Brano osservato (Spotify, rispetto all'ultimo brano visto): " +
+                "stesso brano osservato, posizione non confrontabile",
+            text(LogType.TRACK, spotify, "LSAME_ID_UNKPOS", 0),
+        )
+        assertEquals(
+            "Brano osservato (Spotify, senza brano di confronto): " +
+                "nessun brano di confronto osservato",
+            text(LogType.TRACK, spotify, "NUNK_NOBASE", 0),
+        )
+        assertEquals(
+            "Brano osservato (Spotify, rispetto a prima del tentativo): brano diverso osservato",
+            text(LogType.TRACK, spotify, "PDIFF_ID", 0),
+        )
+        assertEquals(
+            "Brano osservato (Spotify, rispetto a prima del tentativo): " +
+                "altro brano osservato, fine naturale possibile",
+            text(LogType.TRACK, spotify, "PNEXT_ENDED", 0),
+        )
+        assertEquals(
+            "Brano osservato (Spotify, rispetto a prima del tentativo): " +
+                "in riproduzione un'altra app osservata",
+            text(LogType.TRACK, spotify, "POTHER_APP", 0),
+        )
+        // Ogni detail della policy ha un testo dedicato, mai il generico.
+        for (detail in TrackResumePolicy.DETAILS) {
+            val line = text(LogType.TRACK, spotify, detail, 1)
+            assertTrue(detail, line.startsWith("Brano osservato (Spotify, "))
+            assertTrue(detail, line.contains("osservat") || line.contains("confrontabil"))
+        }
+        assertEquals("Brano osservato (Spotify)", text(LogType.TRACK, spotify, "PALTRO", 0))
+        // Andata e ritorno nel formato salvato AMLOG1 invariato: solo pkg, codice, fascia.
+        val events = listOf(
+            LogEvent(1_700_000_000_000L, LogType.TRACK, spotify, "PSAME_ID_POS", 2),
+            LogEvent(1_700_000_001_000L, LogType.TRACK, spotify, "NUNK_NOBASE", 0),
+        )
+        val raw = EventLog.write(events)
+        assertTrue(raw.startsWith("AMLOG1\n"))
+        assertTrue(raw.contains("|TRK|$spotify|PSAME_ID_POS|2"))
+        assertEquals(events, EventLog.parse(raw))
+    }
 }

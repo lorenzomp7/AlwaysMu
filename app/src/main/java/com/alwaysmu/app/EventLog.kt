@@ -10,7 +10,8 @@ enum class LogType(val code: String) {
     SERVICE_ON("ON"), SERVICE_OFF("OFF"), OUTPUT_ON("OUT+"), OUTPUT_DUP("DUP"), OUTPUT_OFF("OUT-"), NOISY("NOISY"),
     GRACE("GRACE"), CALL("CALL"), CALL_END("CALL-"), SNOOZE("SNOOZE"), RESUME("RESUME"),
     ATTEMPT("TRY"), COMMAND("CMD"), RESULT("RES"), FIRST_NOTE("NOTE"), CLEARED("CLR"), BROWSER("BRW"),
-    HOLD("HOLD"), ASK("ASK"), QUIET("QUIET"), SESSION_ERROR("ERR"), SPOTIFY("SPOT"), LAUNCH("LNCH");
+    HOLD("HOLD"), ASK("ASK"), QUIET("QUIET"), SESSION_ERROR("ERR"), SPOTIFY("SPOT"), LAUNCH("LNCH"),
+    TRACK("TRK");
 
     companion object {
         fun fromCode(c: String): LogType? = entries.firstOrNull { it.code == c }
@@ -37,6 +38,12 @@ enum class LogType(val code: String) {
  *   con opt-in BAL o avvio diretto; non vuol dire app aperta) con value = API Android, oppure
  *   SHOWN|TAP|DISMISS|TIMEOUT|NONOTIF (avviso di ripartenza, Piano N° 39) con value = ms di
  *   presentazione per TAP e TIMEOUT; mai etichette dell'app né dispositivi.
+ * - TRK: pkg = app comandata, detail = prefisso P (confronto col brano prima del tentativo),
+ *   L (ultimo brano visto) o N (nessun confronto) + esito di [TrackResumePolicy.OUTCOMES]
+ *   (diagnostica di ripresa, Piano N° 22, solo completa con accesso alle notifiche, una riga
+ *   per tentativo comandato riuscito), value = fascia dello scarto di posizione osservato
+ *   (0 = ignoto, 1 ≤10 s … 6 oltre 60 min; per RST la posizione persa osservata). Mai titolo,
+ *   artista, mediaId, hash o posizione assoluta: solo pacchetto, codice e fascia.
  * [atMs] è l'ora reale (solo per mostrarla); le durate vengono da elapsedRealtime.
  */
 data class LogEvent(
@@ -292,11 +299,64 @@ object EventLogFormat {
             "NONOTIF" -> "Notifiche disattivate: avviso di ripartenza non mostrato"
             else -> "Apertura dell'app"
         }
+        LogType.TRACK -> trackText(e)
         LogType.HOLD -> when (e.detail) {
             StartReason.BOOT.name -> "Telefono acceso: nessun avvio per ${wholeSeconds(e.value)}"
             StartReason.UPDATE.name -> "AlwaysMu aggiornata: nessun avvio per ${wholeSeconds(e.value)}"
             else -> "Attesa all'avvio"
         }
+    }
+
+    /**
+     * Riga TRK (Piano N° 22): testo «osservato», mai un'accusa all'app.
+     * Prefisso P = confronto col brano prima del tentativo, L = ultimo brano
+     * visto, N = nessun confronto; esiti di [TrackResumePolicy.OUTCOMES].
+     */
+    private fun trackText(e: LogEvent): String {
+        val prefix = e.detail.firstOrNull()
+        val outcome = e.detail.drop(1)
+        val confronto = when (prefix) {
+            'P' -> "rispetto a prima del tentativo"
+            'L' -> "rispetto all'ultimo brano visto"
+            else -> "senza brano di confronto"
+        }
+        val osservato = when (outcome) {
+            "SAME_ID_POS", "SAME_TX_POS" -> "stesso brano osservato, posizione coerente"
+            "SAME_ID_RST", "SAME_TX_RST" -> "stesso brano osservato, posizione vicino all'inizio"
+            "SAME_ID_BACK", "SAME_TX_BACK" -> "stesso brano osservato, posizione indietro"
+            "SAME_ID_FWD", "SAME_TX_FWD" -> "stesso brano osservato, posizione avanti"
+            "SAME_ID_UNKPOS", "SAME_TX_UNKPOS" -> "stesso brano osservato, posizione non confrontabile"
+            "SAME_ID_LIVE", "SAME_TX_LIVE" -> "stesso brano o flusso osservato, durata non nota"
+            "ID_UNSTABLE" -> "stesso brano osservato dal testo, identificativo cambiato"
+            "ID_REUSED" -> "identificativo uguale ma testo diverso osservato, brano non provato"
+            "DIFF_ID", "DIFF_TX" -> "brano diverso osservato"
+            "NEXT_ENDED" -> "altro brano osservato, fine naturale possibile"
+            "OTHER_APP" -> "in riproduzione un'altra app osservata"
+            "UNK_NOBASE" -> "nessun brano di confronto osservato"
+            "UNK_NOAFTER" -> "nessun brano osservato dopo il tentativo"
+            "UNK_NOIDENT" -> "identità del brano non confrontabile"
+            "UNK_DURDIFF" -> "durate troppo diverse per confrontare il brano"
+            "UNK_AMBIG" -> "più sessioni ambigue osservate"
+            else -> return "Brano osservato (${app(e.pkg)})"
+        }
+        val fascia = when (e.value) {
+            1L -> "fino a 10 s"
+            2L -> "fino a 30 s"
+            3L -> "fino a 2 min"
+            4L -> "fino a 10 min"
+            5L -> "fino a 60 min"
+            6L -> "oltre 60 min"
+            else -> null
+        }
+        val scarto = when {
+            fascia == null -> ""
+            outcome.endsWith("_RST") -> " (posizione persa osservata: $fascia)"
+            outcome.endsWith("_POS") || outcome.endsWith("_BACK") ||
+                outcome.endsWith("_FWD") || outcome == "ID_UNSTABLE" ->
+                " (scarto osservato: $fascia)"
+            else -> ""
+        }
+        return "Brano osservato (${app(e.pkg)}, $confronto): $osservato$scarto"
     }
 
     private fun browserOutcome(o: BrowserOutcome): String = when (o) {
