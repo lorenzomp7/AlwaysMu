@@ -110,10 +110,14 @@ class PresentazioneTest(unittest.TestCase):
         self.assertIn("Settings.System.HAPTIC_FEEDBACK_ENABLED", main)
 
     def test_nessun_annuncio_talkback_extra(self):
-        # Gli unici announceForAccessibility restano quelli di stato (N° 62):
-        # il feedback non ne aggiunge.
+        # announceForAccessibility solo per stato (N° 62, due sullo statusText)
+        # e prima configurazione (N° 57, passo e chiusura): il feedback di
+        # successo non ne aggiunge nessuno suo.
         main = sorgente("MainActivity.kt")
-        self.assertEqual(main.count("announceForAccessibility"), 2)
+        self.assertEqual(main.count("statusText.announceForAccessibility"), 2)
+        self.assertEqual(main.count("firstRunCard.announceForAccessibility"), 1)
+        self.assertEqual(main.count("title.announceForAccessibility"), 1)
+        self.assertEqual(main.count("announceForAccessibility"), 4)
 
     def test_cooldown_20_secondi(self):
         policy = sorgente("FeedbackPolicy.kt")

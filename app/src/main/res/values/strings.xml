@@ -2,6 +2,33 @@
     <string name="app_name">AlwaysMu</string>
     <string name="intro">A intervalli regolari AlwaysMu controlla che ci sia musica in riproduzione. Se non c\'è, apre l\'app scelta, preme play e imposta il volume.</string>
 
+    <!-- Prima configurazione (Piano N° 57): carta inline in cima allo scroll, tre passi.
+         Avanzamento sempre consentito; «Salta» a ogni passo, «Indietro» dal secondo. -->
+    <string name="first_run_title">Prima configurazione</string>
+    <string name="first_run_progress">Passo %1$d di %2$d</string>
+    <string name="first_run_step_app_title">Scegli l\'app musicale</string>
+    <string name="first_run_step_app_body">AlwaysMu avvierà questa app quando non c\'è musica in riproduzione. Puoi cambiarla in ogni momento nella sezione «App musicale» qui sotto.</string>
+    <string name="first_run_app_detail">App scelta: %1$s</string>
+    <string name="first_run_app_detail_not_installed">App scelta: %1$s (non installata). Scegli un\'app installata oppure continua: potrai cambiarla più tardi.</string>
+    <string name="first_run_choose_app">Scegli app</string>
+    <string name="first_run_step_permissions_title">Controlla i permessi</string>
+    <string name="first_run_step_permissions_body">Alcuni permessi aiutano AlwaysMu ad aprire l\'app musicale, a mostrare la notifica e a non essere chiuso da Android. Concedili nella sezione «Per funzionare bene» qui sotto, oppure continua e fallo più tardi: puoi andare avanti in ogni caso.</string>
+    <string name="first_run_go_permissions">Vai a «Per funzionare bene»</string>
+    <string name="first_run_step_start_title">Pronto per partire</string>
+    <string name="first_run_step_start_body">Con il controllo attivo, AlwaysMu verifica a intervalli regolari che ci sia musica in riproduzione. Se manca, avvia l\'app scelta, preme play e imposta il volume.</string>
+    <string name="first_run_summary">App: %1$s · volume %2$d%% · controllo ogni %3$s</string>
+    <string name="first_run_summary_not_installed">App: %1$s (non installata) · volume %2$d%% · controllo ogni %3$s</string>
+    <string name="first_run_output_note_external">La musica parte solo su Bluetooth e cuffie (auto, cuffie, jack, USB). Collega cuffie o auto, oppure cambia «Avvia la musica su» nella sezione «Servizio» qui sotto.</string>
+    <string name="first_run_output_note_speaker">La musica può partire anche sull\'altoparlante del telefono, oltre che su Bluetooth e cuffie. Puoi cambiare «Avvia la musica su» nella sezione «Servizio» qui sotto.</string>
+    <string name="first_run_start_and_finish">Avvia controllo e finisci</string>
+    <string name="first_run_finish_without_starting">Finisci senza avviare</string>
+    <string name="first_run_done">Fatto</string>
+    <string name="first_run_continue">Continua</string>
+    <string name="first_run_back">Indietro</string>
+    <string name="first_run_skip">Salta</string>
+    <string name="first_run_finished_announce">Prima configurazione completata</string>
+    <string name="first_run_skipped_announce">Prima configurazione saltata</string>
+
     <string name="section_app">App musicale</string>
     <string name="app_menu_hint">App da avviare</string>
     <string name="app_menu_note">Nel menù ci sono le app musicali installate. Non installate: %1$s.</string>

@@ -137,8 +137,9 @@ class IntestazioniERegioniLiveTest(unittest.TestCase):
     def test_id_intestazioni_e_setup_in_main(self):
         main = layout("activity_main.xml")
         heading_ids = (
-            "mainTitle", "sectionApp", "sectionVolume", "devicesSectionTitle",
-            "sectionCompanion", "permSectionTitle", "sectionService", "sectionDiag",
+            "mainTitle", "firstRunTitle", "sectionApp", "sectionVolume",
+            "devicesSectionTitle", "sectionCompanion", "permSectionTitle",
+            "sectionService", "sectionDiag",
         )
         for view_id in heading_ids:
             by_id(main, view_id)  # solleva se manca

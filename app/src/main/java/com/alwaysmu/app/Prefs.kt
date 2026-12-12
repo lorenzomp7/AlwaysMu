@@ -108,6 +108,44 @@ class Prefs(context: Context) {
     fun incrementSuccessSeq() = sp.edit().putLong(KEY_SUCCESS_SEQ, successSeq + 1).apply()
 
     /**
+     * Prima configurazione (Piano N° 57, [FirstRunPolicy]): null = chiave assente
+     * (mai vista, o versione precedente senza la chiave), false = in corso,
+     * true = completata o saltata. Un valore di tipo corrotto vale true: meglio
+     * non mostrare la carta che mostrarla a chi l'ha già chiusa. La scrittura è
+     * sincrona ([android.content.SharedPreferences.Editor.commit]): il false
+     * iniziale e il true finale devono essere su disco prima che l'app possa
+     * essere chiusa, altrimenti la carta ricomparirebbe o sparirebbe a metà.
+     */
+    var firstRunSetupDone: Boolean?
+        get() = try {
+            if (sp.contains(KEY_FIRST_RUN_SETUP_DONE)) {
+                sp.getBoolean(KEY_FIRST_RUN_SETUP_DONE, false)
+            } else {
+                null
+            }
+        } catch (_: ClassCastException) {
+            true
+        }
+        set(v) {
+            val editor = sp.edit()
+            if (v == null) editor.remove(KEY_FIRST_RUN_SETUP_DONE)
+            else editor.putBoolean(KEY_FIRST_RUN_SETUP_DONE, v)
+            editor.commit()
+        }
+
+    /**
+     * true se esiste già qualche preferenza salvata in [sp], [diag] o [devices]:
+     * distingue una prima installazione da un utente di una versione precedente
+     * senza la chiave della prima configurazione ([FirstRunPolicy.decide]). Il
+     * file [shortcuts] è escluso di proposito: i token delle scorciatoie li
+     * genera l'app da sola all'apertura, non sono un segno d'uso. Va letta
+     * prima di qualsiasi scrittura delle preferenze, altrimenti anche una prima
+     * installazione risulterebbe «vecchia».
+     */
+    fun hasAnySavedPreference(): Boolean =
+        sp.all.isNotEmpty() || diag.all.isNotEmpty() || devices.all.isNotEmpty()
+
+    /**
      * Ore di silenzio (Piano N° 16, [QuietHoursPolicy]): spente di default, 23:00–07:00 tutti
      * i giorni. Lettura validata: valori corrotti o fascia invalida (inizio = fine, nessun
      * giorno) valgono fail-open, cioè la fascia predefinita spenta. Scrittura atomica delle
@@ -365,6 +403,7 @@ class Prefs(context: Context) {
         const val KEY_NETWORK_AWARE_RETRY = "network_aware_retry"
         const val KEY_SUCCESS_FEEDBACK_ENABLED = "success_feedback_enabled"
         const val KEY_SUCCESS_SEQ = "success_seq"
+        const val KEY_FIRST_RUN_SETUP_DONE = "first_run_setup_done"
         const val KEY_QUIET_HOURS_ENABLED = "quiet_hours_enabled"
         const val KEY_QUIET_HOURS_START = "quiet_hours_start"
         const val KEY_QUIET_HOURS_END = "quiet_hours_end"

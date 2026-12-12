@@ -246,6 +246,30 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   animazioni di sistema spente (`ANIMATOR_DURATION_SCALE` 0) = niente animazione ma vibrazione
   sì, vibrazione di sistema spenta = solo animazione; pura e testata, guardie in
   `scripts/test_success_feedback.py`.
+- `FirstRunPolicy.kt`: prima configurazione (Piano N° 57), carta inline non modale in cima allo
+  scroll di `MainActivity` prima dell'introduzione (`gone` di default, header fisso sempre
+  raggiungibile, resto della schermata usabile), tre passi app/permessi/avvio con avanzamento
+  sempre consentito, «Salta» a ogni passo e «Indietro» dal secondo; dettaglio app scelta o non
+  installata con «Scegli app» che scrolla e mette il focus sul menù esistente (la scelta aggiorna
+  il dettaglio e torna alla carta senza avanzare), dettaglio permessi col contatore condiviso
+  `permissionProgressText` (`PermissionRows.build(currentPermStates())`, testi `perm_progress*`)
+  e «Vai a «Per funzionare bene»» che scrolla alla sezione, riepilogo finale con nota sull'uscita
+  Bluetooth/cuffie o altoparlante secondo «Avvia la musica su». Decisione da snapshot in
+  `onCreate` subito dopo `Prefs(this)`, prima di `setContentView`, dei setup e di
+  `ShortcutPublisher.publish` (che scrivono preferenze): chiave `first_run_setup_done` in `Prefs`
+  (assente = null, tipo corrotto = true, scrittura con commit sincrono) e
+  `hasAnySavedPreference()` su `sp`/`diag`/`devices` non vuoti, file `shortcuts` escluso perché
+  i token li genera l'app da sola; true = nascosta, false = mostrata sempre, null senza
+  preferenze = mostrata e segnata false (prima installazione; anche un utente vecchio senza
+  nessuna preferenza salvata la vede una volta sola), null con preferenze = utente di una
+  versione precedente, segnata true in silenzio e mai mostrata. Salto e fine scrivono true e
+  nascondono senza toccare altro, con focus sul titolo principale e annuncio TalkBack; «Avvia
+  controllo e finisci» usa `startServiceFromUi()` condivisa col toggle dell'header
+  (`askNotificationPermission` + `clearSnooze` + avvio, annuncio dal listener di stato, Piano
+  N° 62), «Finisci senza avviare» chiude soltanto e a servizio già attivo il primario è «Fatto»
+  senza riavvio; passo in `savedInstanceState` col nome dell'enum, titolo intestazione TalkBack
+  in `setupHeadings`, `onResume` e cambio di `enabled` aggiornano il dettaglio senza riscrollare;
+  pura e testata, guardie in `scripts/test_first_run.py`.
 - `Prefs.kt`, `MusicApp.kt`: impostazioni e catalogo app; la logica nel companion è testata.
 - `MainActivity.kt`: interfaccia e permessi. Interfaccia (Piano N° 66): predictive back
   dichiarato nel manifest (`enableOnBackInvokedCallback`, nessuna gestione personalizzata
