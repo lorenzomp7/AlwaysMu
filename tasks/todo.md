@@ -66,7 +66,7 @@
 - [ ] #60 Undo/retry snackbars.
 - [ ] #63 Searchable app picker.
 - [ ] #62 TalkBack/accessibility and large-text checks.
-- [ ] #66 Predictive back, dark theme, and landscape layout.
+- [ ] #66 Predictive back, dark theme, and landscape layout. Implementato in locale nello stack (predictive back nel manifest senza gestione personalizzata dell'indietro; `colorOnPrimary` nero sul verde invariato e «Collegato ora» in `colorOnSurface` grassetto per il tema scuro; dimens landscape/`w600dp` per intestazione, margini e titolo di entrambe le schermate, insets tastiera); restano la CI e la prova sul telefono (gesto indietro, tema scuro, rotazione e tastiera): spuntare dopo quelle.
 - [ ] #67 Subtle success animation/haptics.
 - [ ] #65 Baseline Profile after UI stabilization.
 

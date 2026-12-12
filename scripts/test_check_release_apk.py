@@ -3,6 +3,7 @@
 import copy
 import json
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import check_release_apk as c
@@ -129,6 +130,14 @@ class ComponentiTest(unittest.TestCase):
         errors = c.check_components("standard", found, ALLOWED)
         self.assertEqual(len(errors), 1)
         self.assertIn("BootReceiver", errors[0])
+
+    def test_predictive_back_attivo_nel_manifest(self):
+        # Piano N° 66: enableOnBackInvokedCallback sul tag application del manifest vero.
+        manifest = Path(__file__).parent.parent / "app" / "src" / "main" / "AndroidManifest.xml"
+        app = ET.parse(manifest).getroot().find("application")
+        self.assertIsNotNone(app)
+        attr = "{http://schemas.android.com/apk/res/android}enableOnBackInvokedCallback"
+        self.assertEqual(app.get(attr), "true")
 
     def test_manifest_del_sorgente_corrisponde_all_elenco(self):
         # Manifest veri della repo: main per la standard, main + completa per la completa.

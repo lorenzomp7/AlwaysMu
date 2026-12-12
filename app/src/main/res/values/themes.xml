@@ -1,6 +1,7 @@
 <resources>
     <style name="Theme.AlwaysMu" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">@color/brand</item>
+        <item name="colorOnPrimary">@color/on_brand</item>
     </style>
 
     <!-- Chip dei preset dell'intervallo, create da codice: stile Filter (stato selezionato

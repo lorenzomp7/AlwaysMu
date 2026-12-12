@@ -295,8 +295,11 @@ class MainActivity : AppCompatActivity() {
         val root = findViewById<View>(R.id.root)
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            // Tastiera aperta (Piano N° 66): il fondo scorrevole sale sopra la tastiera,
+            // non solo sopra la barra di navigazione.
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
             v.setPadding(bars.left, bars.top, bars.right, 0)
-            findViewById<View>(R.id.scroll).setPadding(0, 0, 0, bars.bottom)
+            findViewById<View>(R.id.scroll).setPadding(0, 0, 0, maxOf(bars.bottom, ime.bottom))
             insets
         }
     }

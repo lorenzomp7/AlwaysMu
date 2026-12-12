@@ -199,7 +199,15 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
 - `PermissionRows.kt`: righe della sezione «Per funzionare bene» (stato, contatore, impostazioni con
   limitazioni dopo una richiesta, chiave `perm_asked`); pura e testata.
 - `Prefs.kt`, `MusicApp.kt`: impostazioni e catalogo app; la logica nel companion è testata.
-- `MainActivity.kt`: interfaccia e permessi. `BootReceiver.kt`: riavvio dopo il boot o un aggiornamento, col
+- `MainActivity.kt`: interfaccia e permessi. Interfaccia (Piano N° 66): predictive back
+  dichiarato nel manifest (`enableOnBackInvokedCallback`, nessuna gestione personalizzata
+  dell'indietro); tema `DayNight` col verde `brand` invariato e `colorOnPrimary` nero
+  (`on_brand`), «Collegato ora» in `colorOnSurface` grassetto (leggibile in chiaro e scuro,
+  niente dynamic color né preferenza del tema); margini e titolo da `dimens.xml`
+  (`page_padding` 20dp, 48dp da `values-w600dp`; intestazione 16/14dp e titolo 28sp,
+  10/8dp e 22sp in `values-land`, stessi valori in `MainActivity` e «Dispositivi»,
+  nessun `layout-land` né `configChanges`); insets con tastiera (`ime`) sul fondo
+  scorrevole di entrambe le schermate. `BootReceiver.kt`: riavvio dopo il boot o un aggiornamento, col
   motivo; avvia prima il servizio, poi ripristina il risveglio companion (ogni eccezione solo registrata).
 - `CompanionWakePolicy.kt` (pura e testata), `CompanionWakeManager.kt`, `CompanionWakeService.kt`:
   risveglio opzionale quando un dispositivo Bluetooth associato con Android (CompanionDeviceManager,
