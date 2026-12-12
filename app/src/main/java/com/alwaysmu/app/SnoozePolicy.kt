@@ -115,6 +115,9 @@ object SnoozePolicy {
      * perdita di cuffie o auto), musica ripartita, evento di uscita vicino ([outputEventNear]),
      * indipendentemente dalla provenienza del segnale e dallo stato dello schermo. [source] e
      * [screenOn] restano parametri espliciti per verificare questa indipendenza nei test.
+     * Nelle ore di silenzio ([quiet], Piano N° 16) la pausa automatica è soppressa: una pausa
+     * fatta a mano nella fascia non crea nessuna attesa e a fine fascia si ricontrolla come
+     * sempre (le pause manuali dalla notifica restano possibili).
      */
     @Suppress("UNUSED_PARAMETER")
     fun confirmAutoSnooze(
@@ -129,7 +132,9 @@ object SnoozePolicy {
         eventAtMs: Long,
         pendingAtMs: Long,
         nowMs: Long,
+        quiet: Boolean = false,
     ): Boolean = when {
+        quiet -> false
         autoMinutes <= 0 -> false
         alreadySnoozed -> false
         busy -> false

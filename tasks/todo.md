@@ -51,7 +51,7 @@
 - [ ] #38 Opt-in keyguard launch bridge; preserve authentication.
 - [ ] #39 Notification fallback when background launch is blocked.
 - [ ] #40 Optional Home return after playback succeeds.
-- [ ] #16 Quiet hours by weekday/time.
+- [ ] #16 Quiet hours by weekday/time. Implementato in locale impilato su ded8f7e (#29) (una fascia opt-in default spenta 23:00–07:00 tutti i giorni, [inizio,fine), notturna con giorni dell'inizio, dialogo non salvabile se inizio=fine o nessun giorno, prefs corrotte fail-open; nessun bypass Controlla ora/Riprendi/Avvia #25, domanda mai presentata nella fascia con ARMED/DECLINED conservati e consenso che parte a fine fascia, musica in riproduzione mai fermata, pausa dopo la perdita attiva, tetto #29 applicato solo ai controlli/eventi nella fascia (nessun polling lì: volume alzato a mano sopra il tetto fino al prossimo controllo o a fine fascia), «mantieni volume» sospeso, pausa automatica soppressa e pause manuali possibili, tentativo a cavallo annullato al primo passo; allarme inesatto RTC_WAKEUP alla prossima transizione senza permesso exact (alla consegna stato azzerato: orologio indietro + TIME_CHANGED riprogramma la stessa transizione), nessun controllo periodico né wake lock nella fascia salvo lavoro in corso, registro QUIET START|END solo ai flip osservati, primo controllo dell'istanza senza riga); verifica Gradle in CI in attesa, prova sul telefono da fare.
 - [ ] #32 Quick Settings tile.
 - [ ] #64 Launcher shortcuts.
 - [ ] #44 Evaluate accessibility fallback; no implementation until reviewed.

@@ -10,7 +10,7 @@ enum class LogType(val code: String) {
     SERVICE_ON("ON"), SERVICE_OFF("OFF"), OUTPUT_ON("OUT+"), OUTPUT_DUP("DUP"), OUTPUT_OFF("OUT-"), NOISY("NOISY"),
     GRACE("GRACE"), CALL("CALL"), CALL_END("CALL-"), SNOOZE("SNOOZE"), RESUME("RESUME"),
     ATTEMPT("TRY"), COMMAND("CMD"), RESULT("RES"), FIRST_NOTE("NOTE"), CLEARED("CLR"), BROWSER("BRW"),
-    HOLD("HOLD"), ASK("ASK");
+    HOLD("HOLD"), ASK("ASK"), QUIET("QUIET");
 
     companion object {
         fun fromCode(c: String): LogType? = entries.firstOrNull { it.code == c }
@@ -27,6 +27,8 @@ enum class LogType(val code: String) {
  * - RES: pkg, detail = [AttemptResult], value = durata ms.
  * - HOLD: detail = [StartReason] arrivato BOOT|UPDATE, value = ms dell'attesa del solo motivo arrivato (Piano N° 37).
  * - ASK: detail = SHOWN|YES|NO|TIMEOUT|NONOTIF («chiedi alla connessione», Piano N° 25); mai il nome del dispositivo.
+ * - QUIET: detail = START|END (ore di silenzio, Piano N° 16), solo ai cambi di stato osservati
+ *   dal controllo: il primo controllo di un'istanza inizializza lo stato senza riga.
  * [atMs] è l'ora reale (solo per mostrarla); le durate vengono da elapsedRealtime.
  */
 data class LogEvent(
@@ -256,6 +258,11 @@ object EventLogFormat {
             "TIMEOUT" -> "Nessuna risposta alla domanda: musica non avviata"
             "NONOTIF" -> "Notifiche disattivate: domanda non mostrata, musica non avviata"
             else -> "Domanda alla connessione"
+        }
+        LogType.QUIET -> when (e.detail) {
+            "START" -> "Ore di silenzio: inizio, non avvio la musica"
+            "END" -> "Ore di silenzio: fine, riprendo i controlli"
+            else -> "Ore di silenzio"
         }
         LogType.HOLD -> when (e.detail) {
             StartReason.BOOT.name -> "Telefono acceso: nessun avvio per ${wholeSeconds(e.value)}"

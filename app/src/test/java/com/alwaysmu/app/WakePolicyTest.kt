@@ -56,4 +56,14 @@ class WakePolicyTest {
         }
         assertTrue(WakePolicy.shouldHold(true, false, false, OutputDecision.ALLOW, askHold = false))
     }
+
+    @Test
+    fun `ore di silenzio rilascia salvo lavoro in corso`() {
+        // Piano N° 16: nella fascia il telefono dorme, risveglia l'allarme di fine fascia.
+        for (d in all) {
+            assertFalse("$d", WakePolicy.shouldHold(true, false, false, d, quietHold = true))
+            assertTrue("$d busy", WakePolicy.shouldHold(true, true, false, d, quietHold = true))
+        }
+        assertTrue(WakePolicy.shouldHold(true, false, false, OutputDecision.ALLOW, quietHold = false))
+    }
 }

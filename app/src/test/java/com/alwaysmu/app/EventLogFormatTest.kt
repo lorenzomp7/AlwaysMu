@@ -103,6 +103,13 @@ class EventLogFormatTest {
         assertEquals("Pausa tua riconosciuta: non riavvio per 30 min", text(LogType.SNOOZE, detail = "AUTO", value = 30))
         assertEquals("Pausa tolta", text(LogType.RESUME))
         assertEquals(
+            "Ore di silenzio: inizio, non avvio la musica", text(LogType.QUIET, detail = "START"),
+        )
+        assertEquals(
+            "Ore di silenzio: fine, riprendo i controlli", text(LogType.QUIET, detail = "END"),
+        )
+        assertEquals("Ore di silenzio", text(LogType.QUIET))
+        assertEquals(
             "Prima nota 13,2 s dopo la connessione (dopo un comando di AlwaysMu)",
             text(LogType.FIRST_NOTE, detail = "CMD", value = 13_200),
         )

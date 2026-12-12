@@ -111,10 +111,11 @@ class SnoozePolicyTest {
         eventAtMs: Long = 0L,
         pendingAtMs: Long = now,
         nowMs: Long = pendingAtMs + SnoozePolicy.CONFIRM_MS,
+        quiet: Boolean = false,
     ): Boolean = SnoozePolicy.confirmAutoSnooze(
         source,
         autoMinutes, alreadySnoozed, busy, anyMusicPlaying, allowedOutputPresent,
-        inCall, screenOn, eventAtMs, pendingAtMs, nowMs,
+        inCall, screenOn, eventAtMs, pendingAtMs, nowMs, quiet,
     )
 
     @Test
@@ -354,5 +355,13 @@ class SnoozePolicyTest {
     fun `attese della pausa dell'utente coerenti con il piano`() {
         assertEquals(3_000L, SnoozePolicy.CONFIRM_MS)
         assertEquals(5_000L, SnoozePolicy.NOISY_IGNORE_MS)
+    }
+
+    @Test
+    fun `ore di silenzio pausa automatica soppressa`() {
+        // Piano N° 16: pausa a mano nella fascia, nessuna attesa automatica.
+        assertFalse(confirm(quiet = true))
+        assertFalse(confirm(source = PauseSource.SESSION, quiet = true))
+        assertTrue(confirm(quiet = false))
     }
 }

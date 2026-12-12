@@ -298,6 +298,26 @@
             android:layout_height="wrap_content"
             android:text="@string/network_aware_retry" />
 
+        <!-- Ore di silenzio (Piano N° 16): interruttore, riepilogo fascia e scelta orari/giorni -->
+        <CheckBox
+            android:id="@+id/quietHours"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/quiet_hours" />
+
+        <TextView
+            android:id="@+id/quietHoursSummary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/quietHoursButton"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/quiet_choose" />
+
         <TextView
             android:id="@+id/startOutputLabel"
             android:layout_width="match_parent"

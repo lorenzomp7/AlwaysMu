@@ -6,6 +6,8 @@ package com.alwaysmu.app
  * «fino alla connessione» o in attesa di risposta a «chiedi alla connessione» / dopo un «Non
  * ora» (Piano N° 25, [askHold]) il telefono può dormire: lo risveglia l'evento di sistema
  * (collegamento di cuffie o auto, ingresso in modalità auto, risposta o scollegamento).
+ * Nelle ore di silenzio (Piano N° 16, [quietHold]) rilascia allo stesso modo, salvo lavoro
+ * in corso: risveglia l'allarme di fine fascia.
  */
 object WakePolicy {
     /**
@@ -15,9 +17,11 @@ object WakePolicy {
     fun shouldHold(
         keepAwake: Boolean, busy: Boolean, reconnectSnooze: Boolean, decision: OutputDecision,
         askHold: Boolean = false,
+        quietHold: Boolean = false,
     ): Boolean = when {
         !keepAwake -> false
         busy -> true
+        quietHold -> false
         reconnectSnooze || askHold -> false
         decision == OutputDecision.WAIT_FOR_OUTPUT || decision == OutputDecision.DEVICE_OFF -> false
         else -> true

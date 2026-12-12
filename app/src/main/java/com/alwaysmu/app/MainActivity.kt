@@ -6,6 +6,7 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.DialogInterface
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
@@ -16,6 +17,7 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
+import android.text.format.DateFormat
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
@@ -25,6 +27,7 @@ import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
+import android.widget.TimePicker
 import android.widget.Toast
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -66,6 +69,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var companionWake: CheckBox
     private lateinit var companionAssociate: Button
     private lateinit var companionRemove: Button
+    private lateinit var quietHoursCheck: CheckBox
+    private lateinit var quietHoursSummary: TextView
     private var updatingCompanionControls = false
     private var restoredCompanionObservation = false
 
@@ -152,6 +157,8 @@ class MainActivity : AppCompatActivity() {
             setOnCheckedChangeListener { _, checked -> prefs.networkAwareRetry = checked }
         }
 
+        setupQuietHours()
+
         keepAwake.isChecked = prefs.keepAwake
         keepAwake.setOnCheckedChangeListener { _, checked -> prefs.keepAwake = checked }
 
@@ -184,6 +191,7 @@ class MainActivity : AppCompatActivity() {
         refreshAppList()
         // «Avvia la musica su» cambia anche dall'interruttore dell'altoparlante in «Dispositivi».
         refreshStartOutput()
+        refreshQuietHours()
         refreshCompanionWake()
         restoreCompanionObservation()
         refreshPermissions()
@@ -386,6 +394,86 @@ class MainActivity : AppCompatActivity() {
             if (prefs.startOutput == OutputSetting.ALSO_SPEAKER) R.id.startOutputAny else R.id.startOutputExternal
         )
         startOutputGroup.setOnCheckedChangeListener(startOutputListener)
+    }
+
+    // ---------- Ore di silenzio (Piano N° 16) ----------
+
+    private fun setupQuietHours() {
+        quietHoursCheck = findViewById(R.id.quietHours)
+        quietHoursSummary = findViewById(R.id.quietHoursSummary)
+        findViewById<Button>(R.id.quietHoursButton).setOnClickListener { showQuietHoursDialog() }
+        refreshQuietHours()
+    }
+
+    /** Interruttore e riepilogo dai valori salvati, senza far scattare il listener. */
+    private fun refreshQuietHours() {
+        val q = prefs.quietHours
+        quietHoursCheck.setOnCheckedChangeListener(null)
+        quietHoursCheck.isChecked = q.enabled
+        quietHoursCheck.setOnCheckedChangeListener { _, checked ->
+            prefs.setQuietHours(prefs.quietHours.copy(enabled = checked))
+            refreshQuietHours()
+            // Accesa o spenta, il servizio rivaluta subito fascia, allarme e stato.
+            restartIfRunning()
+        }
+        quietHoursSummary.text = getString(R.string.quiet_hours_summary, QuietHoursPolicy.summary(q))
+    }
+
+    /**
+     * Scelta di orari e giorni: due TimePicker (24 ore secondo il sistema) e sette caselle
+     * lun–dom. «Salva» è disabilitato con inizio uguale alla fine o nessun giorno scelto;
+     * il salvataggio conserva l'interruttore com'è e, a servizio attivo, ricontrolla subito.
+     */
+    private fun showQuietHoursDialog() {
+        val saved = prefs.quietHours
+        val view = layoutInflater.inflate(R.layout.dialog_quiet_hours, null)
+        val startPicker = view.findViewById<TimePicker>(R.id.quietStartPicker)
+        val endPicker = view.findViewById<TimePicker>(R.id.quietEndPicker)
+        val dayIds = listOf(
+            R.id.quietDay0, R.id.quietDay1, R.id.quietDay2, R.id.quietDay3,
+            R.id.quietDay4, R.id.quietDay5, R.id.quietDay6,
+        )
+        val dayChecks = dayIds.map { view.findViewById<CheckBox>(it) }
+        val invalidNote = view.findViewById<TextView>(R.id.quietInvalidNote)
+        for (picker in listOf(startPicker, endPicker)) {
+            picker.setIs24HourView(DateFormat.is24HourFormat(this))
+        }
+        startPicker.hour = saved.startMinute / 60
+        startPicker.minute = saved.startMinute % 60
+        endPicker.hour = saved.endMinute / 60
+        endPicker.minute = saved.endMinute % 60
+        dayChecks.forEachIndexed { day, check -> check.isChecked = saved.daysMask and (1 shl day) != 0 }
+
+        fun current(): QuietHours = QuietHours(
+            enabled = prefs.quietHours.enabled,
+            startMinute = startPicker.hour * 60 + startPicker.minute,
+            endMinute = endPicker.hour * 60 + endPicker.minute,
+            daysMask = dayChecks.foldIndexed(0) { day, mask, check ->
+                if (check.isChecked) mask or (1 shl day) else mask
+            },
+        )
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.quiet_dialog_title)
+            .setView(view)
+            .setPositiveButton(R.string.quiet_save) { _, _ ->
+                prefs.setQuietHours(current())
+                refreshQuietHours()
+                restartIfRunning()
+            }
+            .setNegativeButton(R.string.device_cancel, null)
+            .create()
+
+        fun validate() {
+            val valid = QuietHoursPolicy.isValid(current())
+            dialog.getButton(DialogInterface.BUTTON_POSITIVE)?.isEnabled = valid
+            invalidNote.visibility = if (valid) View.GONE else View.VISIBLE
+        }
+        startPicker.setOnTimeChangedListener { _, _, _ -> validate() }
+        endPicker.setOnTimeChangedListener { _, _, _ -> validate() }
+        dayChecks.forEach { it.setOnCheckedChangeListener { _, _ -> validate() } }
+        dialog.show()
+        validate()
     }
 
     // ---------- Dispositivi (Piano N° 10) ----------

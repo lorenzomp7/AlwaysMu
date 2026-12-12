@@ -76,10 +76,11 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   sì/no; per l'altoparlante è «Avvia la musica su»);
   `DeviceRows` pura e testata.
 - `WakePolicy.kt`: quando tenere il wake lock (rilasciato in attesa di cuffie o auto, con la pausa
-  «fino alla connessione» e in attesa di risposta a «chiedi alla connessione» o dopo un «Non ora»,
-  `askHold`); pura e testata.
-- `IdleCheckPolicy.kt`: prossimo controllo a riposo: nessuno con la pausa «fino alla connessione» o
-  con `askHold` (Piano N° 25; lo risveglia l'evento di sistema: connessione, risposta,
+  «fino alla connessione», in attesa di risposta a «chiedi alla connessione» o dopo un «Non ora»
+  (`askHold`) e nelle ore di silenzio (`quietHold`, Piano N° 16), salvo lavoro in corso); pura e testata.
+- `IdleCheckPolicy.kt`: prossimo controllo a riposo: nessuno nelle ore di silenzio (`quietHold`,
+  Piano N° 16, priorità massima: risveglia l'allarme di fine fascia), con la pausa «fino alla
+  connessione» o con `askHold` (Piano N° 25; lo risveglia l'evento di sistema: connessione, risposta,
   scollegamento, scadenza), controllo lento (60 s) in attesa d'uscita o con `DEVICE_OFF`,
   invariato in chiamata sotto Android 12 e con la pausa a tempo (ogni intervallo, l'ultimo alla
   scadenza: `SnoozePolicy.nextCheckDelayMs`); pura e testata.
@@ -123,7 +124,10 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   nel file di preferenze a parte `alwaysmu_diag` con `method_stats` e `diag_generation`; azzeramento
   per generazione, `DiagGeneration`, non per orario;
   solo tipo di uscita, pacchetti, orari, durate e codici chiusi), buffer in memoria, prima nota dopo
-  la connessione e testi italiani delle righe (`EventLogFormat`); pura e testata.
+  la connessione, righe `QUIET` START|END solo ai cambi delle ore di silenzio osservati dal
+  controllo (Piano N° 16: il primo controllo di un'istanza inizializza lo stato senza riga, niente
+  START duplicato al riavvio in fascia né END spurio fuori) e testi italiani delle righe
+  (`EventLogFormat`); pura e testata.
 - `ReceiverPicker.kt`: tasti multimediali (`MediaKeys`) e scelta del ricevitore MEDIA_BUTTON
   esportato a cui inviare il tasto all'app; pura e testata.
 - `AfterCall.kt`: chiamate (modi audio, attesa di 4 s dopo la fine, controllo ogni 5 s in chiamata
@@ -140,6 +144,34 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   capacità INTERNET), UNKNOWN fail-open (captive portal, INTERNET non validata, capacità non leggibili),
   ricontrollo immediato OFFLINE → ONLINE via `registerDefaultNetworkCallback` senza mai azzerare il
   backoff delle aperture; pura e testata, le chiamate Android stanno in `MusicController`.
+- `QuietHoursPolicy.kt`: ore di silenzio (Piano N° 16), una fascia opt-in spenta di default
+  (23:00–07:00, tutti i giorni; chiavi `quiet_hours_enabled`/`_start`/`_end`/`_days` in `Prefs`,
+  lettura validata e scrittura atomica, valori corrotti o fascia invalida fail-open): fascia
+  [inizio, fine) in ora locale, notturna con giorni dell'inizio, inizio = fine o nessun giorno
+  non salvabile dal dialogo (`dialog_quiet_hours`, TimePicker secondo le 24 ore di sistema, 7
+  caselle lun–dom); `nextTransitionMs` dai confini delle date −2…+10 con offset validi del fuso
+  (buco e ora ripetuta dell'ora legale) più le transizioni del fuso, prima variazione reale di
+  `isQuiet`; pura e testata (DST Europe/Rome e altri fusi). Nel servizio stato fresco
+  (`currentTimeMillis` + `ZoneId.systemDefault`, mai in cache), allarme inesatto
+  `setAndAllowWhileIdle` RTC_WAKEUP alla prossima transizione (PendingIntent al servizio,
+  `ACTION_QUIET_TRANSITION`, motivo RESTART, request code 9; a controllo fermo `stopSelf`,
+  riprogrammato solo se l'istante cambia o lo stato è sconosciuto — alla consegna l'allarme è
+  consumato e lo stato si azzera a `ALARM_UNKNOWN_MS`, così con l'orologio tornato indietro prima
+  della stessa transizione il controllo da `TIME_CHANGED` la riprogramma — cancellato a
+  «Ferma»/`onDestroy`, nessun permesso di allarme esatto), ricevitore
+  `TIME_CHANGED`/`TIMEZONE_CHANGED`; nessun bypass («Controlla ora»,
+  «Riprendi», «Avvia» di «chiedi alla connessione» non avviano nella fascia e la domanda non si
+  presenta mai lì: ARMED/DECLINED restano, il consenso parte a fine fascia), musica in
+  riproduzione mai fermata (contabilità e stato come sempre), pausa dopo la perdita attiva, tetto
+  al volume (N° 29) applicato solo ai controlli innescati da eventi nella fascia (nessun controllo
+  periodico lì: un volume alzato a mano sopra il tetto può restare così fino al prossimo controllo
+  o alla fine della fascia), «mantieni volume» sospeso, pausa automatica dell'utente soppressa
+  (`confirmAutoSnooze(quiet)`) e pause manuali possibili, tentativo a cavallo annullato al primo
+  passo (guardie in `runCheck`, `postAttempt`, `decide`/`onBrowserResult` della ripresa e
+  all'ingresso di `startPlayback`/`askGateThenStart`); priorità del controllo: chiamata > pausa
+  dopo la perdita > pausa temporanea > silenzio > errore di sessione/conferma di pausa > uscita,
+  attesa all'avvio, rete, domanda. Ogni salvataggio o interruttore in «Servizio» (dopo «Aspetta
+  la connessione») ricontrolla subito a servizio attivo.
 - `PlayFromSearchPolicy.kt`: play-from-search con ricerca vuota (Piano N° 13), opt-in per app
   `play_from_search_pkgs` spento di default: ultima risorsa dopo PLAY, ripresa, apertura e
   PLAY_PAUSE di riserva, una per tentativo e solo dopo un'apertura (cadenza del backoff), non

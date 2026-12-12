@@ -36,6 +36,16 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
   (spento di default): alla connessione AlwaysMu chiede con una notifica (*Avvia* / *Non ora*) e senza
   risposta entro 2 minuti non avvia la musica finché il dispositivo resta collegato; se le notifiche
   sono disattivate non avvia. I nomi dei dispositivi restano sul telefono e non vanno nel backup.
+- *Ore di silenzio* (spente di default, 23:00–07:00 tutti i giorni): nella fascia scelta
+  AlwaysMu non avvia la musica — neppure con *Controlla ora*, *Riprendi* o rispondendo *Avvia*
+  alla domanda alla connessione, che nella fascia non viene presentata — ma non ferma mai quella
+  già in riproduzione. Se la fine è prima dell'inizio la fascia finisce il giorno dopo e i
+  giorni scelti sono quelli dell'inizio. La pausa dopo lo scollegamento di cuffie o auto resta
+  attiva; il tetto al volume si applica solo ai controlli innescati da eventi durante la fascia
+  (nella fascia non ci sono controlli periodici, quindi un volume alzato a mano sopra il tetto
+  può restare così fino al prossimo controllo o alla fine della fascia); «mantieni questo volume»
+  e la pausa automatica dopo una tua pausa sono sospesi, le pause manuali dalla notifica restano
+  possibili. A fine fascia il controllo riprende da solo.
 - *Ultimi comandi*: registro degli ultimi 100 eventi (connessioni e scollegamenti per tipo di
   uscita, attesa dopo la connessione, chiamate, pause, comandi con il metodo usato, esiti e
   millisecondi dalla connessione alla prima nota), con *Copia* e *Condividi*. Non contiene nomi

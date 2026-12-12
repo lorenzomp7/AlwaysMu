@@ -75,4 +75,19 @@ class IdleCheckPolicyTest {
             IdleCheckPolicy.nextCheckDelayMs(OutputDecision.ALLOW, false, false, false, 30_000L, askHold = false),
         )
     }
+
+    @Test
+    fun `ore di silenzio nessun controllo periodico priorita massima`() {
+        // Piano N° 16: anche con pausa a tempo, chiamata senza listener o attesa risposta.
+        for (d in OutputDecision.values()) {
+            assertNull("$d", IdleCheckPolicy.nextCheckDelayMs(d, false, false, false, 30_000L, quietHold = true))
+            assertNull("$d timed", IdleCheckPolicy.nextCheckDelayMs(d, false, true, false, 30_000L, quietHold = true))
+            assertNull("$d call", IdleCheckPolicy.nextCheckDelayMs(d, false, false, true, 30_000L, quietHold = true))
+            assertNull("$d ask", IdleCheckPolicy.nextCheckDelayMs(d, false, false, false, 30_000L, askHold = true, quietHold = true))
+        }
+        assertEquals(
+            30_000L,
+            IdleCheckPolicy.nextCheckDelayMs(OutputDecision.ALLOW, false, false, false, 30_000L, quietHold = false),
+        )
+    }
 }

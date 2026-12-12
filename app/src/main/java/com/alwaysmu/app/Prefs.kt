@@ -68,6 +68,35 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_NETWORK_AWARE_RETRY, false)
         set(v) = sp.edit().putBoolean(KEY_NETWORK_AWARE_RETRY, v).apply()
 
+    /**
+     * Ore di silenzio (Piano N° 16, [QuietHoursPolicy]): spente di default, 23:00–07:00 tutti
+     * i giorni. Lettura validata: valori corrotti o fascia invalida (inizio = fine, nessun
+     * giorno) valgono fail-open, cioè la fascia predefinita spenta. Scrittura atomica delle
+     * quattro chiavi in un solo edit; una fascia invalida non si salva.
+     */
+    val quietHours: QuietHours
+        get() = try {
+            val q = QuietHours(
+                enabled = sp.getBoolean(KEY_QUIET_HOURS_ENABLED, false),
+                startMinute = sp.getInt(KEY_QUIET_HOURS_START, QuietHoursPolicy.DEFAULT_START_MINUTE),
+                endMinute = sp.getInt(KEY_QUIET_HOURS_END, QuietHoursPolicy.DEFAULT_END_MINUTE),
+                daysMask = sp.getInt(KEY_QUIET_HOURS_DAYS, QuietHoursPolicy.ALL_DAYS),
+            )
+            if (QuietHoursPolicy.isValid(q)) q else QuietHours()
+        } catch (_: ClassCastException) {
+            QuietHours()
+        }
+
+    fun setQuietHours(q: QuietHours) {
+        if (!QuietHoursPolicy.isValid(q)) return
+        sp.edit()
+            .putBoolean(KEY_QUIET_HOURS_ENABLED, q.enabled)
+            .putInt(KEY_QUIET_HOURS_START, q.startMinute)
+            .putInt(KEY_QUIET_HOURS_END, q.endMinute)
+            .putInt(KEY_QUIET_HOURS_DAYS, q.daysMask)
+            .apply()
+    }
+
     /** Dove la musica può partire: solo Bluetooth e cuffie (predefinito) o anche l'altoparlante. */
     var startOutput: OutputSetting
         get() = OutputPolicy.parseSetting(sp.getString(KEY_START_OUTPUT, null))
@@ -265,6 +294,10 @@ class Prefs(context: Context) {
         const val KEY_INTERVAL = "interval_seconds"
         const val KEY_OPEN_FIRST = "open_app_first"
         const val KEY_NETWORK_AWARE_RETRY = "network_aware_retry"
+        const val KEY_QUIET_HOURS_ENABLED = "quiet_hours_enabled"
+        const val KEY_QUIET_HOURS_START = "quiet_hours_start"
+        const val KEY_QUIET_HOURS_END = "quiet_hours_end"
+        const val KEY_QUIET_HOURS_DAYS = "quiet_hours_days"
         const val KEY_START_OUTPUT = "start_output"
         const val KEY_LAST_NOISY = "last_noisy_elapsed"
         const val KEY_LAST_NOISY_BOOT = "last_noisy_boot"

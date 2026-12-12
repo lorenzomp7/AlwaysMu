@@ -1,5 +1,6 @@
 package com.alwaysmu.app
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -29,6 +30,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.os.HandlerCompat
 import java.text.SimpleDateFormat
 import java.util.Date
+import java.time.ZoneId
 import java.util.Locale
 
 /**
@@ -142,6 +144,15 @@ class MusicWatchdogService : Service() {
      */
     private var askBlipUntilMs = 0L
     private val askBlipRunnable = Runnable { onAskBlipExpired() }
+    /**
+     * Ore di silenzio (Piano N° 16): istante dell'allarme di transizione programmato
+     * ([QuietHoursPolicy.ALARM_UNKNOWN_MS] = non ancora deciso in questa istanza o
+     * allarme già consegnato, null = nessuno) e ultimo stato visto dal controllo
+     * (null = non ancora visto in questa istanza), per la riga QUIET solo ai cambi
+     * osservati. Lo stato si rilegge fresco a ogni uso ([quietStateNow]), mai in cache.
+     */
+    private var quietAlarmAtMs: Long? = QuietHoursPolicy.ALARM_UNKNOWN_MS
+    private var lastQuiet: Boolean? = null
     /** Da quando la sessione dell'app scelta è in errore (elapsedRealtime), solo in memoria. */
     private var sessionErrorSince: Long? = null
     private var volumeConnectionId = 0L
@@ -194,7 +205,9 @@ class MusicWatchdogService : Service() {
 
     /**
      * Android avvisa che l'audio sta per passare all'altoparlante (niente tentativi in corso),
-     * oppure il telefono entra o esce dalla modalità auto (si ricalcola l'uscita).
+     * oppure il telefono entra o esce dalla modalità auto (si ricalcola l'uscita). Ora o fuso
+     * cambiati (Piano N° 16): ricontrollo, così fascia, allarme di transizione e registro si
+     * riallineano subito invece che alla prossima transizione calcolata con la vecchia ora.
      */
     private val noisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -224,6 +237,12 @@ class MusicWatchdogService : Service() {
                     flushLog()
                 }
                 UiModeManager.ACTION_ENTER_CAR_MODE -> refreshOutput()
+                Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> {
+                    if (prefs.enabled) {
+                        handler.removeCallbacks(checkRunnable)
+                        handler.post(checkRunnable)
+                    }
+                }
             }
         }
     }
@@ -324,6 +343,8 @@ class MusicWatchdogService : Service() {
             eventAtMs = lastOutputEventAt,
             pendingAtMs = pendingAt,
             nowMs = now,
+            // Ore di silenzio (Piano N° 16): pausa automatica soppressa nella fascia.
+            quiet = isQuietNow(),
         )
         if (!confirmed) {
             // Scartata per la finestra: controllo subito (se è ancora aperta, rimandato alla fine),
@@ -332,6 +353,8 @@ class MusicWatchdogService : Service() {
                 handler.removeCallbacks(checkRunnable)
                 handler.post(checkRunnable)
             }
+            // Conferma finita: in silenzio nessun controllo periodico la rilascerebbe.
+            updateWakeLock()
             return@Runnable
         }
         // L'armamento resta finché la pausa automatica è attiva: una seconda pausa la rinnova.
@@ -381,6 +404,8 @@ class MusicWatchdogService : Service() {
         val filter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY).apply {
             addAction(UiModeManager.ACTION_ENTER_CAR_MODE)
             addAction(UiModeManager.ACTION_EXIT_CAR_MODE)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
         }
         ContextCompat.registerReceiver(this, noisyReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         if (!BuildConfig.HAS_MEDIA_LISTENER) {
@@ -450,6 +475,7 @@ class MusicWatchdogService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             prefs.enabled = false
+            cancelQuietAlarm()
             clearAskEpisode()
             getSystemService(NotificationManager::class.java).cancel(RETRY_FAILURE_NOTIFICATION_ID)
             // «Ferma» toglie anche la pausa temporanea: al prossimo avvio si riparte da zero.
@@ -461,6 +487,20 @@ class MusicWatchdogService : Service() {
             releaseWakeLock()
             stopSelf()
             return START_NOT_STICKY
+        }
+        // Allarme di inizio/fine fascia (Piano N° 16): se il controllo è fermo non lo
+        // riaccende (l'allarme può restare da un'istanza precedente); se è attivo il
+        // controllo postato sotto rivaluta tutto, motivo RESTART (attesa all'avvio intatta).
+        // L'allarme consegnato è consumato: stato azzerato a sconosciuto, così se
+        // l'orologio torna indietro prima della stessa transizione il controllo da
+        // TIME_CHANGED la riprogramma invece di credere l'allarme ancora programmato.
+        if (intent?.action == ACTION_QUIET_TRANSITION) {
+            if (!prefs.enabled) {
+                cancelQuietAlarm()
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            quietAlarmAtMs = QuietHoursPolicy.ALARM_UNKNOWN_MS
         }
         when (intent?.action) {
             ACTION_SNOOZE_15 -> {
@@ -517,6 +557,7 @@ class MusicWatchdogService : Service() {
 
     override fun onDestroy() {
         destroyed = true
+        cancelQuietAlarm()
         // Anche «Ferma» dall'app (stopService): la domanda si cancella con l'episodio.
         clearAskEpisode()
         // Un tentativo in corso finisce nel log come annullato.
@@ -1218,7 +1259,10 @@ class MusicWatchdogService : Service() {
      * ammessa e dispositivo attivo, mai in chiamata o con squillo; in pausa temporanea resta
      * attivo come «mantieni» (questo punto del controllo precede il ramo snooze). Se
      * l'applicazione fallisce lo stato override non si sincronizza e si riprova al prossimo
-     * controllo. Nessun controllo nuovo.
+     * controllo. Nessun controllo nuovo: nelle ore di silenzio (Piano N° 16), dove non ci
+     * sono controlli periodici, si applica solo ai controlli innescati da eventi (uscita,
+     * riproduzione, «Controlla ora», transizione di fascia…); un volume alzato a mano sopra
+     * il tetto può restare così fino al prossimo controllo o alla fine della fascia.
      */
     private fun applyVolumeCap(eff: EffectiveSettings, decision: OutputDecision, inCall: Boolean) {
         if (!DeviceProfiles.capsVolume(decision, eff, inCall)) return
@@ -1230,6 +1274,9 @@ class MusicWatchdogService : Service() {
     }
 
     private fun applyAttemptVolume() {
+        // «Mantieni volume» sospeso nelle ore di silenzio (Piano N° 16); il tetto si applica
+        // solo ai controlli/eventi che avvengono nella fascia, senza polling dedicato.
+        if (isQuietNow()) return
         val eff = checkNotNull(attemptEff)
         if (eff.enforceVolume && startDecision(SystemClock.elapsedRealtime()) == OutputDecision.DEVICE_OFF) return
         applyVolumeWithOverride(attemptVolume, enforce = eff.enforceVolume)
@@ -1461,6 +1508,12 @@ class MusicWatchdogService : Service() {
      * ricontrollo breve non va cancellato dal calcolo dell'inattività.
      */
     private fun askGateThenStart(eff: EffectiveSettings, selectedApp: MusicApp, now: Long): Boolean {
+        // Ore di silenzio (Piano N° 16): la domanda non si presenta mai nella fascia;
+        // l'episodio ARMED o DECLINED resta com'è e si rivaluta a fine fascia.
+        if (isQuietNow()) {
+            setStatus(quietStatus())
+            return false
+        }
         val phaseStopped = music.playbackPhase() == PlaybackPhase.STOPPED
         when (
             AskOnConnectPolicy.gate(
@@ -1659,6 +1712,69 @@ class MusicWatchdogService : Service() {
         updateWakeLock()
     }
 
+    // ------------------------------------------------------------------
+    // Ore di silenzio (Piano N° 16)
+    // ------------------------------------------------------------------
+
+    /** Stato fresco della fascia: ora reale e fuso di sistema riletti a ogni chiamata, mai in cache. */
+    private fun quietStateNow(): QuietState =
+        QuietHoursPolicy.state(prefs.quietHours, System.currentTimeMillis(), ZoneId.systemDefault())
+
+    /** true se adesso è nella fascia (lettura fresca, come [quietStateNow]). */
+    private fun isQuietNow(): Boolean =
+        QuietHoursPolicy.isQuiet(prefs.quietHours, System.currentTimeMillis(), ZoneId.systemDefault())
+
+    /** Testo di stato nella fascia, con l'ora di fine se nota. */
+    private fun quietStatus(state: QuietState = quietStateNow()): String {
+        val next = state.nextTransitionMs ?: return getString(R.string.status_quiet)
+        val hhmm = SimpleDateFormat("HH:mm", Locale.ITALY).format(Date(next))
+        return getString(R.string.status_quiet_until, hhmm)
+    }
+
+    /** PendingIntent dell'allarme di transizione: servizio, motivo RESTART, request code suo. */
+    private fun quietPendingIntent(): PendingIntent = PendingIntent.getService(
+        this, REQ_QUIET_TRANSITION,
+        Intent(this, MusicWatchdogService::class.java).setAction(ACTION_QUIET_TRANSITION)
+            .putExtra(EXTRA_REASON, StartReason.RESTART.code),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    /**
+     * Allarme alla prossima transizione (inizio o fine fascia): inesatto ma con risveglio
+     * ([AlarmManager.setAndAllowWhileIdle] su RTC_WAKEUP, nessun permesso di allarme esatto),
+     * così in silenzio non servono controlli periodici né wake lock. Si riprogramma solo se
+     * l'istante cambia o lo stato è sconosciuto (mai deciso, o allarme già consegnato e
+     * consumato: vedi [QuietHoursPolicy.shouldProgramAlarm]); fascia spenta o controllo
+     * fermo: nessun allarme.
+     */
+    private fun scheduleQuietAlarm(state: QuietState) {
+        val next = if (prefs.enabled) state.nextTransitionMs else null
+        if (!QuietHoursPolicy.shouldProgramAlarm(quietAlarmAtMs, next)) return
+        val alarm = getSystemService(AlarmManager::class.java)
+        if (next == null) alarm.cancel(quietPendingIntent())
+        else alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, quietPendingIntent())
+        quietAlarmAtMs = next
+    }
+
+    /** Nessun allarme di transizione: «Ferma», distruzione del servizio, allarme a controllo fermo. */
+    private fun cancelQuietAlarm() {
+        getSystemService(AlarmManager::class.java)?.cancel(quietPendingIntent())
+        quietAlarmAtMs = null
+    }
+
+    /** Contabilità della musica che suona (backoff, prima nota, rilevatore) e suo testo di stato. */
+    private fun notePlaying(now: Long, selectedPackage: String?): String {
+        clearRelaunchBackoffIfSelectedPlays(selectedPackage)
+        val afterStillStarting = pauseArming.onPlayingSeen(now)
+        // Armato qui: il rilevatore non ha ancora visto «suona» (probeStream è venuto prima).
+        if (afterStillStarting) showPlayingToDetector(now)
+        if (awaitingFirstNote) noteFirstMusic(FirstNote.who(false, afterStillStarting))
+        // Musica locale vista suonare: la riserva PLAY_PAUSE torna disponibile (non per Connect/Cast).
+        playPauseLock.onMusicSeen(music.isLocalMusicActive())
+        val who = music.playingPackage()?.let { MusicApp.labelFor(it) ?: it }
+        return if (who != null) "Musica in riproduzione ($who)" else "Musica in riproduzione"
+    }
+
     private fun runCheck() {
         // Ricontrollo breve dopo un DEFER del cancello «chiedi alla connessione»: il calcolo
         // dell'inattività in fondo non deve cancellarlo anche in attesa di risposta.
@@ -1670,6 +1786,19 @@ class MusicWatchdogService : Service() {
         }
         // Postato da onCreate prima di onStartCommand: il motivo dell'avvio non si sa ancora (ne arriva un altro).
         if (!startCommandSeen) return
+        // Ore di silenzio (Piano N° 16) in testa al controllo: stato fresco, riga QUIET solo
+        // ai cambi osservati qui (il primo controllo dell'istanza inizializza lo stato senza
+        // riga: riavvio già in fascia niente START duplicato, fuori niente END spurio),
+        // allarme alla prossima transizione e tentativo a cavallo della fascia annullato
+        // subito. Nessun bypass: «Controlla ora», «Riprendi» e «Avvia» della domanda
+        // arrivano tutti qui e nella fascia non avviano nulla.
+        val quietState = quietStateNow()
+        QuietHoursPolicy.transitionLogDetail(lastQuiet, quietState.quiet)?.let {
+            log(LogType.QUIET, detail = it)
+        }
+        lastQuiet = quietState.quiet
+        scheduleQuietAlarm(quietState)
+        if (quietState.quiet && attemptInProgress) cancelAttempt()
         if (prefs.relaunchFailureCount >= RelaunchBackoff.MAX_FAILURES && !prefs.relaunchFailureNoticeSent) {
             notifyRelaunchFailures()
         }
@@ -1677,8 +1806,9 @@ class MusicWatchdogService : Service() {
         // Eventi visti fuori dai momenti di scrittura (es. ingresso in modalità auto): sul disco ora.
         flushLog()
         val now = SystemClock.elapsedRealtime()
-        // Finestra dopo la connessione: nessun avvio, un solo controllo alla fine.
-        if (holdForConnectGrace(now)) return
+        // Finestra dopo la connessione: nessun avvio, un solo controllo alla fine. Nella
+        // fascia decide il ramo quiet più sotto (stato e inattività), la finestra resta.
+        if (!quietState.quiet && holdForConnectGrace(now)) return
         // Chiamate (Piano N° 36): letta una volta; alla fine breve attesa, poi controllo.
         val inCall = music.isInCall()
         val wasInCall = lastSeenInCall
@@ -1712,7 +1842,7 @@ class MusicWatchdogService : Service() {
         // Uscita aggiornata: wake lock rilasciato se ora si aspetta un'uscita (o tenuto se è tornata).
         updateWakeLock()
         // L'ingresso in modalità auto appena visto apre la finestra (aperta dopo `now`: ora nuova).
-        if (holdForConnectGrace(SystemClock.elapsedRealtime())) return
+        if (!isQuietNow() && holdForConnectGrace(SystemClock.elapsedRealtime())) return
 
         val eff = effective()
         // Opt-in spento in «Dispositivi» a episodio in corso (anche dopo un «Non ora», senza
@@ -1724,8 +1854,13 @@ class MusicWatchdogService : Service() {
         }
         val selectedApp = appFor(eff.appKey)
         val selectedPackage = selectedApp.installedPackage(packageManager)
+        // Fresco per i rami qui sotto: la fascia può essere iniziata o finita durante il controllo.
+        val quiet = isQuietNow()
         // Mai sul dispositivo disattivato; l'altoparlante in attesa d'uscita come prima (Piano N° 10).
-        if (DeviceProfiles.enforcesVolume(startDecision(now), eff)) {
+        // «Mantieni volume» sospeso nella fascia (Piano N° 16): il tetto qui sotto si applica
+        // a questo controllo, ma nella fascia non ci sono controlli periodici per farlo
+        // rispettare tra un evento e l'altro.
+        if (!quiet && DeviceProfiles.enforcesVolume(startDecision(now), eff)) {
             applyVolumeWithOverride(eff.volumePercent, enforce = true)
         }
         // Tetto al volume (Piano N° 29), dopo «mantieni» e dopo refreshOutput: abbassa il
@@ -1762,19 +1897,15 @@ class MusicWatchdogService : Service() {
                     ?: getString(R.string.status_playing_snoozed_reconnect)
             )
             snoozed -> setStatus(snoozeStatus(now))
+            // Ore di silenzio (Piano N° 16), dopo chiamata, pausa dopo la perdita e pausa
+            // temporanea, prima di errore di sessione, conferma di pausa, uscita, attesa
+            // all'avvio, rete e domanda alla connessione. La musica che suona non si ferma
+            // mai: contabilità e testo di riproduzione come sempre; ferma, stato della fascia.
+            quiet && playing -> setStatus(notePlaying(now, selectedPackage))
+            quiet -> setStatus(quietStatus())
             playing -> {
-                clearRelaunchBackoffIfSelectedPlays(selectedPackage)
-                val afterStillStarting = pauseArming.onPlayingSeen(now)
-                // Armato qui: il rilevatore non ha ancora visto «suona» (probeStream è venuto prima).
-                if (afterStillStarting) showPlayingToDetector(now)
-                if (awaitingFirstNote) noteFirstMusic(FirstNote.who(false, afterStillStarting))
-                // Musica locale vista suonare: la riserva PLAY_PAUSE torna disponibile (non per Connect/Cast).
-                playPauseLock.onMusicSeen(music.isLocalMusicActive())
-                val who = music.playingPackage()?.let { MusicApp.labelFor(it) ?: it }
-                setStatus(
-                    sessionErrorStatus
-                        ?: if (who != null) "Musica in riproduzione ($who)" else "Musica in riproduzione"
-                )
+                val text = notePlaying(now, selectedPackage)
+                setStatus(sessionErrorStatus ?: text)
             }
             sessionErrorStatus != null -> setStatus(sessionErrorStatus)
             // Musica appena fermata: si aspetta di sapere se è una pausa dell'utente.
@@ -1835,6 +1966,9 @@ class MusicWatchdogService : Service() {
                 // In attesa di risposta o dopo un «Non ora» nessun controllo periodico
                 // (Piano N° 25); un episodio solo armato segue la cadenza normale.
                 askHold = AskOnConnectPolicy.askHold(askEpisode, askBlipPending()),
+                // Nella fascia nessun controllo periodico, priorità massima (Piano N° 16):
+                // risveglia l'allarme di fine fascia o un evento di sistema.
+                quietHold = isQuietNow(),
             )
         if (idleCheckDelay == null && !askDeferred) {
             handler.removeCallbacks(checkRunnable)
@@ -1853,6 +1987,13 @@ class MusicWatchdogService : Service() {
      * ha un tetto di comandi (Piano N° 6 e 49, [AttemptBudget]).
      */
     private fun startPlayback() {
+        // Ingresso del tentativo (Piano N° 16): nella fascia non parte nessun tentativo,
+        // da qualunque percorso si arrivi qui.
+        if (isQuietNow()) {
+            setStatus(quietStatus())
+            updateWakeLock()
+            return
+        }
         // App, volume e «apri l'app prima» del dispositivo attivo, altrimenti quelli generali (Piano N° 10 e 24).
         val eff = effective()
         val app = appFor(eff.appKey)
@@ -1978,7 +2119,9 @@ class MusicWatchdogService : Service() {
                     sameAttempt = id == attemptSeq,
                     // Stessa regola del servizio: anche l'attesa dopo lo scollegamento (noisy) chiude.
                     // Anche il dispositivo disattivato (DEVICE_OFF) chiude.
-                    outputAllowed = startDecisionNow(SystemClock.elapsedRealtime()) == OutputDecision.ALLOW,
+                    // Anche la fascia iniziata durante il collegamento chiude senza comando (Piano N° 16).
+                    outputAllowed = startDecisionNow(SystemClock.elapsedRealtime()) == OutputDecision.ALLOW &&
+                        !isQuietNow(),
                     phase = music.playbackPhase(),
                 )
             },
@@ -2000,6 +2143,13 @@ class MusicWatchdogService : Service() {
         // Solo in memoria: sul disco a fine tentativo.
         log(LogType.BROWSER, pkg, BrowserResume.logDetail(outcome, targets[index].kind), ms)
         if (BrowserResume.keepsConnection(outcome)) keptKind = targets[index].kind
+        // Fascia iniziata durante la ripresa (Piano N° 16): tentativo annullato al primo
+        // passo, nessun secondo servizio né passo successivo; la musica partita non si ferma.
+        if (isQuietNow()) {
+            cancelAttempt(quietStatus())
+            updateWakeLock()
+            return
+        }
         val nextIndex = BrowserResume.nextTarget(targets.size, index, outcome, SystemClock.elapsedRealtime() - startedAt)
         if (nextIndex != null) {
             // Stessa ripresa (nessun nuovo RESUME): secondo servizio dopo un rifiuto rapido.
@@ -2417,6 +2567,11 @@ class MusicWatchdogService : Service() {
                 if (music.isInCall()) {
                     // Una chiamata arrivata durante il tentativo lo ferma: mai musica in chiamata.
                     onCallSeen()
+                } else if (isQuietNow()) {
+                    // Fascia iniziata durante il tentativo (Piano N° 16): annullato al primo
+                    // passo, prima di qualunque altro comando.
+                    cancelAttempt(quietStatus())
+                    updateWakeLock()
                 } else {
                     // Annulla il tentativo se nel frattempo l'uscita non è più ammessa.
                     refreshOutput()
@@ -2461,6 +2616,9 @@ class MusicWatchdogService : Service() {
             // risvegliano la risposta, lo scollegamento o la scadenza della domanda. Durante un
             // lampo no: la finestra è breve e la sua scadenza deve scattare puntuale.
             askHold = AskOnConnectPolicy.askHold(askEpisode) && !askBlipPending(),
+            // Nella fascia il telefono dorme salvo lavoro in corso (Piano N° 16):
+            // risveglia l'allarme di fine fascia.
+            quietHold = isQuietNow(),
         )
         if (!hold) {
             releaseWakeLock()
@@ -2640,6 +2798,7 @@ class MusicWatchdogService : Service() {
         private const val REQ_ASK_PLAY = 6
         private const val REQ_ASK_SKIP = 7
         private const val REQ_ASK_DELETE = 8
+        private const val REQ_QUIET_TRANSITION = 9
 
         const val ACTION_STOP = "com.alwaysmu.app.STOP"
         const val ACTION_CHECK_NOW = "com.alwaysmu.app.CHECK_NOW"
@@ -2649,6 +2808,8 @@ class MusicWatchdogService : Service() {
         const val ACTION_RESUME = "com.alwaysmu.app.RESUME"
         const val ACTION_ASK_PLAY = "com.alwaysmu.app.ASK_PLAY"
         const val ACTION_ASK_SKIP = "com.alwaysmu.app.ASK_SKIP"
+        /** Allarme di inizio/fine ore di silenzio (Piano N° 16), motivo RESTART. */
+        const val ACTION_QUIET_TRANSITION = "com.alwaysmu.app.QUIET_TRANSITION"
 
         /** Motivo dell'avvio ([StartReason.code]); mancante = dall'app o dalla notifica. */
         const val EXTRA_REASON = "com.alwaysmu.app.extra.START_REASON"
