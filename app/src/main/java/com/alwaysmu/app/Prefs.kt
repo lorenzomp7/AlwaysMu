@@ -22,6 +22,15 @@ class Prefs(context: Context) {
     val devices: SharedPreferences =
         context.applicationContext.getSharedPreferences(DEVICES_NAME, Context.MODE_PRIVATE)
 
+    /**
+     * Token segreti delle scorciatoie del launcher (Piano N° 64, [ShortcutPolicy]) in un
+     * quarto file, escluso dal backup e dal trasferimento (res/xml/backup_rules.xml e
+     * data_extraction_rules.xml): un token ripristinato su un altro telefono renderebbe
+     * valide scorciatoie mai pubblicate lì. I token non si mostrano e non si registrano mai.
+     */
+    val shortcuts: SharedPreferences =
+        context.applicationContext.getSharedPreferences(SHORTCUTS_NAME, Context.MODE_PRIVATE)
+
     /** App scelta: una delle app note oppure un'app qualsiasi scelta con "Altra app…". */
     var selectedApp: MusicApp
         get() {
@@ -255,6 +264,34 @@ class Prefs(context: Context) {
         get() = devices.getBoolean(KEY_COMPANION_WAKE_ENABLED, false)
         set(v) = devices.edit().putBoolean(KEY_COMPANION_WAKE_ENABLED, v).apply()
 
+    /**
+     * Token salvato per un'azione delle scorciatoie (Piano N° 64), null se manca o se il
+     * valore salvato non è una stringa: formato e validità li giudica [ShortcutPolicy],
+     * qui non si corregge e non si espone niente.
+     */
+    fun shortcutToken(action: ShortcutAction): String? = try {
+        shortcuts.getString(shortcutTokenKey(action), null)
+    } catch (_: ClassCastException) {
+        null
+    }
+
+    /** Token salvati per tutte e quattro le azioni, mancanti o corrotti compresi. */
+    fun shortcutTokens(): Map<ShortcutAction, String?> =
+        ShortcutAction.entries.associateWith { shortcutToken(it) }
+
+    /**
+     * Salva tutti e quattro i token in un solo edit con commit sincrono: true solo se
+     * sono davvero su disco. [ShortcutPublisher] pubblica le scorciatoie solo dopo un
+     * commit riuscito, così una scorciatoia in giro porta sempre il token già salvato.
+     */
+    fun storeShortcutTokens(tokens: Map<ShortcutAction, String>): Boolean {
+        val editor = shortcuts.edit()
+        for (action in ShortcutAction.entries) {
+            editor.putString(shortcutTokenKey(action), tokens[action])
+        }
+        return editor.commit()
+    }
+
     /** «Ricorda il metodo che fa partire la musica per ogni app»: acceso di default. */
     var methodMemory: Boolean
         get() = sp.getBoolean(KEY_METHOD_MEMORY, true)
@@ -281,6 +318,8 @@ class Prefs(context: Context) {
         const val DIAG_NAME = "alwaysmu_diag"
         /** File dei profili per dispositivo (Piano N° 10), escluso dal backup. */
         const val DEVICES_NAME = "alwaysmu_devices"
+        /** File dei token delle scorciatoie (Piano N° 64), escluso dal backup. */
+        const val SHORTCUTS_NAME = "alwaysmu_shortcuts"
         const val KEY_DEVICE_PROFILES = "device_profiles"
         const val KEY_COMPANION_WAKE_ENABLED = "companion_wake_enabled"
         const val KEY_APP = "selected_app"
@@ -321,6 +360,9 @@ class Prefs(context: Context) {
         const val KEY_STARTUP_UPDATE_BOOT = "startup_update_boot"
         const val MIN_INTERVAL_S = 10
         const val MAX_INTERVAL_S = 3600
+
+        /** Chiave del token di un'azione nel file [SHORTCUTS_NAME]: `token_` + id stabile. */
+        fun shortcutTokenKey(action: ShortcutAction): String = "token_" + action.id
 
         /**
          * Copia di [set] con [key] aggiunta ([on]) o tolta: l'insieme restituito da

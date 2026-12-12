@@ -32,6 +32,13 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
   non riprende né salta la fascia). Il sottotitolo (da Android 10) mostra lo stato:
   *Spento*, *Attivo*, la pausa in corso (fino a che ora o fino alla connessione) o il
   silenzio con l'ora di fine. Con una pressione lunga si apre l'app.
+- *Scorciatoie del launcher*: con una pressione lunga sull'icona di AlwaysMu il launcher mostra
+  *Avvia*, *Controlla ora*, *Pausa 15 min* e *Ferma*, che puoi anche salvare sulla schermata Home.
+  *Avvia* riparte senza pause temporanee, *Pausa 15 min* agisce solo a servizio attivo (da fermo
+  avvisa che AlwaysMu è fermo, senza accenderlo), *Ferma* spegne il servizio; chiamate, ore di
+  silenzio e «chiedi alla connessione» valgono come sempre. Ogni scorciatoia è protetta da un
+  codice segreto generato dall'app e mai mostrato, salvato fuori dal backup: in *Servizio*,
+  *Rigenera le scorciatoie* sostituisce tutti i codici.
 - *Dispositivi*: profili per dispositivo con app, «apri l'app prima», volume, tetto al volume,
   attesa e attivo sì/no per auto, cuffie, casse e altoparlante (dove non scegli nulla valgono le
   impostazioni generali). Il *tetto al volume* (spento di default, anche per l'altoparlante) fa
