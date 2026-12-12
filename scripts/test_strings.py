@@ -31,12 +31,7 @@ SERVICE_KT = (
 # MusicWatchdogService, da spostare in strings.xml uno alla volta. Solo
 # decrescente: non aggiungere voci, togliere quelle risolte. Lista, non
 # insieme: le occorrenze duplicate contano.
-SET_STATUS_HARDCODED = [
-    "Servizio fermato",
-    "${app.label} non è installata",
-    "Nessuna musica rilevata: invio play a ${app.label} (${methodLabel(method)})…",
-    "Nessuna musica: apro ${app.label}…",
-]
+SET_STATUS_HARDCODED = []
 
 PLACEHOLDER = re.compile(r"%(?:%|(\d+)\$([sd]))")
 # Estremo di intervallo: numero, orario HH:mm o placeholder posizionale.

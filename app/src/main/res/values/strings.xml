@@ -113,6 +113,10 @@
     <string name="status_snooze_cleared">Cuffie o auto collegate: pausa terminata</string>
     <string name="status_pause_checking">Musica fermata: controllo se è una tua pausa…</string>
     <string name="status_no_network">Senza connessione: aspetto la rete per avviare %1$s</string>
+    <string name="status_service_stopped">Servizio fermato</string>
+    <string name="status_app_not_installed">%1$s non è installata</string>
+    <string name="status_no_music_sending_play">Nessuna musica rilevata: invio play a %1$s (%2$s)…</string>
+    <string name="status_no_music_opening">Nessuna musica: apro %1$s…</string>
     <!-- Piano N° 25: %1$s è il tipo d'uscita (output_kind_*), %2$s l'app; mai il nome del dispositivo -->
     <string name="status_ask_waiting">Dispositivo collegato (%1$s): aspetto la tua risposta per avviare %2$s</string>
     <string name="status_ask_declined">Non avvio la musica su questo dispositivo finché resta collegato: tocca «Riprendi» per avviarla</string>

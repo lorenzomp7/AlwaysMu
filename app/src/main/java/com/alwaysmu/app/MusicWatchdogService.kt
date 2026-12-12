@@ -480,7 +480,7 @@ class MusicWatchdogService : Service() {
             getSystemService(NotificationManager::class.java).cancel(RETRY_FAILURE_NOTIFICATION_ID)
             // «Ferma» toglie anche la pausa temporanea: al prossimo avvio si riparte da zero.
             prefs.clearSnooze()
-            setStatus("Servizio fermato")
+            setStatus(getString(R.string.status_service_stopped))
             // Niente più comandi, controlli né wake lock dopo «Ferma», neanche prima di onDestroy.
             cancelAttempt()
             handler.removeCallbacksAndMessages(null)
@@ -1999,7 +1999,7 @@ class MusicWatchdogService : Service() {
         val app = appFor(eff.appKey)
         val pkg = app.installedPackage(packageManager)
         if (pkg == null) {
-            setStatus("${app.label} non è installata")
+            setStatus(getString(R.string.status_app_not_installed, app.label))
             return
         }
         attemptInProgress = true
@@ -2067,7 +2067,7 @@ class MusicWatchdogService : Service() {
             reserveOrFinish(app, pkg)
             return
         }
-        setStatus("Nessuna musica rilevata: invio play a ${app.label} (${methodLabel(method)})…")
+        setStatus(getString(R.string.status_no_music_sending_play, app.label, methodLabel(method)))
         awaitStart(StartupVerify.initialDelayMs(pkg)) { onVerified(it, app) { resumeOrOpen(app, pkg) } }
     }
 
@@ -2245,7 +2245,7 @@ class MusicWatchdogService : Service() {
             return
         }
         if (music.canLaunchFromBackground() && launch(pkg)) {
-            setStatus("Nessuna musica: apro ${app.label}…")
+            setStatus(getString(R.string.status_no_music_opening, app.label))
             // Dopo l'apertura la sessione può essere comparsa: si riparte dal primo metodo.
             awaitStart(LAUNCH_DELAY_MS) { onVerified(it, app) { playThenVerify(app, pkg, emptySet()) } }
             return
