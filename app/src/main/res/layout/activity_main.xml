@@ -18,6 +18,7 @@
         android:paddingBottom="@dimen/header_padding_bottom">
 
         <TextView
+            android:id="@+id/mainTitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/app_name"
@@ -49,6 +50,7 @@
 
         <!-- App musicale: menù a tendina -->
         <TextView
+            android:id="@+id/sectionApp"
             style="@style/SectionTitle"
             android:text="@string/section_app" />
 
@@ -88,6 +90,7 @@
 
         <!-- Volume -->
         <TextView
+            android:id="@+id/sectionVolume"
             style="@style/SectionTitle"
             android:text="@string/section_volume" />
 
@@ -101,6 +104,8 @@
             android:id="@+id/volumeBar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:contentDescription="@string/volume_cd"
+            android:minHeight="48dp"
             android:paddingVertical="12dp" />
 
         <CheckBox
@@ -114,6 +119,7 @@
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:minHeight="48dp"
             android:text="@string/apply_volume" />
 
         <!-- Dispositivi (Piano N° 10): app, volume e attesa per auto, cuffie, casse e altoparlante -->
@@ -134,9 +140,11 @@
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:minHeight="48dp"
             android:text="@string/devices_open" />
 
         <TextView
+            android:id="@+id/sectionCompanion"
             style="@style/SectionTitle"
             android:text="@string/section_companion_wake" />
 
@@ -177,6 +185,7 @@
                 style="@style/Widget.Material3.Button.OutlinedButton"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:minHeight="48dp"
                 android:text="@string/companion_associate" />
 
             <Button
@@ -184,6 +193,7 @@
                 style="@style/Widget.Material3.Button.OutlinedButton"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:minHeight="48dp"
                 android:text="@string/companion_remove" />
         </LinearLayout>
 
@@ -215,11 +225,13 @@
 
         <!-- Servizio -->
         <TextView
+            android:id="@+id/sectionService"
             style="@style/SectionTitle"
             android:text="@string/section_service" />
 
         <TextView
             android:id="@+id/intervalLabel"
+            android:labelFor="@+id/intervalInput"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:textSize="16sp" />
@@ -245,6 +257,8 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:minWidth="64dp"
+                android:minHeight="48dp"
                 android:hint="@string/interval_hint"
                 android:importantForAutofill="no"
                 android:imeOptions="actionDone"
@@ -266,6 +280,7 @@
                 style="@style/Widget.Material3.Button.OutlinedButton"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:minHeight="48dp"
                 android:text="@string/interval_set" />
         </LinearLayout>
 
@@ -316,6 +331,7 @@
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:minHeight="48dp"
             android:text="@string/quiet_choose" />
 
         <TextView
@@ -351,6 +367,7 @@
 
         <TextView
             android:id="@+id/autoPauseLabel"
+            android:labelFor="@+id/autoPauseInput"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
@@ -367,6 +384,8 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:minWidth="56dp"
+                android:minHeight="48dp"
                 android:hint="@string/auto_pause_hint"
                 android:importantForAutofill="no"
                 android:imeOptions="actionDone"
@@ -378,11 +397,13 @@
                 style="@style/Widget.Material3.Button.OutlinedButton"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:minHeight="48dp"
                 android:text="@string/auto_pause_set" />
         </LinearLayout>
 
         <TextView
             android:id="@+id/graceLabel"
+            android:labelFor="@+id/graceInput"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
@@ -399,6 +420,8 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:minWidth="56dp"
+                android:minHeight="48dp"
                 android:hint="@string/grace_hint"
                 android:importantForAutofill="no"
                 android:imeOptions="actionDone"
@@ -410,6 +433,7 @@
                 style="@style/Widget.Material3.Button.OutlinedButton"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:minHeight="48dp"
                 android:text="@string/grace_set" />
         </LinearLayout>
 
@@ -424,6 +448,7 @@
             android:id="@+id/toggleButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:minHeight="48dp"
             android:textSize="17sp" />
 
         <Button
@@ -431,6 +456,7 @@
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:minHeight="48dp"
             android:text="@string/check_now" />
 
         <TextView
@@ -442,6 +468,7 @@
 
         <!-- Diagnostica: metodo ricordato (Piano N° 9) e registro «Ultimi comandi» (N° 7) -->
         <TextView
+            android:id="@+id/sectionDiag"
             style="@style/SectionTitle"
             android:text="@string/section_diag" />
 
@@ -462,6 +489,7 @@
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:minHeight="48dp"
             android:text="@string/log_button" />
 
         <Button
@@ -469,6 +497,7 @@
             style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:minHeight="48dp"
             android:text="@string/diag_reset" />
     </LinearLayout>
     </ScrollView>

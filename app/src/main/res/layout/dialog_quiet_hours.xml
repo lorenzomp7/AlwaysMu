@@ -40,6 +40,7 @@
             android:layout_height="wrap_content" />
 
         <TextView
+            android:id="@+id/quietDaysLabel"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
@@ -99,6 +100,7 @@
         <!-- Visibile solo con fascia invalida (MainActivity disabilita anche «Salva») -->
         <TextView
             android:id="@+id/quietInvalidNote"
+            android:accessibilityLiveRegion="polite"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"

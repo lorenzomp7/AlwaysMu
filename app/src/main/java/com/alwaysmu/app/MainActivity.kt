@@ -74,6 +74,16 @@ class MainActivity : AppCompatActivity() {
     private var updatingCompanionControls = false
     private var restoredCompanionObservation = false
 
+    /** Ultimo stato pulito mostrato: base per non riannunciare lo stesso stato (Piano N° 62). */
+    private var lastShownStatus: String? = null
+
+    /**
+     * Annuncio del solo «Attivo/Fermo» programmato a un cambio di `enabled` (Piano N° 62):
+     * cancellato se entro [StatusAnnounce.ENABLED_ANNOUNCE_DELAY_MS] arriva uno stato nuovo,
+     * che viene annunciato per intero al suo posto.
+     */
+    private var pendingEnabledAnnounce: Runnable? = null
+
     /** Viste di una riga di «Per funzionare bene» (item_permission.xml). */
     private class PermRowViews(
         val icon: ImageView,
@@ -116,8 +126,25 @@ class MainActivity : AppCompatActivity() {
         }
 
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == Prefs.KEY_STATUS || key == Prefs.KEY_ENABLED) runOnUiThread { refreshStatus() }
-        if (key == Prefs.KEY_METHOD_STATS) runOnUiThread { refreshMethodSummary() }
+        // Annunci a TalkBack solo dal listener (Piano N° 62), senza dettaglio stantio:
+        // l'annuncio pieno parte solo da KEY_STATUS, perché a un cambio di KEY_ENABLED
+        // il dettaglio è ancora quello vecchio e subito dopo di norma arriva lo stato
+        // nuovo («Ferma» da notifica e controllo d'avvio lo scrivono). Ma non sempre:
+        // «Ferma» da app o tile non scrive nessuno stato, quindi a KEY_ENABLED si
+        // aggiorna la schermata e si programma il solo «Attivo/Fermo» dopo una breve
+        // attesa, cancellato dallo stato nuovo se arriva in tempo; se lo stato arriva
+        // dopo l'attesa, il suo annuncio pieno col dettaglio nuovo segue quello breve.
+        when (key) {
+            Prefs.KEY_STATUS -> runOnUiThread {
+                val transitionPending = cancelPendingEnabledAnnounce()
+                refreshStatus(announceChange = true, transitionPending = transitionPending)
+            }
+            Prefs.KEY_ENABLED -> runOnUiThread {
+                refreshStatus(announceChange = false)
+                scheduleEnabledAnnounce()
+            }
+            Prefs.KEY_METHOD_STATS -> runOnUiThread { refreshMethodSummary() }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -139,6 +166,7 @@ class MainActivity : AppCompatActivity() {
         statusText = findViewById(R.id.statusText)
         methodSummary = findViewById(R.id.methodSummary)
 
+        setupHeadings()
         setupAppChoice()
         setupVolume()
 
@@ -171,7 +199,10 @@ class MainActivity : AppCompatActivity() {
                 prefs.clearSnooze()
                 MusicWatchdogService.start(this)
             }
-            refreshStatus()
+            // Il tocco non annuncia direttamente (Piano N° 62): l'annuncio arriva dal
+            // listener delle preferenze, con lo stato nuovo o, se non ne arriva uno,
+            // col solo «Attivo/Fermo» dopo la breve attesa.
+            refreshStatus(announceChange = false)
         }
         findViewById<Button>(R.id.checkNowButton).setOnClickListener {
             MusicWatchdogService.start(this, MusicWatchdogService.ACTION_CHECK_NOW)
@@ -195,14 +226,30 @@ class MainActivity : AppCompatActivity() {
         refreshCompanionWake()
         restoreCompanionObservation()
         refreshPermissions()
-        refreshStatus()
+        // All'apertura niente annuncio: lo stato si legge navigando (Piano N° 62).
+        refreshStatus(announceChange = false)
         refreshMethodSummary()
     }
 
     override fun onPause() {
         prefs.sp.unregisterOnSharedPreferenceChangeListener(prefListener)
         prefs.diag.unregisterOnSharedPreferenceChangeListener(prefListener)
+        // Schermata non più in primo piano: niente annuncio ritardato (Piano N° 62).
+        cancelPendingEnabledAnnounce()
         super.onPause()
+    }
+
+    /**
+     * Titolo e titoli di sezione come intestazioni TalkBack (Piano N° 62): si navigano
+     * con il controllo «Intestazioni». Assorbe «Dispositivi» e «Per funzionare bene».
+     */
+    private fun setupHeadings() {
+        for (id in listOf(
+            R.id.mainTitle, R.id.sectionApp, R.id.sectionVolume, R.id.devicesSectionTitle,
+            R.id.sectionCompanion, R.id.permSectionTitle, R.id.sectionService, R.id.sectionDiag,
+        )) {
+            ViewCompat.setAccessibilityHeading(findViewById(id), true)
+        }
     }
 
     // ---------- Scelta app ----------
@@ -319,6 +366,8 @@ class MainActivity : AppCompatActivity() {
             presets.addView(Chip(chipContext).apply {
                 id = View.generateViewId()
                 text = Prefs.formatInterval(preset)
+                contentDescription =
+                    getString(R.string.interval_preset_cd, Prefs.formatInterval(preset))
                 tag = preset
                 isCheckable = true
             })
@@ -357,18 +406,19 @@ class MainActivity : AppCompatActivity() {
         show()
         minus.setOnClickListener { save(IntervalPolicy.stepped(prefs.intervalSeconds, up = false)) }
         plus.setOnClickListener { save(IntervalPolicy.stepped(prefs.intervalSeconds, up = true)) }
+        val button = findViewById<Button>(R.id.intervalButton)
         input.setOnEditorActionListener { _, _, _ ->
-            findViewById<Button>(R.id.intervalButton).performClick()
+            button.performClick()
             true
         }
-        findViewById<Button>(R.id.intervalButton).setOnClickListener {
+        button.setOnClickListener {
             val v = input.text.toString().trim().toIntOrNull()
             if (v == null || v < Prefs.MIN_INTERVAL_S || v > Prefs.MAX_INTERVAL_S) {
                 Toast.makeText(this, R.string.interval_invalid, Toast.LENGTH_LONG).show()
                 show()
                 return@setOnClickListener
             }
-            hideKeyboard(input)
+            hideKeyboard(input, button)
             save(v)
         }
     }
@@ -438,6 +488,7 @@ class MainActivity : AppCompatActivity() {
         )
         val dayChecks = dayIds.map { view.findViewById<CheckBox>(it) }
         val invalidNote = view.findViewById<TextView>(R.id.quietInvalidNote)
+        ViewCompat.setAccessibilityHeading(view.findViewById(R.id.quietDaysLabel), true)
         for (picker in listOf(startPicker, endPicker)) {
             picker.setIs24HourView(DateFormat.is24HourFormat(this))
         }
@@ -482,7 +533,6 @@ class MainActivity : AppCompatActivity() {
     // ---------- Dispositivi (Piano N° 10) ----------
 
     private fun setupDevices() {
-        ViewCompat.setAccessibilityHeading(findViewById(R.id.devicesSectionTitle), true)
         findViewById<Button>(R.id.devicesButton).setOnClickListener {
             startActivity(Intent(this, DevicesActivity::class.java))
         }
@@ -656,7 +706,7 @@ class MainActivity : AppCompatActivity() {
             }
             prefs.autoPauseMinutes = v
             show()
-            hideKeyboard(input)
+            hideKeyboard(input, button)
             Toast.makeText(this, getString(R.string.auto_pause_saved, describe(v)), Toast.LENGTH_SHORT).show()
         }
     }
@@ -684,7 +734,7 @@ class MainActivity : AppCompatActivity() {
             }
             prefs.connectGraceSeconds = v
             show()
-            hideKeyboard(input)
+            hideKeyboard(input, button)
             Toast.makeText(this, getString(R.string.grace_saved, describeGrace()), Toast.LENGTH_SHORT).show()
         }
     }
@@ -703,11 +753,14 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.graceLabel).text = getString(R.string.grace_label, describeGrace())
     }
 
-    /** Chiude la tastiera e toglie il cursore dal campo dei secondi. */
-    private fun hideKeyboard(field: View) {
+    /**
+     * Chiude la tastiera e riporta il focus sul pulsante «Imposta» (Piano N° 62), anche
+     * quando si conferma con l'azione dell'editor: TalkBack resta lì, non torna in cima.
+     */
+    private fun hideKeyboard(field: View, returnFocus: View) {
         getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(field.windowToken, 0)
         field.clearFocus()
-        findViewById<View>(R.id.root).requestFocus()
+        returnFocus.requestFocus()
     }
 
     // ---------- Diagnostica: metodo ricordato (Piano N° 9) e «Ultimi comandi» (N° 7) ----------
@@ -861,7 +914,6 @@ class MainActivity : AppCompatActivity() {
 
     /** Righe create una volta sola, in ordine fisso; stato e visibilità li aggiorna [refreshPermissions]. */
     private fun setupPermissionRows() {
-        ViewCompat.setAccessibilityHeading(findViewById(R.id.permSectionTitle), true)
         permProgress = findViewById(R.id.permProgress)
         val container = findViewById<LinearLayout>(R.id.permRows)
         val views = LinkedHashMap<PermKind, PermRowViews>()
@@ -1006,11 +1058,52 @@ class MainActivity : AppCompatActivity() {
         if (prefs.enabled) MusicWatchdogService.start(this, MusicWatchdogService.ACTION_CHECK_NOW)
     }
 
-    private fun refreshStatus() {
+    /**
+     * Stato a video; con [announceChange] (solo da `KEY_STATUS` nel listener delle
+     * preferenze) lo annuncia a TalkBack se il testo pulito ([StatusAnnounce]) è diverso
+     * dall'ultimo mostrato, o se conferma una transizione `enabled` in attesa
+     * ([transitionPending]): simbolo e orario nuovi da soli non fanno annunciare di
+     * nuovo (Piano N° 62). Tocco Avvia/Ferma, apertura e cambio di `enabled` aggiornano
+     * solo la schermata: a `enabled` segue al massimo il solo «Attivo/Fermo» ritardato
+     * di [scheduleEnabledAnnounce], mai il dettaglio ancora stantio.
+     */
+    private fun refreshStatus(announceChange: Boolean, transitionPending: Boolean = false) {
         toggleButton.text = getString(if (prefs.enabled) R.string.stop_service else R.string.start_service)
         val status = prefs.lastStatus.ifBlank { getString(R.string.no_status) }
-        statusText.text = getString(
+        val full = getString(
             if (prefs.enabled) R.string.status_running else R.string.status_stopped, status
         )
+        statusText.text = full
+        val cleaned = StatusAnnounce.cleaned(full)
+        if (announceChange && StatusAnnounce.shouldAnnounce(cleaned, lastShownStatus, transitionPending)) {
+            statusText.announceForAccessibility(cleaned)
+        }
+        lastShownStatus = cleaned
+    }
+
+    /**
+     * Programma l'annuncio del solo «Attivo/Fermo» dopo [StatusAnnounce.ENABLED_ANNOUNCE_DELAY_MS]
+     * (Piano N° 62): copre le transizioni senza uno stato nuovo («Ferma» da app o tile).
+     * Se uno stato nuovo arriva prima, il listener lo annuncia per intero e cancella
+     * questo; una transizione più recente sostituisce quello programmato.
+     */
+    private fun scheduleEnabledAnnounce() {
+        cancelPendingEnabledAnnounce()
+        // Solo la prima riga dello stato appena mostrato: il dettaglio può essere stantio.
+        val heading = StatusAnnounce.heading(lastShownStatus.orEmpty())
+        val announce = Runnable {
+            pendingEnabledAnnounce = null
+            statusText.announceForAccessibility(heading)
+        }
+        pendingEnabledAnnounce = announce
+        statusText.postDelayed(announce, StatusAnnounce.ENABLED_ANNOUNCE_DELAY_MS)
+    }
+
+    /** Cancella l'annuncio ritardato di [scheduleEnabledAnnounce]; true se ce n'era uno in attesa. */
+    private fun cancelPendingEnabledAnnounce(): Boolean {
+        val pending = pendingEnabledAnnounce ?: return false
+        statusText.removeCallbacks(pending)
+        pendingEnabledAnnounce = null
+        return true
     }
 }

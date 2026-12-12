@@ -358,6 +358,7 @@ class DevicesActivity : AppCompatActivity() {
         enforce.isChecked = (if (ownVolume) start.enforceVolume else null) ?: prefs.enforceVolume
         fun showVolume() {
             volumeLabel.text = getString(R.string.device_volume_label, volumeBar.progress)
+            volumeLabel.isEnabled = volumeOwn.isChecked
             volumeBar.isEnabled = volumeOwn.isChecked
             enforce.isEnabled = volumeOwn.isChecked
         }

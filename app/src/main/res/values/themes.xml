@@ -8,6 +8,7 @@
          visibile), non l'Assist predefinito di chipStyle. -->
     <style name="ThemeOverlay.AlwaysMu.IntervalChip" parent="">
         <item name="chipStyle">@style/Widget.Material3.Chip.Filter</item>
+        <item name="chipMinHeight">48dp</item>
     </style>
 
     <style name="SectionTitle">

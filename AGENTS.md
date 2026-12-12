@@ -198,6 +198,17 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   principale), stato riletto fresco a ogni aggiornamento.
 - `PermissionRows.kt`: righe della sezione «Per funzionare bene» (stato, contatore, impostazioni con
   limitazioni dopo una richiesta, chiave `perm_asked`); pura e testata.
+- `StatusAnnounce.kt`: testo di stato per TalkBack (Piano N° 62), senza ●/○ iniziale e senza
+  orari `[HH:mm:ss]` ovunque; pura e testata (`cleaned`, `heading`, `shouldAnnounce`).
+  In `MainActivity` l'annuncio pieno con `announceForAccessibility` parte solo da
+  `KEY_STATUS` nel listener delle preferenze, se il testo pulito cambia dall'ultimo
+  mostrato o conferma una transizione in attesa: a `KEY_ENABLED` il dettaglio è ancora
+  stantio e annunciarlo darebbe un doppio annuncio (prima stantio, poi nuovo). Siccome
+  non ogni transizione scrive uno stato nuovo («Ferma» da app/tile no, «Ferma» da
+  notifica e il controllo d'avvio di norma sì), a `KEY_ENABLED` si aggiorna la schermata
+  e si programma il solo «Attivo/Fermo» dopo 700 ms (`ENABLED_ANNOUNCE_DELAY_MS`),
+  cancellato dallo stato nuovo se arriva in tempo e in `onPause`. Apertura e tocco
+  Avvia/Ferma non annunciano direttamente, ma l'annuncio dal listener può seguire il tocco.
 - `Prefs.kt`, `MusicApp.kt`: impostazioni e catalogo app; la logica nel companion è testata.
 - `MainActivity.kt`: interfaccia e permessi. Interfaccia (Piano N° 66): predictive back
   dichiarato nel manifest (`enableOnBackInvokedCallback`, nessuna gestione personalizzata
@@ -207,8 +218,15 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   (`page_padding` 20dp, 48dp da `values-w600dp`; intestazione 16/14dp e titolo 28sp,
   10/8dp e 22sp in `values-land`, stessi valori in `MainActivity` e «Dispositivi»,
   nessun `layout-land` né `configChanges`); insets con tastiera (`ime`) sul fondo
-  scorrevole di entrambe le schermate. `BootReceiver.kt`: riavvio dopo il boot o un aggiornamento, col
-  motivo; avvia prima il servizio, poi ripristina il risveglio companion (ogni eccezione solo registrata).
+  scorrevole di entrambe le schermate. Accessibilità (Piano N° 62): titolo e sezioni intestazioni
+  TalkBack (`setupHeadings`, anche «Giorni» nel dialogo ore di silenzio), `labelFor` su
+  intervallo/pausa automatica/attesa, descrizione su slider volume e chip preset, figli
+  delle righe permessi/dispositivi fuori dall'albero (descrizione sul genitore), regioni
+  live polite per fascia invalida e avviso «chiedi» senza notifiche, bersagli di almeno
+  48dp (pulsanti, slider, interruttore dispositivo, chip via `chipMinHeight`, campi
+  numerici anche larghi 64/56dp), focus riportato sul pulsante «Imposta» dopo la tastiera;
+  controlli sui layout in `scripts/test_accessibility.py`. `BootReceiver.kt`: riavvio dopo
+  il boot o un aggiornamento, col motivo; avvia prima il servizio, poi ripristina il risveglio companion (ogni eccezione solo registrata).
 - `CompanionWakePolicy.kt` (pura e testata), `CompanionWakeManager.kt`, `CompanionWakeService.kt`:
   risveglio opzionale quando un dispositivo Bluetooth associato con Android (CompanionDeviceManager,
   da Android 12) è vicino (chiave `companion_wake_enabled` in `alwaysmu_devices`): solo con servizio e

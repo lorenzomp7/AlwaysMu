@@ -14,6 +14,7 @@
 
     <string name="section_volume">Volume</string>
     <string name="volume_label">Volume musica: %1$d%%</string>
+    <string name="volume_cd">Volume musica</string>
     <string name="enforce_volume">Mantieni questo volume ad ogni controllo (altrimenti viene impostato solo quando AlwaysMu avvia la musica e, se lo cambi a mano, resta il tuo fino alla prossima connessione)</string>
     <string name="apply_volume">Applica volume ora</string>
     <string name="volume_applied">Volume impostato al %1$d%%</string>
@@ -52,6 +53,7 @@
     <string name="interval_plus">+</string>
     <string name="interval_decrease_cd">Diminuisci l\'intervallo di controllo</string>
     <string name="interval_increase_cd">Aumenta l\'intervallo di controllo</string>
+    <string name="interval_preset_cd">Controllo ogni %1$s</string>
     <string name="open_app_first">Apri l\'app musicale prima di premere play (porta l\'app in primo piano, ma evita l\'audio \"chiuso\" da chiamata)</string>
     <string name="network_aware_retry">Aspetta la connessione per avviare la musica</string>
     <string name="quiet_hours">Ore di silenzio: nella fascia AlwaysMu non avvia la musica (quella già in riproduzione continua)</string>

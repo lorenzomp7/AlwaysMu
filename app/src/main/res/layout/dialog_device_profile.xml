@@ -17,13 +17,15 @@
             android:id="@+id/profApp"
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content" />
+            android:layout_height="wrap_content"
+            android:minHeight="48dp" />
 
         <Button
             android:id="@+id/profOpenFirst"
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:minHeight="48dp"
             android:layout_marginTop="8dp" />
 
         <TextView
@@ -50,6 +52,7 @@
             android:id="@+id/profVolume"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:minHeight="48dp"
             android:max="100"
             android:paddingVertical="12dp" />
 
@@ -76,6 +79,7 @@
             android:id="@+id/profMax"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:minHeight="48dp"
             android:max="100"
             android:paddingVertical="12dp" />
 
@@ -99,6 +103,7 @@
             android:id="@+id/profGrace"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:minHeight="48dp"
             android:importantForAutofill="no"
             android:imeOptions="actionDone"
             android:inputType="number"
@@ -135,6 +140,7 @@
         <!-- Visibile solo con «chiedi» acceso e notifiche disattivate (DevicesActivity) -->
         <TextView
             android:id="@+id/profAskNoNotif"
+            android:accessibilityLiveRegion="polite"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/device_ask_no_notif"
