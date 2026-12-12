@@ -602,15 +602,54 @@ class MainActivity : AppCompatActivity() {
                 val app = prefs.selectedApp
                 firstRunStepTitle.setText(R.string.first_run_step_app_title)
                 firstRunBody.setText(R.string.first_run_step_app_body)
+                // Predefinita (Piano N° 42): etichetta risolta se nota,
+                // altrimenti dettaglio onesto senza «non installata».
+                val defaultResolution =
+                    if (app.isDefaultChoice) music.defaultMusicAppResolution() else null
                 firstRunDetail.text = getString(
-                    if (app.isInstalled(packageManager)) {
-                        R.string.first_run_app_detail
-                    } else {
-                        R.string.first_run_app_detail_not_installed
+                    when {
+                        defaultResolution?.decision?.fallback != null ->
+                            R.string.first_run_app_detail_default_unresolved
+                        app.isInstalled(packageManager) || defaultResolution != null ->
+                            R.string.first_run_app_detail
+                        else -> R.string.first_run_app_detail_not_installed
                     },
-                    app.label,
+                    if (defaultResolution != null) {
+                        defaultMusicAppLabel(this, defaultResolution)
+                    } else {
+                        app.label
+                    },
                 )
-                firstRunNote.visibility = View.GONE
+                // Suggerimento (Piano N° 42): solo se esattamente un'app
+                // nota installata è comandabile, con le sue capacità
+                // (ricerca vuota con opt-in spento segnalato). Sola
+                // annotazione: l'app scelta non cambia da sola.
+                val knownInstalled = MusicApp.KNOWN.mapNotNull { known ->
+                    known.installedPackage(packageManager)?.let { pkg ->
+                        AppPickerEntry(pkg, known.label, emptySearchOptIn = prefs.playFromSearch(known.key))
+                    }
+                }
+                val suggestion = CommandableAppsPolicy.singleKnownCommandable(
+                    knownInstalled, music.commandableEvidence(), packageName,
+                )
+                val suggestionText = suggestion?.let { entry ->
+                    commandCapabilityText(this, entry.capabilities, entry.emptySearchOptIn)?.let { capabilities ->
+                        getString(
+                            if (MusicApp.findKnown(entry.key.orEmpty())?.key ==
+                                (defaultResolution?.decision?.packageName ?: app.key)
+                            ) {
+                                R.string.first_run_commandable_selected
+                            } else {
+                                R.string.first_run_commandable_suggestion
+                            },
+                            entry.label,
+                            capabilities,
+                        )
+                    }
+                }
+                firstRunNote.text = suggestionText.orEmpty()
+                firstRunNote.visibility =
+                    if (suggestionText == null) View.GONE else View.VISIBLE
                 firstRunPrimary.setText(R.string.first_run_continue)
                 firstRunSecondary.setText(R.string.first_run_choose_app)
                 firstRunSecondary.visibility = View.VISIBLE
@@ -630,13 +669,21 @@ class MainActivity : AppCompatActivity() {
                 val app = prefs.selectedApp
                 firstRunStepTitle.setText(R.string.first_run_step_start_title)
                 firstRunBody.setText(R.string.first_run_step_start_body)
+                val defaultResolution =
+                    if (app.isDefaultChoice) music.defaultMusicAppResolution() else null
                 firstRunDetail.text = getString(
-                    if (app.isInstalled(packageManager)) {
-                        R.string.first_run_summary
-                    } else {
-                        R.string.first_run_summary_not_installed
+                    when {
+                        defaultResolution?.decision?.fallback != null ->
+                            R.string.first_run_summary_default_unresolved
+                        app.isInstalled(packageManager) || defaultResolution != null ->
+                            R.string.first_run_summary
+                        else -> R.string.first_run_summary_not_installed
                     },
-                    app.label,
+                    if (defaultResolution != null) {
+                        defaultMusicAppLabel(this, defaultResolution)
+                    } else {
+                        app.label
+                    },
                     prefs.volumePercent,
                     Prefs.formatInterval(prefs.intervalSeconds),
                 )
@@ -773,19 +820,39 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Ricostruisce il menù a tendina con le app installate e mostra la scelta attuale. */
+    /**
+     * Chiave per le opzioni per-app dell'app scelta: per la predefinita
+     * (Piano N° 42) il pacchetto risolto ora, null se non si risolve
+     * (opzioni disattivate: non si annota un'app ignota).
+     */
+    private fun appOptionKey(app: MusicApp): String? =
+        if (app.isDefaultChoice) {
+            music.defaultMusicAppResolution().decision.packageName
+                ?.let { pkg -> MusicApp.findKnown(pkg)?.key ?: pkg }
+        } else {
+            app.key
+        }
+
+    /**
+     * Ricostruisce il menù a tendina: voce «App musicale predefinita» in
+     * testa (Piano N° 42, etichetta risolta se nota; anche in prima
+     * configurazione, che punta a questo menù), app installate e scelta
+     * attuale.
+     */
     private fun refreshAppList() {
         val selected = prefs.selectedApp
         val (installed, missing) = MusicApp.KNOWN.partition { it.isInstalled(packageManager) }
-        val entries = mutableListOf<MusicApp?>()
+        val entries = mutableListOf<MusicApp?>(MusicApp.DEFAULT)
         entries += installed
-        if (installed.none { it.key == selected.key }) entries += selected
+        if (entries.none { it?.key == selected.key }) entries += selected
         entries += null
         menuEntries = entries
 
+        val defaultLabel = defaultMusicAppLabel(this, music.defaultMusicAppResolution())
         val labels = entries.map { app ->
             when {
                 app == null -> getString(R.string.other_app)
+                app.isDefaultChoice -> defaultLabel
                 MusicApp.findKnown(app.key) == null -> getString(R.string.other_app_selected, app.label)
                 !app.isInstalled(packageManager) -> getString(R.string.not_installed, app.label)
                 else -> app.label
@@ -809,28 +876,67 @@ class MainActivity : AppCompatActivity() {
      * Piano N° 13), aggiornate quando cambia l'app.
      */
     private fun refreshAppOptions() {
-        val key = prefs.selectedApp.key
+        // Predefinita: opzioni del pacchetto risolto; non risolta =
+        // disattivate, mai annotate sulla chiave speciale. Risolta
+        // senza launcher: la ricerca vuota richiede un'apertura e
+        // resta disattivata (il PLAY_PAUSE di riserva no).
+        val selected = prefs.selectedApp
+        val key = appOptionKey(selected)
+        val canOpen = !selected.isDefaultChoice ||
+            music.defaultMusicAppResolution().decision.canOpen
         playPauseFallback.setOnCheckedChangeListener(null)
-        playPauseFallback.isChecked = prefs.playPauseFallback(key)
-        playPauseFallback.setOnCheckedChangeListener { _, checked -> prefs.setPlayPauseFallback(key, checked) }
         playFromSearch.setOnCheckedChangeListener(null)
-        playFromSearch.isChecked = prefs.playFromSearch(key)
-        playFromSearch.setOnCheckedChangeListener { _, checked -> prefs.setPlayFromSearch(key, checked) }
+        playPauseFallback.isEnabled = key != null
+        playFromSearch.isEnabled = key != null && canOpen
+        playPauseFallback.isChecked = key != null && prefs.playPauseFallback(key)
+        playFromSearch.isChecked = key != null && prefs.playFromSearch(key)
+        if (key != null) {
+            playPauseFallback.setOnCheckedChangeListener { _, checked ->
+                prefs.setPlayPauseFallback(key, checked)
+            }
+            playFromSearch.setOnCheckedChangeListener { _, checked ->
+                prefs.setPlayFromSearch(key, checked)
+            }
+        }
     }
 
     /**
      * Elenco cercabile di tutte le app installate (Piano N° 63), per scegliere
      * un'app non presente nella lista: app note installate (pacchetto reale,
-     * etichetta canonica) unite a quelle del launcher, senza AlwaysMu.
+     * etichetta canonica) unite a quelle del launcher, senza AlwaysMu, con le
+     * capacità dichiarate annotate e le comandabili prima (Piano N° 42,
+     * evidenze fresche all'apertura, nessuna cache; ricerca vuota con
+     * opt-in spento segnalato), voce «App musicale predefinita» in testa
+     * con etichetta risolta se nota e capacità del pacchetto risolto.
+     * Sola annotazione: l'app scelta cambia solo al tocco dell'utente.
      */
     private fun pickOtherApp() {
         val known = MusicApp.KNOWN.mapNotNull { app ->
-            app.installedPackage(packageManager)?.let { pkg -> AppPickerEntry(pkg, app.label) }
+            app.installedPackage(packageManager)?.let { pkg ->
+                AppPickerEntry(pkg, app.label, emptySearchOptIn = prefs.playFromSearch(app.key))
+            }
         }
         val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val installed = packageManager.queryIntentActivities(launcher, 0)
-            .map { AppPickerEntry(it.activityInfo.packageName, it.loadLabel(packageManager).toString()) }
-        val entries = AppSearchPolicy.mergeKnownAndInstalled(known, installed, packageName)
+            .map {
+                val pkg = it.activityInfo.packageName
+                AppPickerEntry(
+                    pkg,
+                    it.loadLabel(packageManager).toString(),
+                    emptySearchOptIn = prefs.playFromSearch(pkg),
+                )
+            }
+        val resolution = music.defaultMusicAppResolution()
+        val defaultEntry = defaultMusicAppEntry(
+            this,
+            resolution,
+            emptySearchOptIn = resolution.decision.packageName
+                ?.let { prefs.playFromSearch(MusicApp.findKnown(it)?.key ?: it) } ?: false,
+        )
+        val entries = music.commandableEntries(
+            listOf(defaultEntry) +
+                AppSearchPolicy.mergeKnownAndInstalled(known, installed, packageName),
+        )
         val selected = prefs.selectedApp
         val checkedIndex = entries.indexOfFirst { entry ->
             val key = entry.key
@@ -843,7 +949,11 @@ class MainActivity : AppCompatActivity() {
             checkedIndex = checkedIndex,
             onPick = { entry ->
                 val pkg = entry.key ?: return@showAppPicker
-                prefs.selectedApp = MusicApp.findKnown(pkg) ?: MusicApp(entry.label, listOf(pkg))
+                prefs.selectedApp = if (DefaultMusicAppPolicy.isDefaultKey(pkg)) {
+                    MusicApp.DEFAULT
+                } else {
+                    MusicApp.findKnown(pkg) ?: MusicApp(entry.label, listOf(pkg))
+                }
                 restartIfRunning()
                 refreshAppList()
                 onFirstRunAppChosen()
@@ -1279,9 +1389,13 @@ class MainActivity : AppCompatActivity() {
 
     /** Attesa effettiva per l'app scelta (con Spotify e 0 s: 10 s). */
     private fun describeGrace(): String {
-        val ms = ConnectGrace.effectiveGraceMs(
-            prefs.connectGraceSeconds, prefs.selectedApp.installedOrAllPackages(packageManager)
-        )
+        val app = prefs.selectedApp
+        val packages = if (app.isDefaultChoice) {
+            listOfNotNull(appOptionKey(app))
+        } else {
+            app.installedOrAllPackages(packageManager)
+        }
+        val ms = ConnectGrace.effectiveGraceMs(prefs.connectGraceSeconds, packages)
         val seconds = (ms / 1000).toInt()
         return if (seconds == 0) getString(R.string.grace_off) else Prefs.formatInterval(seconds)
     }
@@ -1332,11 +1446,17 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val app = prefs.selectedApp
-        val summary = app.installedPackage(packageManager)?.let {
+        val pkg = if (app.isDefaultChoice) appOptionKey(app) else app.installedPackage(packageManager)
+        val summary = pkg?.let {
             MethodRanker.summary(MethodStatsCodec.parse(prefs.methodStatsRaw)[it])
         }
-        methodSummary.text = if (summary == null) getString(R.string.method_summary_none, app.label)
-        else getString(R.string.method_summary, app.label, methodName(summary.method), summary.ok, summary.total)
+        val label = if (app.isDefaultChoice) {
+            defaultMusicAppLabel(this, music.defaultMusicAppResolution())
+        } else {
+            app.label
+        }
+        methodSummary.text = if (summary == null) getString(R.string.method_summary_none, label)
+        else getString(R.string.method_summary, label, methodName(summary.method), summary.ok, summary.total)
     }
 
     private fun methodName(m: StartMethod): String = getString(

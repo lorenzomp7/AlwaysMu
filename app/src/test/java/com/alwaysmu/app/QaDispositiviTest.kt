@@ -59,7 +59,7 @@ class QaDispositiviTest {
     private fun randomProfile(r: Random): DeviceProfile = DeviceProfile(
         key = randomKey(r),
         enabled = r.nextBoolean(),
-        appKey = listOf(null, ytm, spotify)[r.nextInt(3)],
+        appKey = listOf(null, DefaultMusicAppPolicy.KEY, ytm, spotify)[r.nextInt(4)],
         volumePercent = listOf(null, 0, 55, 100)[r.nextInt(4)],
         enforceVolume = listOf(null, true, false)[r.nextInt(3)],
         graceSec = listOf(null, 0, 12, 30)[r.nextInt(4)],
@@ -283,18 +283,20 @@ class QaDispositiviTest {
             assertTrue(global in c)
             if (profile != null) assertTrue(profile in c)
             assertTrue(c.containsAll(installed))
-            // Ordine: le installate nell'ordine dato, prima di globale e profilo fuori elenco.
-            assertEquals(installed.distinct(), c.drop(1).take(installed.distinct().size))
+            // Ordine: predefinita dopo la generale, poi le installate
+            // nell'ordine dato, prima di globale e profilo fuori elenco.
+            assertEquals(DefaultMusicAppPolicy.KEY, c[1])
+            assertEquals(installed.distinct(), c.drop(2).take(installed.distinct().size))
         }
     }
 
     @Test
     fun `appChoices - liste vuote e casi singoli`() {
-        assertEquals(listOf(null, spotify), DeviceRows.appChoices(emptyList(), spotify, null))
-        assertEquals(listOf(null, spotify), DeviceRows.appChoices(emptyList(), spotify, spotify))
-        assertEquals(listOf(null, spotify, radio), DeviceRows.appChoices(emptyList(), spotify, radio))
-        assertEquals(listOf(null, ytm, spotify), DeviceRows.appChoices(listOf(ytm, spotify, ytm), ytm, spotify))
-        assertEquals(listOf(null, ytm, radio, tidal), DeviceRows.appChoices(listOf(ytm), radio, tidal))
+        assertEquals(listOf(null, DefaultMusicAppPolicy.KEY, spotify), DeviceRows.appChoices(emptyList(), spotify, null))
+        assertEquals(listOf(null, DefaultMusicAppPolicy.KEY, spotify), DeviceRows.appChoices(emptyList(), spotify, spotify))
+        assertEquals(listOf(null, DefaultMusicAppPolicy.KEY, spotify, radio), DeviceRows.appChoices(emptyList(), spotify, radio))
+        assertEquals(listOf(null, DefaultMusicAppPolicy.KEY, ytm, spotify), DeviceRows.appChoices(listOf(ytm, spotify, ytm), ytm, spotify))
+        assertEquals(listOf(null, DefaultMusicAppPolicy.KEY, ytm, radio, tidal), DeviceRows.appChoices(listOf(ytm), radio, tidal))
     }
 
     // ================= parseGrace =================

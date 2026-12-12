@@ -355,8 +355,9 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
 - `AppSearchPolicy.kt` e `AppPickerDialog.kt`: dialogo di scelta app con ricerca (Piano N° 63),
   solo nel dialogo condiviso `showAppPicker` («Altra app…» in `MainActivity` e pulsante app del
   profilo in `DevicesActivity`, registrato in `openDialogs`); menù principale non modificabile
-  (`inputType="none"`) e prima configurazione intatti. `AppSearchPolicy` pura e testata:
-  `AppPickerEntry(key, label)`, normalizzazione (spazi ridotti, minuscolo `Locale.ROOT`, NFD senza
+  (`inputType="none"`). `AppSearchPolicy` pura e testata:
+  `AppPickerEntry(key, label, capabilities)` (capacità Piano N° 42 annotate all'apertura, mai
+  cercate), normalizzazione (spazi ridotti, minuscolo `Locale.ROOT`, NFD senza
   segni Mn), filtro a parole in AND come sottostringa dell'etichetta (ricerca vuota = tutte in
   ordine), `mergeKnownAndInstalled` con deduplica per pacchetto ed etichetta canonica delle note
   installate (pacchetto reale), AlwaysMu esclusa, ordine per etichetta normalizzata con spareggio
@@ -367,7 +368,70 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   chiude, «Annulla» (`android.R.string.cancel`) con `onCancel` una volta sola e mai dopo la
   scelta, tastiera chiusa all'apertura (`STATE_HIDDEN|ADJUST_RESIZE`) e «Cerca» che la chiude,
   altezza elenco 360dp (200dp in `values-land`); in «Dispositivi» solo le scelte del profilo,
-  nessuna «Altra app…» per dispositivo; guardie in `scripts/test_app_picker.py`.
+  nessuna «Altra app…» per dispositivo; sottotitolo condizionale con le capacità dichiarate
+  (Piano N° 42, seconda riga più piccola nella stessa `CheckedTextView`, etichette italiane
+  `app_picker_commandable`/`app_capability_*` solo per le capacità presenti); guardie in
+  `scripts/test_app_picker.py`.
+- `CommandableAppsPolicy.kt` e `DefaultMusicAppPolicy.kt`: scoperta delle app comandabili e
+  voce «App musicale predefinita» (Piano N° 42). Annotazione senza auto-scelta: `selected_app`
+  non cambia mai da solo. `CommandableAppsPolicy` pura e testata: evidenze come insiemi di
+  pacchetti (browser/mediaButton/playFromSearch/launcher) ricavate dai candidati con gli stessi
+  criteri dei comandi veri (`BrowserPicker.pick`, `ReceiverPicker.pick`,
+  `PlayFromSearchPolicy.pickTarget`: solo esportati senza permesso), capacità ordinate ripresa
+  senza aprire l'app > tasto diretto > ricerca vuota (solo per pacchetti avviabili dal launcher:
+  una nota non installata con evidenze residue non conta; eccezione la predefinita appena
+  risolta senza icona, con sole ripresa e tasto diretto e mai ricerca vuota), punteggio 4/2/1 (ogni capacità vale
+  più della somma delle successive), `annotate` con deduplica per chiave, AlwaysMu e chiavi vuote
+  escluse, voce senza chiave («come le impostazioni generali») in testa seguita dalla voce
+  predefinita (capacità del pacchetto risolto all'apertura, se comandabile), comandabili prima e a
+  pari punteggio spareggio della ricerca (etichetta normalizzata, originale, chiave; la ricerca
+  resta sull'etichetta, il sottotitolo non è cercabile), `singleKnownCommandable` solo con
+  esattamente una nota comandabile installata, `emptySearchNeedsOptInNote`: l'annotazione
+  «ricerca vuota» segnala «(opzione spenta)» se l'opt-in Piano N° 13 per quell'app (o per il
+  pacchetto risolto della predefinita) è spento, in dialogo e suggerimento prima configurazione.
+  Query PackageManager in `MusicController` (`commandableEvidence`/`commandableEntries`
+  all'apertura del dialogo e al passo app della prima configurazione, nessuna cache né in memoria
+  né persistente, query fallita = nessuna evidenza di quel tipo); nella prima configurazione il
+  suggerimento compare solo con esattamente una nota comandabile installata (etichetta diversa se
+  è già l'app scelta) e non sceglie nulla. È un'annotazione dalle dichiarazioni dell'app, non una
+  garanzia che il comando funzioni; guardie in `scripts/test_commandable_apps.py`.
+  Voce predefinita (residuo Excel): scelta dell'utente salvabile con la chiave speciale
+  `@default_music_app` (`DefaultMusicAppPolicy.KEY`, non un pacchetto) in `selected_app`
+  (`MusicApp.normalizeKey` la lascia passare, `custom_label` null) e nei profili dispositivo
+  (`DeviceProfileCodec.isSavableAppKey`, `DeviceProfiles.resolve` la tiene anche se la risoluzione
+  fallisce, mai sostituita con la globale). Risoluzione fresca a ogni tentativo (e a ogni
+  apertura menù/dialogo) in `MusicController.defaultMusicAppResolution`:
+  `Intent.makeMainSelectorActivity(ACTION_MAIN, CATEGORY_APP_MUSIC)` +
+  `PackageManager.resolveActivity(MATCH_DEFAULT_ONLY)`, visibilità dalla `<queries>`
+  MAIN+CATEGORY_APP_MUSIC nel manifest, nessun permesso nuovo e nessuna cache; decisione pura
+  `DefaultMusicAppPolicy.decide` (scelta sempre invariata). Fallback onesto se nessuna app
+  risolta, AlwaysMu stessa o selettore di sistema (`android`/ResolverActivity/ChooserActivity):
+  stato chiaro dedicato (`status_default_music_app_*`), nessun avvio a vuoto, nessuna domanda
+  «chiedi» presentata, scelta mai cambiata da sola. Risolta ma senza icona nel launcher
+  (`getLaunchIntentForPackage` nullo, `canOpen` false nella decisione pura) non è «non
+  installata»: etichetta «senza icona nel launcher», tentativo con soli comandi senza
+  apertura (sessione/ripresa/tasto diretto/di sistema e PLAY_PAUSE di riserva; niente
+  apertura, ricerca vuota, backoff delle aperture o consiglio overlay, stato finale
+  dedicato `status_default_music_app_no_launcher`, sessione/pausa/attribuzione sul
+  pacchetto risolto via `packageFor`/`effectivePackage`, opzione ricerca vuota
+  disattivata in «App musicale»). Alla connessione `openConnectGrace`
+  deriva `resolvedPackage` una sola volta: con la chiave speciale
+  `packages = listOfNotNull(resolvedPackage)` e
+  `connectedAppKey = resolvedPackage.orEmpty()` (vuoti se non risolta),
+  con le altre chiavi `packages` da `installedOrAllPackages` e chiave
+  invariata, così prima nota, confronto col pacchetto che suona e
+  apprendimento dei tempi di connessione restano coerenti sull'app vera e
+  mai sulla chiave speciale (che nel registro diventerebbe pkg vuoto).
+  Voce in testa nel menù principale (quindi
+  anche in prima configurazione, che punta al menù), nel dialogo «Altra app…» e nel picker
+  «Dispositivi» (dopo «come le impostazioni generali», senza parentesi annidate se la
+  globale è la predefinita: `device_app_global_default` con i due punti), con etichetta
+  risolta se nota (`default_music_app_resolved`/`_no_launcher`, altrimenti nessuna
+  impostata/AlwaysMu stessa) e capacità annotate se il pacchetto risolto è comandabile.
+  Opzioni per-app (PLAY_PAUSE di riserva, ricerca
+  vuota) e metodo ricordato valgono per il pacchetto risolto; non risolta = opzioni disattivate,
+  mai annotate sulla chiave speciale. Guardie in `scripts/test_default_music_app.py`, logica nei
+  test JVM `DefaultMusicAppPolicyTest`.
 - `Prefs.kt`, `MusicApp.kt`: impostazioni e catalogo app; la logica nel companion è testata.
 - `MainActivity.kt`: interfaccia e permessi. Interfaccia (Piano N° 66): predictive back
   dichiarato nel manifest (`enableOnBackInvokedCallback`, nessuna gestione personalizzata

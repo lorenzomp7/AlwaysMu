@@ -93,12 +93,15 @@ object DeviceRows {
     }
 
     /**
-     * Voci del pulsante «App»: null (come le impostazioni generali), le app note installate, l'app
-     * generale se fuori elenco («Altra app…») e quella del profilo se fuori elenco (es. disinstallata).
-     * Nessun «Altra app…» per dispositivo.
+     * Voci del pulsante «App»: null (come le impostazioni generali), la voce
+     * «App musicale predefinita» (Piano N° 42, chiave speciale in testa
+     * subito dopo la generale), le app note installate, l'app generale se
+     * fuori elenco («Altra app…») e quella del profilo se fuori elenco (es.
+     * disinstallata). Nessun «Altra app…» per dispositivo.
      */
     fun appChoices(installedKnown: List<String>, globalKey: String, profileKey: String?): List<String?> {
         val keys = LinkedHashSet<String>()
+        keys += DefaultMusicAppPolicy.KEY
         keys += installedKnown
         keys += globalKey
         if (profileKey != null) keys += profileKey

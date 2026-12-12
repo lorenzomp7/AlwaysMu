@@ -8,9 +8,18 @@ import android.content.pm.PackageManager
  */
 data class MusicApp(val label: String, val packages: List<String>) {
 
-    /** Nome di pacchetto installato, o null se l'app non è sul telefono. */
+    /**
+     * Nome di pacchetto installato, o null se l'app non è sul telefono. La
+     * voce «App musicale predefinita» ([isDefaultChoice]) non è un
+     * pacchetto: qui vale sempre null, la risoluzione fresca a ogni
+     * tentativo la fa [DefaultMusicAppPolicy] via `MusicController`.
+     */
     fun installedPackage(pm: PackageManager): String? =
-        packages.firstOrNull { pm.getLaunchIntentForPackage(it) != null }
+        if (isDefaultChoice) null
+        else packages.firstOrNull { pm.getLaunchIntentForPackage(it) != null }
+
+    /** true per la voce «App musicale predefinita» (Piano N° 42, chiave speciale). */
+    val isDefaultChoice: Boolean get() = key == DefaultMusicAppPolicy.KEY
 
     fun isInstalled(pm: PackageManager): Boolean = installedPackage(pm) != null
 
@@ -38,6 +47,18 @@ data class MusicApp(val label: String, val packages: List<String>) {
             MusicApp("Brave Browser", listOf("com.brave.browser")),
         )
 
+        /**
+         * Voce «App musicale predefinita» (Piano N° 42): scelta dell'utente
+         * salvata con la chiave speciale [DefaultMusicAppPolicy.KEY], non
+         * un pacchetto. L'etichetta qui è solo il ripiego interno: le
+         * schermate mostrano quella di `strings.xml`, con l'app risolta
+         * quando Android la conosce.
+         */
+        val DEFAULT = MusicApp(
+            label = "App musicale predefinita",
+            packages = listOf(DefaultMusicAppPolicy.KEY),
+        )
+
         /** Vecchie chiavi (versione 1.0.1) → pacchetto. */
         private val LEGACY = mapOf(
             "SPOTIFY" to "com.spotify.music",
@@ -46,7 +67,14 @@ data class MusicApp(val label: String, val packages: List<String>) {
             "DEEZER" to "deezer.android.app",
         )
 
-        fun normalizeKey(key: String?): String? = LEGACY[key] ?: key
+        /**
+         * Chiave salvata → chiave corrente: le vecchie chiavi della 1.0.1
+         * diventano il pacchetto, la chiave speciale della predefinita
+         * passa invariata (compatibilità delle preferenze salvate), il
+         * resto è già un pacchetto.
+         */
+        fun normalizeKey(key: String?): String? =
+            if (DefaultMusicAppPolicy.isDefaultKey(key)) key else LEGACY[key] ?: key
 
         fun findKnown(pkg: String): MusicApp? = KNOWN.firstOrNull { pkg in it.packages }
 

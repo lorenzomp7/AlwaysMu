@@ -31,16 +31,25 @@ class Prefs(context: Context) {
     val shortcuts: SharedPreferences =
         context.applicationContext.getSharedPreferences(SHORTCUTS_NAME, Context.MODE_PRIVATE)
 
-    /** App scelta: una delle app note oppure un'app qualsiasi scelta con "Altra app…". */
+    /**
+     * App scelta: una delle app note, un'app qualsiasi scelta con "Altra
+     * app…" oppure la voce «App musicale predefinita» (Piano N° 42, chiave
+     * speciale [DefaultMusicAppPolicy.KEY] salvata come le altre scelte;
+     * per lei [KEY_CUSTOM_LABEL] non vale e si salva null).
+     */
     var selectedApp: MusicApp
         get() {
             val pkg = MusicApp.normalizeKey(sp.getString(KEY_APP, null)) ?: return MusicApp.KNOWN.first()
+            if (DefaultMusicAppPolicy.isDefaultKey(pkg)) return MusicApp.DEFAULT
             MusicApp.findKnown(pkg)?.let { return it }
             return MusicApp(sp.getString(KEY_CUSTOM_LABEL, null) ?: pkg, listOf(pkg))
         }
         set(v) = sp.edit()
             .putString(KEY_APP, v.key)
-            .putString(KEY_CUSTOM_LABEL, if (MusicApp.findKnown(v.key) == null) v.label else null)
+            .putString(
+                KEY_CUSTOM_LABEL,
+                if (MusicApp.findKnown(v.key) == null && !v.isDefaultChoice) v.label else null,
+            )
             .apply()
 
     /** Volume desiderato in percentuale (0-100) del volume multimediale massimo. */

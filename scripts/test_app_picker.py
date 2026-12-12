@@ -66,7 +66,11 @@ class PolicyTest(unittest.TestCase):
         self.assertNotIn("import android", self.policy)
         self.assertNotIn("import androidx", self.policy)
         self.assertNotIn("com.google.android.material", self.policy)
-        self.assertIn("data class AppPickerEntry(val key: String?, val label: String)", self.policy)
+        self.assertIn("data class AppPickerEntry(", self.policy)
+        self.assertIn("val key: String?,", self.policy)
+        self.assertIn("val label: String,", self.policy)
+        # Capacità annotate all'apertura (Piano N° 42), mai cercate.
+        self.assertIn("val capabilities: List<CommandCapability> = emptyList()", self.policy)
 
     def test_normalize(self):
         normalize = corpo(self.policy, "fun normalize(text: String): String")
@@ -207,18 +211,18 @@ class PuntiDUsoTest(unittest.TestCase):
         self.assertEqual(1, main.count("showAppPicker("))
         pick = corpo(main, "private fun pickOtherApp()")
         self.assertIn("app.installedPackage(packageManager)", pick)
-        self.assertIn("AppPickerEntry(pkg, app.label)", pick)
+        self.assertIn("AppPickerEntry(pkg, app.label, emptySearchOptIn = prefs.playFromSearch(app.key))", pick)
         self.assertIn("Intent.CATEGORY_LAUNCHER", pick)
         self.assertIn(
             "AppSearchPolicy.mergeKnownAndInstalled(known, installed, packageName)", pick
         )
+        # Annotazione comandabili all'apertura (Piano N° 42).
+        self.assertIn("music.commandableEntries(", pick)
         self.assertIn("key == selected.key", pick)
         self.assertIn("MusicApp.findKnown(key)?.key == selected.key", pick)
         self.assertIn("titleRes = R.string.other_app_title", pick)
-        self.assertIn(
-            "prefs.selectedApp = MusicApp.findKnown(pkg) ?: MusicApp(entry.label, listOf(pkg))",
-            pick,
-        )
+        self.assertIn("MusicApp.findKnown(pkg) ?: MusicApp(entry.label, listOf(pkg))", pick)
+        self.assertIn("DefaultMusicAppPolicy.isDefaultKey(pkg)", pick)
         self.assertIn("restartIfRunning()", pick)
         self.assertIn("refreshAppList()", pick)
         self.assertIn("onFirstRunAppChosen()", pick)
@@ -232,8 +236,11 @@ class PuntiDUsoTest(unittest.TestCase):
             "val choices = DeviceRows.appChoices(installed, prefs.selectedApp.key, start.appKey)",
             edit,
         )
-        self.assertIn("entries = choices.map { AppPickerEntry(it, appText(it)) }", edit)
-        self.assertIn("checkedIndex = choices.indexOf(chosenApp)", edit)
+        self.assertIn("choices.map { choice ->", edit)
+        self.assertIn("defaultMusicAppEntry(", edit)
+        self.assertIn("music.commandableEntries(", edit)
+        self.assertIn("entries = entries,", edit)
+        self.assertIn("checkedIndex = entries.indexOfFirst { it.key == chosenApp }", edit)
         self.assertIn("titleRes = R.string.section_app", edit)
         self.assertIn("chosenApp = entry.key", edit)
         self.assertIn("showApp()", edit)

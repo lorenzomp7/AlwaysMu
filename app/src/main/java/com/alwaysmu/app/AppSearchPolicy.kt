@@ -6,9 +6,28 @@ import java.util.Locale
 /**
  * Una voce del dialogo di scelta app (Piano N° 63): [key] è il pacchetto
  * (o, in «Dispositivi», la chiave app del profilo, null = come le
- * impostazioni generali) e [label] il testo mostrato e cercato.
+ * impostazioni generali; la chiave speciale [DefaultMusicAppPolicy.KEY]
+ * è la voce «App musicale predefinita» in testa), [label] il testo
+ * mostrato e cercato e [capabilities] le capacità dichiarate dall'app
+ * (Piano N° 42, annotate da [CommandableAppsPolicy] all'apertura del
+ * dialogo e mostrate come sottotitolo; vuote = nessuna annotazione, mai
+ * cercate). [resolvedPackage] è il pacchetto a cui la predefinita si
+ * risolve all'apertura (solo per quella voce: serve ad annotarne le
+ * capacità, la chiave salvata resta quella speciale).
+ * [resolvedWithoutLauncher] marca quella voce quando l'app risolta non
+ * ha un'icona nel launcher: si annotano solo ripresa e tasto diretto,
+ * mai la ricerca vuota che richiede un'apertura.
+ * [emptySearchOptIn] dice se l'opt-in «ricerca vuota» (Piano N° 13) è
+ * acceso per quell'app: spento, l'annotazione lo segnala.
  */
-data class AppPickerEntry(val key: String?, val label: String)
+data class AppPickerEntry(
+    val key: String?,
+    val label: String,
+    val capabilities: List<CommandCapability> = emptyList(),
+    val resolvedPackage: String? = null,
+    val resolvedWithoutLauncher: Boolean = false,
+    val emptySearchOptIn: Boolean = false,
+)
 
 /**
  * Ricerca e unione delle voci del dialogo di scelta app (Piano N° 63),

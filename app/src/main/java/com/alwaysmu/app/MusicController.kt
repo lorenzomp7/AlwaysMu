@@ -772,6 +772,121 @@ class MusicController(
         }
     }
 
+    // ---------- App comandabili (Piano N° 42) ----------
+
+    /**
+     * Evidenze fresche di comandabilità per l'annotazione nel dialogo di
+     * scelta app e nella prima configurazione ([CommandableAppsPolicy]):
+     * servizi multimediali, ricevitori MEDIA_BUTTON, attività
+     * play-from-search e app del launcher, tutti già visibili grazie alle
+     * `<queries>` del manifest (nessuna query e nessun permesso nuovi).
+     * Nessuna cache, né in memoria né persistente: ogni apertura del
+     * dialogo richiede a PackageManager, così un'app appena installata o
+     * rimossa si vede subito. Una query fallita vale come nessuna
+     * evidenza di quel tipo (annotazione assente, mai un blocco).
+     */
+    fun commandableEvidence(): CommandableEvidence {
+        val pm = context.packageManager
+        val browserCandidates = BrowserPicker.ACTIONS.flatMap { action ->
+            val found = try {
+                pm.queryIntentServices(Intent(action), 0)
+            } catch (e: Exception) {
+                emptyList()
+            }
+            found.mapNotNull { r ->
+                r.serviceInfo?.let { BrowserCandidate(it.packageName, it.name, it.exported, it.permission, action) }
+            }
+        }
+        val mediaButtonCandidates = try {
+            pm.queryBroadcastReceivers(Intent(Intent.ACTION_MEDIA_BUTTON), 0).mapNotNull { r ->
+                r.activityInfo?.let { ReceiverCandidate(it.packageName, it.name, it.exported, it.permission) }
+            }
+        } catch (e: Exception) {
+            emptyList()
+        }
+        val playFromSearchCandidates = try {
+            pm.queryIntentActivities(Intent(PlayFromSearchPolicy.ACTION), 0).mapNotNull { r ->
+                r.activityInfo?.let { ReceiverCandidate(it.packageName, it.name, it.exported, it.permission) }
+            }
+        } catch (e: Exception) {
+            emptyList()
+        }
+        val launcherPackages = try {
+            val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            pm.queryIntentActivities(launcher, 0).map { it.activityInfo.packageName }
+        } catch (e: Exception) {
+            emptyList()
+        }
+        return CommandableAppsPolicy.evidenceFromCandidates(
+            browserCandidates = browserCandidates,
+            mediaButtonCandidates = mediaButtonCandidates,
+            playFromSearchCandidates = playFromSearchCandidates,
+            launcherPackages = launcherPackages,
+            ownPackage = context.packageName,
+        )
+    }
+
+    /**
+     * Voci del dialogo di scelta app annotate e ordinate con le
+     * comandabili prima ([CommandableAppsPolicy.annotate]), da chiamare
+     * all'apertura del dialogo: evidenze fresche, nessuna cache. Sola
+     * annotazione, non cambia l'app scelta.
+     */
+    fun commandableEntries(entries: List<AppPickerEntry>): List<AppPickerEntry> =
+        CommandableAppsPolicy.annotate(entries, commandableEvidence(), context.packageName)
+
+    /**
+     * Risoluzione fresca dell'app musicale predefinita (Piano N° 42):
+     * selettore principale `ACTION_MAIN`/`CATEGORY_APP_MUSIC` risolto da
+     * PackageManager (visibilità dalla `<queries>` MAIN+CATEGORY_APP_MUSIC
+     * nel manifest, nessun permesso nuovo). Nessuna cache: va chiamata a
+     * ogni tentativo e a ogni apertura del dialogo, così un cambio della
+     * predefinita in Android vale subito. La decisione (pacchetto da
+     * avviare o fallback onesto: nessuna, AlwaysMu stessa, selettore di
+     * sistema) è pura in [DefaultMusicAppPolicy.decide]; qui si aggiungono
+     * l'etichetta dell'app risolta, se nota, e se ha un'icona nel
+     * launcher (`getLaunchIntentForPackage`): risolta senza launcher
+     * resta comandabile senza apertura, mai «non installata». Query
+     * fallita = nessuna predefinita, mai un avvio a vuoto e mai un
+     * cambio della scelta.
+     */
+    fun defaultMusicAppResolution(): DefaultMusicAppResolution {
+        val pm = context.packageManager
+        val selector = Intent.makeMainSelectorActivity(
+            Intent.ACTION_MAIN,
+            Intent.CATEGORY_APP_MUSIC,
+        )
+        val info = try {
+            pm.resolveActivity(selector, PackageManager.MATCH_DEFAULT_ONLY)
+        } catch (e: Exception) {
+            null
+        }
+        val activity = info?.activityInfo
+        val hasLauncher = activity?.packageName?.takeIf { it.isNotBlank() }?.let { pkg ->
+            try {
+                pm.getLaunchIntentForPackage(pkg) != null
+            } catch (e: Exception) {
+                false
+            }
+        } ?: false
+        val decision = DefaultMusicAppPolicy.decide(
+            choiceKey = DefaultMusicAppPolicy.KEY,
+            resolvedPackage = activity?.packageName,
+            resolvedActivity = activity?.name,
+            ownPackage = context.packageName,
+            hasLauncher = hasLauncher,
+        )
+        val label = decision.packageName?.let { pkg ->
+            MusicApp.labelFor(pkg)
+                ?: try {
+                    activity?.loadLabel(pm)?.toString()?.takeIf { it.isNotBlank() }
+                } catch (e: Exception) {
+                    null
+                }
+        }
+        return DefaultMusicAppResolution(decision, label)
+    }
+
     /** Apre l'app musicale. Da background funziona solo con il permesso "mostra sopra altre app". */
     fun launchApp(pkg: String): Boolean {
         val intent = context.packageManager.getLaunchIntentForPackage(pkg) ?: return false

@@ -142,7 +142,10 @@ class DevicesActivity : AppCompatActivity() {
     )
 
     private fun isInstalled(key: String): Boolean =
-        (MusicApp.findKnown(key) ?: MusicApp(key, listOf(key))).isInstalled(packageManager)
+        // La predefinita (Piano N° 42) è una scelta valida anche se la
+        // risoluzione fallisce: non va sostituita con la globale.
+        DefaultMusicAppPolicy.isDefaultKey(key) ||
+            (MusicApp.findKnown(key) ?: MusicApp(key, listOf(key))).isInstalled(packageManager)
 
     private fun refreshRows() {
         // lastConnected = null: il servizio ricorda l'ultima uscita collegata solo in memoria. Da Android 13
@@ -246,15 +249,32 @@ class DevicesActivity : AppCompatActivity() {
         return getString(R.string.device_summary_grace_min, base, Prefs.formatInterval(floor), app.label)
     }
 
-    /** App di una chiave, come il servizio: l'app generale (anche «Altra app…») col suo nome se coincide. */
+    /**
+     * App di una chiave, come il servizio: l'app generale (anche «Altra
+     * app…») col suo nome se coincide; la predefinita (Piano N° 42) si
+     * risolve fresca, altrimenti resta la voce senza pacchetto.
+     */
     private fun appFor(key: String): MusicApp {
+        if (DefaultMusicAppPolicy.isDefaultKey(key)) {
+            val resolution = music.defaultMusicAppResolution()
+            val pkg = resolution.decision.packageName
+                ?: return MusicApp(getString(R.string.default_music_app), listOf(key))
+            return MusicApp.findKnown(pkg) ?: MusicApp(resolution.label ?: pkg, listOf(pkg))
+        }
         val global = prefs.selectedApp
         if (global.key == key) return global
         return MusicApp.findKnown(key) ?: MusicApp(packageLabel(key), listOf(key))
     }
 
-    /** Nome dell'app di una chiave, con «(non installata)» se manca. */
+    /**
+     * Nome dell'app di una chiave, con «(non installata)» se manca. La
+     * predefinita mostra l'etichetta risolta se nota, altrimenti il
+     * fallback onesto (mai «non installata»).
+     */
     private fun appLabel(key: String): String {
+        if (DefaultMusicAppPolicy.isDefaultKey(key)) {
+            return defaultMusicAppLabel(this, music.defaultMusicAppResolution())
+        }
         val app = appFor(key)
         return if (app.isInstalled(packageManager)) app.label else getString(R.string.not_installed, app.label)
     }
@@ -303,7 +323,13 @@ class DevicesActivity : AppCompatActivity() {
         // App: null = come le impostazioni generali.
         var chosenApp: String? = start.appKey
         fun appText(key: String?): String =
-            key?.let(::appLabel) ?: getString(R.string.device_app_global, prefs.selectedApp.label)
+            key?.let(::appLabel) ?: if (DefaultMusicAppPolicy.isDefaultKey(prefs.selectedApp.key)) {
+                // Niente parentesi annidate: «Come le impostazioni
+                // generali: App musicale predefinita (Spotify)».
+                getString(R.string.device_app_global_default, appLabel(prefs.selectedApp.key))
+            } else {
+                getString(R.string.device_app_global, appLabel(prefs.selectedApp.key))
+            }
         fun showApp() {
             appButton.text = getString(R.string.device_edit_app, appText(chosenApp))
         }
@@ -312,12 +338,38 @@ class DevicesActivity : AppCompatActivity() {
             val installed = MusicApp.KNOWN.filter { it.isInstalled(packageManager) }.map { it.key }
             val choices = DeviceRows.appChoices(installed, prefs.selectedApp.key, start.appKey)
             // Dialogo condiviso con ricerca (Piano N° 63): solo le scelte del
-            // profilo, nessuna «Altra app…» per dispositivo.
+            // profilo, nessuna «Altra app…» per dispositivo, con le capacità
+            // dichiarate annotate e le comandabili prima (Piano N° 42,
+            // evidenze fresche all'apertura; «come le impostazioni generali»
+            // in testa, poi la voce «App musicale predefinita» con etichetta
+            // risolta se nota e capacità del pacchetto risolto; ricerca
+            // vuota con opt-in spento segnalato). Sola annotazione, la
+            // scelta è dell'utente.
+            val resolution = music.defaultMusicAppResolution()
+            val entries = music.commandableEntries(
+                choices.map { choice ->
+                    when {
+                        DefaultMusicAppPolicy.isDefaultKey(choice) -> defaultMusicAppEntry(
+                            this,
+                            resolution,
+                            emptySearchOptIn = resolution.decision.packageName
+                                ?.let { prefs.playFromSearch(MusicApp.findKnown(it)?.key ?: it) }
+                                ?: false,
+                        )
+                        choice == null -> AppPickerEntry(null, appText(null))
+                        else -> AppPickerEntry(
+                            choice,
+                            appText(choice),
+                            emptySearchOptIn = prefs.playFromSearch(choice),
+                        )
+                    }
+                },
+            )
             val dialog = showAppPicker(
                 context = this,
                 titleRes = R.string.section_app,
-                entries = choices.map { AppPickerEntry(it, appText(it)) },
-                checkedIndex = choices.indexOf(chosenApp),
+                entries = entries,
+                checkedIndex = entries.indexOfFirst { it.key == chosenApp },
                 onPick = { entry ->
                     chosenApp = entry.key
                     showApp()

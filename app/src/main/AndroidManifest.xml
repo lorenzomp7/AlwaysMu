@@ -55,6 +55,13 @@
         <intent>
             <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
         </intent>
+        <!-- App musicale predefinita (Piano N° 42): risoluzione del selettore
+             principale ACTION_MAIN/CATEGORY_APP_MUSIC a ogni tentativo, se
+             l'utente ha scelto quella voce. Nessun permesso in più. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.APP_MUSIC" />
+        </intent>
     </queries>
 
     <!-- Predictive back (Piano N° 66): da Android 13 il gesto indietro mostra

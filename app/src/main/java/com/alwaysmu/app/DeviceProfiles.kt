@@ -269,7 +269,11 @@ object DeviceProfiles {
         val cap = p?.maxVolumePercent?.coerceIn(0, 100)
         return EffectiveSettings(
             enabled = if (speaker) g.speakerEnabled else p?.enabled ?: true,
-            appKey = p?.appKey?.takeIf(appInstalled) ?: g.appKey,
+            // La chiave speciale «App musicale predefinita» (Piano N° 42) è
+            // una scelta valida anche se la risoluzione fallisce: resta lei
+            // (stato chiaro al tentativo), mai sostituita da sola con la globale.
+            appKey = p?.appKey?.takeIf { DefaultMusicAppPolicy.isDefaultKey(it) || appInstalled(it) }
+                ?: g.appKey,
             volumePercent = VolumeMath.cappedPercent(p?.volumePercent ?: g.volumePercent, cap),
             enforceVolume = p?.takeIf { it.volumePercent != null }?.enforceVolume ?: g.enforceVolume,
             graceSeconds = ConnectGrace.clampSeconds((if (speaker) null else p?.graceSec) ?: g.graceSeconds),
@@ -361,6 +365,10 @@ object DeviceProfileCodec {
     private val ADDR = Regex("^[0-9A-F]{2}:[0-9A-F]{2}$")
     private val DIGITS = Regex("^[0-9]{1,3}$")
 
+    /** Chiave app salvabile in un profilo: pacchetto valido o chiave speciale della predefinita. */
+    fun isSavableAppKey(key: String): Boolean =
+        MethodStatsCodec.isValidPackage(key) || DefaultMusicAppPolicy.isDefaultKey(key)
+
     fun parse(raw: String?): List<DeviceProfile> {
         if (raw.isNullOrEmpty() || raw.length > MAX_RAW_CHARS) return emptyList()
         val lines = raw.split('\n')
@@ -400,7 +408,9 @@ object DeviceProfileCodec {
             "0" -> false
             else -> return null
         }
-        val app = if (f[3] == "-") null else f[3].takeIf(MethodStatsCodec::isValidPackage) ?: return null
+        // App del profilo: pacchetto oppure chiave speciale «App musicale
+        // predefinita» (Piano N° 42), salvabile come scelta dell'utente.
+        val app = if (f[3] == "-") null else f[3].takeIf(::isSavableAppKey) ?: return null
         val vol = optInt(f[4], 100) ?: return null
         val enforce = optBool(f[5]) ?: return null
         val grace = optInt(f[6], ConnectGrace.MAX_GRACE_S) ?: return null
@@ -465,7 +475,7 @@ object DeviceProfileCodec {
             sb.append('\n').append(k.kind.code)
                 .append('|').append(addr)
                 .append('|').append(if (p.enabled) '1' else '0')
-                .append('|').append(p.appKey?.takeIf(MethodStatsCodec::isValidPackage) ?: "-")
+                .append('|').append(p.appKey?.takeIf(::isSavableAppKey) ?: "-")
                 .append('|').append(p.volumePercent?.coerceIn(0, 100)?.toString() ?: "-")
                 .append('|').append(p.enforceVolume?.let { if (it) "1" else "0" } ?: "-")
                 .append('|').append(p.graceSec?.let(ConnectGrace::clampSeconds)?.toString() ?: "-")

@@ -9,8 +9,12 @@
     <string name="first_run_step_app_title">Scegli l\'app musicale</string>
     <string name="first_run_step_app_body">AlwaysMu avvierà questa app quando non c\'è musica in riproduzione. Puoi cambiarla in ogni momento nella sezione «App musicale» qui sotto.</string>
     <string name="first_run_app_detail">App scelta: %1$s</string>
+    <string name="first_run_app_detail_default_unresolved">App scelta: %1$s. Imposta un\'app musicale predefinita in Android oppure scegli un\'app qui sotto; puoi anche continuare e cambiarla più tardi.</string>
+    <string name="first_run_summary_default_unresolved">App: %1$s · volume %2$d%% · controllo ogni %3$s</string>
     <string name="first_run_app_detail_not_installed">App scelta: %1$s (non installata). Scegli un\'app installata oppure continua: potrai cambiarla più tardi.</string>
     <string name="first_run_choose_app">Scegli app</string>
+    <string name="first_run_commandable_suggestion">Unica app nota installata che AlwaysMu può comandare: %1$s (%2$s). Non viene scelta da sola: se vuoi usarla, sceglila con «Scegli app» qui sotto.</string>
+    <string name="first_run_commandable_selected">Unica app nota installata che AlwaysMu può comandare: %1$s (%2$s). È già l\'app scelta.</string>
     <string name="first_run_step_permissions_title">Controlla i permessi</string>
     <string name="first_run_step_permissions_body">Alcuni permessi aiutano AlwaysMu ad aprire l\'app musicale, a mostrare la notifica e a non essere chiuso da Android. Concedili nella sezione «Per funzionare bene» qui sotto, oppure continua e fallo più tardi: puoi andare avanti in ogni caso.</string>
     <string name="first_run_go_permissions">Vai a «Per funzionare bene»</string>
@@ -39,6 +43,19 @@
     <string name="app_picker_search_hint">Cerca app</string>
     <string name="app_picker_empty">Nessuna app corrisponde alla ricerca.</string>
     <string name="app_picker_clear_search">Cancella la ricerca</string>
+    <string name="app_picker_commandable">AlwaysMu può comandarla: %1$s</string>
+    <string name="app_capability_resume">ripresa senza aprire l\'app</string>
+    <string name="app_capability_direct_button">tasto diretto</string>
+    <string name="app_capability_empty_search">ricerca vuota</string>
+    <string name="app_capability_empty_search_off">ricerca vuota (opzione spenta)</string>
+    <!-- App musicale predefinita (Piano N° 42): voce in testa nei menù, con
+         l'app risolta da Android quando è nota. -->
+    <string name="default_music_app">App musicale predefinita</string>
+    <string name="default_music_app_resolved">App musicale predefinita (%1$s)</string>
+    <string name="default_music_app_resolved_no_launcher">App musicale predefinita (%1$s, senza icona nel launcher)</string>
+    <string name="default_music_app_no_launcher">App musicale predefinita (senza icona nel launcher)</string>
+    <string name="default_music_app_none">App musicale predefinita (nessuna impostata)</string>
+    <string name="default_music_app_self">App musicale predefinita (AlwaysMu stessa)</string>
     <string name="not_installed">%1$s (non installata)</string>
     <string name="play_pause_fallback">Tasto di riserva PLAY_PAUSE per questa app (solo se ignora il tasto PLAY: una volta per tentativo, mai durante una chiamata o se la musica sta già partendo)</string>
     <string name="play_from_search">Se non c\'è niente da riprendere, chiedi a questa app di suonare con una ricerca vuota (ultima risorsa, una volta per tentativo e solo dopo un\'apertura: può aprire l\'app e far partire un contenuto scelto da lei)</string>
@@ -156,6 +173,12 @@
     <string name="status_no_network">Senza connessione: aspetto la rete per avviare %1$s</string>
     <string name="status_service_stopped">Servizio fermato</string>
     <string name="status_app_not_installed">%1$s non è installata</string>
+    <!-- Fallback onesto della predefinita (Piano N° 42): stato chiaro,
+         nessun avvio a vuoto e scelta mai cambiata da sola. -->
+    <string name="status_default_music_app_none">Nessuna app musicale predefinita impostata in Android: non avvio nulla, scegli un\'app qui o impostala in Android</string>
+    <string name="status_default_music_app_self">L\'app musicale predefinita è AlwaysMu stessa: non avvio nulla, scegli un\'altra app qui o cambiala in Android</string>
+    <string name="status_default_music_app_chooser">In Android non è scelta un\'app musicale predefinita: non avvio nulla, scegline una in Android o scegli un\'app qui</string>
+    <string name="status_default_music_app_no_launcher">Nessuna musica rilevata: %1$s è l\'app musicale predefinita ma non ha un\'icona nel launcher, quindi AlwaysMu può solo inviarle comandi senza aprirla; scegli un\'altra app qui o cambiala in Android</string>
     <string name="status_no_music_sending_play">Nessuna musica rilevata: invio play a %1$s (%2$s)…</string>
     <string name="status_no_music_opening">Nessuna musica: apro %1$s…</string>
     <!-- Piano N° 25: %1$s è il tipo d'uscita (output_kind_*), %2$s l'app; mai il nome del dispositivo -->
@@ -309,6 +332,7 @@
     <string name="device_switch_cd">AlwaysMu attivo su %1$s</string>
     <string name="device_edit_app">App: %1$s</string>
     <string name="device_app_global">Come le impostazioni generali (%1$s)</string>
+    <string name="device_app_global_default">Come le impostazioni generali: %1$s</string>
     <string name="device_open_first">Apri l\'app prima di premere play: %1$s</string>
     <!-- %1$s è device_yes o device_no, il valore generale corrente -->
     <string name="device_open_first_global">Come le impostazioni generali (%1$s)</string>

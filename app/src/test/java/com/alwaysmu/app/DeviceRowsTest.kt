@@ -145,18 +145,18 @@ class DeviceRowsTest {
     // ---------- appChoices ----------
 
     @Test
-    fun `appChoices - prima la generale (null), poi le note installate, senza doppioni`() {
-        assertEquals(listOf(null, spotify, ytm), DeviceRows.appChoices(listOf(spotify, ytm), ytm, null))
-        assertEquals(listOf(null, spotify, ytm), DeviceRows.appChoices(listOf(spotify, ytm), ytm, spotify))
-        assertEquals(listOf(null, spotify, ytm), DeviceRows.appChoices(listOf(spotify, ytm, spotify), spotify, ytm))
+    fun `appChoices - generale (null), predefinita in testa, poi le note installate, senza doppioni`() {
+        assertEquals(listOf(null, DefaultMusicAppPolicy.KEY, spotify, ytm), DeviceRows.appChoices(listOf(spotify, ytm), ytm, null))
+        assertEquals(listOf(null, DefaultMusicAppPolicy.KEY, spotify, ytm), DeviceRows.appChoices(listOf(spotify, ytm), ytm, spotify))
+        assertEquals(listOf(null, DefaultMusicAppPolicy.KEY, spotify, ytm), DeviceRows.appChoices(listOf(spotify, ytm, spotify), spotify, ytm))
     }
 
     @Test
     fun `appChoices - generale fuori elenco («Altra app») e app del profilo fuori elenco`() {
-        assertEquals(listOf(null, spotify, other), DeviceRows.appChoices(listOf(spotify), other, null))
+        assertEquals(listOf(null, DefaultMusicAppPolicy.KEY, spotify, other), DeviceRows.appChoices(listOf(spotify), other, null))
         // App del profilo non più installata: resta scelta, in fondo.
-        assertEquals(listOf(null, spotify, other, tidal), DeviceRows.appChoices(listOf(spotify), other, tidal))
-        assertEquals(listOf(null, tidal), DeviceRows.appChoices(emptyList(), tidal, tidal))
+        assertEquals(listOf(null, DefaultMusicAppPolicy.KEY, spotify, other, tidal), DeviceRows.appChoices(listOf(spotify), other, tidal))
+        assertEquals(listOf(null, DefaultMusicAppPolicy.KEY, tidal), DeviceRows.appChoices(emptyList(), tidal, tidal))
     }
 
     // ---------- parseGrace ----------

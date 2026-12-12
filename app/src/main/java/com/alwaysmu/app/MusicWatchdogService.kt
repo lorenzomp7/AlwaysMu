@@ -113,6 +113,13 @@ class MusicWatchdogService : Service() {
     private var lastConnectedKey: DeviceKey? = null
     private var attemptKey: DeviceKey? = null
     private var attemptVolume = 50
+    /**
+     * L'app del tentativo si può aprire dal launcher: false solo per
+     * l'app musicale predefinita risolta senza icona (Piano N° 42), che
+     * resta comandabile senza apertura (niente apertura, niente
+     * ricerca vuota, niente backoff delle aperture).
+     */
+    private var attemptCanOpenApp = true
     /** Impostazioni effettive a inizio tentativo: se cambiano app, volume o attivo sì/no si annulla. */
     private var attemptEff: EffectiveSettings? = null
     private var volumeOverride = VolumeOverrideState()
@@ -820,7 +827,7 @@ class MusicWatchdogService : Service() {
         // L'app avviata da AlwaysMu sul dispositivo perso, altrimenti quella scelta per lui.
         music.pausePlayback(
             DeviceProfiles.lossPausePackage(budget.pkg, attemptKey, lossKey)
-                ?: appFor(effectiveFor(lossKey).appKey).installedPackage(packageManager)
+                ?: packageFor(effectiveFor(lossKey).appKey)
         )
         setStatus(getString(R.string.status_paused_on_loss))
         return true
@@ -937,8 +944,19 @@ class MusicWatchdogService : Service() {
         stillStartingStreak.reset()
         connectedAt = now
         val eff = effectiveFor(graceKey ?: activeKey)
-        val packages = appFor(eff.appKey).installedOrAllPackages(packageManager)
-        connectedAppKey = eff.appKey
+        // Predefinita (Piano N° 42): risoluzione una sola volta, così
+        // packages, prima nota e apprendimento dei tempi di connessione
+        // restano coerenti sullo stesso pacchetto risolto ora (packages
+        // vuota e chiave vuota se non risolta, mai la chiave speciale);
+        // altre chiavi invariate con installedOrAllPackages.
+        val isDefault = DefaultMusicAppPolicy.isDefaultKey(eff.appKey)
+        val resolvedPackage = if (isDefault) packageFor(eff.appKey) else null
+        val packages = if (isDefault) {
+            listOfNotNull(resolvedPackage)
+        } else {
+            appFor(eff.appKey).installedOrAllPackages(packageManager)
+        }
+        connectedAppKey = if (isDefault) resolvedPackage.orEmpty() else eff.appKey
         connectedAppPackages = packages
         val timings = ConnectionTimingPolicy.timings(
             eff.graceSeconds, packages, connectedAppKey, EventLog.parse(prefs.eventLogRaw),
@@ -1111,7 +1129,7 @@ class MusicWatchdogService : Service() {
     /** La pausa scelta dall'utente ferma anche la musica che sta suonando (mai durante una chiamata). */
     private fun pauseIfPlaying() {
         if (!music.isInCall() && music.isAnyMusicPlaying()) {
-            music.pausePlayback(effectiveApp().installedPackage(packageManager))
+            music.pausePlayback(effectivePackage())
         }
     }
 
@@ -1122,7 +1140,7 @@ class MusicWatchdogService : Service() {
      */
     private fun onSessionState(sessionPackage: String?, state: Int, sessionChanged: Boolean) {
         if (!prefs.enabled || destroyed) return
-        val selectedPackage = effectiveApp().installedPackage(packageManager)
+        val selectedPackage = effectivePackage()
         if (sessionPackage != selectedPackage) return
         sessionErrorSince = SessionErrorPolicy.errorSince(
             state == PauseDetector.STATE_ERROR, sessionErrorSince, SystemClock.elapsedRealtime(),
@@ -1183,7 +1201,7 @@ class MusicWatchdogService : Service() {
         if (paused) schedulePauseConfirm(PauseSource.STREAM, music.isScreenOn())
     }
 
-    private fun watchSelectedSession(selectedPackage: String? = effectiveApp().installedPackage(packageManager)) {
+    private fun watchSelectedSession(selectedPackage: String? = effectivePackage()) {
         if (music.hasNotificationAccess()) {
             music.watchSession(selectedPackage, handler) { state, attached ->
                 onSessionState(selectedPackage, state, attached)
@@ -1259,9 +1277,18 @@ class MusicWatchdogService : Service() {
 
     /**
      * App di una chiave: l'app generale (anche «Altra app…», col suo nome) se coincide, altrimenti
-     * un'app nota o il nome dato da Android (il pacchetto se non si può leggere).
+     * un'app nota o il nome dato da Android (il pacchetto se non si può leggere). La chiave
+     * speciale «App musicale predefinita» (Piano N° 42) si risolve fresca a ogni chiamata
+     * ([MusicController.defaultMusicAppResolution]): app risolta se nota, altrimenti la voce
+     * stessa senza pacchetto (nessun avvio a vuoto, scelta mai cambiata da sola).
      */
     private fun appFor(appKey: String): MusicApp {
+        if (DefaultMusicAppPolicy.isDefaultKey(appKey)) {
+            val resolution = music.defaultMusicAppResolution()
+            val pkg = resolution.decision.packageName
+                ?: return MusicApp(getString(R.string.default_music_app), listOf(appKey))
+            return MusicApp.findKnown(pkg) ?: MusicApp(resolution.label ?: pkg, listOf(pkg))
+        }
         val global = prefs.selectedApp
         if (global.key == appKey) return global
         MusicApp.findKnown(appKey)?.let { return it }
@@ -1273,7 +1300,32 @@ class MusicWatchdogService : Service() {
         return MusicApp(label, listOf(appKey))
     }
 
+    /** Stato chiaro del fallback predefinita (Piano N° 42): nessun avvio, scelta invariata. */
+    private fun defaultMusicAppFallbackStatus(fallback: DefaultMusicAppFallback): String =
+        getString(
+            when (fallback) {
+                DefaultMusicAppFallback.NONE_SET -> R.string.status_default_music_app_none
+                DefaultMusicAppFallback.SELF -> R.string.status_default_music_app_self
+                DefaultMusicAppFallback.CHOOSER -> R.string.status_default_music_app_chooser
+            },
+        )
+
     private fun effectiveApp(): MusicApp = appFor(effective().appKey)
+
+    /**
+     * Pacchetto di una chiave app: per la predefinita quello risolto
+     * fresco (anche senza icona nel launcher, Piano N° 42: sessione,
+     * pausa e attribuzione devono vederlo, `installedPackage` lo
+     * darebbe per non installato), altrimenti quello installato.
+     */
+    private fun packageFor(appKey: String): String? =
+        if (DefaultMusicAppPolicy.isDefaultKey(appKey)) {
+            music.defaultMusicAppResolution().decision.packageName
+        } else {
+            appFor(appKey).installedPackage(packageManager)
+        }
+
+    private fun effectivePackage(): String? = packageFor(effective().appKey)
 
     /** Decisione d'avvio: uscita ([OutputPolicy.decide]) e dispositivo [key] ([DeviceProfiles.gate]). */
     private fun startDecision(now: Long, kind: OutputKind = outputKind, key: DeviceKey? = activeKey): OutputDecision =
@@ -1746,6 +1798,14 @@ class MusicWatchdogService : Service() {
             setStatus(quietStatus())
             return false
         }
+        // Predefinita non risolvibile (Piano N° 42): niente domanda e
+        // niente avvio a vuoto, stato chiaro e scelta invariata.
+        if (DefaultMusicAppPolicy.isDefaultKey(eff.appKey)) {
+            music.defaultMusicAppResolution().decision.fallback?.let { fallback ->
+                setStatus(defaultMusicAppFallbackStatus(fallback))
+                return false
+            }
+        }
         val phaseStopped = music.playbackPhase() == PlaybackPhase.STOPPED
         when (
             AskOnConnectPolicy.gate(
@@ -1784,7 +1844,7 @@ class MusicWatchdogService : Service() {
                 updateWakeLock()
             }
             AskGate.DEFER -> {
-                val pkg = selectedApp.installedPackage(packageManager)
+                val pkg = packageFor(eff.appKey)
                 setStatus(
                     if (pkg != null && music.isStartingFor(pkg)) {
                         getString(R.string.status_starting_wait, selectedApp.label)
@@ -2131,7 +2191,7 @@ class MusicWatchdogService : Service() {
             clearAskEpisode()
         }
         val selectedApp = appFor(eff.appKey)
-        val selectedPackage = selectedApp.installedPackage(packageManager)
+        val selectedPackage = packageFor(eff.appKey)
         // Fresco per i rami qui sotto: la fascia può essere iniziata o finita durante il controllo.
         val quiet = isQuietNow()
         // Mai sul dispositivo disattivato; l'altoparlante in attesa d'uscita come prima (Piano N° 10).
@@ -2283,12 +2343,32 @@ class MusicWatchdogService : Service() {
         }
         // App, volume e «apri l'app prima» del dispositivo attivo, altrimenti quelli generali (Piano N° 10 e 24).
         val eff = effective()
-        val app = appFor(eff.appKey)
-        val pkg = app.installedPackage(packageManager)
+        // Predefinita (Piano N° 42): risoluzione fresca a ogni tentativo;
+        // fallback onesto senza avvio a vuoto e senza cambiare la scelta.
+        // Risolta ma senza icona nel launcher non è «non installata»:
+        // il pacchetto risolto si comanda senza aprirlo (canOpen false).
+        val defaultResolution =
+            if (DefaultMusicAppPolicy.isDefaultKey(eff.appKey)) music.defaultMusicAppResolution() else null
+        if (defaultResolution != null && defaultResolution.decision.packageName == null) {
+            setStatus(
+                defaultMusicAppFallbackStatus(
+                    defaultResolution.decision.fallback ?: DefaultMusicAppFallback.NONE_SET,
+                ),
+            )
+            return
+        }
+        val app = if (defaultResolution != null) {
+            val resolved = checkNotNull(defaultResolution.decision.packageName)
+            MusicApp.findKnown(resolved) ?: MusicApp(defaultResolution.label ?: resolved, listOf(resolved))
+        } else {
+            appFor(eff.appKey)
+        }
+        val pkg = defaultResolution?.decision?.packageName ?: app.installedPackage(packageManager)
         if (pkg == null) {
             setStatus(getString(R.string.status_app_not_installed, app.label))
             return
         }
+        attemptCanOpenApp = defaultResolution?.decision?.canOpen ?: true
         attemptInProgress = true
         attemptKey = activeKey
         attemptEff = eff
@@ -2330,7 +2410,7 @@ class MusicWatchdogService : Service() {
     private fun sendFirstPlay(app: MusicApp, pkg: String) {
         val now = SystemClock.elapsedRealtime()
         val noSession = !music.hasSession(pkg)
-        val canLaunchNow = noSession && music.canLaunchFromBackground() &&
+        val canLaunchNow = attemptCanOpenApp && noSession && music.canLaunchFromBackground() &&
             RelaunchBackoff.canLaunch(relaunchBackoffState(), System.currentTimeMillis())
         browserTargets = if (noSession) music.browserTargets(pkg) else emptyList()
         val avail = music.availablePlayMethods(pkg).map(StartMethod::of).toSet() +
@@ -2518,8 +2598,17 @@ class MusicWatchdogService : Service() {
         dropWatch = null
     }
 
-    /** Apre l'app e poi preme play. Non la riapre se è stata aperta da poco senza successo. */
+    /**
+     * Apre l'app e poi preme play. Non la riapre se è stata aperta da poco senza successo.
+     * Predefinita senza launcher (Piano N° 42): nessuna apertura (e
+     * nessun backoff), solo un altro PLAY con un metodo non provato;
+     * la ricerca vuota resta esclusa perché richiede un'apertura.
+     */
     private fun openAndPlay(app: MusicApp, pkg: String) {
+        if (!attemptCanOpenApp) {
+            playThenVerify(app, pkg, budget.methods.toSet())
+            return
+        }
         val backoff = relaunchBackoffState()
         val now = System.currentTimeMillis()
         if (!RelaunchBackoff.canLaunch(backoff, now)) {
@@ -2637,6 +2726,7 @@ class MusicWatchdogService : Service() {
 
     /** Apre l'app se il tetto lo permette (una volta per tentativo). */
     private fun launch(pkg: String): Boolean {
+        if (!attemptCanOpenApp) return false
         if (!budget.allows(StartCommand.LAUNCH, music.playbackPhase(), music.isInCall())) return false
         saveRelaunchBackoff(RelaunchBackoff.onLaunch(relaunchBackoffState(), System.currentTimeMillis()))
         budget.record(StartCommand.LAUNCH)
@@ -2684,7 +2774,9 @@ class MusicWatchdogService : Service() {
         val delay = StartupVerify.recheckDelayMs(nextCheckDelay(SystemClock.elapsedRealtime()))
         val wait = Prefs.formatInterval(((delay + 999) / 1000).toInt())
         // Il nome dell'app solo se a caricare è proprio lei (il comportamento non cambia).
-        val own = app.installedPackage(packageManager)?.let(music::isStartingFor) == true
+        // Pacchetto del tentativo, non installedPackage: la predefinita
+        // senza launcher risulterebbe «non installata» pur caricando.
+        val own = budget.pkg.isNotEmpty() && music.isStartingFor(budget.pkg)
         // Se parte entro 30 s, l'ha avviata AlwaysMu: il flusso potrà segnalare la pausa dell'utente.
         if (budget.steps.isNotEmpty()) pauseArming.onStillStartingAfterCommand(SystemClock.elapsedRealtime())
         finishAttempt(
@@ -2700,6 +2792,16 @@ class MusicWatchdogService : Service() {
             PlaybackPhase.PLAYING -> finishPlaying(app)
             PlaybackPhase.STARTING -> finishStillStarting(app)
             PlaybackPhase.STOPPED -> {
+                if (!attemptCanOpenApp) {
+                    // Stato dedicato, non «non installata» né il consiglio
+                    // «Mostra sopra altre app»: senza launcher l'app non
+                    // si può aprire, si possono solo inviare comandi.
+                    finishAttempt(
+                        getString(R.string.status_default_music_app_no_launcher, app.label),
+                        AttemptResult.NO_MUSIC,
+                    )
+                    return
+                }
                 val hint = when {
                     !music.canLaunchFromBackground() -> " (concedi \"Mostra sopra altre app\")"
                     BuildConfig.HAS_MEDIA_LISTENER && !music.hasNotificationAccess() -> " (attiva l'accesso alle notifiche)"
@@ -2972,7 +3074,7 @@ class MusicWatchdogService : Service() {
 
     /** Azzera il backoff solo se suona l'app scelta ([RelaunchBackoff.resetsOnMusicSeen]). */
     private fun clearRelaunchBackoffIfSelectedPlays(
-        selectedPackage: String? = effectiveApp().installedPackage(packageManager),
+        selectedPackage: String? = effectivePackage(),
     ) {
         if (RelaunchBackoff.resetsOnMusicSeen(music.playingPackage(), selectedPackage)) clearRelaunchBackoff()
     }
