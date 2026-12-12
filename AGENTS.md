@@ -96,7 +96,7 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   `scripts/test_session_error.py` e `scripts/test_free_text_status.py`.
 - `ConnectionTimingPolicy.kt`: apprendimento della finestra di connessione per app dalle ultime 3–5 ripartenze autonome tempestive, percentile 80° con margine di 1 s e tetto di 30 s; misura esclusa se la sessione identifica un'altra app o il pacchetto non è noto, senza allargare la soglia di armamento della pausa; attesa scelta dall'utente come minimo, app non auto-riprendenti invariate; pura e testata.
 - `DeviceProfiles.kt`: profili per dispositivo (Piano N° 10). Chiave tipo B/W/C/S + nome + ultimi
-  2 byte dell'indirizzo; formato AMDEV1/AMDEV2/AMDEV3/AMDEV4/AMDEV5/AMDEV6 nel file `alwaysmu_devices` (chiave
+  2 byte dell'indirizzo; formato AMDEV1/AMDEV2/AMDEV3/AMDEV4/AMDEV5/AMDEV6/AMDEV7 nel file `alwaysmu_devices` (chiave
   `device_profiles`, escluso dal backup, al massimo 20 dispositivi e nomi di 40 caratteri); uscita attiva
   (instradata, poi ultima collegata); regola «per dispositivo, altrimenti globale»; `DEVICE_OFF`;
   l'altoparlante attivo = «Avvia la musica su»; «apri l'app prima» scelta manuale tri-stato per profilo
@@ -121,9 +121,14 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   LEARN, solo uscite esterne, mai altoparlante, indipendente dal volume proprio), scritto
   in AMDEV6 (`disc` 0/1/2 dopo `save`) solo se almeno un profilo scritto non altoparlante
   lo usa, altrimenti formati precedenti byte-identici (in lettura un disc 1/2
-  sull'altoparlante si normalizza a LEAVE, fuori da 0–2 scarta la riga; downgrade: una
-  versione vecchia non legge AMDEV2/AMDEV3/AMDEV4/AMDEV5/AMDEV6, rubrica vuota e
-  sovrascritta alla prima scrittura); pura e testata.
+  sull'altoparlante si normalizza a LEAVE, fuori da 0–2 scarta la riga); «ri-sincronizza
+  il volume alla connessione» opt-in stretto per profilo (Piano N° 43: `volumeNudge`
+  spento di default, solo Bluetooth, nessuna rilevazione automatica, indipendente dal
+  volume proprio), scritto in AMDEV7 (`nudge` 0/1 dopo `disc`) solo se almeno un profilo
+  scritto Bluetooth lo accende, altrimenti formati precedenti byte-identici (in lettura
+  un nudge 1 su non Bluetooth si normalizza a spento, fuori da 0/1 scarta la riga;
+  downgrade: una versione vecchia non legge AMDEV2/AMDEV3/AMDEV4/AMDEV5/AMDEV6/AMDEV7,
+  rubrica vuota e sovrascritta alla prima scrittura); pura e testata.
 - `AskOnConnectPolicy.kt`: «chiedi alla connessione» (Piano N° 25): episodio solo in memoria armato
   solo a una connessione vera del dispositivo attivo (`AddedOutput.CONNECT`, ingresso in modalità auto solo se riapre la
   finestra, `startupConnect` al boot; mai blip, doppione, companion o dispositivo disattivato); un
@@ -151,7 +156,11 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   collegato ora lo è), volume alla disconnessione tri-stato «lascia com'è / ripristina /
   salva come mio» dopo «salva a mano» (Piano N° 30, nascosto per l'altoparlante, nota coi
   limiti: ripristino solo tornando all'uscita precedente, solo col volume ancora imposto
-  da AlwaysMu e solo abbassandolo), tetto al volume anche per l'altoparlante (Piano N° 29), attesa, «chiedi alla connessione» nascosta per l'altoparlante come l'attesa con avviso se le
+  da AlwaysMu e solo abbassandolo), interruttore «Ri-sincronizza il volume alla
+  connessione» solo Bluetooth vicino a «salva a mano» e volume alla disconnessione
+  (Piano N° 43, nascosto per altoparlante/cablato/auto, nota col breve calo udibile e
+  «accendilo solo se suona a un volume diverso da quello mostrato», summary e undo
+  Snackbar allineati), tetto al volume anche per l'altoparlante (Piano N° 29), attesa, «chiedi alla connessione» nascosta per l'altoparlante come l'attesa con avviso se le
   notifiche sono disattivate o il canale `ask_on_connect` ha importanza NONE, interruttore attivo
   sì/no; per l'altoparlante è «Avvia la musica su»);
   `DeviceRows` pura e testata.
@@ -227,7 +236,10 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   dispositivo rinominato (stessi ultimi 2 byte, `matchesKey`). «Salva il volume cambiato a mano» opt-in per
   dispositivo: a fine finestra il valore finale di un cambio a passi diventa il volume
   proprio del profilo (resto intatto, blocco spostato sul nuovo target col tetto);
-  spento, il volume dell'utente resta solo per la connessione. Volume fisso
+  spento, il volume dell'utente resta solo per la connessione. Dopo un intervento nel
+  gap del nudge N° 43 la finestra parte specifica da `lastObservedIndex = target−1`
+  con cambio utente marcato fuori tolleranza (`startAfterNudgeIntervention`), così
+  target−2/target+2 a mano non si riclassificano salto del sistema. Volume fisso
   (`AudioManager.isVolumeFixed`): nessuna imposizione, sorveglianza o tetto, mostrato
   nello stato del servizio e nel dialogo del dispositivo collegato. Una finestra per
   connessione e dispositivo; wake lock tenuto per attesa e finestra (pochi secondi).
@@ -263,6 +275,78 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   modo diverso da LEAVE (RESTORE|LEARN|SKIP_USER|SKIP_CALL|SKIP_RAISE|SKIP_OUTPUT|
   SKIP_STALE|FAILED, value indice ripristinato o percentuale imparata, mai nome o
   indirizzo del dispositivo).
+- `VolumeNudgePolicy.kt`: ri-sincronizzazione del volume Bluetooth (Piano N° 43), pura e
+  testata, guardie in `scripts/test_volume_nudge.py`. Opt-in stretto per dispositivo
+  (`volumeNudge` nel profilo, spento di default, solo Bluetooth, nessuna rilevazione
+  automatica): alla prima applicazione del volume della connessione (flusso first-guard
+  del Piano N° 11: immediata riuscita, già al target — caso principale — o rampa
+  N° 28 completata; unico punto `maybeNudgeThenArmGuard` al posto di
+  `armOrMarkVolumeGuard` nei tre punti) abbassa di un passo e ripristina subito:
+  target → target−1, attesa 500 ms, target, direzione sempre giù poi su, mai su poi
+  giù, mai sopra il target già col tetto N° 29; skip senza riga per tipo non Bluetooth,
+  opt-in spento, volume fisso, target 0 o massimo sotto 1. Mai da riapplicazioni della
+  sorveglianza, dal tetto (nel gap è no-op sullo stesso ambito), da applicazioni
+  successive (nel gap `applyVolumeWithOverride` esce subito sullo stesso ambito), con
+  override rispettato, dopo abort/fallimento della rampa o con applicazione rifiutata.
+  Prima di ogni passo guardie fresche (`volumeGuardGuardsPass`), opt-in riletto dal
+  profilo e target invariato (`volumeIndexFor` della percentuale effettiva); passo giù
+  solo con volume letto esattamente al target, altrimenti abort e sorveglianza normale;
+  passo giù rifiutato = riga `VOL NUDGE_FAILED`, sorveglianza normale, nessun secondo
+  tentativo nella connessione. Pending singolo `PendingVolumeNudge(key, connectionId,
+  target)` con token dedicato e wake lock solo finché è vivo; cancellato a «Ferma»,
+  `onDestroy`, cambio uscita/connessione in `refreshOutput`, nuova finestra di
+  connessione e nuovo tentativo/controllo che riapplica con ambito diverso, mai ripiego
+  su chiave/connessione fresche e al massimo un nudge per connessione (la cancellazione
+  consuma la prima sorveglianza e la decisione sull'atteso si prende solo sul volume
+  del dispositivo del pending, `VolumeNudgePolicy.cancelDecision`/
+  `VolumeOverridePolicy.afterCancelledNudgeReturn`: attivo e ancora a target−1 atteso
+  azzerato senza `userOverride` permanente, così il target è riapplicabile sullo
+  stesso ambito — lampo senza nuova connessione, routing che torna sullo stesso
+  dispositivo, «Ferma» poi «Avvia» — senza secondo nudge e senza toccare
+  stato/snapshot del Piano N° 30; lì diverso da target−1 intervento e atteso resta
+  target−1, il piano lo legge come cambio a mano; uscita attiva diversa dal pending
+  la lettura corrente è quella del ripiego e non decide nulla, decisione rimandata
+  al ritorno del dispositivo nella stessa connessione
+  `cancelledVolumeNudgeAwaitingReturn` risolta in `refreshOutput` prima
+  dell'osservazione stabile e prima di applicazione/tetto, marcatura rimessa,
+  ambito del pending ripristinato anche se un controllo sul ripiego ha sovrascritto
+  lo stato, nuova connessione vera la scarta, osservazione stabile/ultimo
+  osservato/imposto mai a target−1 anche col rimando; in entrambi i casi —
+  cancellazione immediata sul pending (lampo, routing, «Ferma») e risoluzione
+  rimandata al ritorno — intervento fuori tolleranza ±1 (target−2/target+2)
+  imposta subito dopo `afterCancelledNudgeReturn`, ad ambito già ripristinato,
+  il blocco `guardStopped`/`userOverride` stesso ambito
+  (`markVolumeNudgeInterventionBlock`, gated sulla tolleranza), così «sempre»,
+  che nel piano ignora l'atteso target−1, non reimpone il target sopra
+  l'intervento; entro tolleranza nessun blocco e ancora target−1 il target
+  resta riapplicabile senza secondo nudge). Nel gap indice atteso
+  dell'override sincronizzato a
+  target−1 (riuso `onRampStep`), indice imposto del Piano N° 30 non registrato
+  (null/stantio, fail-closed), ultimo osservato e snapshot mai a target−1
+  (osservazione stabile ferma come con la sorveglianza attiva, LEARN mai abbassato).
+  Ripristino solo se il volume è ancora target−1: diverso = intervento, non si forza e
+  si arma la finestra specifica `VolumeGuardPolicy.startAfterNudgeIntervention` con
+  `lastObservedIndex = target−1` (base al passo abbassato, non al target) e, fuori
+  tolleranza ±1, `userStopped` già marcato più blocco imposizioni stessa
+  connessione/dispositivo/target come dopo STOP_USER (anche con «sempre»): un passo
+  a mano a target−2 o i passi fino a target+2 nel gap non si riclassificano come
+  salto del sistema (REAPPLY) e la scelta resta; entro tolleranza classifica la
+  finestra dalla base target−1; `stepChangeSeen` non preimpostato (target−2 è un
+  passo dalla base e si può salvare a mano, target+2 resta rispettato ma non si
+  salva nel profilo); guardie/opt-in/target
+  caduti = abort senza forzare e senza finestra sul passo abbassato, ma sul
+  dispositivo del pending atteso deciso come alla cancellazione (azzerato se ancora
+  abbassato, resta se intervento) e fuori tolleranza blocco
+  `guardStopped`/`userOverride` stesso ambito comunque impostato
+  (`markVolumeNudgeInterventionBlock`, unico helper anche della finestra specifica),
+  così «sempre» non reimpone sopra l'intervento quando le guardie tornano; uscita
+  attiva diversa = lettura del ripiego, decisione rimandata al ritorno come alla
+  cancellazione; ripristino rifiutato = un retry immediato, poi lascia target−1
+  con `onRampRetryableStop` (atteso azzerato, nessun `userOverride` permanente), riga
+  `VOL NUDGE_FAILED` e nessuna finestra. Ripristino riuscito: atteso e indice imposto
+  al target solo allora (nei percorsi senza nudge come prima), riga `VOL NUDGE` col
+  target, poi finestra di sorveglianza con passo visto pulito; al massimo una riga
+  `VOL` del nudge per connessione, mai nome o indirizzo del dispositivo.
 - `PlaybackPhase.kt`, `StartupVerify.kt`: fase della riproduzione (suona, sta partendo con
   caricamento o connessione, ferma) e verifica a passi di 500 ms dopo ogni comando (fino a 8 s se
   sta partendo), attesa iniziale di 6 s per le app note auto-riprendenti e 3 s per le altre; pure
@@ -314,7 +398,9 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   la connessione, righe `QUIET` START|END solo ai cambi delle ore di silenzio osservati dal
   controllo (Piano N° 16: il primo controllo di un'istanza inizializza lo stato senza riga, niente
   START duplicato al riavvio in fascia né END spurio fuori), righe `VOL` del volume alla
-  disconnessione (Piano N° 30, codici chiusi e indice/percentuale, mai dispositivi) e testi italiani delle righe
+  disconnessione (Piano N° 30) e della ri-sincronizzazione Bluetooth (Piano N° 43,
+  `NUDGE`/`NUDGE_FAILED` col target, skip non registrati), codici chiusi e
+  indice/percentuale, mai dispositivi, e testi italiani delle righe
   (`EventLogFormat`); pura e testata.
 - `ReceiverPicker.kt`: tasti multimediali (`MediaKeys`) e scelta del ricevitore MEDIA_BUTTON
   esportato a cui inviare il tasto all'app; pura e testata.

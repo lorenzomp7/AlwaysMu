@@ -203,6 +203,37 @@ class MusicWatchdogService : Service() {
     private var pendingVolumeApply: PendingVolumeApply? = null
 
     /**
+     * Ri-sincronizzazione del volume Bluetooth in corso (Piano N° 43,
+     * [VolumeNudgePolicy]), solo in memoria: passo giù già applicato
+     * (target − 1), ripristino al target programmato dopo
+     * [VolumeNudgePolicy.STEP_GAP_MS] con [VOLUME_NUDGE_TOKEN]. Chiave,
+     * connessione e target sono quelli della prima applicazione: mai un
+     * ripiego su chiave o connessione fresche. La chiave (col nome) mai
+     * in registro, stato o log.
+     */
+    private class PendingVolumeNudge(
+        val key: DeviceKey,
+        val connectionId: Long,
+        val targetIndex: Int,
+    )
+
+    private var pendingVolumeNudge: PendingVolumeNudge? = null
+
+    /**
+     * Cancellazione della ri-sincronizzazione rimandata (Piano N° 43):
+     * il pending è stato annullato mentre l'uscita attiva non era il suo
+     * dispositivo (lampo, instradamento sull'uscita di ripiego), quindi
+     * il volume letto allora era quello del ripiego e non ha deciso
+     * nulla sull'atteso. Al ritorno del dispositivo
+     * ([resolveCancelledVolumeNudgeOnReturn]) si rilegge il suo volume:
+     * ancora target − 1 atteso azzerato e target riapplicabile, diverso
+     * intervento e atteso resta. Nessun timer e nessun wake lock: lo
+     * risolve il refresh del ritorno o la prima applicazione/tetto su
+     * quel dispositivo; una nuova connessione lo scarta.
+     */
+    private var cancelledVolumeNudgeAwaitingReturn: PendingVolumeNudge? = null
+
+    /**
      * Volume alla disconnessione (Piano N° 30), solo in memoria: ultimo
      * volume osservato su un'uscita attiva stabile (candidato «prima della
      * connessione», mai durante la finestra di sorveglianza), stato del
@@ -778,6 +809,7 @@ class MusicWatchdogService : Service() {
             // l'eventuale cambio a mano già visto se il profilo lo chiede.
             finishVolumeGuard()
             cancelPendingVolumeApply()
+            cancelVolumeNudge(updateWake = false)
             // «Ferma» annulla anche la decisione sul volume alla disconnessione (Piano N° 30).
             cancelVolumeDisconnect(updateWake = false)
             prefs.enabled = false
@@ -898,6 +930,7 @@ class MusicWatchdogService : Service() {
         // Sorveglianza del volume chiusa e observer tolto (Piano N° 11).
         finishVolumeGuard()
         cancelPendingVolumeApply()
+        cancelVolumeNudge(updateWake = false)
         cancelVolumeDisconnect(updateWake = false)
         destroyed = true
         cancelQuietAlarm()
@@ -1003,7 +1036,10 @@ class MusicWatchdogService : Service() {
         val beforeKey = activeKey
         // Finestra di sorveglianza o applicazione in attesa a inizio refresh:
         // l'uscita non è stabile per l'osservazione del Piano N° 30.
-        val guardWasActive = volumeGuard != null
+        // Anche la ri-sincronizzazione in corso (Piano N° 43) conta come
+        // sorveglianza attiva: il passo abbassato non è un volume stabile.
+        val guardWasActive = volumeGuard != null || pendingVolumeNudge != null ||
+            cancelledVolumeNudgeAwaitingReturn?.let { matchesKey(it.key, activeKey) } == true
         val pendingApplyWasActive = pendingVolumeApply != null
         outputKind = music.currentOutputKind()
         activeKey = music.activeOutputKey(outputKind, lastConnectedKey)
@@ -1082,6 +1118,18 @@ class MusicWatchdogService : Service() {
         // non quello dell'uscita nuova) e l'applicazione in attesa si annulla.
         volumeGuard?.let { if (!matchesKey(it.outputKey, activeKey)) finishVolumeGuard() }
         pendingVolumeApply?.let { if (!matchesKey(it.key, activeKey)) cancelPendingVolumeApply() }
+        // Cambio di uscita o di connessione: la ri-sincronizzazione in
+        // corso (Piano N° 43) si annulla, mai ripiego su chiave o
+        // connessione fresche.
+        pendingVolumeNudge?.let {
+            if (!matchesKey(it.key, activeKey) || it.connectionId != volumeConnectionId) {
+                cancelVolumeNudge()
+            }
+        }
+        // Ritorno del dispositivo di una cancellazione rimandata (Piano
+        // N° 43): la decisione sull'atteso si prende ora, sul suo volume,
+        // prima dell'osservazione stabile e di ogni applicazione.
+        resolveCancelledVolumeNudgeOnReturn()
         // Osservazione del volume su uscita attiva stabile (Piano N° 30):
         // ai controlli e ai refresh con attivo invariato, mai nella finestra
         // di sorveglianza del Piano N° 11.
@@ -1249,10 +1297,15 @@ class MusicWatchdogService : Service() {
         // chiude (Piano N° 11) e l'applicazione in attesa non vale più.
         finishVolumeGuard()
         cancelPendingVolumeApply()
+        cancelVolumeNudge(updateWake = false)
         cancelAttempt()
         if (resetRelaunchBackoff) {
             clearRelaunchBackoff()
             volumeConnectionId++
+            // Nuova connessione vera: una cancellazione rimandata della
+            // connessione precedente non vale più (ambito nuovo, il piano
+            // riapplica come sempre); un lampo invece la conserva.
+            cancelledVolumeNudgeAwaitingReturn = null
         }
         // Volume alla disconnessione (Piano N° 30): una connessione vera
         // congela ora lo snapshot dell'uscita di ripiego dall'ultima
@@ -1790,12 +1843,35 @@ class MusicWatchdogService : Service() {
         val key = activeKey ?: return
         if (!matchesKey(beforeKey, key)) return
         if (guardWasActive || pendingApplyWasActive) return
-        if (volumeGuard != null || pendingVolumeApply != null) return
+        // Nel gap della ri-sincronizzazione (Piano N° 43) il volume è al
+        // passo abbassato: mai osservarlo come stabile, o il Piano N° 30
+        // lo imparerebbe abbassato (LEARN) o lo confronterebbe col target.
+        if (volumeGuard != null || pendingVolumeApply != null || pendingVolumeNudge != null) return
+        // Cancellazione rimandata non ancora risolta su questo
+        // dispositivo (Piano N° 43): il passo abbassato non è un volume
+        // stabile da imparare (Piano N° 30). Sugli altri dispositivi
+        // l'osservazione resta quella di prima.
+        cancelledVolumeNudgeAwaitingReturn?.let {
+            if (matchesKey(it.key, key) && it.connectionId == volumeConnectionId) return
+        }
         if (music.isInCall() || music.isVolumeFixed()) return
         if (key.kind != DeviceKind.SPEAKER &&
             ConnectGrace.remainingMs(connectedAt, now, graceMs) > 0L
         ) return
         val index = music.currentVolumeIndex()
+        // Passo abbassato di un nudge annullato in attesa di riapplicare
+        // il target (Piano N° 43: atteso azzerato nello stesso ambito,
+        // prima sorveglianza già consumata): mai osservarlo come stabile,
+        // o il Piano N° 30 lo imparerebbe abbassato prima che il prossimo
+        // controllo riapplichi il target. A target riapplicato l'atteso
+        // torna il target e l'osservazione riprende come prima.
+        val overrideTarget = volumeOverride.targetIndex
+        if (overrideTarget != null && index == overrideTarget - 1 &&
+            volumeOverride.expectedIndex == null &&
+            matchesKey(volumeOverride.outputKey, key) &&
+            volumeOverride.connectionId == volumeConnectionId &&
+            guardedConnectionId == volumeConnectionId && matchesKey(guardedKey, key)
+        ) return
         lastObservedVolume = ObservedVolume(key, index, now)
         // Se un dispositivo appena collegato non è ancora instradato e
         // l'attivo è la sua uscita di ripiego, lo snapshot congelato resta:
@@ -1811,6 +1887,19 @@ class MusicWatchdogService : Service() {
     /** Ultimo indice osservato sul dispositivo della connessione (controlli e sorveglianza). */
     private fun updateConnectionObserved(key: DeviceKey?, connectionId: Long, index: Int, now: Long) {
         if (key == null || key.kind == DeviceKind.SPEAKER) return
+        // Mai il passo abbassato della ri-sincronizzazione (Piano N° 43)
+        // come ultimo osservato della connessione (Piano N° 30), anche
+        // con cancellazione rimandata in attesa del ritorno.
+        pendingVolumeNudge?.let {
+            if (matchesKey(it.key, key) && it.connectionId == connectionId &&
+                index == it.targetIndex - 1
+            ) return
+        }
+        cancelledVolumeNudgeAwaitingReturn?.let {
+            if (matchesKey(it.key, key) && it.connectionId == connectionId &&
+                index == it.targetIndex - 1
+            ) return
+        }
         val current = volumeConnectionState
         volumeConnectionState = if (current != null &&
             matchesKey(current.key, key) && current.connectionId == connectionId
@@ -1829,13 +1918,29 @@ class MusicWatchdogService : Service() {
     /**
      * Unico helper che registra un volume imposto con successo (Piano
      * N° 30): chiamato solo dopo un'applicazione riuscita — immediata,
-     * riapplicazione della sorveglianza, ogni passo della rampa e tetto —
+     * riapplicazione della sorveglianza, ogni passo della rampa, tetto e
+     * ripristino della ri-sincronizzazione (Piano N° 43; il target della
+     * prima applicazione con nudge si registra solo a ripristino
+     * riuscito, nei percorsi senza nudge come prima) —
      * mai dopo un fallimento. L'indice imposto diventa anche l'ultimo
      * osservato noto; un cambio successivo dell'utente lo aggiorna ai
      * controlli o nella sorveglianza. L'altoparlante non ha connessione.
      */
     private fun noteAppliedVolume(index: Int, key: DeviceKey?, connectionId: Long) {
         if (key == null || key.kind == DeviceKind.SPEAKER) return
+        // Mai il passo abbassato della ri-sincronizzazione (Piano N° 43)
+        // come indice imposto: nel gap l'imposto resta null o stantio e il
+        // Piano N° 30 resta fail-closed; idem con cancellazione rimandata.
+        pendingVolumeNudge?.let {
+            if (matchesKey(it.key, key) && it.connectionId == connectionId &&
+                index == it.targetIndex - 1
+            ) return
+        }
+        cancelledVolumeNudgeAwaitingReturn?.let {
+            if (matchesKey(it.key, key) && it.connectionId == connectionId &&
+                index == it.targetIndex - 1
+            ) return
+        }
         val now = SystemClock.elapsedRealtime()
         val current = volumeConnectionState
         volumeConnectionState = if (current != null &&
@@ -2017,10 +2122,33 @@ class MusicWatchdogService : Service() {
      * Prima applicazione della connessione (Piano N° 11): rimandata a uscita
      * stabilizzata ([VolumeGuardPolicy.SETTLE_MS] dalla connessione, salvo
      * [bypassSettle] dell'applicazione rimandata stessa), poi finestra di
-     * sorveglianza di 4 s; volume fisso: nessuna imposizione.
+     * sorveglianza di 4 s; volume fisso: nessuna imposizione. Solo in quel
+     * flusso first-guard può partire la ri-sincronizzazione Bluetooth
+     * (Piano N° 43, [maybeNudgeThenArmGuard]): mai da riapplicazioni della
+     * sorveglianza, dal tetto, da applicazioni successive, con override
+     * rispettato, dopo abort o fallimento della rampa o con applicazione
+     * rifiutata.
      */
     private fun applyVolumeWithOverride(percent: Int, enforce: Boolean, bypassSettle: Boolean = false) {
         val targetIndex = music.volumeIndexFor(percent)
+        // Ritorno del dispositivo di una cancellazione rimandata (Piano
+        // N° 43) visto qui prima del refresh: decisione sull'atteso sul
+        // suo volume, prima di blocco, piano e prima sorveglianza (niente
+        // secondo nudge, target riapplicabile se ancora target − 1).
+        resolveCancelledVolumeNudgeOnReturn()
+        // Ri-sincronizzazione in corso (Piano N° 43) sullo stesso ambito
+        // (dispositivo, connessione, target): la governa lei, un controllo
+        // «sempre» o un tentativo non deve reimporre il target nel gap né
+        // far partire un secondo nudge. Ambito diverso (nuovo tentativo o
+        // controllo che riapplica con altro target/uscita): il pending non
+        // vale più e si annulla, consumando la prima sorveglianza di
+        // quella connessione (al massimo un nudge per connessione).
+        pendingVolumeNudge?.let {
+            if (matchesKey(it.key, activeKey) && it.connectionId == volumeConnectionId &&
+                it.targetIndex == targetIndex
+            ) return
+            cancelVolumeNudge()
+        }
         // Cambio a mano nella finestra di sorveglianza (Piano N° 11): si smette di
         // imporre il volume per questa connessione e target, anche con «sempre».
         if (VolumeGuardPolicy.blocksApply(
@@ -2055,7 +2183,8 @@ class MusicWatchdogService : Service() {
                 return
             }
             // Guardie già cadute (chiamata, pausa, domanda): applicazione
-            // immediata come prima e nessuna finestra, via armOrMarkVolumeGuard.
+            // immediata come prima e nessuna finestra, via
+            // maybeNudgeThenArmGuard (che senza guardie non fa il nudge).
         }
         val currentIndex = music.currentVolumeIndex()
         val plan = VolumeOverridePolicy.plan(
@@ -2070,10 +2199,18 @@ class MusicWatchdogService : Service() {
         if (!plan.shouldApply) {
             if (firstGuard) {
                 // Già al target: sorveglia comunque, il sistema può ripristinare
-                // il suo volume subito dopo. Cambio a mano già rispettato
-                // dall'override: nessuna finestra, il volume è dell'utente.
-                if (currentIndex == targetIndex) armOrMarkVolumeGuard(targetIndex)
-                else markVolumeGuarded(activeKey)
+                // il suo volume subito dopo; è anche il caso principale del
+                // nudge (Piano N° 43: il volume mostrato è già il target ma
+                // la cuffia suona a un altro livello). Cambio a mano già
+                // rispettato dall'override: nessun nudge, il volume è
+                // dell'utente (la finestra resta quella di prima).
+                if (currentIndex == targetIndex) {
+                    maybeNudgeThenArmGuard(
+                        targetIndex,
+                        noteAppliedOnSkip = false,
+                        allowNudge = !plan.state.userOverride,
+                    )
+                } else markVolumeGuarded(activeKey)
             }
             return
         }
@@ -2089,11 +2226,19 @@ class MusicWatchdogService : Service() {
             startVolumeRamp(currentIndex, targetIndex, maxIndex, armGuardOnComplete = firstGuard)
         } else if (music.applyVolume(percent)) {
             volumeOverride = VolumeOverridePolicy.onApplied(volumeOverride)
-            noteAppliedVolume(targetIndex, activeKey, volumeConnectionId)
-            if (firstGuard) armOrMarkVolumeGuard(targetIndex)
+            if (firstGuard) {
+                // Prima applicazione: l'indice imposto (Piano N° 30) si
+                // registra dentro maybeNudgeThenArmGuard, subito nei
+                // percorsi senza nudge e solo a ripristino riuscito col
+                // nudge, così nel gap resta null o stantio (fail-closed).
+                maybeNudgeThenArmGuard(targetIndex, noteAppliedOnSkip = true)
+            } else {
+                noteAppliedVolume(targetIndex, activeKey, volumeConnectionId)
+            }
         }
-        // Applicazione rifiutata: non segnata come sorvegliata, il prossimo
-        // controllo o tentativo riprova e apre la finestra allora.
+        // Applicazione rifiutata: niente nudge, non segnata come
+        // sorvegliata, il prossimo controllo o tentativo riprova e apre la
+        // finestra allora.
     }
 
     /** Prima applicazione da sorvegliare per [key] in questa connessione (solo uscite esterne). */
@@ -2142,6 +2287,387 @@ class MusicWatchdogService : Service() {
     }
 
     /**
+     * Finestra dopo un intervento nel gap della ri-sincronizzazione
+     * (Piano N° 43): base target − 1 e, fuori tolleranza, cambio
+     * dell'utente già marcato ([VolumeGuardPolicy.startAfterNudgeIntervention]),
+     * così un passo a mano a target − 2 o i passi fino a target + 2 nel
+     * gap non si riclassificano come salto del sistema da reimporre
+     * (REAPPLY). Fuori tolleranza si bloccano anche le imposizioni
+     * successive per la stessa connessione, dispositivo e target, come
+     * dopo uno STOP_USER nella finestra (anche con «sempre»); il blocco
+     * vale pure se le guardie cadono proprio ora e la finestra non si
+     * apre. Entro la tolleranza nessun blocco: classifica la finestra
+     * dalla base target − 1.
+     */
+    private fun armOrMarkVolumeGuardAfterNudgeIntervention(
+        pending: PendingVolumeNudge,
+        intervenedIndex: Int,
+    ) {
+        markVolumeNudgeInterventionBlock(pending, intervenedIndex)
+        if (volumeGuardGuardsPass(pending.key, pending.connectionId)) {
+            startVolumeGuard(pending.targetIndex, intervenedIndex)
+        } else {
+            markVolumeGuarded(pending.key)
+        }
+    }
+
+    /**
+     * Blocco dopo un intervento nel gap fuori tolleranza (Piano N° 43,
+     * [VolumeNudgePolicy.interventionBlocksApply]): imposizioni bloccate
+     * per la stessa connessione, dispositivo e target come dopo uno
+     * STOP_USER nella finestra, anche con «sempre», e `userOverride`
+     * marcato sullo stesso ambito. Vale in ogni percorso in cui
+     * l'intervento si legge sul dispositivo del pending: finestra
+     * specifica ([armOrMarkVolumeGuardAfterNudgeIntervention]), uscita
+     * anticipata del ripristino con guardie cadute o opt-in spento
+     * ([onVolumeNudgeRestore]), cancellazione immediata sul dispositivo
+     * del pending ([cancelVolumeNudge]: lampo, routing, «Ferma») e
+     * risoluzione della cancellazione rimandata al suo ritorno
+     * ([resolveCancelledVolumeNudgeOnReturn]), dove la finestra non si
+     * apre ma il blocco dichiarato deve valere lo stesso: senza,
+     * l'atteso target − 1 da solo non ferma «sempre», che nel piano
+     * ignora l'atteso e reimporrebbe il target sopra l'intervento.
+     * Chiamata subito dopo
+     * [VolumeOverridePolicy.afterCancelledNudgeReturn], così l'ambito
+     * del pending è già ripristinato e `userOverride` si marca su
+     * quello. Entro tolleranza nessun blocco.
+     */
+    private fun markVolumeNudgeInterventionBlock(
+        pending: PendingVolumeNudge,
+        intervenedIndex: Int,
+    ) {
+        if (!VolumeNudgePolicy.interventionBlocksApply(intervenedIndex, pending.targetIndex)) {
+            return
+        }
+        guardStoppedConnectionId = pending.connectionId
+        guardStoppedKey = pending.key
+        guardStoppedTargetIndex = pending.targetIndex
+        if (matchesKey(volumeOverride.outputKey, pending.key) &&
+            volumeOverride.connectionId == pending.connectionId &&
+            volumeOverride.targetIndex == pending.targetIndex
+        ) {
+            volumeOverride = volumeOverride.copy(userOverride = true)
+        }
+    }
+
+    /**
+     * Prima applicazione della connessione (Piano N° 11) con eventuale
+     * ri-sincronizzazione Bluetooth (Piano N° 43): unico punto da cui il
+     * nudge può partire, chiamato solo dai tre percorsi first-guard —
+     * applicazione immediata riuscita, già al target (caso principale) e
+     * rampa graduale completata. Mai da riapplicazioni della sorveglianza,
+     * dal tetto, da applicazioni successive, con override rispettato
+     * ([allowNudge] false), dopo abort o fallimento della rampa o con
+     * applicazione rifiutata.
+     *
+     * Senza nudge (opt-in spento, tipo non Bluetooth, volume fisso, target
+     * 0 o massimo sotto 1: [VolumeNudgePolicy.decide]) il flusso è quello
+     * di prima: con [noteAppliedOnSkip] l'indice imposto si registra ora
+     * (applicazione immediata o rampa completata; già al target no, lo
+     * valida la scadenza della finestra come prima) e la finestra si apre
+     * o si segna fatta. Col nudge: guardie fresche
+     * ([volumeGuardGuardsPass]), opt-in riletto dal profilo e target
+     * invariato, poi un passo giù (target − 1, mai su poi giù: mai sopra
+     * il target già col tetto) solo se il volume letto è esattamente il
+     * target, altrimenti si abortisce e si arma la sorveglianza normale.
+     * Passo giù rifiutato: riga `VOL NUDGE_FAILED`, sorveglianza normale,
+     * nessun ripiego e nessun secondo tentativo in questa connessione.
+     * Nel gap l'indice atteso dell'override è target − 1 (sincronizzato
+     * come un passo riuscito), così il passo giù non si legge come cambio
+     * a mano; l'indice imposto del Piano N° 30 non si registra e ultimo
+     * osservato e snapshot non vedono mai target − 1. La finestra di
+     * sorveglianza si apre solo dopo il ripristino ([onVolumeNudgeRestore]),
+     * con [VolumeGuardState.stepChangeSeen] pulito.
+     */
+    private fun maybeNudgeThenArmGuard(
+        targetIndex: Int,
+        noteAppliedOnSkip: Boolean,
+        allowNudge: Boolean = true,
+    ) {
+        val key = activeKey
+        val connectionId = volumeConnectionId
+        val decision = if (allowNudge && key != null) {
+            VolumeNudgePolicy.decide(
+                kind = key.kind,
+                optIn = effectiveFor(key).volumeNudge,
+                fixedVolume = music.isVolumeFixed(),
+                targetIndex = targetIndex,
+                maxIndex = music.maxVolumeIndex(),
+            )
+        } else {
+            null
+        }
+        if (key == null || decision !is VolumeNudgeDecision.Nudge) {
+            // Percorso senza nudge (skip non registrato): come prima.
+            if (noteAppliedOnSkip) noteAppliedVolume(targetIndex, key, connectionId)
+            armOrMarkVolumeGuard(targetIndex)
+            return
+        }
+        // Guardie fresche prima del passo giù: le stesse della
+        // sorveglianza, opt-in riletto dal profilo e target invariato
+        // (indice della percentuale effettiva, già col tetto).
+        if (!volumeGuardGuardsPass(key, connectionId)) {
+            if (noteAppliedOnSkip) noteAppliedVolume(targetIndex, key, connectionId)
+            markVolumeGuarded(key)
+            return
+        }
+        val eff = effectiveFor(key)
+        if (!eff.volumeNudge || music.volumeIndexFor(eff.volumePercent) != targetIndex) {
+            if (noteAppliedOnSkip) noteAppliedVolume(targetIndex, key, connectionId)
+            armOrMarkVolumeGuard(targetIndex)
+            return
+        }
+        if (music.currentVolumeIndex() != targetIndex) {
+            // Non siamo al target: niente passo giù alla cieca, si arma la
+            // sorveglianza normale che classifica il valore com'è.
+            armOrMarkVolumeGuard(targetIndex)
+            return
+        }
+        if (!music.applyVolumeIndex(decision.downIndex)) {
+            // Passo giù rifiutato: al massimo una riga per connessione,
+            // nessun ripiego, sorveglianza normale sul target.
+            log(LogType.VOLUME, detail = "NUDGE_FAILED", value = targetIndex.toLong())
+            flushLog()
+            armOrMarkVolumeGuard(targetIndex)
+            return
+        }
+        val pending = PendingVolumeNudge(key, connectionId, targetIndex)
+        pendingVolumeNudge = pending
+        // Un nuovo nudge sostituisce un'eventuale cancellazione rimandata
+        // precedente: l'atteso lo governa questo pending.
+        cancelledVolumeNudgeAwaitingReturn = null
+        // Indice atteso sincronizzato col passo abbassato, come un passo
+        // riuscito della rampa: il gap non è un cambio a mano.
+        volumeOverride = VolumeOverridePolicy.onRampStep(volumeOverride, decision.downIndex)
+        HandlerCompat.postDelayed(
+            handler,
+            { onVolumeNudgeRestore(pending) },
+            VOLUME_NUDGE_TOKEN,
+            VolumeNudgePolicy.STEP_GAP_MS,
+        )
+        // Wake lock tenuto finché il pending è vivo: il ripristino a
+        // +500 ms deve scattare anche a schermo spento.
+        updateWakeLock()
+    }
+
+    /**
+     * Ripristino dopo il passo giù (Piano N° 43), a +[VolumeNudgePolicy.STEP_GAP_MS]:
+     * guardie fresche ([volumeGuardGuardsPass]), opt-in riletto dal
+     * profilo e target invariato prima del passo su, come prima del passo
+     * giù. Se una guardia è caduta, l'opt-in si è spento o il target è
+     * cambiato non si forza nulla e la finestra non si apre: sul
+     * dispositivo del pending, se il volume è ancora al passo abbassato
+     * l'atteso si azzera senza cambio a mano permanente, così il prossimo
+     * controllo riapplica il target; se invece è intervenuto fuori
+     * tolleranza (target − 2, target + 2) si imposta comunque il blocco
+     * dell'intervento ([markVolumeNudgeInterventionBlock]:
+     * `guardStopped` e `userOverride` sullo stesso ambito), così
+     * «sempre» non reimpone il target sopra la scelta a mano quando le
+     * guardie tornano. Se l'uscita attiva non è il dispositivo del
+     * pending la lettura è quella del ripiego e non decide: decisione
+     * rimandata al ritorno ([cancelledVolumeNudgeAwaitingReturn]). La
+     * prima sorveglianza della connessione si segna fatta (niente
+     * finestra sul passo abbassato, che si leggerebbe come passo
+     * dell'utente). Se il volume
+     * non è più target − 1 qualcuno o qualcosa è intervenuto
+     * ([VolumeNudgeRestoreDecision.ABORT_INTERVENED]): non si forza e si
+     * arma la finestra specifica con base target − 1
+     * ([armOrMarkVolumeGuardAfterNudgeIntervention]), così un passo a
+     * mano a target − 2 o i passi fino a target + 2 nel gap non si
+     * riclassificano come salto del sistema da reimporre. Ripristino
+     * rifiutato: un solo retry immediato, poi si
+     * lascia target − 1 con atteso azzerato e nessun `userOverride`
+     * permanente ([VolumeOverridePolicy.onRampRetryableStop]), riga
+     * `VOL NUDGE_FAILED` e nessuna finestra. Ripristino riuscito: atteso
+     * e indice imposto al target solo ora, riga `VOL NUDGE`, poi la
+     * finestra di sorveglianza con passo visto pulito.
+     */
+    private fun onVolumeNudgeRestore(pending: PendingVolumeNudge) {
+        if (pendingVolumeNudge !== pending) return
+        pendingVolumeNudge = null
+        handler.removeCallbacksAndMessages(VOLUME_NUDGE_TOKEN)
+        if (destroyed) return
+        val eff = effectiveFor(pending.key)
+        if (!prefs.enabled ||
+            !volumeGuardGuardsPass(pending.key, pending.connectionId) ||
+            !eff.volumeNudge ||
+            music.volumeIndexFor(eff.volumePercent) != pending.targetIndex
+        ) {
+            // Uscita anticipata: niente forzatura e niente finestra, ma
+            // la decisione sull'atteso e il blocco dell'intervento fuori
+            // tolleranza valgono come nel percorso normale, letti sul
+            // dispositivo del pending; se l'attivo è un'altra uscita la
+            // lettura è del ripiego e la decisione si rimanda al ritorno.
+            val freshKey = music.activeOutputKey(music.currentOutputKind(), lastConnectedKey)
+            if (pending.connectionId == volumeConnectionId &&
+                matchesKey(pending.key, freshKey)
+            ) {
+                val currentIndex = music.currentVolumeIndex()
+                volumeOverride = VolumeOverridePolicy.afterCancelledNudgeReturn(
+                    pending.key, pending.connectionId, pending.targetIndex, currentIndex,
+                )
+                markVolumeNudgeInterventionBlock(pending, currentIndex)
+            } else if (pending.connectionId == volumeConnectionId) {
+                cancelledVolumeNudgeAwaitingReturn = pending
+            }
+            if (pending.connectionId == volumeConnectionId) markVolumeGuarded(pending.key)
+            updateWakeLock()
+            return
+        }
+        val currentIndex = music.currentVolumeIndex()
+        when (VolumeNudgePolicy.restoreDecision(currentIndex, pending.targetIndex)) {
+            VolumeNudgeRestoreDecision.ABORT_INTERVENED -> {
+                armOrMarkVolumeGuardAfterNudgeIntervention(pending, currentIndex)
+            }
+            VolumeNudgeRestoreDecision.RESTORE -> {
+                if (music.applyVolumeIndex(pending.targetIndex) ||
+                    music.applyVolumeIndex(pending.targetIndex)
+                ) {
+                    volumeOverride = VolumeOverridePolicy.onRampStep(
+                        volumeOverride, pending.targetIndex,
+                    )
+                    noteAppliedVolume(pending.targetIndex, pending.key, pending.connectionId)
+                    log(LogType.VOLUME, detail = "NUDGE", value = pending.targetIndex.toLong())
+                    flushLog()
+                    armOrMarkVolumeGuard(pending.targetIndex)
+                } else {
+                    volumeOverride = VolumeOverridePolicy.onRampRetryableStop(volumeOverride)
+                    log(
+                        LogType.VOLUME,
+                        detail = "NUDGE_FAILED",
+                        value = pending.targetIndex.toLong(),
+                    )
+                    flushLog()
+                    markVolumeGuarded(pending.key)
+                }
+            }
+        }
+        updateWakeLock()
+    }
+
+    /**
+     * Annulla la ri-sincronizzazione in corso (Piano N° 43): «Ferma»,
+     * distruzione, cambio di uscita o connessione in [refreshOutput],
+     * nuova finestra di connessione e nuovo tentativo o controllo che
+     * riapplica con ambito diverso. Mai un ripiego su chiave o
+     * connessione fresche: il pending porta le sue e muore con loro. La
+     * prima sorveglianza di quella connessione si segna fatta, così un
+     * ritorno sullo stesso dispositivo senza nuova connessione non fa un
+     * secondo nudge (al massimo uno per connessione).
+     *
+     * La decisione sull'atteso ([VolumeNudgePolicy.cancelDecision]) si
+     * prende solo sul volume del dispositivo del pending: se è quello
+     * attivo e il volume è ancora al passo abbassato target − 1, l'atteso
+     * si azzera senza cambio a mano permanente
+     * ([VolumeOverridePolicy.afterCancelledNudgeReturn]): altrimenti, con
+     * «solo all'avvio», atteso e corrente a target − 1 si confermerebbero
+     * a vicenda e il target non si riapplicherebbe mai più sullo stesso
+     * ambito (lampo senza nuova connessione, instradamento che torna
+     * sullo stesso dispositivo, «Ferma» poi «Avvia»). Se lì il volume non
+     * è più target − 1 qualcuno è intervenuto nel gap e l'atteso resta,
+     * così il piano lo legge come cambio a mano; fuori tolleranza
+     * (target − 2, target + 2) si imposta subito dopo anche il blocco
+     * dell'intervento ([markVolumeNudgeInterventionBlock], ambito già
+     * ripristinato), così «sempre» non reimpone il target sopra la
+     * scelta a mano. Entro tolleranza nessun blocco: ancora target − 1
+     * il target resta riapplicabile. Se invece l'uscita
+     * attiva non è il dispositivo del pending (lampo o instradamento sul
+     * ripiego) il volume letto è quello del ripiego e non decide nulla:
+     * la decisione si rimanda al ritorno del dispositivo
+     * ([cancelledVolumeNudgeAwaitingReturn],
+     * [resolveCancelledVolumeNudgeOnReturn]), senza condizionare
+     * l'azzeramento alla lettura corrente. La marcatura resta in ogni
+     * caso, quindi niente secondo nudge: il prossimo controllo riapplica
+     * solo il target. Stato e snapshot del Piano N° 30 non si toccano:
+     * il passo abbassato non diventa ultimo osservato né imposto.
+     */
+    private fun cancelVolumeNudge(updateWake: Boolean = true) {
+        val pending = pendingVolumeNudge ?: return
+        pendingVolumeNudge = null
+        handler.removeCallbacksAndMessages(VOLUME_NUDGE_TOKEN)
+        val freshKey = music.activeOutputKey(music.currentOutputKind(), lastConnectedKey)
+        val activeIsPending = matchesKey(pending.key, freshKey)
+        val currentIndex = if (activeIsPending) music.currentVolumeIndex() else null
+        when (
+            VolumeNudgePolicy.cancelDecision(
+                activeIsPendingDevice = activeIsPending,
+                currentIndex = currentIndex,
+                targetIndex = pending.targetIndex,
+            )
+        ) {
+            VolumeNudgeCancelDecision.CLEAR_EXPECTED,
+            VolumeNudgeCancelDecision.KEEP_EXPECTED,
+            -> {
+                val cancelledIndex = checkNotNull(currentIndex)
+                volumeOverride = VolumeOverridePolicy.afterCancelledNudgeReturn(
+                    pending.key, pending.connectionId, pending.targetIndex,
+                    cancelledIndex,
+                )
+                // Intervento fuori tolleranza nel gap: blocco anche
+                // alla cancellazione immediata (lampo, routing,
+                // «Ferma»), ambito già ripristinato qui sopra, così
+                // «sempre» non reimpone sopra la scelta a mano.
+                markVolumeNudgeInterventionBlock(pending, cancelledIndex)
+            }
+            VolumeNudgeCancelDecision.DEFER_UNTIL_RETURN -> {
+                if (pending.connectionId == volumeConnectionId) {
+                    cancelledVolumeNudgeAwaitingReturn = pending
+                }
+            }
+        }
+        if (pending.connectionId == volumeConnectionId) markVolumeGuarded(pending.key)
+        if (updateWake) updateWakeLock()
+    }
+
+    /**
+     * Risolve una cancellazione rimandata (Piano N° 43) quando il suo
+     * dispositivo è di nuovo quello attivo nella stessa connessione:
+     * rilegge il suo volume e decide l'atteso come alla cancellazione
+     * ([VolumeOverridePolicy.afterCancelledNudgeReturn]) — ancora
+     * target − 1 atteso azzerato e target riapplicabile dal prossimo
+     * controllo o tentativo sullo stesso ambito, diverso intervento
+     * precedente allo scollegamento e atteso resta target − 1, così il
+     * piano lo legge come cambio a mano anche se un controllo sul ripiego
+     * ha sovrascritto lo stato nel frattempo; fuori tolleranza
+     * (target − 2, target + 2) si imposta subito dopo anche il blocco
+     * dell'intervento ([markVolumeNudgeInterventionBlock], ambito già
+     * ripristinato), così «sempre» non reimpone il target sopra la
+     * scelta a mano. Entro tolleranza nessun blocco: ancora target − 1
+     * il target resta riapplicabile, senza secondo nudge. La prima
+     * sorveglianza si segna di nuovo fatta per questo dispositivo: niente secondo nudge
+     * nella stessa connessione anche se la marcatura è stata sovrascritta
+     * da un altro dispositivo nel frattempo. Chiamata dal refresh del
+     * ritorno e, come rete di sicurezza, prima di applicazione e tetto;
+     * con un'altra uscita attiva o una connessione diversa non decide
+     * nulla (connessione diversa: rimando scartato). Stato e snapshot
+     * del Piano N° 30 non si toccano.
+     */
+    private fun resolveCancelledVolumeNudgeOnReturn() {
+        val deferred = cancelledVolumeNudgeAwaitingReturn ?: return
+        if (deferred.connectionId != volumeConnectionId) {
+            cancelledVolumeNudgeAwaitingReturn = null
+            return
+        }
+        if (!matchesKey(deferred.key, activeKey)) return
+        // Anche l'instradamento riletto ora deve essere il suo: con
+        // l'attivo in cache stantio la lettura sarebbe del ripiego.
+        val freshKey = music.activeOutputKey(music.currentOutputKind(), lastConnectedKey)
+        if (!matchesKey(deferred.key, freshKey)) return
+        cancelledVolumeNudgeAwaitingReturn = null
+        markVolumeGuarded(deferred.key)
+        val currentIndex = music.currentVolumeIndex()
+        volumeOverride = VolumeOverridePolicy.afterCancelledNudgeReturn(
+            deferred.key, deferred.connectionId, deferred.targetIndex,
+            currentIndex,
+        )
+        // Intervento fuori tolleranza prima dello scollegamento:
+        // blocco anche alla risoluzione rimandata, ambito già
+        // ripristinato qui sopra, così «sempre» non reimpone sopra
+        // la scelta a mano.
+        markVolumeNudgeInterventionBlock(deferred, currentIndex)
+    }
+
+    /**
      * Applicazione rimandata a uscita stabilizzata (Piano N° 11): allo scadere
      * ricontrolla tutto da capo con le impostazioni fresche del dispositivo attivo;
      * se le guardie non valgono (chiamata, silenzio, pausa, domanda) nessun bypass:
@@ -2187,12 +2713,21 @@ class MusicWatchdogService : Service() {
      * più riletture ogni mezzo secondo nella sola finestra (l'observer non sempre
      * scatta per il volume assoluto Bluetooth; la classificazione è la stessa).
      */
-    private fun startVolumeGuard(targetIndex: Int) {
+    private fun startVolumeGuard(targetIndex: Int, intervenedIndex: Int? = null) {
         finishVolumeGuard()
         markVolumeGuarded(activeKey)
-        volumeGuard = VolumeGuardPolicy.start(
-            volumeConnectionId, activeKey, targetIndex, SystemClock.elapsedRealtime(),
-        )
+        volumeGuard = if (intervenedIndex == null) {
+            VolumeGuardPolicy.start(
+                volumeConnectionId, activeKey, targetIndex, SystemClock.elapsedRealtime(),
+            )
+        } else {
+            // Intervento nel gap del nudge (Piano N° 43): base target − 1,
+            // fuori tolleranza cambio dell'utente già marcato.
+            VolumeGuardPolicy.startAfterNudgeIntervention(
+                volumeConnectionId, activeKey, targetIndex, intervenedIndex,
+                SystemClock.elapsedRealtime(),
+            )
+        }
         val observer = object : ContentObserver(handler) {
             override fun onChange(selfChange: Boolean, uri: Uri?) {
                 onVolumeGuardObserved()
@@ -2455,8 +2990,11 @@ class MusicWatchdogService : Service() {
             volumeOverride = VolumeOverridePolicy.onApplied(volumeOverride)
             val armGuard = ramp.armGuardOnComplete
             cancelVolumeRamp()
-            // Sorveglianza N° 11 a rampa finita, sul target raggiunto.
-            if (armGuard) armOrMarkVolumeGuard(ramp.targetIndex)
+            // Sorveglianza N° 11 a rampa finita, sul target raggiunto, con
+            // eventuale nudge (Piano N° 43) prima della finestra; il
+            // target non è stato applicato da questo passo, quindi senza
+            // nudge lo valida la scadenza della finestra come già al target.
+            if (armGuard) maybeNudgeThenArmGuard(ramp.targetIndex, noteAppliedOnSkip = false)
             return
         }
         val step = ramp.steps[ramp.nextStep]
@@ -2469,12 +3007,21 @@ class MusicWatchdogService : Service() {
         ramp.expectedIndex = step
         ramp.nextStep++
         volumeOverride = VolumeOverridePolicy.onRampStep(volumeOverride, step)
-        noteAppliedVolume(step, ramp.outputKey, ramp.connectionId)
         if (ramp.nextStep >= ramp.steps.size) {
             val armGuard = ramp.armGuardOnComplete
             cancelVolumeRamp()
-            if (armGuard) armOrMarkVolumeGuard(ramp.targetIndex)
+            if (armGuard) {
+                // Rampa completata alla prima applicazione: eventuale
+                // nudge (Piano N° 43) prima della finestra; l'indice
+                // imposto target si registra dentro
+                // maybeNudgeThenArmGuard (subito senza nudge, a
+                // ripristino riuscito col nudge), mai nel gap.
+                maybeNudgeThenArmGuard(ramp.targetIndex, noteAppliedOnSkip = true)
+            } else {
+                noteAppliedVolume(step, ramp.outputKey, ramp.connectionId)
+            }
         } else {
+            noteAppliedVolume(step, ramp.outputKey, ramp.connectionId)
             HandlerCompat.postDelayed(
                 handler,
                 { applyVolumeRampStep(ramp) },
@@ -2495,8 +3042,9 @@ class MusicWatchdogService : Service() {
         if (volumeRamp !== ramp) return
         cancelVolumeRamp()
         volumeOverride = volumeOverride.copy(userOverride = true)
-        // Niente finestra di sorveglianza dopo una rampa interrotta (Piano
-        // N° 11): il volume è già stato conteso o le guardie sono cadute.
+        // Niente finestra di sorveglianza né nudge (Piano N° 43) dopo una
+        // rampa interrotta (Piano N° 11): il volume è già stato conteso o
+        // le guardie sono cadute.
         if (ramp.armGuardOnComplete) markVolumeGuarded(ramp.outputKey)
     }
 
@@ -2533,11 +3081,20 @@ class MusicWatchdogService : Service() {
      * il tetto può restare così fino al prossimo controllo o alla fine della fascia.
      */
     private fun applyVolumeCap(eff: EffectiveSettings, decision: OutputDecision, inCall: Boolean) {
+        // Ritorno del dispositivo di una cancellazione rimandata (Piano
+        // N° 43): decisione sull'atteso prima che il tetto lo sincronizzi.
+        resolveCancelledVolumeNudgeOnReturn()
         if (music.isVolumeFixed()) return
         // Nella finestra di sorveglianza (Piano N° 11) governa lei: il tetto
         // riprende a fine finestra (al massimo 4 s dopo), così un cambio a
         // passi sopra il tetto non viene letto come salto del sistema.
         if (volumeGuard != null) return
+        // Nel gap della ri-sincronizzazione (Piano N° 43) il tetto è un
+        // no-op sullo stesso ambito: governa il ripristino, e il target è
+        // già min(scelto, tetto).
+        pendingVolumeNudge?.let {
+            if (matchesKey(it.key, activeKey) && it.connectionId == volumeConnectionId) return
+        }
         if (!DeviceProfiles.capsVolume(decision, eff, inCall)) return
         val cap = eff.maxVolumePercent ?: return
         val capIndex = music.volumeIndexFor(cap)
@@ -4941,6 +5498,9 @@ class MusicWatchdogService : Service() {
                 // Attesa di stabilizzazione e finestra di sorveglianza del
                 // volume (Piano N° 11): pochi secondi, devono scattare puntuali.
                 pendingVolumeApply != null || volumeGuard != null ||
+                // Ri-sincronizzazione del volume (Piano N° 43): CPU sveglia
+                // solo finché il pending è vivo, ripristino a +500 ms.
+                pendingVolumeNudge != null ||
                 // Pending del volume alla disconnessione (Piano N° 30):
                 // CPU sveglia solo finché è vivo, fuoco a +3 s.
                 pendingVolumeDisconnect != null,
@@ -5172,6 +5732,8 @@ class MusicWatchdogService : Service() {
         private val VOLUME_SETTLE_TOKEN = Any()
         /** Segna il fuoco della decisione sul volume alla disconnessione (Piano N° 30). */
         private val VOLUME_DISCONNECT_TOKEN = Any()
+        /** Segna il ripristino della ri-sincronizzazione del volume (Piano N° 43). */
+        private val VOLUME_NUDGE_TOKEN = Any()
         /** Segna la scadenza dell'avviso di ripartenza (Piano N° 39). */
         private val LAUNCH_FALLBACK_TOKEN = Any()
         /** Segna il fuoco della richiesta Home (Piano N° 40). */

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Dialogo di un dispositivo (Piano N° 10, passo 2): app, «apri l'app prima» (Piano N° 24),
-     volume proprio, «mantieni», volume alla disconnessione (Piano N° 30), tetto al volume
+     volume proprio, «mantieni», volume alla disconnessione (Piano N° 30),
+     ri-sincronizzazione del volume (Piano N° 43, solo Bluetooth), tetto al volume
      (Piano N° 29), attesa, «chiedi alla
      connessione» (Piano N° 25). Per l'altoparlante DevicesActivity nasconde attesa, «chiedi» e volume alla disconnessione
      (solo uscite esterne); «apri l'app prima» e il tetto restano visibili anche per lui. -->
@@ -97,6 +98,22 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/device_disconnect_note"
+            android:textSize="12sp" />
+
+        <!-- Solo Bluetooth (Piano N° 43): DevicesActivity lo nasconde per gli altri tipi -->
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/profVolumeNudge"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:minHeight="48dp"
+            android:text="@string/device_volume_nudge" />
+
+        <TextView
+            android:id="@+id/profVolumeNudgeNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/device_volume_nudge_note"
             android:textSize="12sp" />
 
         <TextView

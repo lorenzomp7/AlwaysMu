@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Formati AMDEV1/AMDEV2/AMDEV3/AMDEV4/AMDEV5/AMDEV6 dei profili per dispositivo (Piano N° 10, 11, 24, 25, 29 e 30), nel file alwaysmu_devices. */
+/** Formati AMDEV1/AMDEV2/AMDEV3/AMDEV4/AMDEV5/AMDEV6/AMDEV7 dei profili per dispositivo (Piano N° 10, 11, 24, 25, 29, 30 e 43), nel file alwaysmu_devices. */
 class DeviceProfileCodecTest {
 
     private val ytm = "com.google.android.apps.youtube.music"
@@ -27,7 +27,7 @@ class DeviceProfileCodecTest {
     fun `null vuoto intestazione sbagliata o troppo lungo - nessun profilo`() {
         assertTrue(DeviceProfileCodec.parse(null).isEmpty())
         assertTrue(DeviceProfileCodec.parse("").isEmpty())
-        assertTrue(DeviceProfileCodec.parse("AMDEV7\nB|12:34|1|-|-|-|-|-|1|50|1|1|X").isEmpty())
+        assertTrue(DeviceProfileCodec.parse("AMDEV8\nB|12:34|1|-|-|-|-|-|1|50|1|1|1|X").isEmpty())
         assertTrue(DeviceProfileCodec.parse("AMDEV4").isEmpty())
         assertTrue(DeviceProfileCodec.parse("AMDEV2").isEmpty())
         assertTrue(DeviceProfileCodec.parse("AMDEV3").isEmpty())
@@ -579,6 +579,78 @@ class DeviceProfileCodecTest {
             )
             assertEquals(bad, listOf(b("Buona", "AB:CD")), book.map { it.key })
             assertEquals(bad, DisconnectVolumeMode.LEARN, book.single().disconnectVolumeMode)
+        }
+    }
+
+    @Test
+    fun `AMDEV7 - nudge 1 e 0, nome con barra verticale, andata e ritorno identica`() {
+        val raw = listOf(
+            "AMDEV7",
+            "B|AB:CD|1|-|60|0|-|-|0|-|1|1|1|Cuffie|VW",
+            "B|12:34|1|-|-|-|-|-|0|-|0|0|0|Altre cuffie",
+            "W||1|-|-|-|-|-|0|50|0|2|1|USB-C",
+            "C||1|-|-|-|15|-|0|-|0|0|1|",
+            "S||1|-|20|0|-|-|0|-|1|2|1|",
+        ).joinToString("\n")
+        val book = DeviceProfileCodec.parse(raw)
+        assertEquals(5, book.size)
+        assertTrue(book[0].volumeNudge)
+        assertEquals(60, book[0].volumePercent)
+        assertFalse(book[1].volumeNudge)
+        // Non Bluetooth: nudge 1 letto si normalizza a spento, riga valida.
+        assertFalse(book[2].volumeNudge)
+        assertFalse(book[3].volumeNudge)
+        assertFalse(book[4].volumeNudge)
+        // In scrittura i non Bluetooth scrivono nudge 0 (e l'altoparlante
+        // save 0 e disc 0); il resto identico.
+        assertEquals(
+            raw.replace("W||1|-|-|-|-|-|0|50|0|2|1|USB-C", "W||1|-|-|-|-|-|0|50|0|2|0|USB-C")
+                .replace("C||1|-|-|-|15|-|0|-|0|0|1|", "C||1|-|-|-|15|-|0|-|0|0|0|")
+                .replace("S||1|-|20|0|-|-|0|-|1|2|1|", "S||1|-|20|0|-|-|0|-|0|0|0|"),
+            DeviceProfileCodec.write(book),
+        )
+    }
+
+    @Test
+    fun `AMDEV7 solo se nudge acceso su un profilo scritto bluetooth, spento byte identico`() {
+        val cuffie = DeviceProfile(b("Cuffie", "AB:CD"), volumePercent = 60, volumeNudge = true)
+        val wired = DeviceProfile(w2(), maxVolumePercent = 50, saveManualVolume = true)
+        assertEquals(
+            "AMDEV7\nB|AB:CD|1|-|60|-|-|-|0|-|0|0|1|Cuffie\nW||1|-|-|-|-|-|0|50|1|0|0|USB-C",
+            DeviceProfileCodec.write(listOf(cuffie, wired)),
+        )
+        // Spento: formati precedenti byte identici (downgrade).
+        val spento = cuffie.copy(volumeNudge = false)
+        assertEquals(
+            "AMDEV5\nB|AB:CD|1|-|60|-|-|-|0|-|0|Cuffie\nW||1|-|-|-|-|-|0|50|1|USB-C",
+            DeviceProfileCodec.write(listOf(spento, wired)),
+        )
+        assertEquals(
+            "AMDEV1\nB|AB:CD|1|-|60|-|-|Cuffie",
+            DeviceProfileCodec.write(listOf(spento)),
+        )
+        // Il solo non Bluetooth con nudge acceso non fa salire il formato.
+        for (key in listOf(w2(), DeviceKey.CAR, DeviceKey.SPEAKER)) {
+            val p = DeviceProfile(key, volumePercent = 20, volumeNudge = true)
+            assertTrue("$key", DeviceProfileCodec.write(listOf(p)).startsWith("AMDEV1\n"))
+        }
+        // Formati precedenti: nudge spento per tutti.
+        assertTrue(DeviceProfileCodec.parse(example).all { !it.volumeNudge })
+    }
+
+    @Test
+    fun `AMDEV7 - nudge fuori da 0 e 1 o meno di 14 campi, riga scartata da sola`() {
+        for (bad in listOf(
+            "B|12:34|1|-|-|-|-|-|0|-|0|0|-|Cattiva",
+            "B|12:34|1|-|-|-|-|-|0|-|0|0|2|Cattiva",
+            "B|12:34|1|-|-|-|-|-|0|-|0|0|x|Cattiva",
+            "B|12:34|1|-|-|-|-|-|0|-|0|0|Cattiva", // 13 campi AMDEV6: manca nudge
+        )) {
+            val book = DeviceProfileCodec.parse(
+                "AMDEV7\n$bad\nB|AB:CD|1|-|60|-|-|-|0|-|1|2|1|Buona",
+            )
+            assertEquals(bad, listOf(b("Buona", "AB:CD")), book.map { it.key })
+            assertTrue(bad, book.single().volumeNudge)
         }
     }
 }

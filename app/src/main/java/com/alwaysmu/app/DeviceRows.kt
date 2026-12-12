@@ -39,11 +39,13 @@ data class RowSummary(
     val saveManualVolume: Boolean = false,
     /** Volume alla disconnessione (Piano N° 30); per l'altoparlante sempre LEAVE. */
     val disconnectVolumeMode: DisconnectVolumeMode = DisconnectVolumeMode.LEAVE,
+    /** «Ri-sincronizza il volume alla connessione» (Piano N° 43); solo Bluetooth, altrimenti sempre false. */
+    val volumeNudge: Boolean = false,
 ) {
     val isGlobal: Boolean
         get() = !off && appKey == null && volumePercent == null && graceSec == null &&
             openAppFirst == null && !askOnConnect && maxVolumePercent == null && !saveManualVolume &&
-            disconnectVolumeMode == DisconnectVolumeMode.LEAVE
+            disconnectVolumeMode == DisconnectVolumeMode.LEAVE && !volumeNudge
 }
 
 /**
@@ -142,13 +144,16 @@ object DeviceRows {
      * (Piano N° 29, [maxVolumePercent] null = nessun tetto) è indipendente dal volume proprio
      * e vale anche per l'altoparlante. «Salva il volume cambiato a mano» (Piano N° 11,
      * [saveManualVolume]) è indipendente dal volume proprio e per l'altoparlante è
-     * forzato spento. [enforce] è la scelta «solo all'avvio / sempre» (false/true).
+     * forzato spento. «Ri-sincronizza il volume alla connessione» (Piano
+     * N° 43, [volumeNudge]) è indipendente dal volume proprio e vale solo
+     * Bluetooth: per gli altri tipi è forzato spento. [enforce] è la scelta «solo all'avvio / sempre» (false/true).
      */
     fun edited(
         p: DeviceProfile, appKey: String?, volumeOwn: Boolean, volume: Int, enforce: Boolean, grace: Int?,
         openAppFirst: Boolean?, askOnConnect: Boolean = false, maxVolumePercent: Int? = null,
         saveManualVolume: Boolean = false,
         disconnectVolumeMode: DisconnectVolumeMode = DisconnectVolumeMode.LEAVE,
+        volumeNudge: Boolean = false,
     ): DeviceProfile =
         p.copy(
             appKey = appKey,
@@ -164,6 +169,7 @@ object DeviceRows {
             } else {
                 disconnectVolumeMode
             },
+            volumeNudge = volumeNudge && p.key.kind == DeviceKind.BLUETOOTH,
         )
 
     /** Riassunto della riga: spento prima di tutto, poi le scelte proprie. */
@@ -184,6 +190,7 @@ object DeviceRows {
             } else {
                 p?.disconnectVolumeMode ?: DisconnectVolumeMode.LEAVE
             },
+            volumeNudge = row.key.kind == DeviceKind.BLUETOOTH && p?.volumeNudge == true,
         )
     }
 }

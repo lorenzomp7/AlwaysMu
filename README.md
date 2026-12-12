@@ -52,7 +52,12 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
   *volume alla disconnessione* (di default non viene toccato): *Ripristina* abbassa l'uscita
   precedente al volume che aveva prima della connessione, solo tornando a quell'uscita, solo
   se il volume è ancora quello impostato da AlwaysMu e solo abbassandolo (mai alzandolo);
-  *Salva come mio* salva il volume finale come volume di quel dispositivo. I nomi dei dispositivi restano sul telefono e non vanno nel backup.
+  *Salva come mio* salva il volume finale come volume di quel dispositivo. Solo per un
+  dispositivo Bluetooth puoi anche accendere *Ri-sincronizza il volume alla connessione*
+  (spento di default): per cuffie che ignorano il volume impostato e suonano a un livello
+  diverso da quello mostrato, alla connessione AlwaysMu abbassa il volume di un passo e lo
+  ripristina subito (si può sentire un breve calo); accendilo solo se quel dispositivo si
+  comporta così. I nomi dei dispositivi restano sul telefono e non vanno nel backup.
 - *Ore di silenzio* (spente di default, 23:00–07:00 tutti i giorni): nella fascia scelta
   AlwaysMu non avvia la musica — neppure con *Controlla ora*, *Riprendi* o rispondendo *Avvia*
   alla domanda alla connessione, che nella fascia non viene presentata — ma non ferma mai quella

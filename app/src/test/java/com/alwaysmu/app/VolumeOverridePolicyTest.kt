@@ -90,6 +90,89 @@ class VolumeOverridePolicyTest {
         assertFalse(VolumeOverridePolicy.plan(overridden, output, connectionId, target, 3, enforceVolume = false).shouldApply)
     }
 
+    // ---------- ri-sincronizzazione Bluetooth annullata (Piano N° 43) ----------
+
+    @Test
+    fun `nudge annullato al passo abbassato - atteso azzerato e target riapplicabile stesso ambito`() {
+        val bt = DeviceKey(DeviceKind.BLUETOOTH, "Cuffie", "AB:CD")
+        // Nel gap del nudge l'atteso è sincronizzato al passo abbassato.
+        val inGap = VolumeOverridePolicy.onRampStep(
+            VolumeOverrideState(bt, connectionId, target, target), target - 1,
+        )
+        assertEquals(target - 1, inGap.expectedIndex)
+        // Senza azzeramento, sullo stesso ambito atteso e corrente a
+        // target - 1 si confermerebbero: il target non tornerebbe mai
+        // (lampo senza nuova connessione, instradamento che torna sullo
+        // stesso dispositivo, «Ferma» poi «Avvia»).
+        val stuck = VolumeOverridePolicy.plan(inGap, bt, connectionId, target, target - 1)
+        assertFalse(stuck.shouldApply)
+        assertFalse(stuck.state.userOverride)
+        // La cancellazione del nudge, col volume ancora a target - 1,
+        // azzera l'atteso senza cambio a mano permanente: il prossimo
+        // controllo sullo stesso ambito riapplica il target.
+        val cancelled = VolumeOverridePolicy.onRampRetryableStop(inGap)
+        assertNull(cancelled.expectedIndex)
+        assertFalse(cancelled.userOverride)
+        assertEquals(bt, cancelled.outputKey)
+        assertEquals(connectionId, cancelled.connectionId)
+        assertEquals(target, cancelled.targetIndex)
+        val reapply = VolumeOverridePolicy.plan(cancelled, bt, connectionId, target, target - 1)
+        assertTrue(reapply.shouldApply)
+        assertFalse(reapply.state.userOverride)
+        // Se nel frattempo il volume è già tornato al target, il piano lo
+        // osserva senza applicare e senza segnare un cambio a mano.
+        val backAtTarget = VolumeOverridePolicy.plan(cancelled, bt, connectionId, target, target)
+        assertFalse(backAtTarget.shouldApply)
+        assertEquals(target, backAtTarget.state.expectedIndex)
+        assertFalse(backAtTarget.state.userOverride)
+    }
+
+    @Test
+    fun `cancellazione rimandata - al ritorno da lampo o routing il target e riapplicabile`() {
+        val bt = DeviceKey(DeviceKind.BLUETOOTH, "Cuffie", "AB:CD")
+        // Nel gap atteso a target - 1; lampo/instradamento sul ripiego:
+        // la lettura del ripiego non decide e un controllo lì può aver
+        // sovrascritto lo stato con l'ambito dell'altoparlante.
+        val onFallback = VolumeOverrideState(
+            DeviceKey(DeviceKind.SPEAKER, "", ""), connectionId, 4, 4,
+        )
+        assertEquals(4, onFallback.expectedIndex)
+        // Al ritorno del dispositivo il suo volume è ancora target - 1:
+        // atteso azzerato nell'ambito del pending, target riapplicabile
+        // sullo stesso ambito senza cambio a mano permanente.
+        val returned = VolumeOverridePolicy.afterCancelledNudgeReturn(
+            bt, connectionId, target, target - 1,
+        )
+        assertNull(returned.expectedIndex)
+        assertFalse(returned.userOverride)
+        assertEquals(bt, returned.outputKey)
+        assertEquals(connectionId, returned.connectionId)
+        assertEquals(target, returned.targetIndex)
+        val reapply = VolumeOverridePolicy.plan(returned, bt, connectionId, target, target - 1)
+        assertTrue(reapply.shouldApply)
+        assertFalse(reapply.state.userOverride)
+    }
+
+    @Test
+    fun `cancellazione rimandata - intervento pre-scollegamento resta protetto al ritorno`() {
+        val bt = DeviceKey(DeviceKind.BLUETOOTH, "Cuffie", "AB:CD")
+        // Intervento a mano nel gap prima del lampo (target - 2 o
+        // target + 2): al ritorno il volume è diverso da target - 1,
+        // l'atteso resta target - 1 nell'ambito del pending anche se lo
+        // stato era stato sovrascritto sul ripiego, e il piano lo legge
+        // come cambio a mano senza riapplicare il target.
+        for (intervened in listOf(target - 2, target + 2)) {
+            val returned = VolumeOverridePolicy.afterCancelledNudgeReturn(
+                bt, connectionId, target, intervened,
+            )
+            assertEquals("$intervened", target - 1, returned.expectedIndex)
+            assertFalse(returned.userOverride)
+            val plan = VolumeOverridePolicy.plan(returned, bt, connectionId, target, intervened)
+            assertFalse("$intervened", plan.shouldApply)
+            assertTrue("$intervened", plan.state.userOverride)
+        }
+    }
+
     // ---------- tetto al volume (Piano N° 29) ----------
 
     @Test

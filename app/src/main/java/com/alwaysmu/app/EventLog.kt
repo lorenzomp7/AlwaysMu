@@ -48,7 +48,11 @@ enum class LogType(val code: String) {
  *   SKIP_USER|SKIP_CALL|SKIP_RAISE|SKIP_OUTPUT|SKIP_STALE|FAILED, value =
  *   indice ripristinato o percentuale imparata (0 per gli skip); al massimo
  *   una riga per scollegamento con modo diverso da «lascia», mai nome o
- *   indirizzo del dispositivo.
+ *   indirizzo del dispositivo. Oppure ri-sincronizzazione del volume
+ *   Bluetooth alla connessione (Piano N° 43), detail = NUDGE (completata)
+ *   o NUDGE_FAILED (passo giù o ripristino rifiutati), value = indice
+ *   target; al massimo una riga per connessione, gli skip non si
+ *   registrano, mai nome o indirizzo del dispositivo.
  * - HOME: pkg = app aperta, detail = SENT_L|SENT_Q|SENT_TAP|SENT_U (richiesta Home accettata,
  *   Piano N° 40: non vuol dire Home mostrata) oppure SKIP_SCREEN|SKIP_LOCKED|SKIP_CALL|
  *   SKIP_QUIET|SKIP_SNOOZE|SKIP_CHANGED|SKIP_NOT_PLAYING|SKIP_STALE|SKIP_COOLDOWN|FAILED,
@@ -397,8 +401,8 @@ object EventLogFormat {
     }
 
     /**
-     * Riga VOL (Piano N° 30): solo esito chiuso e indice/percentuale, mai
-     * nome o indirizzo del dispositivo.
+     * Riga VOL (Piani N° 30 e 43): solo esito chiuso e indice/percentuale,
+     * mai nome o indirizzo del dispositivo.
      */
     private fun volumeText(e: LogEvent): String = when (e.detail) {
         "RESTORE" -> "Volume alla disconnessione: uscita di ripiego abbassata (indice ${e.value})"
@@ -409,6 +413,8 @@ object EventLogFormat {
         "SKIP_OUTPUT" -> "Volume alla disconnessione: non toccato, uscita diversa da quella di ripiego"
         "SKIP_STALE" -> "Volume alla disconnessione: non toccato, dati non sufficienti"
         "FAILED" -> "Volume alla disconnessione: operazione rifiutata"
+        "NUDGE" -> "Volume Bluetooth ri-sincronizzato alla connessione (indice ${e.value})"
+        "NUDGE_FAILED" -> "Ri-sincronizzazione del volume Bluetooth non riuscita (indice ${e.value})"
         else -> "Volume alla disconnessione"
     }
 

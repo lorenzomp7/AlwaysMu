@@ -74,7 +74,7 @@ class CodecTest(unittest.TestCase):
             profili,
         )
         # Senza disc i formati precedenti restano quelli di prima.
-        self.assertIn("val v5 = !v6 && written.any { it.saveManualVolume", profili)
+        self.assertIn("val v5 = !v7 && !v6 && written.any { it.saveManualVolume", profili)
         # Altoparlante normalizzato a lascia in lettura e scrittura.
         self.assertIn(
             "val disc = if (kind == DeviceKind.SPEAKER) "
@@ -116,9 +116,11 @@ class ServizioTest(unittest.TestCase):
         self.assertIn("lastDisconnectEventKeys", removed)
 
     def test_note_applied_quattro_punti_solo_successo(self):
-        # Definizione + quattro chiamate: immediata, riapplicazione della
-        # sorveglianza, ogni passo della rampa, tetto.
-        self.assertEqual(self.servizio.count("noteAppliedVolume("), 5)
+        # Definizione + chiamate solo dopo un successo: immediata non
+        # first-guard, percorsi senza nudge e ripristino del nudge
+        # (Piano N° 43, mai nel gap), riapplicazione della sorveglianza,
+        # passi della rampa, tetto.
+        self.assertEqual(self.servizio.count("noteAppliedVolume("), 10)
         immediata = corpo(self.servizio, "private fun applyVolumeWithOverride(")
         self.assertIn("noteAppliedVolume(targetIndex, activeKey, volumeConnectionId)", immediata)
         guardia = corpo(self.servizio, "private fun onVolumeGuardObserved(")

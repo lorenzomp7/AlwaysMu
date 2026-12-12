@@ -467,6 +467,7 @@
     <string name="device_summary_save_manual">salva volume cambiato a mano</string>
     <string name="device_summary_disconnect_restore">alla disconnessione ripristina il volume precedente</string>
     <string name="device_summary_disconnect_learn">alla disconnessione salva il volume finale</string>
+    <string name="device_summary_volume_nudge">ri-sincronizza il volume alla connessione</string>
     <string name="device_summary_grace">attesa %1$s</string>
     <string name="device_summary_open_first">apri l\'app prima</string>
     <string name="device_summary_no_open_first">play senza aprire l\'app</string>
@@ -502,6 +503,8 @@
     <string name="device_disconnect_restore">Ripristina</string>
     <string name="device_disconnect_learn">Salva come mio</string>
     <string name="device_disconnect_note">Ripristina: solo tornando all\'uscita precedente, solo se il volume è ancora quello impostato da AlwaysMu, e solo abbassandolo. Salva come mio: il volume finale diventa il volume di questo dispositivo.</string>
+    <string name="device_volume_nudge">Ri-sincronizza il volume alla connessione</string>
+    <string name="device_volume_nudge_note">Per cuffie Bluetooth che ignorano il volume impostato: alla connessione abbassa di un passo e ripristina subito (si può sentire un breve calo). Accendilo solo se questo dispositivo suona a un volume diverso da quello mostrato.</string>
     <string name="device_volume_fixed">Volume fisso su questo dispositivo: AlwaysMu non può cambiarlo.</string>
     <string name="device_max_own">Tetto al volume per questo dispositivo</string>
     <string name="device_max_label">Tetto: %1$d%%</string>

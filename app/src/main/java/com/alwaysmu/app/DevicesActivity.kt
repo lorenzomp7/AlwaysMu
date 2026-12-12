@@ -27,7 +27,8 @@ import com.google.android.material.snackbar.Snackbar
 /**
  * Schermata «Dispositivi» (Piano N° 10, passo 2), non esportata: per ogni uscita vista app, «apri
  * l'app prima» (Piano N° 24), volume, volume alla disconnessione (Piano N° 30, solo
- * uscite esterne), tetto al volume (Piano N° 29, anche altoparlante),
+ * uscite esterne), ri-sincronizzazione del volume (Piano N° 43, solo
+ * Bluetooth), tetto al volume (Piano N° 29, anche altoparlante),
  * attesa, «chiedi alla connessione» (Piano N° 25, solo uscite esterne) e attivo sì/no. È l'unico posto, con il file
  * `alwaysmu_devices`, dove compaiono i nomi dei dispositivi: mai in Toast, log, stato o notifica. La logica sta in [DeviceRows] e [DeviceProfiles];
  * ogni scrittura rilegge il file prima (il servizio lo aggiorna alle connessioni).
@@ -243,6 +244,7 @@ class DevicesActivity : AppCompatActivity() {
                 DisconnectVolumeMode.RESTORE -> getString(R.string.device_summary_disconnect_restore)
                 DisconnectVolumeMode.LEARN -> getString(R.string.device_summary_disconnect_learn)
             },
+            if (s.volumeNudge) getString(R.string.device_summary_volume_nudge) else null,
         ).joinToString(" · ")
     }
 
@@ -322,6 +324,7 @@ class DevicesActivity : AppCompatActivity() {
         val enforce = view.findViewById<CheckBox>(R.id.profEnforce)
         val saveManual = view.findViewById<CheckBox>(R.id.profSaveManual)
         val disconnectButton = view.findViewById<Button>(R.id.profDisconnectVolume)
+        val volumeNudge = view.findViewById<MaterialSwitch>(R.id.profVolumeNudge)
         val maxOwn = view.findViewById<CheckBox>(R.id.profMaxOwn)
         val maxLabel = view.findViewById<TextView>(R.id.profMaxLabel)
         val maxBar = view.findViewById<SeekBar>(R.id.profMax)
@@ -467,6 +470,11 @@ class DevicesActivity : AppCompatActivity() {
                 getString(R.string.device_disconnect_volume, disconnectText(chosenDisconnect))
         }
         showDisconnect()
+        // «Ri-sincronizza il volume alla connessione» (Piano N° 43): opt-in
+        // stretto solo Bluetooth, spento di default, vicino a «salva a
+        // mano» e volume alla disconnessione; nascosto per altoparlante,
+        // cablato e auto (sotto). La nota dichiara il breve calo udibile.
+        volumeNudge.isChecked = start.volumeNudge && row.key.kind == DeviceKind.BLUETOOTH
         disconnectButton.setOnClickListener {
             val choices = listOf(
                 DisconnectVolumeMode.LEAVE,
@@ -530,10 +538,17 @@ class DevicesActivity : AppCompatActivity() {
                 R.id.profAsk, R.id.profAskNote, R.id.profAskNoNotif,
                 R.id.profVolumeGuardNote, R.id.profSaveManual, R.id.profSaveManualNote,
                 R.id.profDisconnectVolume, R.id.profDisconnectVolumeNote,
+                R.id.profVolumeNudge, R.id.profVolumeNudgeNote,
             )) {
                 view.findViewById<View>(id).visibility = View.GONE
             }
         } else {
+            // Ri-sincronizzazione (Piano N° 43) solo Bluetooth: cablato e
+            // auto non la vedono (l'altoparlante è nascosto sopra).
+            if (row.key.kind != DeviceKind.BLUETOOTH) {
+                view.findViewById<View>(R.id.profVolumeNudge).visibility = View.GONE
+                view.findViewById<View>(R.id.profVolumeNudgeNote).visibility = View.GONE
+            }
             graceInput.setText(start.graceSec?.toString().orEmpty())
             view.findViewById<TextView>(R.id.profGraceEmptyNote).text =
                 getString(R.string.device_grace_empty_note, graceText(prefs.connectGraceSeconds))
@@ -553,6 +568,7 @@ class DevicesActivity : AppCompatActivity() {
                         maxVolumePercent = if (maxOwn.isChecked) maxBar.progress else null,
                         saveManualVolume = saveManual.isChecked,
                         disconnectVolumeMode = chosenDisconnect,
+                        volumeNudge = volumeNudge.isChecked,
                     )
                     prefs.deviceProfilesRaw = DeviceProfileCodec.write(DeviceProfiles.put(book, edited))
                     // Un solo Toast, senza nome del dispositivo (può finire nelle registrazioni dello schermo).

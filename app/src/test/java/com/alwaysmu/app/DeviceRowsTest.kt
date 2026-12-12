@@ -490,4 +490,40 @@ class DeviceRowsTest {
         val spRow = DeviceRows.build(listOf(spForced), null, speakerEnabled = true)[0]
         assertEquals(DisconnectVolumeMode.LEAVE, DeviceRows.summary(spRow).disconnectVolumeMode)
     }
+
+    @Test
+    fun `ri-sincronizza volume - edited summary e resolve, solo bluetooth`() {
+        val cuffie = b("Cuffie", "AB:CD")
+        val e = DeviceRows.edited(
+            p(cuffie), null, volumeOwn = false, volume = 60, enforce = false, grace = null,
+            openAppFirst = null, volumeNudge = true,
+        )
+        assertTrue(e.volumeNudge)
+        // Indipendente dal volume proprio: resta una scelta, la riga non è «generali».
+        assertFalse(e.isDefault)
+        val row = DeviceRows.build(listOf(e), null, speakerEnabled = true)[1]
+        assertTrue(DeviceRows.summary(row).volumeNudge)
+        assertFalse(DeviceRows.summary(row).isGlobal)
+        val global = GlobalSettings(spotify, 50, enforceVolume = false, graceSeconds = 5,
+            speakerEnabled = true, openAppFirst = false)
+        assertTrue(DeviceProfiles.resolve(e, cuffie, global).volumeNudge)
+        assertFalse(DeviceProfiles.resolve(null, cuffie, global).volumeNudge)
+        // Cablato, auto e altoparlante: edited forza spento, resolve e
+        // summary non lo accendono mai, nemmeno con profilo forzato.
+        for (key in listOf(w("USB"), DeviceKey.CAR, DeviceKey.SPEAKER)) {
+            val edited = DeviceRows.edited(
+                DeviceProfile(key), null, volumeOwn = false, volume = 20,
+                enforce = false, grace = null, openAppFirst = null, volumeNudge = true,
+            )
+            assertFalse("$key", edited.volumeNudge)
+            val forced = DeviceProfile(key, volumeNudge = true)
+            assertFalse("$key", DeviceProfiles.resolve(forced, key, global).volumeNudge)
+            val forcedRow = DeviceRows.build(listOf(forced), null, speakerEnabled = true)
+                .first { it.key == key }
+            assertFalse("$key", DeviceRows.summary(forcedRow).volumeNudge)
+        }
+        // Profilo Bluetooth ma chiave attiva di altro tipo: resolve spento.
+        assertFalse(DeviceProfiles.resolve(e, w("USB"), global).volumeNudge)
+        assertFalse(DeviceProfiles.resolve(e, null, global).volumeNudge)
+    }
 }

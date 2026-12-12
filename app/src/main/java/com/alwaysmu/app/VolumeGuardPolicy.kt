@@ -101,6 +101,40 @@ object VolumeGuardPolicy {
     )
 
     /**
+     * Finestra dopo un intervento nel gap della ri-sincronizzazione del
+     * Piano N° 43: al ripristino il volume letto ([intervenedIndex]) non
+     * era più il passo abbassato target − 1, quindi non si è forzato
+     * nulla. La finestra parte da quel passo abbassato come ultimo
+     * osservato, non dal target: con la base al target un passo a mano
+     * in giù (target − 2) o i passi in su fino a target + 2 fatti nel
+     * gap si leggerebbero come un salto del sistema e [onObserved]
+     * li annullerebbe con [VolumeGuardAction.REAPPLY]. Fuori dalla
+     * tolleranza l'intervento si marca subito come cambio dell'utente
+     * ([VolumeGuardState.userStopped]): la finestra osserva soltanto,
+     * mai reimpone, e il servizio blocca le imposizioni successive per
+     * la stessa connessione e target come dopo uno STOP_USER. Entro la
+     * tolleranza resta la classificazione normale, ma dalla base
+     * target − 1. [VolumeGuardState.stepChangeSeen] non si preimposta:
+     * target − 2 è un passo dalla base e lo accende in [onObserved]
+     * (salvabile a mano), target + 2 è indistinguibile da un salto e
+     * non si salva nel profilo, pur restando rispettato.
+     */
+    fun startAfterNudgeIntervention(
+        connectionId: Long,
+        outputKey: DeviceKey?,
+        targetIndex: Int,
+        intervenedIndex: Int,
+        nowMs: Long,
+    ): VolumeGuardState = VolumeGuardState(
+        connectionId = connectionId,
+        outputKey = outputKey,
+        targetIndex = targetIndex,
+        lastObservedIndex = targetIndex - 1,
+        endsAtMs = nowMs + WINDOW_MS,
+        userStopped = abs(intervenedIndex - targetIndex) > TOLERANCE,
+    )
+
+    /**
      * Classifica l'indice osservato [observedIndex] a [nowMs]. A finestra scaduta
      * [VolumeGuardAction.EXPIRED] senza toccare lo stato (l'ultimo osservato resta quello
      * per l'eventuale salvataggio). Dopo [VolumeGuardState.userStopped] si registra solo

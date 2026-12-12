@@ -208,4 +208,33 @@ class SnackbarPolicyTest {
         assertFalse(SnackbarPolicy.canUndoQuietHours(salvato.copy(daysMask = 0b1111111), salvato))
         assertFalse(SnackbarPolicy.canUndoQuietHours(QuietHours(), salvato))
     }
+
+    @Test
+    fun `annulla dimentica ripristina anche ri-sincronizza volume`() {
+        // Snapshot con il solo nudge acceso (Piano N° 43): è una scelta
+        // propria, il ricreato di default si sostituisce e l'annullamento
+        // lo rimette; un profilo corrente col solo nudge non è «ricreato
+        // di default» e non si sovrascrive.
+        val snapshot = DeviceProfile(bt("Cuffie"), volumeNudge = true)
+        assertFalse(snapshot.isDefault)
+        assertEquals(
+            listOf(snapshot),
+            SnackbarPolicy.restoreDevice(listOf(DeviceProfile(bt("Cuffie"))), snapshot),
+        )
+        assertEquals(
+            listOf(snapshot),
+            SnackbarPolicy.restoreDevice(emptyList(), snapshot),
+        )
+        assertNull(
+            SnackbarPolicy.restoreDevice(
+                listOf(DeviceProfile(bt("Cuffie"), volumeNudge = true)),
+                DeviceProfile(bt("Cuffie"), volumePercent = 55),
+            ),
+        )
+        // Già uguale anche nel nudge: rubrica invariata.
+        assertEquals(
+            listOf(snapshot),
+            SnackbarPolicy.restoreDevice(listOf(snapshot), snapshot),
+        )
+    }
 }

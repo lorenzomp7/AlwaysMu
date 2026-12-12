@@ -65,7 +65,7 @@ class CodecTest(unittest.TestCase):
         self.assertIn('HEADER_V5 = "AMDEV5"', profili)
         # Scritto solo se un profilo non altoparlante ha l'opzione accesa.
         self.assertIn(
-            "val v5 = !v6 && written.any { it.saveManualVolume && "
+            "val v5 = !v7 && !v6 && written.any { it.saveManualVolume && "
             "it.key.kind != DeviceKind.SPEAKER }",
             profili,
         )

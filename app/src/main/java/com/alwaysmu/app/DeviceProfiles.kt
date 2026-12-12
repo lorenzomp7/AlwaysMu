@@ -2,7 +2,7 @@ package com.alwaysmu.app
 
 /**
  * Tipo di dispositivo di un profilo (Piano N° 10), con il codice di una lettera del formato
- * AMDEV1/AMDEV2/AMDEV3/AMDEV4/AMDEV5/AMDEV6:
+ * AMDEV1/AMDEV2/AMDEV3/AMDEV4/AMDEV5/AMDEV6/AMDEV7:
  * B tutto ciò che [OutputPolicy.classify] mette in BLUETOOTH (A2DP, apparecchio acustico, BLE),
  * W cablato o USB, C modalità auto senza Bluetooth visibile, S altoparlante del telefono.
  */
@@ -68,18 +68,27 @@ data class DeviceProfile(
      * l'altoparlante non vale mai (vedi [DeviceProfiles.resolve]).
      */
     val disconnectVolumeMode: DisconnectVolumeMode = DisconnectVolumeMode.LEAVE,
+    /**
+     * «Ri-sincronizza il volume alla connessione» (Piano N° 43): opt-in
+     * stretto per dispositivo, spento di default, solo Bluetooth; acceso,
+     * alla prima applicazione del volume della connessione AlwaysMu
+     * abbassa di un passo e ripristina subito il target, per le cuffie
+     * con volume assoluto che ignorano il volume impostato. Nessuna
+     * rilevazione automatica: vale solo se l'utente lo accende qui.
+     */
+    val volumeNudge: Boolean = false,
 ) {
     /** Nessuna scelta propria: il primo a essere tolto quando la rubrica è piena. */
     val isDefault: Boolean
         get() = enabled && appKey == null && volumePercent == null && enforceVolume == null &&
             graceSec == null && openAppFirst == null && !askOnConnect && maxVolumePercent == null &&
-            !saveManualVolume && disconnectVolumeMode == DisconnectVolumeMode.LEAVE
+            !saveManualVolume && disconnectVolumeMode == DisconnectVolumeMode.LEAVE && !volumeNudge
 
     /** Nessuna scelta salvabile, senza contare [enabled] (per l'altoparlante, che non lo usa). */
     internal val hasNoChoices: Boolean
         get() = appKey == null && volumePercent == null && enforceVolume == null &&
             graceSec == null && openAppFirst == null && !askOnConnect && maxVolumePercent == null &&
-            !saveManualVolume && disconnectVolumeMode == DisconnectVolumeMode.LEAVE
+            !saveManualVolume && disconnectVolumeMode == DisconnectVolumeMode.LEAVE && !volumeNudge
 }
 
 /** Impostazioni generali (schermata principale); [speakerEnabled] = «Avvia la musica su» anche l'altoparlante. */
@@ -109,6 +118,8 @@ data class EffectiveSettings(
     val saveManualVolume: Boolean = false,
     /** Volume alla disconnessione del dispositivo attivo (Piano N° 30); mai altoparlante. */
     val disconnectVolumeMode: DisconnectVolumeMode = DisconnectVolumeMode.LEAVE,
+    /** «Ri-sincronizza il volume alla connessione» del dispositivo attivo (Piano N° 43); solo Bluetooth. */
+    val volumeNudge: Boolean = false,
 )
 
 /** Uscita a cui Android instrada l'audio multimediale (da Android 13), senza API Android. */
@@ -291,7 +302,9 @@ object DeviceProfiles {
      * «Salva il volume cambiato a mano» (Piano N° 11) è solo del profilo e mai
      * dell'altoparlante: senza profilo è spento. Il volume alla disconnessione
      * (Piano N° 30) è solo del profilo e mai dell'altoparlante: senza profilo
-     * è [DisconnectVolumeMode.LEAVE]. [EffectiveSettings.enforceVolume] è la
+     * è [DisconnectVolumeMode.LEAVE]. «Ri-sincronizza il volume alla
+     * connessione» (Piano N° 43) è solo del profilo e solo Bluetooth:
+     * senza profilo o con tipo diverso è spento. [EffectiveSettings.enforceVolume] è la
      * scelta «solo all'avvio / sempre» (false/true), del profilo solo col suo volume.
      */
     fun resolve(
@@ -318,6 +331,7 @@ object DeviceProfiles {
             } else {
                 p?.disconnectVolumeMode ?: DisconnectVolumeMode.LEAVE
             },
+            volumeNudge = p?.volumeNudge == true && key?.kind == DeviceKind.BLUETOOTH,
         )
     }
 
@@ -389,18 +403,24 @@ object DeviceProfiles {
  * precedenti è spento. `AMDEV6` (Piano N° 30) aggiunge `disc` (`0` = lascia,
  * `1` = ripristina, `2` = salva come mio, volume alla disconnessione) dopo
  * `save`: `kind|addr|en|app|vol|enf|grace|open|ask|max|save|disc|name`; nei
- * formati precedenti è `0` (lascia). Si scrive AMDEV6 solo se almeno un
+ * formati precedenti è `0` (lascia). `AMDEV7` (Piano N° 43) aggiunge
+ * `nudge` (`0`/`1` soltanto, «ri-sincronizza il volume alla connessione»)
+ * dopo `disc`: `kind|addr|en|app|vol|enf|grace|open|ask|max|save|disc|nudge|name`;
+ * nei formati precedenti è spento. Si scrive AMDEV7 solo se almeno un
+ * profilo scritto Bluetooth ha `nudge` acceso, altrimenti AMDEV6 solo se almeno un
  * profilo scritto non altoparlante ha `disc` diverso da `0`, altrimenti
  * AMDEV5 solo se almeno un profilo scritto non altoparlante
  * ha `save` acceso, altrimenti AMDEV4 solo se almeno un profilo scritto ha un tetto
  * (altoparlante compreso),
  * altrimenti AMDEV3 solo se almeno un profilo scritto non altoparlante ha `ask` acceso,
  * altrimenti AMDEV2 se almeno uno ha `open` impostato, altrimenti AMDEV1 come prima, byte
- * identici (una versione vecchia non legge AMDEV2/AMDEV3/AMDEV4/AMDEV5/AMDEV6: al downgrade la rubrica
+ * identici (una versione vecchia non legge AMDEV2/AMDEV3/AMDEV4/AMDEV5/AMDEV6/AMDEV7: al downgrade la rubrica
  * risulta vuota e la prima scrittura la
  * sovrascrive). Per l'altoparlante `ask`, `save` e `disc` non valgono mai: si scrive sempre `0` e in lettura un
  * valore acceso sull'altoparlante si normalizza a spento/lascia (la riga resta valida; un `disc`
- * fuori da 0–2 scarta invece la riga). Righe non valide si scartano da sole; chiavi doppie: vince
+ * fuori da 0–2 scarta invece la riga). `nudge` vale solo Bluetooth: per gli
+ * altri tipi si scrive sempre `0` e in lettura un `1` si normalizza a
+ * spento senza scartare la riga; un valore fuori da 0/1 la scarta. Righe non valide si scartano da sole; chiavi doppie: vince
  * l'ultima nella sua posizione; al massimo [DeviceProfiles.MAX_DEVICES] righe (le ultime).
  */
 object DeviceProfileCodec {
@@ -410,6 +430,7 @@ object DeviceProfileCodec {
     const val HEADER_V4 = "AMDEV4"
     const val HEADER_V5 = "AMDEV5"
     const val HEADER_V6 = "AMDEV6"
+    const val HEADER_V7 = "AMDEV7"
     const val MAX_RAW_CHARS = 4_000
 
     private val ADDR = Regex("^[0-9A-F]{2}:[0-9A-F]{2}$")
@@ -429,6 +450,7 @@ object DeviceProfileCodec {
             HEADER_V4 -> 4
             HEADER_V5 -> 5
             HEADER_V6 -> 6
+            HEADER_V7 -> 7
             else -> return emptyList()
         }
         val book = LinkedHashMap<DeviceKey, DeviceProfile>()
@@ -443,6 +465,7 @@ object DeviceProfileCodec {
 
     private fun parseLine(line: String, version: Int): DeviceProfile? {
         val fields = when (version) {
+            7 -> 14
             6 -> 13
             5 -> 12
             4 -> 11
@@ -498,13 +521,22 @@ object DeviceProfileCodec {
             else -> return null
         } else DisconnectVolumeMode.LEAVE
         val disc = if (kind == DeviceKind.SPEAKER) DisconnectVolumeMode.LEAVE else discRaw
+        // nudge (Piano N° 43): solo 0/1, niente `-`; prima di AMDEV7 è
+        // spento. Solo Bluetooth: un 1 letto su un altro tipo si
+        // normalizza a spento senza scartare la riga.
+        val nudgeRaw = if (version >= 7) when (f[12]) {
+            "1" -> true
+            "0" -> false
+            else -> return null
+        } else false
+        val nudge = nudgeRaw && kind == DeviceKind.BLUETOOTH
         val rawName = f[fields - 1]
         val name = if (kind == DeviceKind.CAR || kind == DeviceKind.SPEAKER) {
             if (rawName.isNotEmpty()) return null
             ""
         } else DeviceProfiles.sanitizeName(rawName)
         return DeviceProfile(
-            DeviceKey(kind, name, addr), enabled, app, vol.v, enforce.v, grace.v, open.v, ask, max.v, save, disc,
+            DeviceKey(kind, name, addr), enabled, app, vol.v, enforce.v, grace.v, open.v, ask, max.v, save, disc, nudge,
         )
     }
 
@@ -529,7 +561,9 @@ object DeviceProfileCodec {
 
     /**
      * Sempre righe valide: nomi ripuliti, addr solo per B, nome vuoto per C e S, valori nei limiti.
-     * AMDEV6 solo se un profilo scritto non altoparlante ha il volume alla
+     * AMDEV7 solo se un profilo scritto Bluetooth ha «ri-sincronizza il
+     * volume alla connessione» acceso (un profilo non Bluetooth con nudge
+     * acceso non fa salire il formato e scrive 0); senza, AMDEV6 solo se un profilo scritto non altoparlante ha il volume alla
      * disconnessione diverso da «lascia» (il solo altoparlante non fa salire
      * il formato); senza, AMDEV5 solo se un profilo scritto non altoparlante ha «salva il volume cambiato a
      * mano» acceso (il solo altoparlante con save acceso non fa salire il formato); senza,
@@ -537,20 +571,22 @@ object DeviceProfileCodec {
      * il tetto vale); senza tetti, AMDEV3 solo se un profilo scritto non altoparlante ha
      * «chiedi alla connessione» acceso (il solo altoparlante con ask acceso non fa salire il
      * formato); senza, AMDEV2 se un profilo ha «apri l'app prima» impostato; senza nemmeno
-     * quello, AMDEV1 identico a prima. L'altoparlante scrive sempre ask 0, save 0 e disc 0.
+     * quello, AMDEV1 identico a prima. L'altoparlante scrive sempre ask 0, save 0 e disc 0;
+     * i non Bluetooth scrivono sempre nudge 0.
      */
     fun write(book: List<DeviceProfile>): String {
         val written = book.takeLast(DeviceProfiles.MAX_DEVICES)
-        val v6 = written.any {
+        val v7 = written.any { it.volumeNudge && it.key.kind == DeviceKind.BLUETOOTH }
+        val v6 = !v7 && written.any {
             it.disconnectVolumeMode != DisconnectVolumeMode.LEAVE && it.key.kind != DeviceKind.SPEAKER
         }
-        val v5 = !v6 && written.any { it.saveManualVolume && it.key.kind != DeviceKind.SPEAKER }
-        val v4 = !v6 && !v5 && written.any { it.maxVolumePercent != null }
-        val v3 = !v6 && !v5 && !v4 && written.any { it.askOnConnect && it.key.kind != DeviceKind.SPEAKER }
-        val v2 = !v6 && !v5 && !v4 && !v3 && written.any { it.openAppFirst != null }
+        val v5 = !v7 && !v6 && written.any { it.saveManualVolume && it.key.kind != DeviceKind.SPEAKER }
+        val v4 = !v7 && !v6 && !v5 && written.any { it.maxVolumePercent != null }
+        val v3 = !v7 && !v6 && !v5 && !v4 && written.any { it.askOnConnect && it.key.kind != DeviceKind.SPEAKER }
+        val v2 = !v7 && !v6 && !v5 && !v4 && !v3 && written.any { it.openAppFirst != null }
         val sb = StringBuilder(
-            if (v6) HEADER_V6 else if (v5) HEADER_V5 else if (v4) HEADER_V4 else if (v3) HEADER_V3
-            else if (v2) HEADER_V2 else HEADER
+            if (v7) HEADER_V7 else if (v6) HEADER_V6 else if (v5) HEADER_V5 else if (v4) HEADER_V4
+            else if (v3) HEADER_V3 else if (v2) HEADER_V2 else HEADER
         )
         for (p in written) {
             val k = p.key
@@ -564,19 +600,19 @@ object DeviceProfileCodec {
                 .append('|').append(p.volumePercent?.coerceIn(0, 100)?.toString() ?: "-")
                 .append('|').append(p.enforceVolume?.let { if (it) "1" else "0" } ?: "-")
                 .append('|').append(p.graceSec?.let(ConnectGrace::clampSeconds)?.toString() ?: "-")
-            if (v2 || v3 || v4 || v5 || v6) sb.append('|').append(p.openAppFirst?.let { if (it) "1" else "0" } ?: "-")
-            if (v3 || v4 || v5 || v6) {
+            if (v2 || v3 || v4 || v5 || v6 || v7) sb.append('|').append(p.openAppFirst?.let { if (it) "1" else "0" } ?: "-")
+            if (v3 || v4 || v5 || v6 || v7) {
                 sb.append('|').append(
                     if (p.askOnConnect && k.kind != DeviceKind.SPEAKER) '1' else '0'
                 )
             }
-            if (v4 || v5 || v6) sb.append('|').append(p.maxVolumePercent?.coerceIn(0, 100)?.toString() ?: "-")
-            if (v5 || v6) {
+            if (v4 || v5 || v6 || v7) sb.append('|').append(p.maxVolumePercent?.coerceIn(0, 100)?.toString() ?: "-")
+            if (v5 || v6 || v7) {
                 sb.append('|').append(
                     if (p.saveManualVolume && k.kind != DeviceKind.SPEAKER) '1' else '0'
                 )
             }
-            if (v6) {
+            if (v6 || v7) {
                 sb.append('|').append(
                     if (k.kind == DeviceKind.SPEAKER) {
                         '0'
@@ -585,6 +621,11 @@ object DeviceProfileCodec {
                         DisconnectVolumeMode.RESTORE -> '1'
                         DisconnectVolumeMode.LEARN -> '2'
                     }
+                )
+            }
+            if (v7) {
+                sb.append('|').append(
+                    if (p.volumeNudge && k.kind == DeviceKind.BLUETOOTH) '1' else '0'
                 )
             }
             sb.append('|').append(name)

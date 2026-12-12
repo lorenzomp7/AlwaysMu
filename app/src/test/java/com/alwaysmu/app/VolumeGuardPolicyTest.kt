@@ -127,6 +127,76 @@ class VolumeGuardPolicyTest {
     }
 
     @Test
+    fun `intervento nel gap del nudge - target meno 2 e piu 2 non sono salto del sistema`() {
+        // Gap Piano N° 43: passo abbassato a target - 1 = 7 (target 8).
+        // Un passo a mano in giù nel gap arriva a target - 2 = 6: con la
+        // base al target si leggerebbe come salto (REAPPLY); con la base
+        // a target - 1 e il cambio utente marcato si osserva soltanto.
+        val down = VolumeGuardPolicy.startAfterNudgeIntervention(
+            connectionId = 3L, outputKey = car, targetIndex = 8,
+            intervenedIndex = 6, nowMs = 10_000L,
+        )
+        assertEquals(7, down.lastObservedIndex)
+        assertTrue(down.userStopped)
+        val downDecision = VolumeGuardPolicy.onObserved(down, 6, 10_100L)
+        assertEquals(VolumeGuardAction.IGNORE, downDecision.action)
+        assertEquals(6, downDecision.state.lastObservedIndex)
+        // Un passo dalla base: cambio a mano salvabile se l'opzione è accesa.
+        assertTrue(downDecision.state.stepChangeSeen)
+        assertTrue(VolumeGuardPolicy.shouldSave(downDecision.state, saveEnabled = true))
+        // Altri passi in giù restano dell'utente, mai reimposti.
+        assertEquals(
+            VolumeGuardAction.IGNORE,
+            VolumeGuardPolicy.onObserved(downDecision.state, 5, 10_300L).action,
+        )
+
+        // Passi in su nel gap fino a target + 2 = 10: stessa protezione,
+        // mai REAPPLY; ma non è un passo dalla base, quindi non si salva
+        // nel profilo come cambio a mano (indistinguibile da un salto).
+        val up = VolumeGuardPolicy.startAfterNudgeIntervention(
+            connectionId = 3L, outputKey = car, targetIndex = 8,
+            intervenedIndex = 10, nowMs = 10_000L,
+        )
+        assertEquals(7, up.lastObservedIndex)
+        assertTrue(up.userStopped)
+        val upDecision = VolumeGuardPolicy.onObserved(up, 10, 10_100L)
+        assertEquals(VolumeGuardAction.IGNORE, upDecision.action)
+        assertEquals(10, upDecision.state.lastObservedIndex)
+        assertFalse(upDecision.state.stepChangeSeen)
+        assertFalse(VolumeGuardPolicy.shouldSave(upDecision.state, saveEnabled = true))
+        // Un passo successivo coi tasti invece accende il salvataggio.
+        val upStep = VolumeGuardPolicy.onObserved(upDecision.state, 11, 10_300L)
+        assertEquals(VolumeGuardAction.IGNORE, upStep.action)
+        assertTrue(VolumeGuardPolicy.shouldSave(upStep.state, saveEnabled = true))
+    }
+
+    @Test
+    fun `intervento nel gap del nudge entro tolleranza - classifica dalla base abbassata`() {
+        // Tornato al target con un passo in su dal passo abbassato:
+        // entro tolleranza, nessun blocco utente preimpostato.
+        val back = VolumeGuardPolicy.startAfterNudgeIntervention(
+            connectionId = 3L, outputKey = car, targetIndex = 8,
+            intervenedIndex = 8, nowMs = 10_000L,
+        )
+        assertEquals(7, back.lastObservedIndex)
+        assertFalse(back.userStopped)
+        val backDecision = VolumeGuardPolicy.onObserved(back, 8, 10_100L)
+        assertEquals(VolumeGuardAction.IGNORE, backDecision.action)
+        assertTrue(backDecision.state.stepChangeSeen)
+        assertFalse(VolumeGuardPolicy.shouldSave(backDecision.state, saveEnabled = true))
+        // Target + 1 entro tolleranza: mai reimposto.
+        val plusOne = VolumeGuardPolicy.startAfterNudgeIntervention(
+            connectionId = 3L, outputKey = car, targetIndex = 8,
+            intervenedIndex = 9, nowMs = 10_000L,
+        )
+        assertFalse(plusOne.userStopped)
+        assertEquals(
+            VolumeGuardAction.IGNORE,
+            VolumeGuardPolicy.onObserved(plusOne, 9, 10_100L).action,
+        )
+    }
+
+    @Test
     fun `finestra scaduta - nessuna classificazione`() {
         val state = start(target = 9, now = 10_000L)
         assertEquals(14_000L, state.endsAtMs)

@@ -417,8 +417,23 @@ class EventLogFormatTest {
             "Volume alla disconnessione: operazione rifiutata",
             text(LogType.VOLUME, detail = "FAILED", value = 4),
         )
+        assertEquals(
+            "Volume Bluetooth ri-sincronizzato alla connessione (indice 8)",
+            text(LogType.VOLUME, detail = "NUDGE", value = 8),
+        )
+        assertEquals(
+            "Ri-sincronizzazione del volume Bluetooth non riuscita (indice 8)",
+            text(LogType.VOLUME, detail = "NUDGE_FAILED", value = 8),
+        )
         assertEquals("Volume alla disconnessione", text(LogType.VOLUME, detail = "BOH"))
         // Riga scritta e riletta: il codice VOL si conserva, senza dispositivo.
+        // Anche NUDGE si conserva senza dispositivo: solo codice e target.
+        val nudgeRaw = EventLog.write(listOf(LogEvent(1_764_590_400_000L, LogType.VOLUME, "", "NUDGE", 8)))
+        assertTrue(nudgeRaw.contains("|VOL||NUDGE|8"))
+        assertEquals(
+            listOf(LogEvent(1_764_590_400_000L, LogType.VOLUME, "", "NUDGE", 8)),
+            EventLog.parse(nudgeRaw),
+        )
         val raw = EventLog.write(listOf(LogEvent(1_764_590_400_000L, LogType.VOLUME, "", "RESTORE", 4)))
         assertEquals(
             listOf(LogEvent(1_764_590_400_000L, LogType.VOLUME, "", "RESTORE", 4)),

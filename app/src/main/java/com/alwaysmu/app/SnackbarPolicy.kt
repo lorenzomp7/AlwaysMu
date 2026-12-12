@@ -107,7 +107,9 @@ object SnackbarPolicy {
             (speaker || a.askOnConnect == b.askOnConnect) &&
             a.maxVolumePercent == b.maxVolumePercent &&
             (speaker || a.saveManualVolume == b.saveManualVolume) &&
-            (speaker || a.disconnectVolumeMode == b.disconnectVolumeMode)
+            (speaker || a.disconnectVolumeMode == b.disconnectVolumeMode) &&
+            // «Ri-sincronizza il volume» (Piano N° 43) conta solo Bluetooth.
+            (a.key.kind != DeviceKind.BLUETOOTH || a.volumeNudge == b.volumeNudge)
     }
 
     /**
