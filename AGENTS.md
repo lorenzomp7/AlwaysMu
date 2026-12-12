@@ -196,6 +196,27 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   Ascolto delle preferenze solo tra `onStartListening` e `onStopListening` (riferimento
   forte, chiavi `enabled`/`snooze_*`/`quiet_hours_*`/`last_status`, aggiornamento sul thread
   principale), stato riletto fresco a ogni aggiornamento.
+- `ShortcutPolicy.kt` (pura e testata), `ShortcutPublisher.kt`, `ShortcutActivity.kt`:
+  scorciatoie dinamiche del launcher (Piano N° 64), solo dinamiche da `ShortcutManager`
+  (niente statiche né meta-data nel manifest): 4 azioni con id stabili `avvia`/`controlla_ora`/
+  `pausa_15`/`ferma` (rank 0–3, etichette italiane `shortcut_*`, icona `ic_launcher`, attività
+  associata `MainActivity`). Ogni azione ha un token segreto proprio (16 byte da `SecureRandom`,
+  32 esadecimali minuscoli) generato dall'app, mai mostrato né registrato, nel file
+  `alwaysmu_shortcuts` (`Prefs.shortcuts`, escluso da backup e trasferimento); rotazione solo se
+  un token manca o è corrotto o col pulsante «Rigenera le scorciatoie» in «Servizio», commit
+  sincrono prima di pubblicare e pubblicazione solo a commit riuscito (`updateShortcuts` per le
+  scorciatoie già sulla Home, poi `setDynamicShortcuts`, guardie manager assente/limite di
+  frequenza/massimo del launcher, eccezioni silenziose); pubblicazione a ogni `MainActivity.onCreate`.
+  Trampolino `ShortcutActivity` non esportato, traslucido, fuori dai recenti, `noHistory`, chiuso
+  subito, non `directBootAware`, dispatch solo con `savedInstanceState == null` (e `onNewIntent`
+  stesso handler): validazione prima di ogni effetto (formato rigido, token salvato per quell'azione,
+  confronto a tempo costante sui byte decodificati, extra rimossi subito; invalido = nessuna
+  azione, toast o log). «Avvia» = `clearSnooze` + avvio USER, «Controlla ora» = `ACTION_CHECK_NOW`,
+  «Pausa 15 min» = `ACTION_SNOOZE_15` solo a servizio attivo (da fermo no-op con toast «AlwaysMu è
+  fermo», non lo accende per metterlo in pausa), «Ferma» = `stop()`; avvio in primo piano negato:
+  «Avvia»/«Controlla ora» aprono `MainActivity` senza extra, la pausa avvisa con un toast.
+  `reportShortcutUsed` solo dopo un dispatch valido; guardie chiamata/silenzio/«chiedi» intatte,
+  nessun bypass, nessun permesso nuovo. Guardie in `scripts/test_shortcuts.py`.
 - `PermissionRows.kt`: righe della sezione «Per funzionare bene» (stato, contatore, impostazioni con
   limitazioni dopo una richiesta, chiave `perm_asked`); pura e testata.
 - `StatusAnnounce.kt`: testo di stato per TalkBack (Piano N° 62), senza ●/○ iniziale e senza

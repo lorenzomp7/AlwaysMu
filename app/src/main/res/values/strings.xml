@@ -173,6 +173,22 @@
     <string name="start_service">Avvia controllo</string>
     <string name="stop_service">Ferma controllo</string>
     <string name="check_now">Controlla ora</string>
+    <!-- Scorciatoie dinamiche del launcher (Piano N° 64): etichette brevi e lunghe,
+         pulsante di rigenerazione in «Servizio» ed esiti. I token non compaiono mai. -->
+    <string name="shortcut_avvia">Avvia</string>
+    <string name="shortcut_avvia_long">Avvia AlwaysMu</string>
+    <string name="shortcut_controlla_ora">Controlla ora</string>
+    <string name="shortcut_controlla_ora_long">Controlla ora se c\'è musica</string>
+    <string name="shortcut_pausa_15">Pausa 15 min</string>
+    <string name="shortcut_pausa_15_long">Pausa di 15 minuti</string>
+    <string name="shortcut_ferma">Ferma</string>
+    <string name="shortcut_ferma_long">Ferma AlwaysMu</string>
+    <string name="shortcut_note">Con una pressione lunga sull\'icona di AlwaysMu il launcher mostra le scorciatoie Avvia, Controlla ora, Pausa 15 min e Ferma, che puoi anche salvare sulla schermata Home. Ogni scorciatoia è protetta da un codice segreto generato dall\'app e mai mostrato: rigenerare le scorciatoie sostituisce tutti i codici.</string>
+    <string name="shortcut_regenerate">Rigenera le scorciatoie</string>
+    <string name="shortcut_regenerated">Scorciatoie rigenerate</string>
+    <string name="shortcut_regenerate_failed">Impossibile rigenerare le scorciatoie. Riprova più tardi.</string>
+    <string name="shortcut_stopped">AlwaysMu è fermo</string>
+    <string name="shortcut_pause_failed">Impossibile mettere in pausa AlwaysMu. Riprova dall\'app.</string>
     <string name="status_running">● Attivo\n%1$s</string>
     <string name="status_stopped">○ Fermo\n%1$s</string>
     <string name="no_status">Nessun controllo ancora eseguito</string>
