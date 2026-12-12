@@ -208,6 +208,20 @@ class MainActivity : AppCompatActivity() {
             MusicWatchdogService.start(this, MusicWatchdogService.ACTION_CHECK_NOW)
         }
 
+        // Scorciatoie dinamiche del launcher (Piano N° 64): pubblicate a ogni
+        // apertura con i token salvati (rotazione solo se mancano o sono
+        // corrotti, in silenzio); il pulsante le rigenera a mano e ne dice
+        // l'esito. I token non compaiono mai nell'interfaccia.
+        ShortcutPublisher.publish(this, regenerate = false)
+        findViewById<Button>(R.id.shortcutRegenerateButton).setOnClickListener {
+            val ok = ShortcutPublisher.publish(this, regenerate = true)
+            Toast.makeText(
+                this,
+                if (ok) R.string.shortcut_regenerated else R.string.shortcut_regenerate_failed,
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+
         setupDevices()
         setupCompanionWake()
         setupPermissionRows()

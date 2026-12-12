@@ -95,6 +95,22 @@
             android:parentActivityName=".MainActivity"
             android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
 
+        <!-- Trampolino delle scorciatoie dinamiche del launcher (Piano N° 64): non
+             esportato (lo raggiunge solo la scorciatoia pubblicata dall'app, col token
+             segreto dell'azione), traslucido, fuori dai recenti, senza storia e chiuso
+             subito. Nessuna scorciatoia statica (niente meta-data su MainActivity):
+             solo dinamiche da ShortcutPublisher, così i token restano nascosti.
+             Non directBootAware: prima dello sblocco le scorciatoie non agiscono. -->
+        <activity
+            android:name=".ShortcutActivity"
+            android:directBootAware="false"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:launchMode="singleTop"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <service
             android:name=".MusicWatchdogService"
             android:exported="false"
