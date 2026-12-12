@@ -27,8 +27,11 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
 - Riparte da solo dopo il riavvio del telefono, se era attivo.
 - Pulsante *Controlla ora* per un controllo immediato.
 - *Dispositivi*: profili per dispositivo con app, «apri l'app prima», volume, attesa e attivo sì/no
-  per auto, cuffie, casse e altoparlante (dove non scegli nulla valgono le impostazioni generali). I nomi dei
-  dispositivi restano sul telefono e non vanno nel backup.
+  per auto, cuffie, casse e altoparlante (dove non scegli nulla valgono le impostazioni generali). Per
+  auto, cuffie e casse puoi anche accendere *Chiedi prima di avviare la musica su questo dispositivo*
+  (spento di default): alla connessione AlwaysMu chiede con una notifica (*Avvia* / *Non ora*) e senza
+  risposta entro 2 minuti non avvia la musica finché il dispositivo resta collegato; se le notifiche
+  sono disattivate non avvia. I nomi dei dispositivi restano sul telefono e non vanno nel backup.
 - *Ultimi comandi*: registro degli ultimi 100 eventi (connessioni e scollegamenti per tipo di
   uscita, attesa dopo la connessione, chiamate, pause, comandi con il metodo usato, esiti e
   millisecondi dalla connessione alla prima nota), con *Copia* e *Condividi*. Non contiene nomi

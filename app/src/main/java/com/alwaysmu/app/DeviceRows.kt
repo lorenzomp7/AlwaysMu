@@ -31,9 +31,12 @@ data class RowSummary(
     val keepVolume: Boolean,
     val graceSec: Int?,
     val openAppFirst: Boolean?,
+    /** «Chiedi alla connessione» (Piano N° 25); per l'altoparlante sempre false. */
+    val askOnConnect: Boolean = false,
 ) {
     val isGlobal: Boolean
-        get() = !off && appKey == null && volumePercent == null && graceSec == null && openAppFirst == null
+        get() = !off && appKey == null && volumePercent == null && graceSec == null &&
+            openAppFirst == null && !askOnConnect
 }
 
 /**
@@ -124,11 +127,12 @@ object DeviceRows {
 
     /**
      * Profilo dopo «Salva»: [enabled] e chiave invariati; «mantieni» solo con il volume proprio;
-     * l'altoparlante non ha attesa propria, ma ha «apri l'app prima» come gli altri.
+     * l'altoparlante non ha attesa propria, ma ha «apri l'app prima» come gli altri; «chiedi alla
+     * connessione» (Piano N° 25) per l'altoparlante è forzato spento.
      */
     fun edited(
         p: DeviceProfile, appKey: String?, volumeOwn: Boolean, volume: Int, enforce: Boolean, grace: Int?,
-        openAppFirst: Boolean?,
+        openAppFirst: Boolean?, askOnConnect: Boolean = false,
     ): DeviceProfile =
         p.copy(
             appKey = appKey,
@@ -136,6 +140,7 @@ object DeviceRows {
             enforceVolume = if (volumeOwn) enforce else null,
             graceSec = if (p.key.kind == DeviceKind.SPEAKER) null else grace?.let(ConnectGrace::clampSeconds),
             openAppFirst = openAppFirst,
+            askOnConnect = askOnConnect && p.key.kind != DeviceKind.SPEAKER,
         )
 
     /** Riassunto della riga: spento prima di tutto, poi le scelte proprie. */
@@ -148,6 +153,7 @@ object DeviceRows {
             keepVolume = p?.volumePercent != null && p.enforceVolume == true,
             graceSec = if (row.key.kind == DeviceKind.SPEAKER) null else p?.graceSec,
             openAppFirst = p?.openAppFirst,
+            askOnConnect = row.key.kind != DeviceKind.SPEAKER && p?.askOnConnect == true,
         )
     }
 }

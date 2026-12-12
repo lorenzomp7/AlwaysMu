@@ -303,4 +303,43 @@ class DeviceRowsTest {
         assertNull(DeviceRows.summary(global).openAppFirst)
         assertTrue(DeviceRows.summary(global).isGlobal)
     }
+    @Test
+    fun `edited ask - acceso per le esterne, forzato spento per altoparlante`() {
+        val e = DeviceRows.edited(
+            p(w("USB")), null, volumeOwn = false, volume = 20, enforce = false, grace = null,
+            openAppFirst = null, askOnConnect = true,
+        )
+        assertTrue(e.askOnConnect)
+        assertFalse(e.isDefault)
+        val off = DeviceRows.edited(
+            e, null, volumeOwn = false, volume = 20, enforce = false, grace = null,
+            openAppFirst = null, askOnConnect = false,
+        )
+        assertFalse(off.askOnConnect)
+        assertTrue(off.isDefault)
+        val sp = DeviceRows.edited(
+            DeviceProfile(DeviceKey.SPEAKER), null, volumeOwn = false, volume = 20, enforce = false,
+            grace = 10, openAppFirst = null, askOnConnect = true,
+        )
+        assertFalse(sp.askOnConnect)
+        assertTrue(sp.hasNoChoices)
+    }
+
+    @Test
+    fun `summary ask - solo esterne accese, non come le generali, altoparlante mai`() {
+        val row = DeviceRows.build(
+            listOf(DeviceProfile(w("USB"), askOnConnect = true)), null, speakerEnabled = true,
+        )[1]
+        val s = DeviceRows.summary(row)
+        assertTrue(s.askOnConnect)
+        assertFalse(s.isGlobal)
+        val plain = DeviceRows.build(listOf(p(w("USB"))), null, speakerEnabled = true)[1]
+        assertFalse(DeviceRows.summary(plain).askOnConnect)
+        assertTrue(DeviceRows.summary(plain).isGlobal)
+        val spRow = DeviceRows.build(
+            listOf(DeviceProfile(DeviceKey.SPEAKER, askOnConnect = true)), null, speakerEnabled = true,
+        )[0]
+        assertFalse(DeviceRows.summary(spRow).askOnConnect)
+        assertTrue(DeviceRows.summary(spRow).isGlobal)
+    }
 }

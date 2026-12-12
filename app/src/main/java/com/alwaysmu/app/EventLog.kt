@@ -10,7 +10,7 @@ enum class LogType(val code: String) {
     SERVICE_ON("ON"), SERVICE_OFF("OFF"), OUTPUT_ON("OUT+"), OUTPUT_DUP("DUP"), OUTPUT_OFF("OUT-"), NOISY("NOISY"),
     GRACE("GRACE"), CALL("CALL"), CALL_END("CALL-"), SNOOZE("SNOOZE"), RESUME("RESUME"),
     ATTEMPT("TRY"), COMMAND("CMD"), RESULT("RES"), FIRST_NOTE("NOTE"), CLEARED("CLR"), BROWSER("BRW"),
-    HOLD("HOLD");
+    HOLD("HOLD"), ASK("ASK");
 
     companion object {
         fun fromCode(c: String): LogType? = entries.firstOrNull { it.code == c }
@@ -26,6 +26,7 @@ enum class LogType(val code: String) {
  * - BRW: pkg, detail = [BrowserResume.logDetail] (esito e tipo di servizio, mai la classe), value = ms;
  * - RES: pkg, detail = [AttemptResult], value = durata ms.
  * - HOLD: detail = [StartReason] arrivato BOOT|UPDATE, value = ms dell'attesa del solo motivo arrivato (Piano N° 37).
+ * - ASK: detail = SHOWN|YES|NO|TIMEOUT|NONOTIF («chiedi alla connessione», Piano N° 25); mai il nome del dispositivo.
  * [atMs] è l'ora reale (solo per mostrarla); le durate vengono da elapsedRealtime.
  */
 data class LogEvent(
@@ -247,6 +248,14 @@ object EventLogFormat {
             if (parsed == null) "Ripresa senza aprire l'app"
             else "Ripresa senza aprire ${app(e.pkg)}: ${browserOutcome(parsed.first)} " +
                 "(${browserKind(parsed.second)}, ${duration(e.value)})"
+        }
+        LogType.ASK -> when (e.detail) {
+            "SHOWN" -> "Chiesto se avviare la musica alla connessione"
+            "YES" -> "Risposta alla domanda: avvia la musica"
+            "NO" -> "Risposta alla domanda: non ora"
+            "TIMEOUT" -> "Nessuna risposta alla domanda: musica non avviata"
+            "NONOTIF" -> "Notifiche disattivate: domanda non mostrata, musica non avviata"
+            else -> "Domanda alla connessione"
         }
         LogType.HOLD -> when (e.detail) {
             StartReason.BOOT.name -> "Telefono acceso: nessun avvio per ${wholeSeconds(e.value)}"

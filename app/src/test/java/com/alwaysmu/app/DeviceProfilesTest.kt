@@ -556,4 +556,43 @@ class DeviceProfilesTest {
         assertEquals(DeviceKind.CAR, DeviceKind.fromCode('C'))
         assertNull(DeviceKind.fromCode('X'))
     }
+    // ---------- «chiedi alla connessione» (Piano N° 25) ----------
+
+    @Test
+    fun `resolve askOnConnect - solo profilo, mai altoparlante, assente spento`() {
+        assertTrue(DeviceProfiles.resolve(DeviceProfile(carKey, askOnConnect = true), carKey, g).askOnConnect)
+        assertFalse(DeviceProfiles.resolve(DeviceProfile(carKey), carKey, g).askOnConnect)
+        assertFalse(DeviceProfiles.resolve(null, carKey, g).askOnConnect)
+        assertFalse(DeviceProfiles.resolve(null, null, g).askOnConnect)
+        // Altoparlante: mai, anche con il profilo acceso a mano.
+        assertFalse(
+            DeviceProfiles.resolve(
+                DeviceProfile(DeviceKey.SPEAKER, askOnConnect = true), DeviceKey.SPEAKER,
+                g.copy(speakerEnabled = true),
+            ).askOnConnect,
+        )
+        // Il resto della risoluzione non cambia con ask acceso.
+        val eff = DeviceProfiles.resolve(DeviceProfile(carKey, askOnConnect = true), carKey, g)
+        assertEquals(EffectiveSettings(true, ytm, 50, false, 10, false, askOnConnect = true), eff)
+    }
+
+    @Test
+    fun `isDefault e hasNoChoices - ask acceso conta come scelta, spento no`() {
+        assertTrue(DeviceProfile(carKey).isDefault)
+        assertFalse(DeviceProfile(carKey, askOnConnect = true).isDefault)
+        assertFalse(DeviceProfile(carKey, askOnConnect = true).hasNoChoices)
+        assertFalse(DeviceProfile(DeviceKey.SPEAKER, enabled = false, askOnConnect = true).hasNoChoices)
+        // Profilo con la sola scelta ask: resta nella rubrica e non è il primo a uscire.
+        val only = DeviceProfile(b("D1", "00:01"), askOnConnect = true)
+        val book = listOf(only) + (2..20).map { DeviceProfile(b("D$it", "00:%02d".format(it))) }
+        val (after, _) = DeviceProfiles.touch(book, b("Nuovo", "99:99"))
+        assertEquals(listOf("D1", "D3", "D4"), after.take(3).map { it.key.name })
+    }
+
+    @Test
+    fun `cancelsAttempt - ask diverso non annulla il tentativo in corso`() {
+        val e = EffectiveSettings(true, spotify, 80, false, 10, false)
+        assertFalse(DeviceProfiles.cancelsAttempt(true, e, e.copy(askOnConnect = true)))
+        assertFalse(DeviceProfiles.cancelsAttempt(true, e.copy(askOnConnect = true), e))
+    }
 }

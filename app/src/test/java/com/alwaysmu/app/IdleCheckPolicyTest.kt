@@ -61,4 +61,18 @@ class IdleCheckPolicyTest {
             IdleCheckPolicy.nextCheckDelayMs(OutputDecision.WAIT_FOR_OUTPUT, false, false, false, 120_000L),
         )
     }
+    @Test
+    fun `attesa risposta o non ora nessun controllo periodico`() {
+        // Piano N° 25: risvegliano risposta, scollegamento o scadenza della domanda, anche
+        // con pausa a tempo o chiamata senza listener in corso.
+        for (d in OutputDecision.values()) {
+            assertNull("$d", IdleCheckPolicy.nextCheckDelayMs(d, false, false, false, 30_000L, askHold = true))
+            assertNull("$d timed", IdleCheckPolicy.nextCheckDelayMs(d, false, true, false, 30_000L, askHold = true))
+            assertNull("$d call", IdleCheckPolicy.nextCheckDelayMs(d, false, false, true, 30_000L, askHold = true))
+        }
+        assertEquals(
+            30_000L,
+            IdleCheckPolicy.nextCheckDelayMs(OutputDecision.ALLOW, false, false, false, 30_000L, askHold = false),
+        )
+    }
 }

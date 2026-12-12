@@ -114,6 +114,34 @@ class MusicWatchdogService : Service() {
     /** Impostazioni effettive a inizio tentativo: se cambiano app, volume o attivo sì/no si annulla. */
     private var attemptEff: EffectiveSettings? = null
     private var volumeOverride = VolumeOverrideState()
+    /**
+     * «Chiedi alla connessione» (Piano N° 25), solo in memoria: episodio corrente, dispositivo a
+     * cui appartiene (mai in stato, notifica o registro), contatore degli episodi per scartare
+     * le risposte vecchie e se il rifiuto è per notifiche disattivate (testo di stato diverso).
+     */
+    private var askEpisode = AskEpisode()
+    private var askKey: DeviceKey? = null
+    /**
+     * Dispositivi collegati con l'opt-in acceso mentre un altro era attivo (Piano N° 25): la
+     * domanda è in attesa e si arma quando diventano attivi, prima del primo avvio su di loro
+     * ([AskOnConnectPolicy.onActive]), anche se l'instradamento ci arriva senza una nuova
+     * connessione. Solo in memoria (mai in stato, notifica o registro), consumata alla prima
+     * attivazione o a una nuova connessione vera dello stesso dispositivo; uno scollegamento non
+     * la toglie, così un ricollegamento lampo la conserva come l'episodio.
+     */
+    private val askPendingKeys = LinkedHashSet<DeviceKey>()
+    private var askSeq = 0L
+    private var askDeclinedNoNotif = false
+    private val askTimeoutRunnable = Runnable { onAskTimeout() }
+    /**
+     * Lampo in corso (Piano N° 25): fine della finestra entro cui il dispositivo della domanda
+     * può ricollegarsi conservando l'episodio (0 = nessun lampo). Fase, notifica presentata e
+     * scadenza originale restano; oltre la finestra lo scollegamento è vero e l'episodio si
+     * chiude con ricontrollo. Un ricollegamento lampo allunga la fine fino a fine finestra di
+     * tolleranza, così l'instradamento ha tempo di tornare su di lui.
+     */
+    private var askBlipUntilMs = 0L
+    private val askBlipRunnable = Runnable { onAskBlipExpired() }
     /** Da quando la sessione dell'app scelta è in errore (elapsedRealtime), solo in memoria. */
     private var sessionErrorSince: Long? = null
     private var volumeConnectionId = 0L
@@ -178,6 +206,7 @@ class MusicWatchdogService : Service() {
                     awaitingFirstNote = false
                     lastOutputEventAt = now
                     lastNoisyAt = now
+                    // refreshOutput conserva l'episodio in attesa di un possibile lampo (Piano N° 25).
                     refreshOutput()
                     cancelAttempt(statusFor(startDecision(now), now))
                     confirmPendingLoss(now)
@@ -319,6 +348,9 @@ class MusicWatchdogService : Service() {
         prefs = Prefs(this)
         music = MusicController(this)
         createChannel()
+        // Domanda di un servizio precedente (Piano N° 25): l'episodio è solo in memoria, la
+        // notifica rimasta non deve restare a chiedere per un episodio che non esiste più.
+        getSystemService(NotificationManager::class.java).cancel(ASK_NOTIFICATION_ID)
         // Valore salvato prima di un riavvio del telefono: non vale più.
         val keepNoisy = OutputPolicy.keepsSavedNoisy(
             prefs.lastNoisyElapsed, SystemClock.elapsedRealtime(), prefs.lastNoisyBoot, bootCount()
@@ -376,6 +408,8 @@ class MusicWatchdogService : Service() {
                 // Solo la prima volta, così i cambi successivi non rimandano all'infinito il controllo.
                 if (modeListener == null && !lastSeenInCall && music.isInCall()) onCallSeen()
                 if (music.isLocalMusicActive()) {
+                    // Musica partita da sola o a mano: la domanda non serve più (Piano N° 25).
+                    clearAskEpisode()
                     clearRelaunchBackoffIfSelectedPlays()
                     // Musica partita entro 30 s da un tentativo finito in caricamento dopo un comando: arma.
                     val afterStillStarting = pauseArming.onPlayingSeen(SystemClock.elapsedRealtime())
@@ -404,6 +438,10 @@ class MusicWatchdogService : Service() {
         }
         if (ConnectGrace.startupConnect(external, now)) {
             log(LogType.OUTPUT_ON, detail = outputKind.name)
+            // Uscita esterna già collegata entro 5 min dal boot: connessione di avvio, si arma
+            // la domanda se il dispositivo la chiede (Piano N° 25). A già collegato oltre quella
+            // finestra (attivazione del servizio) non si arma nulla.
+            armAsk(activeKey)
             openConnectGrace(outputKind, now, resetRelaunchBackoff = false)
         }
         flushLog()
@@ -412,6 +450,7 @@ class MusicWatchdogService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             prefs.enabled = false
+            clearAskEpisode()
             getSystemService(NotificationManager::class.java).cancel(RETRY_FAILURE_NOTIFICATION_ID)
             // «Ferma» toglie anche la pausa temporanea: al prossimo avvio si riparte da zero.
             prefs.clearSnooze()
@@ -444,7 +483,16 @@ class MusicWatchdogService : Service() {
                 cancelPauseConfirm()
                 pauseDetector.reset()
                 prefs.clearSnooze()
+                // «Riprendi» è anche l'uscita da un «Non ora» (Piano N° 25): chiude l'episodio e
+                // il controllo postato sotto rivaluta i guard e avvia.
+                clearAskEpisode()
             }
+            // Risposta alla domanda (Piano N° 25): «Avvia» chiude l'episodio e il controllo
+            // postato sotto rivaluta tutti i guard; «Non ora» (anche swipe, deleteIntent)
+            // sopprime gli avvii finché il dispositivo resta collegato. ACTION_CHECK_NOW invece
+            // non chiude nulla: passa dal cancello come un controllo normale.
+            ACTION_ASK_PLAY -> onAskAnswer(intent.getLongExtra(EXTRA_ASK_EPISODE, -1L), play = true)
+            ACTION_ASK_SKIP -> onAskAnswer(intent.getLongExtra(EXTRA_ASK_EPISODE, -1L), play = false)
         }
         // Perché è partito (Piano N° 37): boot e aggiornamento aspettano, l'utente e le azioni della
         // notifica (senza extra = USER) tolgono l'attesa, un riavvio di Android la lascia com'è.
@@ -469,6 +517,8 @@ class MusicWatchdogService : Service() {
 
     override fun onDestroy() {
         destroyed = true
+        // Anche «Ferma» dall'app (stopService): la domanda si cancella con l'episodio.
+        clearAskEpisode()
         // Un tentativo in corso finisce nel log come annullato.
         cancelAttempt()
         // Qui e non solo su ACTION_STOP: anche «Ferma» dall'app (stopService).
@@ -535,6 +585,9 @@ class MusicWatchdogService : Service() {
         }
         val before = outputKind
         // Stesso istante della rimozione: un ingresso in modalità auto visto qui non la segue mai.
+        // Scollegamento del dispositivo della domanda (Piano N° 25): refreshOutput conserva
+        // l'episodio in attesa di un ricollegamento lampo (anche dopo un «Non ora»); se resta
+        // attivo (A2DP e LE dello stesso apparecchio) l'episodio resta com'è.
         refreshOutput(now)
         confirmPendingLoss(now)
         if (OutputPolicy.needsRoutingRetry(removed, before, outputKind, Build.VERSION.SDK_INT)) {
@@ -581,6 +634,10 @@ class MusicWatchdogService : Service() {
             // Riga «Modalità auto» solo con Android Auto senza Bluetooth visibile (Piano N° 10).
             if (outputKind == OutputKind.CAR) rememberDevice(DeviceKey.CAR)
             if (ConnectGrace.reopensOnCarMode(connectedAt, now, graceMs)) {
+                // Ingresso in modalità auto come connessione vera (Piano N° 25): si arma la
+                // domanda del dispositivo attivo (modalità auto o autoradio Bluetooth). Con la
+                // finestra ancora aperta l'episodio del Bluetooth appena collegato resta.
+                armAsk(activeKey)
                 openConnectGrace(OutputKind.CAR, now, resetRelaunchBackoff = true)
             }
         }
@@ -604,6 +661,13 @@ class MusicWatchdogService : Service() {
             if (OutputPolicy.lossFromEvent(lastOutputEventAt, now)) startLossWatch(now, now)
             else unconfirmedLossAt = now
         }
+        // «Chiedi alla connessione» (Piano N° 25): cambio di dispositivo attivo visto qui, da
+        // qualunque evento (rimozione, noisy, ricontrollo dell'instradamento, controllo). Poi
+        // l'attesa del nuovo attivo, se si era collegato mentre un altro era attivo: si arma
+        // qui, dopo l'eventuale chiusura dell'episodio precedente, prima che il controllo
+        // arrivi al cancello e avvii su di lui senza chiedere.
+        onAskOutputChanged(beforeKey, now)
+        activatePendingAsk()
     }
 
     /** Un evento di uscita conferma una perdita vista prima (es. dal controllo periodico). */
@@ -720,6 +784,15 @@ class MusicWatchdogService : Service() {
         }
         log(LogType.OUTPUT_ON, detail = kind.name)
         key?.let(::rememberDevice)
+        // Solo una connessione vera arma la domanda (Piano N° 25); un lampo, un doppione o una
+        // ricomparsa in modalità auto no. Sostituisce l'episodio precedente solo se il nuovo
+        // dispositivo è quello attivo: se si collega mentre un altro è attivo non tocca
+        // l'episodio corrente (nemmeno un «Non ora») e con l'opt-in acceso la domanda resta in
+        // attesa della sua attivazione, senza opt-in o disattivato si ignora. Eccezione: lo
+        // stesso dispositivo che torna entro la finestra del lampo (anche se la classificazione
+        // dice CONNECT, es. noisy senza rimozione) ripristina l'episodio conservato, «Non ora»
+        // compreso: armAsk lo riconosce e non riarma.
+        if (added == AddedOutput.CONNECT) armAsk(key)
         // Un lampo riapre la finestra ma non azzera il backoff delle aperture.
         // Attesa del dispositivo che si collega (anche se non è ancora quello attivo).
         openConnectGrace(
@@ -766,6 +839,16 @@ class MusicWatchdogService : Service() {
         log(LogType.GRACE, value = graceMs)
         awaitingFirstNote = true
         connectedKind = kind
+        // Lampo del dispositivo della domanda (Piano N° 25): la finestra del lampo si allunga
+        // fino a fine tolleranza (+1 s), così se l'instradamento torna su di lui solo a fine
+        // finestra l'episodio è ancora conservato; se resta altrove, alla scadenza si chiude.
+        if (askBlipUntilMs > 0L && askEpisode.phase != AskPhase.NONE) {
+            val until = now + graceMs + ASK_BLIP_ROUTING_MS
+            if (until > askBlipUntilMs) {
+                askBlipUntilMs = until
+                scheduleAskBlipExpiry(now)
+            }
+        }
         handler.removeCallbacks(checkRunnable)
         handler.post(checkRunnable)
         updateWakeLock()
@@ -1134,7 +1217,434 @@ class MusicWatchdogService : Service() {
         applyVolumeWithOverride(attemptVolume, enforce = eff.enforceVolume)
     }
 
+    // ------------------------------------------------------------------
+    // «Chiedi alla connessione» (Piano N° 25)
+    // ------------------------------------------------------------------
+
+    /**
+     * Connessione vera di [key] ([AskOnConnectPolicy.onConnect]): sostituisce l'episodio
+     * precedente solo se [key] è il dispositivo attivo, armandone uno nuovo con l'opt-in acceso
+     * o chiudendo il precedente senza domanda. Se si collega mentre un altro dispositivo è
+     * attivo l'episodio corrente resta intatto in ogni fase (ARMED, PRESENTED, DECLINED): con
+     * l'opt-in acceso la domanda va in attesa ([askPendingKeys]) e si arma alla sua attivazione,
+     * senza opt-in o disattivato si ignora. Lo stesso dispositivo che torna entro la finestra
+     * del lampo ripristina l'episodio conservato com'era (fase, «Non ora», notifica e scadenza
+     * originale): niente nuova domanda e niente log SHOWN duplicato. La domanda si presenta più
+     * tardi, al primo controllo che avvierebbe la musica.
+     */
+    private fun armAsk(key: DeviceKey?) {
+        val eff = effectiveFor(key)
+        when (
+            AskOnConnectPolicy.onConnect(
+                sameDevice = matchesAskDevice(key),
+                newIsActive = key != null && matchesKey(key, activeKey),
+                // Finestra del lampo già scaduta ma scadenza non ancora girata (telefono
+                // addormentato): è una connessione nuova, non un ritorno lampo.
+                blipPending = askBlipPending() && SystemClock.elapsedRealtime() <= askBlipUntilMs,
+                askEnabled = eff.askOnConnect,
+                deviceEnabled = eff.enabled,
+            )
+        ) {
+            AskConnect.KEEP -> if (sameAskDevice()) cancelAskBlipWait()
+            AskConnect.DEFER -> key?.let(::addAskPending)
+            AskConnect.IGNORE -> key?.let(::removeAskPending)
+            AskConnect.ARM -> {
+                key?.let(::removeAskPending)
+                clearAskEpisode()
+                askEpisode = AskOnConnectPolicy.arm(eff.askOnConnect, eff.enabled, ++askSeq)
+                askKey = key
+            }
+            AskConnect.CLEAR -> {
+                key?.let(::removeAskPending)
+                clearAskEpisode()
+            }
+        }
+    }
+
+    /**
+     * Il dispositivo attivo era in attesa di domanda (collegato mentre un altro era attivo):
+     * episodio armato ora ([AskOnConnectPolicy.onActive]), con ricontrollo immediato così la
+     * domanda si presenta al cancello invece di un avvio senza chiedere; dentro un controllo il
+     * ricontrollo postato lo toglie il calcolo dell'inattività se la domanda è già presentata o
+     * rifiutata. Con un altro episodio in corso (lampo del precedente) l'attesa resta e si
+     * rivaluta a ogni [refreshOutput], anche alla chiusura di quello senza cambio di attivo.
+     */
+    private fun activatePendingAsk() {
+        val key = activeKey ?: return
+        if (askPendingKeys.none { matchesKey(it, key) }) return
+        val eff = effectiveFor(key)
+        when (
+            AskOnConnectPolicy.onActive(
+                pending = true, askEpisode, sameAskDevice(), eff.askOnConnect, eff.enabled,
+            )
+        ) {
+            AskActivation.ARM -> {
+                removeAskPending(key)
+                askEpisode = AskOnConnectPolicy.arm(eff.askOnConnect, eff.enabled, ++askSeq)
+                askKey = key
+                askDeclinedNoNotif = false
+                if (prefs.enabled && !attemptInProgress) {
+                    handler.removeCallbacks(checkRunnable)
+                    handler.post(checkRunnable)
+                }
+            }
+            AskActivation.DISCARD -> removeAskPending(key)
+            AskActivation.WAIT, AskActivation.NONE -> Unit
+        }
+    }
+
+    /** Attesa di domanda per [key]: una sola per dispositivo, le più vecchie escono oltre 20. */
+    private fun addAskPending(key: DeviceKey) {
+        removeAskPending(key)
+        askPendingKeys.add(key)
+        while (askPendingKeys.size > 20) askPendingKeys.remove(askPendingKeys.first())
+    }
+
+    private fun removeAskPending(key: DeviceKey) {
+        askPendingKeys.removeAll { matchesKey(it, key) }
+    }
+
+    /** Episodio chiuso: domanda cancellata, scadenza e attesa del lampo rimosse. Lo stato lo scrive chi chiama. */
+    private fun clearAskEpisode() {
+        askEpisode = AskEpisode()
+        askKey = null
+        askDeclinedNoNotif = false
+        askBlipUntilMs = 0L
+        handler.removeCallbacks(askTimeoutRunnable)
+        handler.removeCallbacks(askBlipRunnable)
+        getSystemService(NotificationManager::class.java)?.cancel(ASK_NOTIFICATION_ID)
+    }
+
+    /** true se [a] e [b] sono lo stesso dispositivo (anche rinominato: stessi ultimi 2 byte). */
+    private fun matchesKey(a: DeviceKey?, b: DeviceKey?): Boolean {
+        if (a == null || b == null) return false
+        return a == b || (a.kind == b.kind && a.addr.isNotEmpty() && a.addr == b.addr)
+    }
+
+    /** true se [key] è il dispositivo dell'episodio. */
+    private fun matchesAskDevice(key: DeviceKey?): Boolean = matchesKey(askKey, key)
+
+    /** true se il dispositivo dell'episodio è ancora quello attivo. */
+    private fun sameAskDevice(): Boolean = matchesAskDevice(activeKey)
+
+    /** true se un lampo è in corso: episodio conservato in attesa del ricollegamento. */
+    private fun askBlipPending(): Boolean = askBlipUntilMs > 0L && askEpisode.phase != AskPhase.NONE
+
+    /**
+     * Dispositivo attivo cambiato, visto da [refreshOutput] ([beforeKey] prima del cambio):
+     * sparito a un evento di uscita recente → episodio conservato in attesa del lampo
+     * ([AskDetach.WAIT_BLIP], notifica e scadenza originale intatte, niente avvii altrove);
+     * audio spostato su altoparlante o altro dispositivo già collegato senza evento recente →
+     * episodio chiuso e ricontrollo immediato, così il cancello avvia come sempre
+     * ([AskDetach.CLOSE], in attesa di risposta non ci sono controlli periodici). Se è tornato
+     * lui l'attesa del lampo finisce e l'episodio riprende com'era.
+     */
+    private fun onAskOutputChanged(beforeKey: DeviceKey?, now: Long) {
+        if (askEpisode.phase == AskPhase.NONE) return
+        when (
+            AskOnConnectPolicy.detach(
+                askEpisode, matchesAskDevice(beforeKey), sameAskDevice(), askBlipPending(),
+                lastOutputEventAt, now,
+            )
+        ) {
+            AskDetach.KEEP -> if (sameAskDevice()) cancelAskBlipWait()
+            AskDetach.WAIT_BLIP -> beginAskBlipWait(now)
+            AskDetach.CLOSE -> {
+                clearAskEpisode()
+                // Con un tentativo in corso decide lui (annullato o finito, poi controllo);
+                // postare qui farebbe solo un controllo in più a vuoto.
+                if (prefs.enabled && !attemptInProgress) {
+                    handler.removeCallbacks(checkRunnable)
+                    handler.post(checkRunnable)
+                }
+            }
+        }
+    }
+
+    /**
+     * Inizia (o conferma) l'attesa del lampo: fine finestra dall'evento di uscita, mai
+     * accorciata né allungata dai ricontrolli successivi (la allunga solo la finestra di
+     * tolleranza di un ricollegamento, in [openConnectGrace]).
+     */
+    private fun beginAskBlipWait(now: Long) {
+        val until = lastOutputEventAt + ConnectGrace.RECONNECT_BLIP_MS
+        if (until > askBlipUntilMs) askBlipUntilMs = until
+        scheduleAskBlipExpiry(now)
+        updateWakeLock()
+    }
+
+    /** Scadenza del lampo programmata una volta sola; già scaduta la gestisce chi la chiama. */
+    private fun scheduleAskBlipExpiry(now: Long) {
+        handler.removeCallbacks(askBlipRunnable)
+        val delay = askBlipUntilMs - now
+        if (delay > 0L) handler.postDelayed(askBlipRunnable, delay)
+    }
+
+    /** Il dispositivo della domanda è tornato attivo: attesa del lampo finita, episodio com'era. */
+    private fun cancelAskBlipWait() {
+        if (askBlipUntilMs == 0L) return
+        askBlipUntilMs = 0L
+        handler.removeCallbacks(askBlipRunnable)
+    }
+
+    /**
+     * Fine della finestra del lampo: se il dispositivo è tornato attivo l'episodio resta,
+     * altrimenti lo scollegamento è vero: episodio chiuso (uscita da un «Non ora») e
+     * ricontrollo immediato sull'uscita attuale. Il ritorno può essere silenzioso (nessun
+     * evento): la rilettura qui sotto cancella l'attesa del lampo ([cancelAskBlipWait] in
+     * [onAskOutputChanged]), ma durante il lampo i controlli periodici erano fermi, quindi
+     * anche col dispositivo tornato serve un ricontrollo immediato come nel ramo di chiusura
+     * ([AskOnConnectPolicy.recheckOnBlipReturn]): un ARMED altrimenti non verrebbe mai
+     * presentato e PRESENTED/DECLINED resterebbero con stato e wake lock del lampo. Un solo
+     * controllo e attesa già cancellata: niente loop.
+     */
+    private fun onAskBlipExpired() {
+        if (destroyed || !askBlipPending()) return
+        var now = SystemClock.elapsedRealtime()
+        if (now < askBlipUntilMs) {
+            scheduleAskBlipExpiry(now)
+            return
+        }
+        // L'instradamento può essere tornato su di lui senza eventi: si rilegge prima di chiudere.
+        refreshOutput(now)
+        now = SystemClock.elapsedRealtime()
+        if (!askBlipPending()) {
+            // Episodio rimasto sul suo dispositivo: ritorno silenzioso, ricontrollo immediato
+            // (presenta, stato d'attesa o «Non ora» secondo la fase) e wake lock coerente
+            // (rilasciato in attesa di risposta o dopo un «Non ora», tenuto da armato).
+            // Episodio chiuso o sostituito nella rilettura: ha già deciso lei, niente doppione.
+            if (askEpisode.phase != AskPhase.NONE && sameAskDevice()) {
+                if (AskOnConnectPolicy.recheckOnBlipReturn(
+                        askEpisode, sameAskDevice(), prefs.enabled, attemptInProgress,
+                    )
+                ) {
+                    handler.removeCallbacks(checkRunnable)
+                    handler.post(checkRunnable)
+                }
+                updateWakeLock()
+            }
+            return
+        }
+        if (now < askBlipUntilMs) {
+            scheduleAskBlipExpiry(now)
+            return
+        }
+        clearAskEpisode()
+        if (prefs.enabled && !attemptInProgress) {
+            handler.removeCallbacks(checkRunnable)
+            handler.post(checkRunnable)
+        }
+        updateWakeLock()
+    }
+
+    /**
+     * Ultimo cancello prima di [startPlayback], dopo tutti gli altri guard del controllo.
+     * true se ha rimandato di poco perché la musica sta partendo da sola (STARTING): il
+     * ricontrollo breve non va cancellato dal calcolo dell'inattività.
+     */
+    private fun askGateThenStart(eff: EffectiveSettings, selectedApp: MusicApp, now: Long): Boolean {
+        val phaseStopped = music.playbackPhase() == PlaybackPhase.STOPPED
+        when (
+            AskOnConnectPolicy.gate(
+                askEpisode, sameAskDevice(), eff.askOnConnect, phaseStopped, now,
+                blipPending = askBlipPending(),
+            )
+        ) {
+            AskGate.START -> startPlayback()
+            AskGate.CLEAR_START -> {
+                // Dispositivo attivo diverso o opzione spenta nel frattempo: episodio chiuso,
+                // si avvia come sempre.
+                clearAskEpisode()
+                startPlayback()
+            }
+            AskGate.PRESENT -> presentAsk(selectedApp, now)
+            AskGate.WAIT -> setStatus(
+                // Durante un lampo l'uscita attiva è quella di ripiego: stato d'attesa (o il
+                // «Non ora» già dato), non «aspetto la tua risposta» sull'uscita sbagliata.
+                if (askBlipPending() && !sameAskDevice()) {
+                    if (askEpisode.phase == AskPhase.DECLINED) askDeclinedStatus()
+                    else getString(R.string.status_wait_output)
+                } else {
+                    askWaitingStatus(selectedApp)
+                }
+            )
+            AskGate.SUPPRESSED -> {
+                // Domanda scaduta vista qui prima della scadenza programmata: vale «Non ora».
+                if (AskOnConnectPolicy.isExpired(askEpisode, now)) {
+                    askEpisode = AskOnConnectPolicy.expire(askEpisode, now)
+                    handler.removeCallbacks(askTimeoutRunnable)
+                    getSystemService(NotificationManager::class.java).cancel(ASK_NOTIFICATION_ID)
+                    log(LogType.ASK, detail = "TIMEOUT")
+                    flushLog()
+                }
+                setStatus(askDeclinedStatus())
+                updateWakeLock()
+            }
+            AskGate.DEFER -> {
+                val pkg = selectedApp.installedPackage(packageManager)
+                setStatus(
+                    if (pkg != null && music.isStartingFor(pkg)) {
+                        getString(R.string.status_starting_wait, selectedApp.label)
+                    } else {
+                        getString(R.string.status_starting_wait_other)
+                    }
+                )
+                scheduleNext(ASK_DEFER_MS)
+                return true
+            }
+        }
+        return false
+    }
+
+    /** Stato in attesa di risposta: solo tipo d'uscita e app, mai il nome del dispositivo. */
+    private fun askWaitingStatus(selectedApp: MusicApp): String =
+        getString(R.string.status_ask_waiting, outputLabel(outputKind), selectedApp.label)
+
+    private fun askDeclinedStatus(): String =
+        getString(if (askDeclinedNoNotif) R.string.status_ask_no_notif else R.string.status_ask_declined)
+
+    /** Notifiche dell'app e canale della domanda attivi: senza, la domanda non si può presentare. */
+    private fun canPresentAsk(): Boolean {
+        val manager = getSystemService(NotificationManager::class.java)
+        if (manager.getNotificationChannel(ASK_CHANNEL_ID) == null) createChannel()
+        val channel = manager.getNotificationChannel(ASK_CHANNEL_ID) ?: return false
+        return NotificationManagerCompat.from(this).areNotificationsEnabled() &&
+            channel.importance != NotificationManager.IMPORTANCE_NONE
+    }
+
+    /**
+     * Presenta la domanda, una volta sola per episodio. Presentazione impossibile (notifiche o
+     * canale disattivati): fail-closed, episodio DECLINED come un «Non ora», stato e registro.
+     */
+    private fun presentAsk(selectedApp: MusicApp, now: Long) {
+        if (!canPresentAsk()) {
+            askEpisode = AskOnConnectPolicy.declined(askEpisode)
+            askDeclinedNoNotif = true
+            log(LogType.ASK, detail = "NONOTIF")
+            flushLog()
+            setStatus(askDeclinedStatus())
+            updateWakeLock()
+            return
+        }
+        val episodeId = askEpisode.episodeId
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val text = getString(R.string.notif_ask_text, outputLabel(outputKind))
+        val notification = NotificationCompat.Builder(this, ASK_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(getString(R.string.notif_ask_title, selectedApp.label))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(open)
+            .addAction(0, getString(R.string.ask_play), askAction(ACTION_ASK_PLAY, REQ_ASK_PLAY, episodeId))
+            .addAction(0, getString(R.string.ask_skip), askAction(ACTION_ASK_SKIP, REQ_ASK_SKIP, episodeId))
+            // Swipe via = «Non ora»; il corpo apre l'app e la domanda resta.
+            .setDeleteIntent(askAction(ACTION_ASK_SKIP, REQ_ASK_DELETE, episodeId))
+            .setTimeoutAfter(AskOnConnectPolicy.TIMEOUT_MS)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+        askEpisode = AskOnConnectPolicy.presented(askEpisode, now)
+        try {
+            getSystemService(NotificationManager::class.java).notify(ASK_NOTIFICATION_ID, notification)
+        } catch (_: Exception) {
+            // Permesso revocato tra il controllo e la presentazione: come notifiche disattivate.
+            askEpisode = AskOnConnectPolicy.declined(askEpisode)
+            askDeclinedNoNotif = true
+            log(LogType.ASK, detail = "NONOTIF")
+            flushLog()
+            setStatus(askDeclinedStatus())
+            updateWakeLock()
+            return
+        }
+        log(LogType.ASK, detail = "SHOWN")
+        flushLog()
+        handler.removeCallbacks(askTimeoutRunnable)
+        handler.postDelayed(askTimeoutRunnable, AskOnConnectPolicy.TIMEOUT_MS)
+        setStatus(askWaitingStatus(selectedApp))
+        updateWakeLock()
+    }
+
+    /** Azione della domanda verso il servizio, con l'id dell'episodio (le risposte vecchie si ignorano). */
+    private fun askAction(action: String, requestCode: Int, episodeId: Long): PendingIntent =
+        PendingIntent.getService(
+            this, requestCode,
+            Intent(this, MusicWatchdogService::class.java).setAction(action)
+                .putExtra(EXTRA_ASK_EPISODE, episodeId),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+    /**
+     * Risposta alla domanda: vecchia o non presentata si ignora (il controllo postato da
+     * onStartCommand passa dal cancello e non avvia). Scaduta vale «Non ora» anche se arriva
+     * «Avvia». «Avvia» chiude l'episodio: avvia il controllo postato, rivalutando i guard.
+     */
+    private fun onAskAnswer(episodeId: Long, play: Boolean) {
+        val now = SystemClock.elapsedRealtime()
+        if (AskOnConnectPolicy.isExpired(askEpisode, now)) {
+            onAskTimeout()
+            return
+        }
+        val answered = AskOnConnectPolicy.answer(askEpisode, episodeId, play)
+        if (answered == null) {
+            // «Non ora» (o swipe) arrivato senza episodio, es. processo morto mentre la domanda
+            // era presentata: fail-closed, il rifiuto vale per il dispositivo attivo che chiede
+            // conferma, altrimenti il controllo postato sotto avvierebbe la musica.
+            val eff = effective()
+            if (!play && askEpisode.phase == AskPhase.NONE && eff.askOnConnect && eff.enabled &&
+                OutputPolicy.isExternal(outputKind)
+            ) {
+                askEpisode = AskEpisode(AskPhase.DECLINED, episodeId)
+                askKey = activeKey
+                askDeclinedNoNotif = false
+                log(LogType.ASK, detail = "NO")
+                flushLog()
+                setStatus(askDeclinedStatus())
+                updateWakeLock()
+            }
+            return
+        }
+        log(LogType.ASK, detail = if (play) "YES" else "NO")
+        flushLog()
+        if (play) {
+            clearAskEpisode()
+        } else {
+            askEpisode = answered
+            askDeclinedNoNotif = false
+            handler.removeCallbacks(askTimeoutRunnable)
+            getSystemService(NotificationManager::class.java).cancel(ASK_NOTIFICATION_ID)
+            setStatus(askDeclinedStatus())
+            updateWakeLock()
+        }
+    }
+
+    /** Scadenza della domanda (120 s senza risposta): come «Non ora», finché resta collegato. */
+    private fun onAskTimeout() {
+        if (destroyed || !prefs.enabled) return
+        val now = SystemClock.elapsedRealtime()
+        if (askEpisode.phase != AskPhase.PRESENTED) return
+        if (!AskOnConnectPolicy.isExpired(askEpisode, now)) {
+            handler.postDelayed(
+                askTimeoutRunnable,
+                AskOnConnectPolicy.TIMEOUT_MS - (now - askEpisode.presentedAtMs),
+            )
+            return
+        }
+        askEpisode = AskOnConnectPolicy.expire(askEpisode, now)
+        getSystemService(NotificationManager::class.java).cancel(ASK_NOTIFICATION_ID)
+        log(LogType.ASK, detail = "TIMEOUT")
+        flushLog()
+        setStatus(askDeclinedStatus())
+        updateWakeLock()
+    }
+
     private fun runCheck() {
+        // Ricontrollo breve dopo un DEFER del cancello «chiedi alla connessione»: il calcolo
+        // dell'inattività in fondo non deve cancellarlo anche in attesa di risposta.
+        var askDeferred = false
         // Servizio fermato (o «Ferma» arrivato prima di onDestroy): nessun controllo né wake lock.
         if (destroyed || !prefs.enabled) {
             releaseWakeLock()
@@ -1187,6 +1697,13 @@ class MusicWatchdogService : Service() {
         if (holdForConnectGrace(SystemClock.elapsedRealtime())) return
 
         val eff = effective()
+        // Opt-in spento in «Dispositivi» a episodio in corso (anche dopo un «Non ora», senza
+        // controlli periodici): il salvataggio invia ACTION_CHECK_NOW e questo controllo chiude
+        // subito l'episodio e la domanda, senza aspettare il cancello; pausa, chiamata o rete
+        // decidono poi l'avvio come sempre e i controlli periodici riprendono (Piano N° 25).
+        if (AskOnConnectPolicy.optInOffClears(askEpisode, sameAskDevice(), eff.askOnConnect)) {
+            clearAskEpisode()
+        }
         val selectedApp = appFor(eff.appKey)
         val selectedPackage = selectedApp.installedPackage(packageManager)
         // Mai sul dispositivo disattivato; l'altoparlante in attesa d'uscita come prima (Piano N° 10).
@@ -1200,6 +1717,9 @@ class MusicWatchdogService : Service() {
         // Dopo refreshOutput: una connessione appena vista può aver tolto la pausa.
         val snoozed = SnoozePolicy.isActive(prefs.snoozeUntil, prefs.snoozeUntilReconnect, now)
         val playing = music.isAnyMusicPlaying()
+        // Musica partita da sola o a mano (Piano N° 25): episodio chiuso, domanda cancellata,
+        // anche se una pausa o una chiamata decidono lo stato di questo controllo.
+        if (playing) clearAskEpisode()
         // Errore della sessione dell'app scelta: niente avvii, ma al massimo per 3 minuti.
         sessionErrorSince = SessionErrorPolicy.errorSince(
             SessionErrorPolicy.isSelectedSessionInError(selectedPackage, music.sessionSnapshots()), sessionErrorSince, now,
@@ -1273,7 +1793,10 @@ class MusicWatchdogService : Service() {
                                 ) {
                                     setStatus(getString(R.string.status_no_network, selectedApp.label))
                                 } else {
-                                    startPlayback()
+                                    // Ultimo cancello (Piano N° 25): qui il controllo avvierebbe,
+                                    // dopo finestra, chiamata, pausa, errore di sessione, attesa
+                                    // all'avvio e rete. La domanda si presenta solo ora.
+                                    askDeferred = askGateThenStart(eff, selectedApp, now)
                                 }
                             }
                         }
@@ -1287,8 +1810,11 @@ class MusicWatchdogService : Service() {
                 timedSnoozeActive = !prefs.snoozeUntilReconnect && prefs.snoozeUntil > now,
                 callRequiresPolling = inCall && modeListener == null,
                 plannedDelayMs = plannedDelay,
+                // In attesa di risposta o dopo un «Non ora» nessun controllo periodico
+                // (Piano N° 25); un episodio solo armato segue la cadenza normale.
+                askHold = AskOnConnectPolicy.askHold(askEpisode, askBlipPending()),
             )
-        if (idleCheckDelay == null) {
+        if (idleCheckDelay == null && !askDeferred) {
             handler.removeCallbacks(checkRunnable)
         } else if (idleCheckDelay != plannedDelay) {
             scheduleNext(idleCheckDelay)
@@ -1909,6 +2435,10 @@ class MusicWatchdogService : Service() {
                 pauseConfirmPending || lastSeenInCall,
             reconnectSnooze = prefs.snoozeUntilReconnect,
             decision = startDecision(now),
+            // In attesa di risposta o dopo un «Non ora» il telefono può dormire (Piano N° 25):
+            // risvegliano la risposta, lo scollegamento o la scadenza della domanda. Durante un
+            // lampo no: la finestra è breve e la sua scadenza deve scattare puntuale.
+            askHold = AskOnConnectPolicy.askHold(askEpisode) && !askBlipPending(),
         )
         if (!hold) {
             releaseWakeLock()
@@ -2014,9 +2544,11 @@ class MusicWatchdogService : Service() {
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-        // Al massimo 3 azioni: senza pausa le tre pause, in pausa «Riprendi» e «Ferma».
+        // Al massimo 3 azioni: senza pausa le tre pause, in pausa «Riprendi» e «Ferma». In
+        // attesa di risposta o dopo un «Non ora» (Piano N° 25) come in pausa: «Riprendi»
+        // chiude l'episodio e avvia, «Ferma» ferma tutto.
         val snoozed = SnoozePolicy.isActive(prefs.snoozeUntil, prefs.snoozeUntilReconnect, SystemClock.elapsedRealtime())
-        if (snoozed) {
+        if (snoozed || AskOnConnectPolicy.askHold(askEpisode, askBlipPending())) {
             builder.addAction(0, getString(R.string.resume), serviceAction(ACTION_RESUME, REQ_RESUME))
             builder.addAction(0, getString(R.string.stop), serviceAction(ACTION_STOP, REQ_STOP))
         } else {
@@ -2044,7 +2576,13 @@ class MusicWatchdogService : Service() {
         ).apply {
             description = getString(R.string.channel_relaunch_description)
         }
-        getSystemService(NotificationManager::class.java).createNotificationChannels(listOf(channel, retryChannel))
+        val askChannel = NotificationChannel(
+            ASK_CHANNEL_ID, getString(R.string.channel_ask_name), NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = getString(R.string.channel_ask_description)
+        }
+        getSystemService(NotificationManager::class.java)
+            .createNotificationChannels(listOf(channel, retryChannel, askChannel))
     }
 
     companion object {
@@ -2052,6 +2590,13 @@ class MusicWatchdogService : Service() {
         private const val NOTIF_ID = 1
         private const val RETRY_FAILURE_CHANNEL_ID = "relaunch_failures"
         private const val RETRY_FAILURE_NOTIFICATION_ID = 2
+        /** Canale della domanda (Piano N° 25): lo legge anche la schermata «Dispositivi» per l'avviso. */
+        const val ASK_CHANNEL_ID = "ask_on_connect"
+        private const val ASK_NOTIFICATION_ID = 3
+        /** Ricontrollo breve mentre la musica sta partendo da sola e la domanda aspetta (DEFER). */
+        private const val ASK_DEFER_MS = 2_000L
+        /** Margine dopo la finestra di tolleranza perché l'instradamento torni sul dispositivo del lampo. */
+        private const val ASK_BLIP_ROUTING_MS = 1_000L
         private const val LAUNCH_DELAY_MS = 6_000L
         private const val VERIFY_DELAY_MS = 4_000L
         private const val TAG = "AlwaysMu"
@@ -2070,6 +2615,9 @@ class MusicWatchdogService : Service() {
         private const val REQ_SNOOZE_60 = 3
         private const val REQ_SNOOZE_RECONNECT = 4
         private const val REQ_RESUME = 5
+        private const val REQ_ASK_PLAY = 6
+        private const val REQ_ASK_SKIP = 7
+        private const val REQ_ASK_DELETE = 8
 
         const val ACTION_STOP = "com.alwaysmu.app.STOP"
         const val ACTION_CHECK_NOW = "com.alwaysmu.app.CHECK_NOW"
@@ -2077,9 +2625,14 @@ class MusicWatchdogService : Service() {
         const val ACTION_SNOOZE_60 = "com.alwaysmu.app.SNOOZE_60"
         const val ACTION_SNOOZE_RECONNECT = "com.alwaysmu.app.SNOOZE_RECONNECT"
         const val ACTION_RESUME = "com.alwaysmu.app.RESUME"
+        const val ACTION_ASK_PLAY = "com.alwaysmu.app.ASK_PLAY"
+        const val ACTION_ASK_SKIP = "com.alwaysmu.app.ASK_SKIP"
 
         /** Motivo dell'avvio ([StartReason.code]); mancante = dall'app o dalla notifica. */
         const val EXTRA_REASON = "com.alwaysmu.app.extra.START_REASON"
+
+        /** Id dell'episodio «chiedi alla connessione» a cui risponde un'azione della domanda. */
+        const val EXTRA_ASK_EPISODE = "com.alwaysmu.app.extra.ASK_EPISODE_ID"
 
         fun start(context: Context, action: String? = null, reason: StartReason = StartReason.USER) {
             val intent = Intent(context, MusicWatchdogService::class.java).setAction(action)

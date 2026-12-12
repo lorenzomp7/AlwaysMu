@@ -183,4 +183,20 @@ class EventLogFormatTest {
         val raw = EventLog.write(listOf(LogEvent(1_764_590_400_000L, LogType.HOLD, "", "BOOT", 12_000)))
         assertEquals(listOf(LogEvent(1_764_590_400_000L, LogType.HOLD, "", "BOOT", 12_000)), EventLog.parse(raw))
     }
+    @Test
+    fun `domanda alla connessione - testi ASK senza nome del dispositivo`() {
+        assertEquals("Chiesto se avviare la musica alla connessione", text(LogType.ASK, detail = "SHOWN"))
+        assertEquals("Risposta alla domanda: avvia la musica", text(LogType.ASK, detail = "YES"))
+        assertEquals("Risposta alla domanda: non ora", text(LogType.ASK, detail = "NO"))
+        assertEquals("Nessuna risposta alla domanda: musica non avviata", text(LogType.ASK, detail = "TIMEOUT"))
+        assertEquals(
+            "Notifiche disattivate: domanda non mostrata, musica non avviata",
+            text(LogType.ASK, detail = "NONOTIF"),
+        )
+        assertEquals("Domanda alla connessione", text(LogType.ASK, detail = "ALTRO"))
+        // Andata e ritorno nel formato salvato.
+        val events = listOf("SHOWN", "YES", "NO", "TIMEOUT", "NONOTIF")
+            .map { LogEvent(1_700_000_000_000L, LogType.ASK, detail = it) }
+        assertEquals(events, EventLog.parse(EventLog.write(events)))
+    }
 }

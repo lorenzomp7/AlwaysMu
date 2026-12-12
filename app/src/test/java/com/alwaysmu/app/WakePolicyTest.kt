@@ -45,4 +45,15 @@ class WakePolicyTest {
         assertTrue(WakePolicy.shouldHold(true, false, false, OutputDecision.ALLOW))
         assertTrue(WakePolicy.shouldHold(true, false, false, OutputDecision.HOLD_AFTER_NOISY))
     }
+    @Test
+    fun `attesa risposta o non ora rilascia, lavoro in corso tiene`() {
+        // Piano N° 25: in attesa di risposta o dopo un «Non ora» il telefono può dormire;
+        // risvegliano risposta, scollegamento o scadenza. Come la pausa fino alla connessione,
+        // un lavoro in corso (tentativo, chiamata) tiene il wake lock.
+        for (d in all) {
+            assertFalse("$d", WakePolicy.shouldHold(true, false, false, d, askHold = true))
+            assertTrue("$d busy", WakePolicy.shouldHold(true, true, false, d, askHold = true))
+        }
+        assertTrue(WakePolicy.shouldHold(true, false, false, OutputDecision.ALLOW, askHold = false))
+    }
 }

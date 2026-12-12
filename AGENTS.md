@@ -31,20 +31,49 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   quando è visto (`errorSince`, solo in memoria), poi tentativi normali col backoff; pure e testate.
 - `ConnectionTimingPolicy.kt`: apprendimento della finestra di connessione per app dalle ultime 3–5 ripartenze autonome tempestive, percentile 80° con margine di 1 s e tetto di 30 s; misura esclusa se la sessione identifica un'altra app o il pacchetto non è noto, senza allargare la soglia di armamento della pausa; attesa scelta dall'utente come minimo, app non auto-riprendenti invariate; pura e testata.
 - `DeviceProfiles.kt`: profili per dispositivo (Piano N° 10). Chiave tipo B/W/C/S + nome + ultimi
-  2 byte dell'indirizzo; formato AMDEV1/AMDEV2 nel file `alwaysmu_devices` (chiave `device_profiles`,
-  escluso dal backup, al massimo 20 dispositivi e nomi di 40 caratteri); uscita attiva (instradata, poi
-  ultima collegata); regola «per dispositivo, altrimenti globale»; `DEVICE_OFF`; l'altoparlante attivo =
-  «Avvia la musica su»; «apri l'app prima» scelta manuale tri-stato per profilo (Piano N° 24: null =
-  generali, sì, no; anche altoparlante; nessun auto-apprendimento), scritta in AMDEV2 solo se almeno un
-  profilo la imposta, altrimenti AMDEV1 come prima (downgrade: una versione vecchia non legge AMDEV2,
-  rubrica vuota e sovrascritta alla prima scrittura); pura e testata.
+  2 byte dell'indirizzo; formato AMDEV1/AMDEV2/AMDEV3 nel file `alwaysmu_devices` (chiave
+  `device_profiles`, escluso dal backup, al massimo 20 dispositivi e nomi di 40 caratteri); uscita attiva
+  (instradata, poi ultima collegata); regola «per dispositivo, altrimenti globale»; `DEVICE_OFF`;
+  l'altoparlante attivo = «Avvia la musica su»; «apri l'app prima» scelta manuale tri-stato per profilo
+  (Piano N° 24: null = generali, sì, no; anche altoparlante; nessun auto-apprendimento), scritta in
+  AMDEV2 solo se almeno un profilo la imposta; «chiedi alla connessione» opt-in per profilo (Piano N° 25:
+  spento di default, solo uscite esterne, mai altoparlante), scritta in AMDEV3 (`ask` 0/1 dopo `open`)
+  solo se almeno un profilo non altoparlante la accende (il solo altoparlante con ask acceso resta
+  AMDEV2/AMDEV1 secondo `open`; in lettura un ask 1 sull'altoparlante si normalizza a spento),
+  altrimenti AMDEV2/AMDEV1 come prima (downgrade: una versione
+  vecchia non legge AMDEV2/AMDEV3, rubrica vuota e sovrascritta alla prima scrittura); pura e testata.
+- `AskOnConnectPolicy.kt`: «chiedi alla connessione» (Piano N° 25): episodio solo in memoria armato
+  solo a una connessione vera del dispositivo attivo (`AddedOutput.CONNECT`, ingresso in modalità auto solo se riapre la
+  finestra, `startupConnect` al boot; mai blip, doppione, companion o dispositivo disattivato); un
+  secondo dispositivo che si collega mentre un altro è attivo non tocca mai l'episodio corrente
+  (ARMED/PRESENTED/DECLINED): con l'opt-in acceso la domanda resta in attesa in memoria e si arma
+  quando diventa attivo, prima del primo avvio su di lui, anche se l'instradamento ci arriva senza
+  una nuova connessione (durante un lampo del precedente l'attesa resta finché quello si chiude),
+  senza opt-in si ignora e l'opt-in spento vince sempre (connessione, attivazione, episodio in corso:
+  spegnerlo in «Dispositivi» risveglia con `ACTION_CHECK_NOW` e il controllo chiude subito
+  l'episodio), domanda presentata al primo controllo che altrimenti avvierebbe (dopo
+  finestra, chiamata, pausa, errore di sessione, attesa all'avvio e rete; STARTING rimanda, la musica
+  partita da sola chiude); «Avvia» chiude e ricontrolla, «Non ora»/swipe/timeout 120 s sopprimono gli
+  avvii finché il dispositivo resta collegato (uscite: «Riprendi», scollegamento vero, opzione spenta,
+  musica a mano); uno scollegamento breve (rimozione/noisy, ricollegamento entro 5 s `RECONNECT_BLIP`)
+  conserva episodio, notifica e scadenza originale senza avviare sull'uscita di ripiego, anche dopo un
+  «Non ora» (oltre la finestra chiude e ricontrolla; CPU sveglia durante il lampo); audio spostato su
+  altoparlante/altro già collegato senza evento recente (cambio instradamento visto in `refreshOutput`)
+  chiude subito l'episodio e ricontrolla; notifiche o canale disattivati = fail-closed; mai il nome del dispositivo, solo
+  tipo d'uscita e app; pura e testata. Notifica sul canale `ask_on_connect` (id 3), azioni
+  `ACTION_ASK_PLAY`/`ACTION_ASK_SKIP` con id episodio, `deleteIntent` = «Non ora».
 - `DeviceRows.kt` e `DevicesActivity.kt` (non esportata): schermata «Dispositivi», l'unico posto dove
   compaiono i nomi dei dispositivi (righe con l'altoparlante sempre primo, app, «apri l'app prima»,
-  volume, attesa, interruttore attivo sì/no; per l'altoparlante è «Avvia la musica su»); `DeviceRows`
-  pura e testata.
-- `WakePolicy.kt`: quando tenere il wake lock (rilasciato in attesa di cuffie o auto e con la pausa «fino alla connessione»); pura e testata.
-- `IdleCheckPolicy.kt`: prossimo controllo a riposo: nessuno con la pausa «fino alla connessione»
-  (lo risveglia l'evento di sistema), controllo lento (60 s) in attesa d'uscita o con `DEVICE_OFF`,
+  volume, attesa, «chiedi alla connessione» nascosta per l'altoparlante come l'attesa con avviso se le
+  notifiche sono disattivate o il canale `ask_on_connect` ha importanza NONE, interruttore attivo
+  sì/no; per l'altoparlante è «Avvia la musica su»);
+  `DeviceRows` pura e testata.
+- `WakePolicy.kt`: quando tenere il wake lock (rilasciato in attesa di cuffie o auto, con la pausa
+  «fino alla connessione» e in attesa di risposta a «chiedi alla connessione» o dopo un «Non ora»,
+  `askHold`); pura e testata.
+- `IdleCheckPolicy.kt`: prossimo controllo a riposo: nessuno con la pausa «fino alla connessione» o
+  con `askHold` (Piano N° 25; lo risveglia l'evento di sistema: connessione, risposta,
+  scollegamento, scadenza), controllo lento (60 s) in attesa d'uscita o con `DEVICE_OFF`,
   invariato in chiamata sotto Android 12 e con la pausa a tempo (ogni intervallo, l'ultimo alla
   scadenza: `SnoozePolicy.nextCheckDelayMs`); pura e testata.
 - `VolumeOverridePolicy.kt`: con «Mantieni questo volume ad ogni controllo» il volume si impone

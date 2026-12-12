@@ -76,6 +76,10 @@
     <string name="status_snooze_cleared">Cuffie o auto collegate: pausa terminata</string>
     <string name="status_pause_checking">Musica fermata: controllo se è una tua pausa…</string>
     <string name="status_no_network">Senza connessione: aspetto la rete per avviare %1$s</string>
+    <!-- Piano N° 25: %1$s è il tipo d'uscita (output_kind_*), %2$s l'app; mai il nome del dispositivo -->
+    <string name="status_ask_waiting">Dispositivo collegato (%1$s): aspetto la tua risposta per avviare %2$s</string>
+    <string name="status_ask_declined">Non avvio la musica su questo dispositivo finché resta collegato: tocca «Riprendi» per avviarla</string>
+    <string name="status_ask_no_notif">Notifiche disattivate: non avvio la musica su questo dispositivo finché resta collegato</string>
     <string name="auto_pause_label">Se metti in pausa tu, AlwaysMu aspetta: %1$s</string>
     <string name="auto_pause_off">non aspetta (riavvia al controllo successivo)</string>
     <string name="auto_pause_hint">Minuti (0 – 120, 0 = non aspettare)</string>
@@ -141,6 +145,13 @@
     <string name="channel_name">Controllo musica</string>
     <string name="channel_relaunch_name">Problemi di avvio musica</string>
     <string name="channel_relaunch_description">Avvisi dopo ripetuti tentativi non riusciti di avviare la musica.</string>
+    <string name="channel_ask_name">Chiedi prima di avviare la musica</string>
+    <string name="channel_ask_description">Domanda alla connessione di un dispositivo, quando l\'opzione è attiva per quel dispositivo.</string>
+    <!-- Piano N° 25: %1$s è l'app nel titolo e il tipo d'uscita nel testo; mai il nome del dispositivo -->
+    <string name="notif_ask_title">Avviare %1$s?</string>
+    <string name="notif_ask_text">Dispositivo collegato (%1$s). Senza risposta non avvio la musica.</string>
+    <string name="ask_play">Avvia</string>
+    <string name="ask_skip">Non ora</string>
     <string name="notif_starting">Avvio controllo…</string>
     <string name="notif_title">AlwaysMu · %1$s · volume %2$d%% · ogni %3$s</string>
     <string name="stop">Ferma</string>
@@ -184,6 +195,7 @@
     <string name="device_summary_grace">attesa %1$s</string>
     <string name="device_summary_open_first">apri l\'app prima</string>
     <string name="device_summary_no_open_first">play senza aprire l\'app</string>
+    <string name="device_summary_ask">chiedi prima di avviare</string>
     <string name="device_grace_none">senza attesa</string>
     <!-- %1$s attesa scelta, %2$s attesa effettiva, %3$s app che riprende da sola -->
     <string name="device_summary_grace_min">%1$s (almeno %2$s con %3$s)</string>
@@ -205,6 +217,9 @@
     <string name="device_volume_label">Volume: %1$d%%</string>
     <string name="device_volume_cd">Volume per %1$s</string>
     <string name="device_enforce">Mantieni questo volume ad ogni controllo</string>
+    <string name="device_ask_on_connect">Chiedi prima di avviare la musica su questo dispositivo</string>
+    <string name="device_ask_note">Alla connessione AlwaysMu chiede con una notifica se avviare la musica; senza risposta entro 2 minuti non la avvia finché il dispositivo resta collegato.</string>
+    <string name="device_ask_no_notif">Notifiche disattivate: senza notifica AlwaysMu non avvierà la musica su questo dispositivo. Attiva le notifiche per poter rispondere.</string>
     <string name="device_grace_label">Attesa dopo la connessione (secondi, 0 – 30)</string>
     <string name="device_grace_empty_note">Vuoto = come le impostazioni generali (%1$s)</string>
     <string name="device_grace_clamped">L\'attesa massima è 30 s: impostata a 30 s</string>

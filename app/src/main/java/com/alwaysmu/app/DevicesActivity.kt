@@ -1,5 +1,6 @@
 package com.alwaysmu.app
 
+import android.app.NotificationManager
 import android.content.DialogInterface
 import android.content.SharedPreferences
 import android.media.AudioDeviceCallback
@@ -16,6 +17,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat
@@ -23,7 +25,8 @@ import com.google.android.material.materialswitch.MaterialSwitch
 
 /**
  * Schermata «Dispositivi» (Piano N° 10, passo 2), non esportata: per ogni uscita vista app, «apri
- * l'app prima» (Piano N° 24), volume, attesa e attivo sì/no. È l'unico posto, con il file
+ * l'app prima» (Piano N° 24), volume, attesa, «chiedi alla connessione» (Piano N° 25, solo
+ * uscite esterne) e attivo sì/no. È l'unico posto, con il file
  * `alwaysmu_devices`, dove compaiono i nomi dei dispositivi: mai in Toast, log, stato o notifica. La logica sta in [DeviceRows] e [DeviceProfiles];
  * ogni scrittura rilegge il file prima (il servizio lo aggiorna alle connessioni).
  */
@@ -218,6 +221,7 @@ class DevicesActivity : AppCompatActivity() {
             s.openAppFirst?.let {
                 getString(if (it) R.string.device_summary_open_first else R.string.device_summary_no_open_first)
             },
+            if (s.askOnConnect) getString(R.string.device_summary_ask) else null,
         ).joinToString(" · ")
     }
 
@@ -279,6 +283,8 @@ class DevicesActivity : AppCompatActivity() {
         val volumeBar = view.findViewById<SeekBar>(R.id.profVolume)
         val enforce = view.findViewById<CheckBox>(R.id.profEnforce)
         val graceInput = view.findViewById<EditText>(R.id.profGrace)
+        val ask = view.findViewById<CheckBox>(R.id.profAsk)
+        val askNoNotif = view.findViewById<TextView>(R.id.profAskNoNotif)
 
         // App: null = come le impostazioni generali.
         var chosenApp: String? = start.appKey
@@ -357,8 +363,26 @@ class DevicesActivity : AppCompatActivity() {
         })
 
         // Attesa: vuoto = come le impostazioni generali (nota sempre visibile); l'altoparlante non ne ha una propria.
+        // «Chiedi alla connessione» (Piano N° 25) è solo per le uscite esterne: nascosto per
+        // l'altoparlante come l'attesa. Con le notifiche disattivate, o col canale della
+        // domanda disattivato (importanza NONE, se il canale esiste già), la domanda non si
+        // può presentare e AlwaysMu non avvia (fail-closed): avviso quando l'opzione è accesa.
+        ask.isChecked = start.askOnConnect && !speaker
+        fun showAskWarning() {
+            val channelOff = getSystemService(NotificationManager::class.java)
+                ?.getNotificationChannel(MusicWatchdogService.ASK_CHANNEL_ID)
+                ?.importance == NotificationManager.IMPORTANCE_NONE
+            askNoNotif.visibility = if (!speaker && ask.isChecked &&
+                (!NotificationManagerCompat.from(this).areNotificationsEnabled() || channelOff)
+            ) View.VISIBLE else View.GONE
+        }
+        showAskWarning()
+        ask.setOnCheckedChangeListener { _, _ -> showAskWarning() }
         if (speaker) {
-            for (id in listOf(R.id.profGraceLabel, R.id.profGrace, R.id.profGraceEmptyNote, R.id.profGraceNote)) {
+            for (id in listOf(
+                R.id.profGraceLabel, R.id.profGrace, R.id.profGraceEmptyNote, R.id.profGraceNote,
+                R.id.profAsk, R.id.profAskNote, R.id.profAskNoNotif,
+            )) {
                 view.findViewById<View>(id).visibility = View.GONE
             }
         } else {
@@ -377,7 +401,7 @@ class DevicesActivity : AppCompatActivity() {
                     val base = DeviceProfiles.find(book, row.key) ?: start
                     val edited = DeviceRows.edited(
                         base, chosenApp, volumeOwn.isChecked, volumeBar.progress, enforce.isChecked, grace,
-                        chosenOpenFirst,
+                        chosenOpenFirst, ask.isChecked,
                     )
                     prefs.deviceProfilesRaw = DeviceProfileCodec.write(DeviceProfiles.put(book, edited))
                     // Un solo Toast, senza nome del dispositivo (può finire nelle registrazioni dello schermo).
@@ -409,7 +433,12 @@ class DevicesActivity : AppCompatActivity() {
         checkNowIfRunning()
     }
 
-    /** Le scelte valgono dal prossimo controllo: lo anticipa se il servizio è attivo. */
+    /**
+     * Le scelte valgono dal prossimo controllo: lo anticipa se il servizio è attivo. È anche
+     * il risveglio che chiude un episodio «chiedi alla connessione» quando l'opt-in si spegne
+     * dopo un «Non ora» (niente controlli periodici in quel caso): il controllo chiude
+     * l'episodio e avvia come sempre, senza aspettare scollegamento o «Riprendi» (Piano N° 25).
+     */
     private fun checkNowIfRunning() {
         if (prefs.enabled) MusicWatchdogService.start(this, MusicWatchdogService.ACTION_CHECK_NOW)
     }

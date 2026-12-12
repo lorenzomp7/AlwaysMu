@@ -36,8 +36,8 @@
 
 ## Phase 5 — Per-device behavior
 
-- [ ] #24 Remember open-app-first for call-like audio per output. Implementato (scelta manuale tri-stato per dispositivo in «Dispositivi»: come le impostazioni generali, sì o no, anche per l'altoparlante; codec AMDEV2 scritto solo se almeno una scelta è impostata, altrimenti AMDEV1; nessun auto-apprendimento); verifica Gradle in CI in attesa, prova sul telefono da fare.
-- [ ] #25 Ask-on-connect notification mode per output.
+- [ ] #24 Remember open-app-first for call-like audio per output. Implementato (scelta manuale tri-stato per dispositivo in «Dispositivi»: come le impostazioni generali, sì o no, anche per l'altoparlante; codec AMDEV2 scritto solo se almeno una scelta è impostata, altrimenti AMDEV1; nessun auto-apprendimento); verificato in CI: workflow Test run 48900666220 SUCCESS su main_muse (595252e), unit test standard+completa e script test verdi; resta solo la prova sul telefono (dialogo «Dispositivi»): spuntare dopo quella. PR bozza #21 aperta per la CI, nessun merge, main invariato.
+- [ ] #25 Ask-on-connect notification mode per output. Implementato (opt-in per dispositivo in «Dispositivi», spento di default, solo uscite esterne; codec AMDEV3 scritto solo se almeno un ask non-altoparlante è acceso, altrimenti AMDEV2 se open, altrimenti AMDEV1; episodio armato solo a connessione vera, domanda al primo controllo che avvierebbe dopo tutti i guard, timeout 120 s = «Non ora» finché collegato, notifiche disattivate fail-closed); verifica Gradle in CI in attesa, prova sul telefono da fare.
 - [ ] #29 Per-output maximum volume.
 - [ ] #28 Optional gradual volume increase.
 - [ ] #30 Restore/learn volume on disconnect.
