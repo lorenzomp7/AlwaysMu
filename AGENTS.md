@@ -363,6 +363,24 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   `REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE` e `REQUEST_COMPANION_START_FOREGROUND_SERVICES_FROM_BACKGROUND`.
   `CompanionWakeService` è esportato (in `scripts/componenti-esportati.json` per entrambi i flavor) ma
   protetto da `BIND_COMPANION_DEVICE_SERVICE`: solo il sistema può collegarsi.
+- `app/src/main/baseline-prof.txt`: Baseline Profile manuale (Piano N° 65), elenco curato
+  a mano di 30–60 regole HRF (solo classi `com/alwaysmu/app`, niente wildcard, niente
+  `MediaListenerService` o classi di flavor: vale per entrambi) sul percorso d'avvio
+  (`MainActivity.onCreate`/`onResume`, `Prefs`, policy di prima configurazione/intervallo/
+  ore di silenzio/sezioni/permessi, `MusicController`, `ShortcutPublisher`, `R` e classi
+  interne; `DevicesActivity` e dialogo scelta app solo post-avvio). Limiti onesti: è
+  manuale e **non misurato** (nessuna generazione da Macrobenchmark su telefono), quindi
+  il beneficio è presunto, non dimostrato; è **inerte sugli APK debug distribuiti** finora
+  (il profilo viene impacchettato in `assets/dexopt/baseline.prof`/`.profm` solo nelle
+  build release) e diventerà efficace solo con una futura distribuzione release, che è
+  una decisione di Lorenzo. `androidx.profileinstaller:profileinstaller:1.3.1` è dichiarato
+  esplicito in `app/build.gradle.kts` alla stessa versione già transitiva via appcompat
+  (nessun aggiornamento; il `ProfileInstallReceiver` è già in
+  `scripts/componenti-esportati.json` per entrambi i flavor, protetto da
+  `android.permission.DUMP`). Guardie in `scripts/test_baseline_profile.py` (sintassi HRF,
+  flag H/S/P, duplicati, tetto righe, classi e metodi esistenti nei sorgenti); la CI
+  (`.github/workflows/test.yml`) assembla le release di entrambi i flavor e verifica che
+  gli APK contengano `baseline.prof` e `baseline.profm` non vuoti.
 - Due flavor: `standard` (senza accesso alle notifiche) e `completa`
   (`HAS_MEDIA_LISTENER`, manifest in `app/src/completa/`).
 
