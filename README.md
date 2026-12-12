@@ -138,6 +138,14 @@ Con l'opzione *"Apri l'app musicale prima di premere play"* l'app viene aperta s
 (utile se il play "al buio" fa partire l'audio come una chiamata, suono "chiuso").
 Se l'audio parte in modalità chiamata (Bluetooth HFP) lo stato lo segnala con ⚠.
 
+Con l'opzione *Torna alla Home dopo l'avvio* (in *Servizio* → *Opzioni avanzate del
+servizio*, spenta di default) AlwaysMu chiede la schermata Home circa un secondo e mezzo
+dopo che la musica è partita, ma solo se è stato AlwaysMu ad aprire l'app musicale con
+schermo acceso e telefono sbloccato. Non torna all'app di prima (per esempio il
+navigatore) e non può accorgersi se nel frattempo hai cambiato app o stai usando il
+telefono: in quel caso lasciala spenta. In chiamata, in pausa, nelle ore di silenzio o
+con AlwaysMu in primo piano la Home non viene richiesta.
+
 ## Per funzionare bene (permessi dalla schermata principale)
 
 La sezione *«Per funzionare bene»* ha una riga per permesso, con lo stato (*Fatto*, *Da fare* o

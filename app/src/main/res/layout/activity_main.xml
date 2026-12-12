@@ -568,6 +568,20 @@
                 android:text="@string/launch_fallback_notification_note"
                 android:textSize="12sp" />
 
+            <!-- Ritorno alla Home (Piano N° 40): opt-in globale, spento di default -->
+            <CheckBox
+                android:id="@+id/homeReturn"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/home_return" />
+
+            <TextView
+                android:id="@+id/homeReturnNote"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/home_return_note"
+                android:textSize="12sp" />
+
             <!-- Ore di silenzio (Piano N° 16): interruttore, riepilogo fascia e scelta orari/giorni -->
             <CheckBox
                 android:id="@+id/quietHours"

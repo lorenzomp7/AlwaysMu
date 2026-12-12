@@ -150,6 +150,22 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean(KEY_LAUNCH_FALLBACK_NOTIFICATION_ENABLED, v).apply()
 
     /**
+     * «Torna alla Home dopo l'avvio» (Piano N° 40, [HomeReturnPolicy]):
+     * opt-in globale, spento di default; acceso, dopo un'apertura riuscita
+     * dell'app musicale con schermo acceso e telefono sbloccato e la musica
+     * partita verificata, AlwaysMu chiede la schermata Home. La variante
+     * per-dispositivo dell'Excel è rinviata: qui vale solo la scelta
+     * globale. Valore corrotto = spento.
+     */
+    var homeReturnEnabled: Boolean
+        get() = try {
+            sp.getBoolean(KEY_HOME_RETURN_ENABLED, false)
+        } catch (_: ClassCastException) {
+            false
+        }
+        set(v) = sp.edit().putBoolean(KEY_HOME_RETURN_ENABLED, v).apply()
+
+    /**
      * Ora reale dell'ultima presentazione dell'avviso di ripartenza (Piano
      * N° 39): cooldown anti-spam di 30 minuti tra due presentazioni.
      * Assente o corrotta = 0 (nessun cooldown).
@@ -519,6 +535,7 @@ class Prefs(context: Context) {
         const val KEY_GRADUAL_VOLUME_ENABLED = "gradual_volume_enabled"
         const val KEY_LAUNCH_FALLBACK_NOTIFICATION_ENABLED = "launch_fallback_notification_enabled"
         const val KEY_LAUNCH_FALLBACK_LAST_SHOWN_AT = "launch_fallback_last_shown_at"
+        const val KEY_HOME_RETURN_ENABLED = "home_return_enabled"
         const val KEY_FIRST_RUN_SETUP_DONE = "first_run_setup_done"
         const val KEY_QUIET_HOURS_ENABLED = "quiet_hours_enabled"
         const val KEY_QUIET_HOURS_START = "quiet_hours_start"

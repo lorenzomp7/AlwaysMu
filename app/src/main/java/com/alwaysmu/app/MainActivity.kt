@@ -328,6 +328,13 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        // Ritorno alla Home (Piano N° 40): opt-in globale, letto fresco dal
+        // servizio a ogni armamento e fuoco; nessun riavvio serve.
+        findViewById<CheckBox>(R.id.homeReturn).apply {
+            isChecked = prefs.homeReturnEnabled
+            setOnCheckedChangeListener { _, checked -> prefs.homeReturnEnabled = checked }
+        }
+
         setupQuietHours()
 
         keepAwake.isChecked = prefs.keepAwake
@@ -497,14 +504,14 @@ class MainActivity : AppCompatActivity() {
     /**
      * Configurazione attiva dentro una sezione: espande di default solo
      * senza stato salvato. Avanzate del servizio: apri prima, attesa rete,
-     * feedback, avviso di ripartenza, ore di silenzio o uscita diversa da
+     * feedback, avviso di ripartenza, ritorno alla Home, ore di silenzio o uscita diversa da
      * solo esterni.
      * Companion: risveglio attivo. Diagnostica: mai attiva.
      */
     private fun hasActiveSectionConfig(section: CollapsibleSection): Boolean = when (section) {
         CollapsibleSection.SERVICE_ADVANCED ->
             prefs.openAppFirst || prefs.networkAwareRetry || prefs.successFeedbackEnabled ||
-                prefs.launchFallbackNotificationEnabled ||
+                prefs.launchFallbackNotificationEnabled || prefs.homeReturnEnabled ||
                 prefs.quietHours.enabled || prefs.startOutput != OutputSetting.EXTERNAL_ONLY
         CollapsibleSection.COMPANION -> prefs.companionWakeEnabled
         CollapsibleSection.DIAGNOSTICS -> false

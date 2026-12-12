@@ -211,6 +211,8 @@
     <string name="gradual_volume">Alza il volume gradualmente</string>
     <string name="launch_fallback_notification">Avvisami se non posso aprire l\'app musicale</string>
     <string name="launch_fallback_notification_note">Se l\'apertura in background è bloccata, mostro una notifica: toccandola riprovo subito. In pausa, in chiamata o nelle ore di silenzio il tocco non avvia la musica.</string>
+    <string name="home_return">Torna alla Home dopo l\'avvio</string>
+    <string name="home_return_note">Solo se AlwaysMu ha aperto l\'app musicale con schermo acceso e telefono sbloccato e la musica è partita: dopo circa un secondo e mezzo mostro la schermata Home. Non posso tornare all\'app di prima (per esempio il navigatore) né accorgermi se nel frattempo hai cambiato app o stai usando il telefono: in quel caso lascia spenta questa opzione.</string>
     <string name="gradual_volume_note">Quando AlwaysMu imposta un volume più alto, lo alza di un passo al secondo circa invece che tutto insieme. Abbassarlo resta immediato; se lo cambi a mano durante la salita, AlwaysMu si ferma e lascia il tuo volume.</string>
     <string name="quiet_hours">Ore di silenzio: nella fascia AlwaysMu non avvia la musica (quella già in riproduzione continua)</string>
     <string name="quiet_hours_summary">Fascia: %1$s</string>

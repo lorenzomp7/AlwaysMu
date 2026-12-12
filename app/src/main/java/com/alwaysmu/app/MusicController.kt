@@ -1,7 +1,9 @@
 package com.alwaysmu.app
 
+import android.app.ActivityManager
 import android.app.ActivityOptions
 import android.app.AppOpsManager
+import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.app.Notification
 import android.app.SearchManager
@@ -704,6 +706,47 @@ class MusicController(
 
     fun isScreenOn(): Boolean = context.getSystemService(PowerManager::class.java)?.isInteractive ?: true
 
+    /**
+     * Schermo interattivo fail-closed (Piano N° 40): PowerManager assente o
+     * lettura fallita = spento. Diverso da [isScreenOn], il cui default
+     * permissivo serve ad altri percorsi e qui non si riusa: armare o
+     * inviare la Home richiede la prova che lo schermo è acceso.
+     */
+    fun isInteractiveFailClosed(): Boolean = try {
+        context.getSystemService(PowerManager::class.java)?.isInteractive ?: false
+    } catch (_: Exception) {
+        false
+    }
+
+    /**
+     * Telefono bloccato (Piano N° 40), fail-closed: KeyguardManager assente
+     * o lettura fallita = bloccato. Solo lettura, nessun tentativo di
+     * sblocco o di aggirare l'autenticazione.
+     */
+    fun isKeyguardLocked(): Boolean = try {
+        context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked ?: true
+    } catch (_: Exception) {
+        true
+    }
+
+    /**
+     * AlwaysMu in primo piano (Piano N° 40): importance del proprio processo
+     * a [ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND] (con
+     * il solo servizio in primo piano vale IMPORTANCE_FOREGROUND_SERVICE,
+     * che non conta). Fail-closed: ActivityManager assente, elenco assente,
+     * processo non trovato o lettura fallita = in primo piano, così la Home
+     * non interrompe chi sta usando AlwaysMu.
+     */
+    fun isOwnAppForeground(): Boolean = try {
+        val processes = context.getSystemService(ActivityManager::class.java)
+            ?.runningAppProcesses
+        val own = processes?.firstOrNull { it.pid == Process.myPid() }
+        own == null ||
+            own.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+    } catch (_: Exception) {
+        true
+    }
+
     // ---------- Volume ----------
 
     fun applyVolume(percent: Int): Boolean =
@@ -1147,7 +1190,7 @@ class MusicController(
             .putExtra(SearchManager.QUERY, PlayFromSearchPolicy.QUERY)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         // Stesso invio dell'apertura (Piano N° 23); il cancello overlay resta nel servizio.
-        return startActivityWithBalOptIn(intent) != LaunchDispatch.FAILED
+        return startActivityWithBalOptIn(intent, REQ_LAUNCH) != LaunchDispatch.FAILED
     }
 
     // ---------- App comandabili (Piano N° 42) ----------
@@ -1381,18 +1424,34 @@ class MusicController(
             null
         } ?: return LaunchDispatch.FAILED
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-        return startActivityWithBalOptIn(intent)
+        return startActivityWithBalOptIn(intent, REQ_LAUNCH)
+    }
+
+    /**
+     * Chiede la schermata Home (Piano N° 40): intent `ACTION_MAIN` con
+     * `CATEGORY_HOME` e il solo flag `FLAG_ACTIVITY_NEW_TASK`, stesso invio
+     * con opt-in BAL dell'apertura (request code suo, [REQ_HOME]).
+     * [LaunchDispatch.PI] e [LaunchDispatch.DIRECT] dicono solo che l'invio
+     * è stato accettato, non che la Home si sia mostrata: nessun testo di
+     * stato lo dichiara. Nessun permesso nuovo e nessuna app di prima da
+     * ripristinare: la Home è l'unica destinazione.
+     */
+    fun goHome(): LaunchDispatch {
+        val intent = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_HOME)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return startActivityWithBalOptIn(intent, REQ_HOME)
     }
 
     /**
      * Invio di un intent di attività con opt-in BAL (Piano N° 23), riusato da
-     * apertura e ricerca vuota: da Android 14 PendingIntent creato e inviato con
+     * apertura, ricerca vuota e richiesta Home (Piano N° 40, request code suo): da Android 14 PendingIntent creato e inviato con
      * `MODE_BACKGROUND_ACTIVITY_START_ALLOWED` da entrambi i lati (creatore e
      * mittente), prima `startActivity` diretto come sempre. Nessuna costante
      * delle API successive: il privilegio deve già esistere, qui si dichiara solo
      * che lo si vuole usare. Eccezione = [LaunchDispatch.FAILED].
      */
-    private fun startActivityWithBalOptIn(intent: Intent): LaunchDispatch {
+    private fun startActivityWithBalOptIn(intent: Intent, requestCode: Int): LaunchDispatch {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             return try {
                 context.startActivity(intent)
@@ -1407,7 +1466,7 @@ class MusicController(
                     ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
                 )
             val pendingIntent = PendingIntent.getActivity(
-                context, 23, intent,
+                context, requestCode, intent,
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT,
                 creatorOptions.toBundle(),
             )
@@ -1423,6 +1482,12 @@ class MusicController(
     }
 
     private companion object {
+        /** Request code del PendingIntent di apertura e ricerca vuota (Piano N° 23). */
+        const val REQ_LAUNCH = 23
+
+        /** Request code del PendingIntent della richiesta Home (Piano N° 40). */
+        const val REQ_HOME = 40
+
         /** Epoca del sale diagnostico (Piano N° 22): nuova a ogni controller che lo crea. */
         val nextTrackSaltEpoch = AtomicLong(1L)
 

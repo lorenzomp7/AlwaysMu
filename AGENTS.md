@@ -671,6 +671,51 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   per TAP/TIMEOUT, mai etichette/dispositivi. Test JVM
   `LaunchFallbackPolicyTest`/`EventLogFormatTest`, guardie in
   `scripts/test_launch_fallback.py` (anche Piano N° 23).
+- `HomeReturnPolicy.kt` (pura e testata): ritorno alla Home dopo l'avvio
+  (Piano N° 40), opt-in **globale** «Torna alla Home dopo l'avvio» nelle
+  opzioni avanzate del servizio dopo l'avviso di ripartenza (chiave
+  `home_return_enabled`, spento di default e corrotto = spento,
+  configurazione attiva che espande la sezione Piano N° 59; la variante
+  per-dispositivo dell'Excel è rinviata e dichiarata in `tasks/todo.md`;
+  nessun permesso/componente/manifest/dipendenza nuovi). Candidato
+  (attemptSeq+pacchetto+sorgente+istante dispatch elapsedRealtime) armato
+  solo a apertura riuscita nello stesso tentativo — L con dispatch diverso
+  da FAILED, TAP solo finestra del tocco attiva e nessun altro privilegio
+  altrimenti LAUNCH, Q solo con `playFromSearch` vero (ultima apertura
+  decide: sostituisce o azzera) — e solo con opt-in acceso, schermo
+  interattivo fail-closed (`isInteractiveFailClosed`, PowerManager
+  assente/errore = spento, mai il default permissivo di `isScreenOn`) e
+  keyguard sbloccato (`isKeyguardLocked`, assente/errore = bloccato) in quel
+  momento; mai R/S/N/B/K/PP senza apertura, backoff non tentata, candidato
+  #39 senza tocco, SELF, STILL_STARTING. Programmazione in `finishPlaying`
+  dopo `finishAttempt(PLAYING)`: stesso tentativo/pacchetto e dispatch →
+  PLAYING ≤20 s (`MAX_DISPATCH_TO_PLAYING_MS`, confine incluso), candidato
+  consumato una volta, fuoco a +1,5 s (`HOME_DELAY_MS`) con token dedicato
+  HOME e **nessun wake lock** (fuoco in anticipo o oltre 4 s di ritardo
+  oltre la scadenza, `MAX_FIRE_LATE_MS`, = SKIP_STALE). Guardie fresche al
+  fuoco (`decide`, Decision SEND/SKIP_*): opt-in/`prefs.enabled`/destroyed,
+  candidato assente/altro tentativo/nuovo tentativo/consumato, schermo,
+  keyguard, chiamata o audio da chiamata, quiet, snooze, app efficace
+  diversa/uscita non ammessa/chiave dispositivo cambiata, fase diversa da
+  PLAYING con attribuzione certa solo completa+accesso
+  (`playingPackage == pkg`, altrimenti fail-closed; standard/senza accesso
+  verifica esistente della fase, limite nella nota UI), AlwaysMu in primo
+  piano (`isOwnAppForeground`, importance del proprio processo ≤
+  IMPORTANCE_FOREGROUND, lettura fallita/non trovato = primo piano),
+  stantietà, cooldown 60 s dall'ultimo invio riuscito in istanza.
+  Azzeramento senza riga a nuovo tentativo, `cancelAttempt`,
+  `finishAttempt` diverso da PLAYING, ACTION_STOP, `onDestroy`, ingresso in
+  chiamata/quiet/snooze. Invio `MusicController.goHome`: Intent
+  ACTION_MAIN+CATEGORY_HOME+ solo FLAG_ACTIVITY_NEW_TASK, helper BAL
+  parametrizzato (apertura/ricerca request 23 storico, Home 40); invio
+  accettato non vuol dire Home mostrata e nessun testo di stato lo
+  dichiara. Registro `HOME` pacchetto+codice chiuso+ms apertura→invio o
+  decisione, al massimo una riga per tentativo riuscito solo con opt-in e
+  candidato: SENT_L|SENT_Q|SENT_TAP, SKIP_SCREEN|LOCKED|CALL|QUIET|SNOOZE|
+  CHANGED|NOT_PLAYING|STALE|COOLDOWN, FAILED; testi `EventLogFormat`
+  «Home richiesta/non richiesta» senza etichette. Test JVM
+  `HomeReturnPolicyTest`/`EventLogFormatTest`, guardie in
+  `scripts/test_home_return.py`.
 - `TrackResumePolicy.kt` (pura e testata, Piano N° 22, solo diagnostica): una riga `TRK` per
   tentativo comandato riuscito, solo completa con accesso alle notifiche; standard bit-identica
   (nessuna lettura di sessione/metadata) e completa senza accesso identica (nessuna riga).

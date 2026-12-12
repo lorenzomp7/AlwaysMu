@@ -11,7 +11,7 @@ enum class LogType(val code: String) {
     GRACE("GRACE"), CALL("CALL"), CALL_END("CALL-"), SNOOZE("SNOOZE"), RESUME("RESUME"),
     ATTEMPT("TRY"), COMMAND("CMD"), RESULT("RES"), FIRST_NOTE("NOTE"), CLEARED("CLR"), BROWSER("BRW"),
     HOLD("HOLD"), ASK("ASK"), QUIET("QUIET"), SESSION_ERROR("ERR"), SPOTIFY("SPOT"), LAUNCH("LNCH"),
-    TRACK("TRK");
+    TRACK("TRK"), HOME("HOME");
 
     companion object {
         fun fromCode(c: String): LogType? = entries.firstOrNull { it.code == c }
@@ -44,6 +44,12 @@ enum class LogType(val code: String) {
  *   per tentativo comandato riuscito), value = fascia dello scarto di posizione osservato
  *   (0 = ignoto, 1 ≤10 s … 6 oltre 60 min; per RST la posizione persa osservata). Mai titolo,
  *   artista, mediaId, hash o posizione assoluta: solo pacchetto, codice e fascia.
+ * - HOME: pkg = app aperta, detail = SENT_L|SENT_Q|SENT_TAP (richiesta Home accettata,
+ *   Piano N° 40: non vuol dire Home mostrata) oppure SKIP_SCREEN|SKIP_LOCKED|SKIP_CALL|
+ *   SKIP_QUIET|SKIP_SNOOZE|SKIP_CHANGED|SKIP_NOT_PLAYING|SKIP_STALE|SKIP_COOLDOWN|FAILED,
+ *   value = ms dall'apertura all'invio o alla decisione di non inviare. Al massimo una riga
+ *   per tentativo riuscito, solo con opt-in acceso e candidato armato; mai etichette o
+ *   dispositivi, e il testo formattato non mostra nemmeno l'etichetta dell'app.
  * [atMs] è l'ora reale (solo per mostrarla); le durate vengono da elapsedRealtime.
  */
 data class LogEvent(
@@ -300,6 +306,7 @@ object EventLogFormat {
             else -> "Apertura dell'app"
         }
         LogType.TRACK -> trackText(e)
+        LogType.HOME -> homeText(e)
         LogType.HOLD -> when (e.detail) {
             StartReason.BOOT.name -> "Telefono acceso: nessun avvio per ${wholeSeconds(e.value)}"
             StartReason.UPDATE.name -> "AlwaysMu aggiornata: nessun avvio per ${wholeSeconds(e.value)}"
@@ -357,6 +364,29 @@ object EventLogFormat {
             else -> ""
         }
         return "Brano osservato (${app(e.pkg)}, $confronto): $osservato$scarto"
+    }
+
+    /**
+     * Riga HOME (Piano N° 40): «Home richiesta» dice solo che l'invio è stato
+     * accettato, non che la Home si sia mostrata; mai etichette o pacchetti
+     * nel testo, solo il motivo chiuso.
+     */
+    private fun homeText(e: LogEvent): String {
+        val d = duration(e.value)
+        return when (e.detail) {
+            "SENT_L", "SENT_Q", "SENT_TAP" -> "Home richiesta dopo l'avvio ($d dall'apertura)"
+            "SKIP_SCREEN" -> "Home non richiesta: schermo spento ($d dall'apertura)"
+            "SKIP_LOCKED" -> "Home non richiesta: telefono bloccato ($d dall'apertura)"
+            "SKIP_CALL" -> "Home non richiesta: chiamata o audio da chiamata ($d dall'apertura)"
+            "SKIP_QUIET" -> "Home non richiesta: ore di silenzio ($d dall'apertura)"
+            "SKIP_SNOOZE" -> "Home non richiesta: pausa temporanea ($d dall'apertura)"
+            "SKIP_CHANGED" -> "Home non richiesta: contesto cambiato ($d dall'apertura)"
+            "SKIP_NOT_PLAYING" -> "Home non richiesta: musica non più in riproduzione ($d dall'apertura)"
+            "SKIP_STALE" -> "Home non richiesta: troppo tardi ($d dall'apertura)"
+            "SKIP_COOLDOWN" -> "Home non richiesta: richiesta recente ($d dall'apertura)"
+            "FAILED" -> "Home non richiesta: invio rifiutato ($d dall'apertura)"
+            else -> "Home non richiesta"
+        }
     }
 
     private fun browserOutcome(o: BrowserOutcome): String = when (o) {

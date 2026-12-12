@@ -46,7 +46,11 @@ class BalTest(unittest.TestCase):
             helper.count("ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED"),
             2)
         self.assertIn("PendingIntent.getActivity(", helper)
-        self.assertIn("context, 23, intent,", helper)
+        # Helper parametrizzato (Piano N° 40): apertura/ricerca sul 23
+        # storico (REQ_LAUNCH), richiesta Home sul suo 40 (REQ_HOME).
+        self.assertIn("context, requestCode, intent,", helper)
+        self.assertIn("const val REQ_LAUNCH = 23", self.controller)
+        self.assertIn("const val REQ_HOME = 40", self.controller)
         self.assertIn(
             "PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT",
             helper)
@@ -76,10 +80,10 @@ class BalTest(unittest.TestCase):
             "Intent.FLAG_ACTIVITY_NEW_TASK or "
             "Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED",
             launch)
-        self.assertIn("startActivityWithBalOptIn(intent)", launch)
+        self.assertIn("startActivityWithBalOptIn(intent, REQ_LAUNCH)", launch)
         ricerca = corpo(self.controller, "fun playFromSearch(pkg: String)",
                         "// ---------- App comandabili")
-        self.assertIn("startActivityWithBalOptIn(intent)", ricerca)
+        self.assertIn("startActivityWithBalOptIn(intent, REQ_LAUNCH)", ricerca)
         # Cancello overlay della ricerca vuota invariato nel servizio.
         send_search = corpo(self.servizio, "private fun sendSearch",
                             "/**\n     * Apre l'app se il tetto")
@@ -103,7 +107,11 @@ class BalTest(unittest.TestCase):
             "attemptCanOpenApp && noSession && "
             "music.hasBackgroundLaunchPrivilege()",
             self.servizio)
-        self.assertIn("val hasPrivilege = music.hasBackgroundLaunchPrivilege()",
+        # Piano N° 40: privilegio noto e finestra del tocco separati, per la
+        # sorgente TAP solo quando il tocco è l'unico privilegio.
+        self.assertIn("val otherPrivilege = music.hasBackgroundLaunchPrivilege()",
+                      self.servizio)
+        self.assertIn("val hasPrivilege = otherPrivilege || tapWindowActive",
                       self.servizio)
         self.assertIn("canLaunchFromBackground = canLaunchFromBackground(),",
                       self.controller)
@@ -401,7 +409,7 @@ class AvvisoTest(unittest.TestCase):
         self.assertNotIn("HAS_MEDIA_LISTENER", self.policy)
         presenta = corpo(self.servizio, "private fun presentLaunchFallback",
                          "// ------------------------------------------------------------------\n"
-                         "    // Ore di silenzio")
+                         "    // Ritorno alla Home")
         self.assertNotIn("HAS_MEDIA_LISTENER", presenta)
 
 

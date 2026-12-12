@@ -244,6 +244,72 @@ class EventLogFormatTest {
     }
 
     @Test
+    fun `righe HOME richiesta e non richiesta senza etichette`() {
+        // Piano N° 40: «richiesta» è l'invio accettato, non la Home mostrata.
+        for (detail in listOf("SENT_L", "SENT_Q", "SENT_TAP")) {
+            assertEquals(
+                "Home richiesta dopo l'avvio (6,5 s dall'apertura)",
+                text(LogType.HOME, spotify, detail, 6_500),
+            )
+        }
+        assertEquals(
+            "Home non richiesta: schermo spento (6,5 s dall'apertura)",
+            text(LogType.HOME, spotify, "SKIP_SCREEN", 6_500),
+        )
+        assertEquals(
+            "Home non richiesta: telefono bloccato (6,5 s dall'apertura)",
+            text(LogType.HOME, spotify, "SKIP_LOCKED", 6_500),
+        )
+        assertEquals(
+            "Home non richiesta: chiamata o audio da chiamata (6,5 s dall'apertura)",
+            text(LogType.HOME, spotify, "SKIP_CALL", 6_500),
+        )
+        assertEquals(
+            "Home non richiesta: ore di silenzio (6,5 s dall'apertura)",
+            text(LogType.HOME, spotify, "SKIP_QUIET", 6_500),
+        )
+        assertEquals(
+            "Home non richiesta: pausa temporanea (6,5 s dall'apertura)",
+            text(LogType.HOME, spotify, "SKIP_SNOOZE", 6_500),
+        )
+        assertEquals(
+            "Home non richiesta: contesto cambiato (6,5 s dall'apertura)",
+            text(LogType.HOME, spotify, "SKIP_CHANGED", 6_500),
+        )
+        assertEquals(
+            "Home non richiesta: musica non più in riproduzione (6,5 s dall'apertura)",
+            text(LogType.HOME, spotify, "SKIP_NOT_PLAYING", 6_500),
+        )
+        assertEquals(
+            "Home non richiesta: troppo tardi (6,5 s dall'apertura)",
+            text(LogType.HOME, spotify, "SKIP_STALE", 6_500),
+        )
+        assertEquals(
+            "Home non richiesta: richiesta recente (6,5 s dall'apertura)",
+            text(LogType.HOME, spotify, "SKIP_COOLDOWN", 6_500),
+        )
+        assertEquals(
+            "Home non richiesta: invio rifiutato (6,5 s dall'apertura)",
+            text(LogType.HOME, spotify, "FAILED", 6_500),
+        )
+        assertEquals("Home non richiesta", text(LogType.HOME, spotify, "ALTRO", 6_500))
+        // Mai etichette o pacchetti nel testo HOME: solo codici chiusi.
+        val details = listOf(
+            "SENT_L", "SENT_Q", "SENT_TAP", "SKIP_SCREEN", "SKIP_LOCKED", "SKIP_CALL",
+            "SKIP_QUIET", "SKIP_SNOOZE", "SKIP_CHANGED", "SKIP_NOT_PLAYING", "SKIP_STALE",
+            "SKIP_COOLDOWN", "FAILED",
+        )
+        for (detail in details) {
+            val line = text(LogType.HOME, spotify, detail, 6_500)
+            assertTrue(detail, !line.contains("Spotify") && !line.contains(spotify))
+            assertTrue(detail, EventLog.isValidDetail(detail))
+        }
+        // Andata e ritorno nel formato salvato, codice HOME conservato.
+        val events = details.map { LogEvent(1_700_000_000_000L, LogType.HOME, spotify, it, 6_500) }
+        assertEquals(events, EventLog.parse(EventLog.write(events)))
+    }
+
+    @Test
     fun `domanda alla connessione - testi ASK senza nome del dispositivo`() {
         assertEquals("Chiesto se avviare la musica alla connessione", text(LogType.ASK, detail = "SHOWN"))
         assertEquals("Risposta alla domanda: avvia la musica", text(LogType.ASK, detail = "YES"))
