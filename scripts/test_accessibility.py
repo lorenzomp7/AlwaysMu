@@ -139,7 +139,7 @@ class IntestazioniERegioniLiveTest(unittest.TestCase):
         heading_ids = (
             "mainTitle", "firstRunTitle", "sectionApp", "sectionVolume",
             "devicesSectionTitle", "sectionCompanion", "permSectionTitle",
-            "sectionService", "sectionDiag",
+            "sectionService", "sectionServiceAdvanced", "sectionDiag",
         )
         for view_id in heading_ids:
             by_id(main, view_id)  # solleva se manca

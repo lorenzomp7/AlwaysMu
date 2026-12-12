@@ -13,6 +13,7 @@ import android.content.DialogInterface
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
@@ -23,6 +24,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.text.format.DateFormat
+import android.util.TypedValue
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
@@ -124,6 +126,17 @@ class MainActivity : AppCompatActivity() {
     private lateinit var firstRunSecondary: Button
     private lateinit var firstRunBack: Button
     private lateinit var firstRunSkip: Button
+
+    /**
+     * Sezioni collassabili (Piano N° 59, [SectionCollapsePolicy]): viste di
+     * toggle e contenuto per sezione e insieme delle sezioni ora espanse
+     * (salvato in `savedInstanceState` con gli id stabili). Lo stato nelle
+     * preferenze si scrive solo al tocco dell'utente sul toggle.
+     */
+    private class SectionViews(val toggle: Button, val content: View, val titleRes: Int)
+
+    private var sectionViews: Map<CollapsibleSection, SectionViews> = emptyMap()
+    private val expandedSections = mutableSetOf<CollapsibleSection>()
 
     /** Viste di una riga di «Per funzionare bene» (item_permission.xml). */
     private class PermRowViews(
@@ -230,6 +243,7 @@ class MainActivity : AppCompatActivity() {
         methodSummary = findViewById(R.id.methodSummary)
 
         setupHeadings()
+        setupCollapsibleSections(savedInstanceState)
         setupFirstRun()
         setupAppChoice()
         setupVolume()
@@ -300,6 +314,12 @@ class MainActivity : AppCompatActivity() {
         // Passo della prima configurazione (Piano N° 57): nome dell'enum, così
         // rotazione e ricreazione riprendono dallo stesso passo.
         if (firstRunVisible) outState.putString(KEY_FIRST_RUN_STEP, firstRunStep.name)
+        // Sezioni espanse (Piano N° 59): id stabili, ripristino con
+        // precedenza su stato salvato e configurazione attiva.
+        outState.putStringArray(
+            KEY_EXPANDED_SECTIONS,
+            expandedSections.map { it.id }.toTypedArray(),
+        )
     }
 
     override fun onResume() {
@@ -345,10 +365,143 @@ class MainActivity : AppCompatActivity() {
         for (id in listOf(
             R.id.mainTitle, R.id.firstRunTitle, R.id.sectionApp, R.id.sectionVolume,
             R.id.devicesSectionTitle, R.id.sectionCompanion, R.id.permSectionTitle,
-            R.id.sectionService, R.id.sectionDiag,
+            R.id.sectionService, R.id.sectionServiceAdvanced, R.id.sectionDiag,
         )) {
             ViewCompat.setAccessibilityHeading(findViewById(id), true)
         }
+    }
+
+    // ---------- Sezioni collassabili (Piano N° 59) ----------
+
+    /**
+     * Tre gruppi collassabili indipendenti (niente fisarmonica, niente
+     * animazione: solo GONE/VISIBLE): opzioni avanzate dentro «Servizio»,
+     * risveglio con dispositivo associato e diagnostica. Header, prima
+     * configurazione, introduzione, «App musicale», «Volume»,
+     * «Dispositivi», «Per funzionare bene», intervallo completo e
+     * «Controlla ora» restano sempre visibili.
+     *
+     * Stato iniziale da [SectionCollapsePolicy.resolve]: ripristinato da
+     * [savedInstanceState] (id espansi, sconosciuti ignorati) > salvato
+     * nelle preferenze > configurazione attiva > collassato. Qui non si
+     * scrive nessuna preferenza: lo stato salvato si scrive solo al tocco
+     * dell'utente sul toggle, altrimenti una prima installazione
+     * sembrerebbe «vecchia» allo snapshot della prima configurazione
+     * (Piano N° 57).
+     */
+    private fun setupCollapsibleSections(savedInstanceState: Bundle?) {
+        sectionViews = mapOf(
+            CollapsibleSection.SERVICE_ADVANCED to SectionViews(
+                findViewById(R.id.sectionServiceAdvanced),
+                findViewById(R.id.serviceAdvancedContent),
+                R.string.section_service_advanced,
+            ),
+            CollapsibleSection.COMPANION to SectionViews(
+                findViewById(R.id.sectionCompanion),
+                findViewById(R.id.companionContent),
+                R.string.section_companion_wake,
+            ),
+            CollapsibleSection.DIAGNOSTICS to SectionViews(
+                findViewById(R.id.sectionDiag),
+                findViewById(R.id.diagContent),
+                R.string.section_diag,
+            ),
+        )
+        // Chiave assente nel bundle = nessuno stato ripristinato (null);
+        // chiave presente, anche vuota = stato ripristinato che vince.
+        val restoredIds = if (savedInstanceState?.containsKey(KEY_EXPANDED_SECTIONS) == true) {
+            SectionCollapsePolicy.parseExpandedIds(
+                savedInstanceState.getStringArray(KEY_EXPANDED_SECTIONS)?.toList()
+            )
+        } else {
+            null
+        }
+        for (section in CollapsibleSection.entries) {
+            val expanded = SectionCollapsePolicy.resolve(
+                section = section,
+                restored = restoredIds?.let { section in it },
+                saved = prefs.sectionExpanded(section),
+                hasActiveConfig = hasActiveSectionConfig(section),
+            )
+            applySectionExpanded(section, expanded)
+            sectionViews.getValue(section).toggle.setOnClickListener { toggle ->
+                val nowExpanded = SectionCollapsePolicy.toggle(section in expandedSections)
+                setSectionExpanded(section, nowExpanded, persist = true)
+                // TalkBack: lo stato nuovo si annuncia al tocco, la
+                // descrizione del toggle lo porta già per la navigazione.
+                toggle.announceForAccessibility(toggle.contentDescription)
+            }
+        }
+    }
+
+    /**
+     * Configurazione attiva dentro una sezione: espande di default solo
+     * senza stato salvato. Avanzate del servizio: apri prima, attesa rete,
+     * feedback, ore di silenzio o uscita diversa da solo esterni.
+     * Companion: risveglio attivo. Diagnostica: mai attiva.
+     */
+    private fun hasActiveSectionConfig(section: CollapsibleSection): Boolean = when (section) {
+        CollapsibleSection.SERVICE_ADVANCED ->
+            prefs.openAppFirst || prefs.networkAwareRetry || prefs.successFeedbackEnabled ||
+                prefs.quietHours.enabled || prefs.startOutput != OutputSetting.EXTERNAL_ONLY
+        CollapsibleSection.COMPANION -> prefs.companionWakeEnabled
+        CollapsibleSection.DIAGNOSTICS -> false
+    }
+
+    /**
+     * Espansione forzata di navigazione (es. dalla prima configurazione):
+     * con `persist = false` non scrive nelle preferenze, così alla prossima
+     * apertura vale di nuovo lo stato salvato o la configurazione attiva.
+     */
+    private fun expandSection(section: CollapsibleSection, persist: Boolean) {
+        setSectionExpanded(section, expanded = true, persist = persist)
+    }
+
+    /**
+     * Applica lo stato espanso e, solo con [persist] (tocco dell'utente
+     * sul toggle), lo salva nelle preferenze. Setup, init ed espansione di
+     * navigazione passano `persist = false` e non scrivono mai.
+     */
+    private fun setSectionExpanded(section: CollapsibleSection, expanded: Boolean, persist: Boolean) {
+        applySectionExpanded(section, expanded)
+        if (persist) prefs.setSectionExpanded(section, expanded)
+    }
+
+    /**
+     * GONE/VISIBLE senza animazione, chevron e descrizione TalkBack
+     * «titolo, sezione espansa/compressa» aggiornati. Al collasso, se il
+     * focus è dentro il contenuto, si sposta sul toggle prima del GONE,
+     * così non si perde.
+     */
+    private fun applySectionExpanded(section: CollapsibleSection, expanded: Boolean) {
+        val views = sectionViews.getValue(section)
+        if (expanded) expandedSections.add(section) else expandedSections.remove(section)
+        if (!expanded) {
+            var focused: View? = currentFocus
+            while (focused != null) {
+                if (focused == views.content) {
+                    views.toggle.requestFocus()
+                    break
+                }
+                focused = focused.parent as? View
+            }
+        }
+        views.content.visibility = if (expanded) View.VISIBLE else View.GONE
+        views.toggle.setCompoundDrawablesRelativeWithIntrinsicBounds(
+            0, 0,
+            if (expanded) R.drawable.ic_expand_less else R.drawable.ic_expand_more,
+            0,
+        )
+        // Tinta del chevron come nel layout (?attr/colorOnSurface),
+        // riapplicata dopo il cambio di drawable.
+        val tint = TypedValue()
+        if (theme.resolveAttribute(com.google.android.material.R.attr.colorOnSurface, tint, true)) {
+            views.toggle.compoundDrawableTintList = ColorStateList.valueOf(tint.data)
+        }
+        views.toggle.contentDescription = getString(
+            if (expanded) R.string.section_expanded_cd else R.string.section_collapsed_cd,
+            getString(views.titleRes),
+        )
     }
 
     // ---------- Prima configurazione (Piano N° 57) ----------
@@ -392,6 +545,12 @@ class MainActivity : AppCompatActivity() {
             }
         }
         firstRunSecondary.setOnClickListener {
+            // Espansione forzata di navigazione (Piano N° 59), mai persistita,
+            // prima di scroll e focus: oggi nessun passo punta a una sezione
+            // collassabile (app e permessi sono sempre visibili), la mappatura
+            // pura lo dichiara e qui resta il punto unico di espansione.
+            SectionCollapsePolicy.sectionForFirstRunStep(firstRunStep)
+                ?.let { expandSection(it, persist = false) }
             when (firstRunStep) {
                 // Al menù esistente: scroll alla sezione e focus sul menù.
                 FirstRunStep.APP -> {
@@ -530,10 +689,24 @@ class MainActivity : AppCompatActivity() {
         if (firstRunStep == FirstRunStep.APP) scrollToChild(firstRunCard)
     }
 
-    /** Scroll morbido a una vista figlia diretta del contenuto scorrevole. */
+    /**
+     * Scroll morbido a una vista dentro lo ScrollView, anche annidata in un
+     * contenitore collassabile (Piano N° 59): si accumula `top` risalendo i
+     * genitori fino al contenuto dello ScrollView, dentro `post` così il
+     * layout dopo un'eventuale espansione è già misurato.
+     */
     private fun scrollToChild(child: View) {
         val scroll = findViewById<ScrollView>(R.id.scroll)
-        scroll.post { scroll.smoothScrollTo(0, child.top) }
+        scroll.post {
+            val content = scroll.getChildAt(0)
+            var y = 0
+            var view: View? = child
+            while (view != null && view != content) {
+                y += view.top
+                view = view.parent as? View
+            }
+            scroll.smoothScrollTo(0, y)
+        }
     }
 
     // ---------- Scelta app ----------
@@ -1518,6 +1691,9 @@ class MainActivity : AppCompatActivity() {
     private companion object {
         /** Passo della prima configurazione in savedInstanceState (Piano N° 57): nome dell'enum. */
         const val KEY_FIRST_RUN_STEP = "first_run_step"
+
+        /** Id stabili delle sezioni espanse in savedInstanceState (Piano N° 59). */
+        const val KEY_EXPANDED_SECTIONS = "expanded_sections"
 
         /** Durata dell'evidenziazione di successo (Piano N° 67). */
         const val SUCCESS_ANIMATION_MS = 600L

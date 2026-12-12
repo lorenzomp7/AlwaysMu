@@ -134,6 +134,27 @@ class Prefs(context: Context) {
         }
 
     /**
+     * Stato espanso di una sezione collassabile (Piano N° 59,
+     * [SectionCollapsePolicy]): null = chiave assente o valore di tipo
+     * corrotto (decide la configurazione attiva, poi il default
+     * collassato), altrimenti lo stato scelto dall'utente, che vince
+     * sempre. La scrittura avviene SOLO al tocco dell'utente sul toggle,
+     * mai in setup/init: una scrittura all'apertura farebbe sembrare
+     * «vecchia» una prima installazione allo snapshot della prima
+     * configurazione ([hasAnySavedPreference], Piano N° 57).
+     */
+    fun sectionExpanded(section: CollapsibleSection): Boolean? = try {
+        val key = SectionCollapsePolicy.prefKey(section)
+        if (sp.contains(key)) sp.getBoolean(key, false) else null
+    } catch (_: ClassCastException) {
+        null
+    }
+
+    /** Salva lo stato espanso scelto dall'utente toccando il toggle (Piano N° 59). */
+    fun setSectionExpanded(section: CollapsibleSection, expanded: Boolean) =
+        sp.edit().putBoolean(SectionCollapsePolicy.prefKey(section), expanded).apply()
+
+    /**
      * true se esiste già qualche preferenza salvata in [sp], [diag] o [devices]:
      * distingue una prima installazione da un utente di una versione precedente
      * senza la chiave della prima configurazione ([FirstRunPolicy.decide]). Il

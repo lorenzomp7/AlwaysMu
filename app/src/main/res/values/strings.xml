@@ -18,8 +18,8 @@
     <string name="first_run_step_start_body">Con il controllo attivo, AlwaysMu verifica a intervalli regolari che ci sia musica in riproduzione. Se manca, avvia l\'app scelta, preme play e imposta il volume.</string>
     <string name="first_run_summary">App: %1$s · volume %2$d%% · controllo ogni %3$s</string>
     <string name="first_run_summary_not_installed">App: %1$s (non installata) · volume %2$d%% · controllo ogni %3$s</string>
-    <string name="first_run_output_note_external">La musica parte solo su Bluetooth e cuffie (auto, cuffie, jack, USB). Collega cuffie o auto, oppure cambia «Avvia la musica su» nella sezione «Servizio» qui sotto.</string>
-    <string name="first_run_output_note_speaker">La musica può partire anche sull\'altoparlante del telefono, oltre che su Bluetooth e cuffie. Puoi cambiare «Avvia la musica su» nella sezione «Servizio» qui sotto.</string>
+    <string name="first_run_output_note_external">La musica parte solo su Bluetooth e cuffie (auto, cuffie, jack, USB). Collega cuffie o auto, oppure cambia «Avvia la musica su» in «Opzioni avanzate del servizio», nella sezione «Servizio» qui sotto.</string>
+    <string name="first_run_output_note_speaker">La musica può partire anche sull\'altoparlante del telefono, oltre che su Bluetooth e cuffie. Puoi cambiare «Avvia la musica su» in «Opzioni avanzate del servizio», nella sezione «Servizio» qui sotto.</string>
     <string name="first_run_start_and_finish">Avvia controllo e finisci</string>
     <string name="first_run_finish_without_starting">Finisci senza avviare</string>
     <string name="first_run_done">Fatto</string>
@@ -71,6 +71,11 @@
     <string name="keep_awake">Controlla anche a schermo spento (consuma più batteria)</string>
 
     <string name="section_service">Servizio</string>
+    <!-- Sezioni collassabili (Piano N° 59): titolo del gruppo avanzato dentro
+         «Servizio» e descrizione TalkBack dei toggle con lo stato. -->
+    <string name="section_service_advanced">Opzioni avanzate del servizio</string>
+    <string name="section_expanded_cd">%1$s, sezione espansa</string>
+    <string name="section_collapsed_cd">%1$s, sezione compressa</string>
     <string name="interval_label">Controllo ogni: %1$s</string>
     <string name="interval_hint">Secondi (10 – 3600)</string>
     <string name="interval_set">Imposta</string>

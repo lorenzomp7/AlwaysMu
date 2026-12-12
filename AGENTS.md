@@ -270,6 +270,33 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   senza riavvio; passo in `savedInstanceState` col nome dell'enum, titolo intestazione TalkBack
   in `setupHeadings`, `onResume` e cambio di `enabled` aggiornano il dettaglio senza riscrollare;
   pura e testata, guardie in `scripts/test_first_run.py`.
+- `SectionCollapsePolicy.kt`: sezioni collassabili (Piano N° 59), tre gruppi indipendenti
+  (niente fisarmonica, niente animazione, solo GONE/VISIBLE) con contenitori `gone` di
+  default e id interni invariati: «Opzioni avanzate del servizio» dentro «Servizio» dopo
+  intervallo completo e «Controlla ora» (spostato dopo i preset; dentro: apri prima, attesa
+  rete, feedback con nota, ore di silenzio, «Avvia la musica su», pausa automatica, attesa
+  connessione con nota, nota e pulsante scorciatoie), «Risveglio con dispositivo associato»
+  (descrizione, avviso non disponibile, controlli; toggle con id `sectionCompanion`) e
+  «Diagnostica» (metodo ricordato, registro, azzera; toggle con id `sectionDiag`). Mai
+  collassati: header, prima configurazione, introduzione, «App musicale», «Volume»,
+  «Dispositivi», «Per funzionare bene», intervallo e «Controlla ora». Toggle `Button` a
+  tutta larghezza (minimo 48dp, TextButton, `colorOnSurface`, 18sp grassetto, chevron
+  `ic_expand_more`/`ic_expand_less` con `drawableTint`), intestazioni TalkBack in
+  `setupHeadings`, descrizione «titolo, sezione espansa/compressa» e annuncio al tocco,
+  focus spostato sul toggle prima del GONE se era dentro il contenuto. Stato iniziale con
+  precedenza ripristinato (`savedInstanceState`, id stabili espansi, sconosciuti ignorati) >
+  salvato > configurazione attiva > collassato; lo stato salvato vince sempre (chiave
+  `section_expanded_service_advanced`/`companion`/`diagnostics` in `Prefs`, getter null se
+  assente o corrotta, setter con `apply`), scritto SOLO al tocco dell'utente, mai in
+  setup/init, per non rompere lo snapshot della prima configurazione (Piano N° 57);
+  configurazione attiva: avanzate = apri prima o attesa rete o feedback o ore di silenzio
+  attive o uscita diversa da solo esterni, companion = risveglio attivo, diagnostica mai
+  attiva. Espansione forzata di navigazione non persistita (`expandSection(persist = false)`
+  prima di scroll/focus nella prima configurazione, mappatura pura app/permessi → nessuna
+  sezione perché mai collassate; nota finale che «Avvia la musica su» sta nelle opzioni
+  avanzate di «Servizio»), `scrollToChild` accumula `top` risalendo i genitori fino al
+  contenuto dello ScrollView dentro `post`. Pura e testata, guardie in
+  `scripts/test_collapsible_sections.py`.
 - `Prefs.kt`, `MusicApp.kt`: impostazioni e catalogo app; la logica nel companion è testata.
 - `MainActivity.kt`: interfaccia e permessi. Interfaccia (Piano N° 66): predictive back
   dichiarato nel manifest (`enableOnBackInvokedCallback`, nessuna gestione personalizzata

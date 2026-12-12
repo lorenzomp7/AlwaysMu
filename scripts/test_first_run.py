@@ -165,7 +165,9 @@ class PrefsTest(unittest.TestCase):
     def test_chiave_letterale_getter_null_e_corrotto_true_setter_commit(self):
         self.assertIn('KEY_FIRST_RUN_SETUP_DONE = "first_run_setup_done"', self.prefs)
         inizio = self.prefs.index("var firstRunSetupDone")
-        fine = self.prefs.index("fun hasAnySavedPreference", inizio)
+        # Fine blocco prima delle sezioni collassabili (Piano N° 59), che
+        # scrivono con apply() solo al tocco dell'utente.
+        fine = self.prefs.index("fun sectionExpanded", inizio)
         blocco = self.prefs[inizio:fine]
         # Assente = null (contains), tipo corrotto = true, scrittura sincrona.
         self.assertIn("sp.contains(KEY_FIRST_RUN_SETUP_DONE)", blocco)
