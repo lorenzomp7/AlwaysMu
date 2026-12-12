@@ -12,9 +12,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.database.ContentObserver
 import android.media.AudioDeviceCallback
 import android.media.AudioManager
 import android.net.ConnectivityManager
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -138,9 +140,31 @@ class MusicWatchdogService : Service() {
         val targetIndex: Int,
         val outputKey: DeviceKey?,
         val connectionId: Long,
+        /** Sorveglianza N° 11 da aprire a rampa finita (prima applicazione della connessione). */
+        val armGuardOnComplete: Boolean = false,
     )
 
     private var volumeRamp: VolumeRamp? = null
+
+    /**
+     * Sorveglianza del volume dopo la connessione (Piano N° 11, [VolumeGuardPolicy]),
+     * solo in memoria: finestra in corso con il suo ContentObserver (registrato solo
+     * nella finestra), applicazione in attesa che l'uscita si stabilizzi, connessione e
+     * dispositivo già sorvegliati (una finestra per connessione) e cambio a mano che
+     * blocca le imposizioni successive per la stessa connessione e target. Le chiavi
+     * (col nome) mai in registro, stato o log.
+     */
+    private var volumeGuard: VolumeGuardState? = null
+    private var volumeGuardObserver: ContentObserver? = null
+    private var guardedConnectionId: Long? = null
+    private var guardedKey: DeviceKey? = null
+    private var guardStoppedConnectionId: Long? = null
+    private var guardStoppedKey: DeviceKey? = null
+    private var guardStoppedTargetIndex: Int? = null
+
+    private class PendingVolumeApply(val key: DeviceKey?, val connectionId: Long)
+
+    private var pendingVolumeApply: PendingVolumeApply? = null
     /**
      * «Chiedi alla connessione» (Piano N° 25), solo in memoria: episodio corrente, dispositivo a
      * cui appartiene (mai in stato, notifica o registro), contatore degli episodi per scartare
@@ -530,6 +554,10 @@ class MusicWatchdogService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            // «Ferma» chiude la sorveglianza del volume (Piano N° 11), salvando
+            // l'eventuale cambio a mano già visto se il profilo lo chiede.
+            finishVolumeGuard()
+            cancelPendingVolumeApply()
             prefs.enabled = false
             cancelQuietAlarm()
             cancelSnoozeAlarm()
@@ -630,6 +658,9 @@ class MusicWatchdogService : Service() {
     }
 
     override fun onDestroy() {
+        // Sorveglianza del volume chiusa e observer tolto (Piano N° 11).
+        finishVolumeGuard()
+        cancelPendingVolumeApply()
         destroyed = true
         cancelQuietAlarm()
         cancelSnoozeAlarm()
@@ -777,6 +808,11 @@ class MusicWatchdogService : Service() {
             if (OutputPolicy.lossFromEvent(lastOutputEventAt, now)) startLossWatch(now, now)
             else unconfirmedLossAt = now
         }
+        // Sorveglianza del volume (Piano N° 11): se il dispositivo attivo non è più
+        // quello sorvegliato la finestra si chiude (salvando l'ultimo valore osservato,
+        // non quello dell'uscita nuova) e l'applicazione in attesa si annulla.
+        volumeGuard?.let { if (!matchesKey(it.outputKey, activeKey)) finishVolumeGuard() }
+        pendingVolumeApply?.let { if (!matchesKey(it.key, activeKey)) cancelPendingVolumeApply() }
         // «Chiedi alla connessione» (Piano N° 25): cambio di dispositivo attivo visto qui, da
         // qualunque evento (rimozione, noisy, ricontrollo dell'instradamento, controllo). Poi
         // l'attesa del nuovo attivo, se si era collegato mentre un altro era attivo: si arma
@@ -933,6 +969,10 @@ class MusicWatchdogService : Service() {
         graceKey: DeviceKey? = null,
     ) {
         if (destroyed) return
+        // Nuova finestra di connessione: la sorveglianza del volume precedente si
+        // chiude (Piano N° 11) e l'applicazione in attesa non vale più.
+        finishVolumeGuard()
+        cancelPendingVolumeApply()
         cancelAttempt()
         if (resetRelaunchBackoff) {
             clearRelaunchBackoff()
@@ -1363,18 +1403,59 @@ class MusicWatchdogService : Service() {
     }
 
     /**
-     * Con [enforce] («Mantieni») il volume si impone sempre; senza, un cambio a mano resta
+     * Con [enforce] («sempre») il volume si impone a ogni controllo; senza («solo
+     * all'avvio») un cambio a mano resta
      * ([VolumeOverridePolicy]). Unico punto che imposta il volume scelto (tentativo e
-     * «mantieni»; il tetto del Piano N° 29 abbassa a parte e resta immediato): con
+     * «sempre»; il tetto del Piano N° 29 abbassa a parte e resta immediato): con
      * l'opt-in «Alza il volume gradualmente» (Piano N° 28) una salita di più di un indice
      * si fa a passi ([VolumeRampPolicy]), se le guardie della rampa valgono già ora;
      * altrimenti (discesa, un solo indice, opt-in spento, oppure pausa temporanea,
-     * domanda, chiamata o silenzio in corso, dove «mantieni» valeva già prima) si applica
+     * domanda, chiamata o silenzio in corso, dove «sempre» valeva già prima) si applica
      * subito come prima, così nessun volume resta a metà in attesa di passi che le
      * guardie fermerebbero. [percent] è già min(scelto, tetto) ([EffectiveSettings]).
+     * Prima applicazione della connessione (Piano N° 11): rimandata a uscita
+     * stabilizzata ([VolumeGuardPolicy.SETTLE_MS] dalla connessione, salvo
+     * [bypassSettle] dell'applicazione rimandata stessa), poi finestra di
+     * sorveglianza di 4 s; volume fisso: nessuna imposizione.
      */
-    private fun applyVolumeWithOverride(percent: Int, enforce: Boolean) {
+    private fun applyVolumeWithOverride(percent: Int, enforce: Boolean, bypassSettle: Boolean = false) {
         val targetIndex = music.volumeIndexFor(percent)
+        // Cambio a mano nella finestra di sorveglianza (Piano N° 11): si smette di
+        // imporre il volume per questa connessione e target, anche con «sempre».
+        if (VolumeGuardPolicy.blocksApply(
+                guardStoppedConnectionId, guardStoppedKey, guardStoppedTargetIndex,
+                volumeConnectionId, activeKey, targetIndex,
+            )
+        ) return
+        // Finestra di sorveglianza in corso sullo stesso ambito: la governa lei
+        // (un controllo «sempre» non deve reimporre sopra un passo dell'utente).
+        volumeGuard?.let {
+            if (it.connectionId == volumeConnectionId && matchesKey(it.outputKey, activeKey) &&
+                it.targetIndex == targetIndex
+            ) return
+        }
+        val firstGuard = isFirstVolumeGuard(activeKey)
+        if (music.isVolumeFixed()) {
+            // Volume fisso (Piano N° 11): niente imposizioni né sorveglianza; lo
+            // stato lo mostra (setStatus). Segnata come già sorvegliata, così un
+            // cambio di uscita che lo sblocca non apre una finestra tardiva.
+            if (firstGuard) markVolumeGuarded(activeKey)
+            return
+        }
+        if (firstGuard && !bypassSettle) {
+            // Prima applicazione della connessione: aspetta che l'uscita si
+            // stabilizzi (Piano N° 11), poi applica e sorveglia. I comandi di
+            // play del tentativo non aspettano: solo il volume è rimandato.
+            val delayMs = VolumeGuardPolicy.settleDelayMs(
+                connectedAt, SystemClock.elapsedRealtime(),
+            )
+            if (delayMs > 0L && volumeGuardGuardsPass(activeKey, volumeConnectionId)) {
+                schedulePendingVolumeApply(delayMs)
+                return
+            }
+            // Guardie già cadute (chiamata, pausa, domanda): applicazione
+            // immediata come prima e nessuna finestra, via armOrMarkVolumeGuard.
+        }
         val currentIndex = music.currentVolumeIndex()
         val plan = VolumeOverridePolicy.plan(
             state = volumeOverride,
@@ -1385,7 +1466,16 @@ class MusicWatchdogService : Service() {
             enforceVolume = enforce,
         )
         volumeOverride = plan.state
-        if (!plan.shouldApply) return
+        if (!plan.shouldApply) {
+            if (firstGuard) {
+                // Già al target: sorveglia comunque, il sistema può ripristinare
+                // il suo volume subito dopo. Cambio a mano già rispettato
+                // dall'override: nessuna finestra, il volume è dell'utente.
+                if (currentIndex == targetIndex) armOrMarkVolumeGuard(targetIndex)
+                else markVolumeGuarded(activeKey)
+            }
+            return
+        }
         // Nuovo controllo o tentativo che riapplica il volume: i passi della
         // rampa precedente non valgono più, si ridecide dal volume corrente.
         cancelVolumeRamp()
@@ -1394,10 +1484,251 @@ class MusicWatchdogService : Service() {
             VolumeRampPolicy.isGradual(currentIndex, targetIndex, maxIndex) &&
             volumeRampGuardsPass(activeKey, volumeConnectionId, targetIndex)
         ) {
-            startVolumeRamp(currentIndex, targetIndex, maxIndex)
+            // Rampa N° 28: la finestra di sorveglianza si apre a rampa finita.
+            startVolumeRamp(currentIndex, targetIndex, maxIndex, armGuardOnComplete = firstGuard)
         } else if (music.applyVolume(percent)) {
             volumeOverride = VolumeOverridePolicy.onApplied(volumeOverride)
+            if (firstGuard) armOrMarkVolumeGuard(targetIndex)
         }
+        // Applicazione rifiutata: non segnata come sorvegliata, il prossimo
+        // controllo o tentativo riprova e apre la finestra allora.
+    }
+
+    /** Prima applicazione da sorvegliare per [key] in questa connessione (solo uscite esterne). */
+    private fun isFirstVolumeGuard(key: DeviceKey?): Boolean =
+        key != null && key.kind != DeviceKind.SPEAKER &&
+            !(guardedConnectionId == volumeConnectionId && matchesKey(guardedKey, key))
+
+    private fun markVolumeGuarded(key: DeviceKey?) {
+        guardedConnectionId = volumeConnectionId
+        guardedKey = key
+    }
+
+    /**
+     * Guardie della sorveglianza del volume (Piano N° 11), rilette all'apertura, a ogni
+     * osservazione e all'applicazione rimandata: servizio attivo, mai in chiamata o
+     * squillo, fuori dalle ore di silenzio, nessuna pausa temporanea e nessuna domanda
+     * «chiedi alla connessione» in corso, stessa connessione e dispositivo, con
+     * l'instradamento riletto ora (come le guardie della rampa N° 28: un cambio di
+     * uscita senza evento non deve far reimporre il volume sull'uscita sbagliata),
+     * uscita ammessa e dispositivo attivo ([OutputDecision.ALLOW]: mai DEVICE_OFF,
+     * WAIT_FOR_OUTPUT o HOLD_AFTER_NOISY) e volume non fisso.
+     */
+    private fun volumeGuardGuardsPass(key: DeviceKey?, connectionId: Long): Boolean {
+        if (destroyed || !prefs.enabled) return false
+        if (connectionId != volumeConnectionId) return false
+        val kind = music.currentOutputKind()
+        val freshKey = music.activeOutputKey(kind, lastConnectedKey)
+        if (!matchesKey(key, freshKey)) return false
+        if (music.isInCall() || music.isVolumeFixed() || isQuietNow()) return false
+        val now = SystemClock.elapsedRealtime()
+        if (SnoozePolicy.isActive(prefs.snoozeUntil, prefs.snoozeUntilReconnect, now)) return false
+        if (askEpisode.phase != AskPhase.NONE) return false
+        return startDecision(now, kind, freshKey) == OutputDecision.ALLOW
+    }
+
+    /** Apre la finestra di sorveglianza se le guardie valgono, altrimenti la segna come fatta. */
+    private fun armOrMarkVolumeGuard(targetIndex: Int) {
+        if (volumeGuardGuardsPass(activeKey, volumeConnectionId)) {
+            startVolumeGuard(targetIndex)
+        } else {
+            // Es. «sempre» in pausa temporanea o in chiamata: il volume si è
+            // applicato come prima, ma nessuna finestra tardiva quando le
+            // guardie tornano (il ripristino del sistema è già passato).
+            markVolumeGuarded(activeKey)
+        }
+    }
+
+    /**
+     * Applicazione rimandata a uscita stabilizzata (Piano N° 11): allo scadere
+     * ricontrolla tutto da capo con le impostazioni fresche del dispositivo attivo;
+     * se le guardie non valgono (chiamata, silenzio, pausa, domanda) nessun bypass:
+     * un controllo normale decide come sempre.
+     */
+    private fun schedulePendingVolumeApply(delayMs: Long) {
+        val pending = PendingVolumeApply(activeKey, volumeConnectionId)
+        pendingVolumeApply = pending
+        handler.removeCallbacksAndMessages(VOLUME_SETTLE_TOKEN)
+        HandlerCompat.postDelayed(
+            handler,
+            { onPendingVolumeApply(pending) },
+            VOLUME_SETTLE_TOKEN,
+            delayMs,
+        )
+        updateWakeLock()
+    }
+
+    /** Scadenza dell'attesa di stabilizzazione: ricontrollo completo, poi applicazione. */
+    private fun onPendingVolumeApply(pending: PendingVolumeApply) {
+        if (pendingVolumeApply !== pending) return
+        pendingVolumeApply = null
+        if (destroyed || !prefs.enabled) return
+        refreshOutput()
+        if (pending.connectionId != volumeConnectionId || !matchesKey(pending.key, activeKey)) return
+        if (!volumeGuardGuardsPass(pending.key, pending.connectionId)) {
+            handler.removeCallbacks(checkRunnable)
+            handler.post(checkRunnable)
+            return
+        }
+        val eff = effective()
+        applyVolumeWithOverride(eff.volumePercent, enforce = eff.enforceVolume, bypassSettle = true)
+    }
+
+    private fun cancelPendingVolumeApply() {
+        pendingVolumeApply = null
+        handler.removeCallbacksAndMessages(VOLUME_SETTLE_TOKEN)
+    }
+
+    /**
+     * Apre la finestra di sorveglianza di 4 s (Piano N° 11): ContentObserver su
+     * Settings.System «volume_music» registrato solo ora e tolto a fine finestra,
+     * più riletture ogni mezzo secondo nella sola finestra (l'observer non sempre
+     * scatta per il volume assoluto Bluetooth; la classificazione è la stessa).
+     */
+    private fun startVolumeGuard(targetIndex: Int) {
+        finishVolumeGuard()
+        markVolumeGuarded(activeKey)
+        volumeGuard = VolumeGuardPolicy.start(
+            volumeConnectionId, activeKey, targetIndex, SystemClock.elapsedRealtime(),
+        )
+        val observer = object : ContentObserver(handler) {
+            override fun onChange(selfChange: Boolean, uri: Uri?) {
+                onVolumeGuardObserved()
+            }
+        }
+        volumeGuardObserver = observer
+        try {
+            contentResolver.registerContentObserver(
+                Settings.System.getUriFor(VOLUME_MUSIC_SETTING), false, observer,
+            )
+        } catch (_: Exception) {
+            // Senza observer restano le riletture nella finestra.
+            volumeGuardObserver = null
+        }
+        scheduleVolumeGuardPoll()
+        updateWakeLock()
+    }
+
+    private fun scheduleVolumeGuardPoll() {
+        HandlerCompat.postDelayed(
+            handler,
+            { volumeGuardPoll() },
+            VOLUME_GUARD_TOKEN,
+            VOLUME_GUARD_POLL_MS,
+        )
+    }
+
+    /** Rilettura nella finestra; alla scadenza ultima lettura e chiusura. */
+    private fun volumeGuardPoll() {
+        val state = volumeGuard ?: return
+        if (SystemClock.elapsedRealtime() >= state.endsAtMs) {
+            onVolumeGuardObserved(final = true)
+            finishVolumeGuard()
+            return
+        }
+        onVolumeGuardObserved()
+        if (volumeGuard != null) scheduleVolumeGuardPoll()
+    }
+
+    /**
+     * Un cambio di volume osservato nella finestra: guardie fresche e target
+     * invariato, poi la classificazione pura ([VolumeGuardPolicy.onObserved]):
+     * salto del sistema → reimposta il target (già col tetto N° 29, immediato,
+     * mai a rampa); passi dell'utente → si smette di imporre per questa
+     * connessione e si osserva fino a fine finestra per l'eventuale salvataggio.
+     * Con [final] l'ultima lettura vale come a fine finestra.
+     */
+    private fun onVolumeGuardObserved(final: Boolean = false) {
+        val state = volumeGuard ?: return
+        if (destroyed || !prefs.enabled) {
+            finishVolumeGuard()
+            return
+        }
+        if (!volumeGuardGuardsPass(state.outputKey, state.connectionId)) {
+            // Chiamata, silenzio, pausa o domanda iniziati nella finestra: si
+            // chiude senza contendere; l'eventuale cambio a mano già visto si
+            // salva comunque se il profilo lo chiede.
+            finishVolumeGuard()
+            return
+        }
+        if (music.volumeIndexFor(effectiveFor(state.outputKey).volumePercent) != state.targetIndex) {
+            // Target cambiato dall'utente nelle impostazioni: finestra chiusa
+            // senza salvataggio, il nuovo volume lo applica il prossimo controllo.
+            finishVolumeGuard(save = false)
+            return
+        }
+        val now = if (final) state.endsAtMs else SystemClock.elapsedRealtime()
+        val decision = VolumeGuardPolicy.onObserved(state, music.currentVolumeIndex(), now)
+        volumeGuard = decision.state
+        when (decision.action) {
+            VolumeGuardAction.IGNORE -> Unit
+            VolumeGuardAction.REAPPLY -> {
+                if (music.applyVolumeIndex(state.targetIndex)) {
+                    volumeOverride = VolumeOverridePolicy.onApplied(volumeOverride)
+                } else {
+                    // Reimpostazione rifiutata: finestra chiusa senza cambio a
+                    // mano permanente, riprova il prossimo controllo.
+                    volumeOverride = VolumeOverridePolicy.onRampRetryableStop(volumeOverride)
+                    finishVolumeGuard(save = false)
+                }
+            }
+            VolumeGuardAction.STOP_USER, VolumeGuardAction.STOP_LIMIT -> {
+                guardStoppedConnectionId = state.connectionId
+                guardStoppedKey = state.outputKey
+                guardStoppedTargetIndex = state.targetIndex
+                volumeOverride = volumeOverride.copy(userOverride = true)
+            }
+            VolumeGuardAction.EXPIRED -> finishVolumeGuard()
+        }
+    }
+
+    /**
+     * Chiude la finestra di sorveglianza: observer tolto, riletture cancellate e,
+     * con [save], eventuale salvataggio del volume cambiato a mano nel profilo.
+     */
+    private fun finishVolumeGuard(save: Boolean = true) {
+        val state = volumeGuard
+        volumeGuard = null
+        volumeGuardObserver?.let {
+            try {
+                contentResolver.unregisterContentObserver(it)
+            } catch (_: Exception) {
+            }
+        }
+        volumeGuardObserver = null
+        handler.removeCallbacksAndMessages(VOLUME_GUARD_TOKEN)
+        if (state != null && save) maybeSaveManualVolume(state)
+    }
+
+    /**
+     * «Salva il volume cambiato a mano» (Piano N° 11): solo se il profilo del
+     * dispositivo ha l'opzione accesa ora e il cambio era a passi
+     * ([VolumeGuardPolicy.shouldSave]); diventa il volume proprio del profilo,
+     * il resto delle scelte intatto. Il blocco delle imposizioni si sposta sul
+     * nuovo target (già col tetto), così l'arrotondamento percentuale non fa
+     * riaggiustare il volume appena scelto dall'utente.
+     */
+    private fun maybeSaveManualVolume(state: VolumeGuardState) {
+        val key = state.outputKey ?: return
+        if (key.kind == DeviceKind.SPEAKER) return
+        val book = DeviceProfileCodec.parse(prefs.deviceProfilesRaw)
+        val profile = DeviceProfiles.find(book, key) ?: return
+        if (!VolumeGuardPolicy.shouldSave(state, profile.saveManualVolume)) return
+        val percent = VolumeMath.percentFor(state.lastObservedIndex, music.maxVolumeIndex())
+        if (profile.volumePercent != percent) {
+            prefs.deviceProfilesRaw = DeviceProfileCodec.write(
+                DeviceProfiles.put(book, profile.copy(volumePercent = percent)),
+            )
+        }
+        val newTarget = music.volumeIndexFor(effectiveFor(key).volumePercent)
+        guardStoppedConnectionId = state.connectionId
+        guardStoppedKey = key
+        guardStoppedTargetIndex = newTarget
+        volumeOverride = volumeOverride.copy(
+            targetIndex = newTarget,
+            expectedIndex = state.lastObservedIndex,
+            userOverride = true,
+        )
     }
 
     /**
@@ -1437,7 +1768,9 @@ class MusicWatchdogService : Service() {
      * controllo o tentativo, come un'applicazione immediata fallita
      * ([stopVolumeRampForRetry], mai un cambio a mano permanente).
      */
-    private fun startVolumeRamp(fromIndex: Int, targetIndex: Int, maxIndex: Int) {
+    private fun startVolumeRamp(
+        fromIndex: Int, targetIndex: Int, maxIndex: Int, armGuardOnComplete: Boolean = false,
+    ) {
         val steps = VolumeRampPolicy.plan(fromIndex, targetIndex, maxIndex)
         if (steps.isEmpty()) return
         val ramp = VolumeRamp(
@@ -1447,6 +1780,7 @@ class MusicWatchdogService : Service() {
             targetIndex = targetIndex,
             outputKey = activeKey,
             connectionId = volumeConnectionId,
+            armGuardOnComplete = armGuardOnComplete,
         )
         volumeRamp = ramp
         applyVolumeRampStep(ramp)
@@ -1478,7 +1812,10 @@ class MusicWatchdogService : Service() {
             // finita, atteso = target; un volume sopra si legge poi come
             // cambio a mano, o lo riabbassa «mantieni»/il tetto.
             volumeOverride = VolumeOverridePolicy.onApplied(volumeOverride)
+            val armGuard = ramp.armGuardOnComplete
             cancelVolumeRamp()
+            // Sorveglianza N° 11 a rampa finita, sul target raggiunto.
+            if (armGuard) armOrMarkVolumeGuard(ramp.targetIndex)
             return
         }
         val step = ramp.steps[ramp.nextStep]
@@ -1492,7 +1829,9 @@ class MusicWatchdogService : Service() {
         ramp.nextStep++
         volumeOverride = VolumeOverridePolicy.onRampStep(volumeOverride, step)
         if (ramp.nextStep >= ramp.steps.size) {
+            val armGuard = ramp.armGuardOnComplete
             cancelVolumeRamp()
+            if (armGuard) armOrMarkVolumeGuard(ramp.targetIndex)
         } else {
             HandlerCompat.postDelayed(
                 handler,
@@ -1514,6 +1853,9 @@ class MusicWatchdogService : Service() {
         if (volumeRamp !== ramp) return
         cancelVolumeRamp()
         volumeOverride = volumeOverride.copy(userOverride = true)
+        // Niente finestra di sorveglianza dopo una rampa interrotta (Piano
+        // N° 11): il volume è già stato conteso o le guardie sono cadute.
+        if (ramp.armGuardOnComplete) markVolumeGuarded(ramp.outputKey)
     }
 
     /**
@@ -1549,6 +1891,11 @@ class MusicWatchdogService : Service() {
      * il tetto può restare così fino al prossimo controllo o alla fine della fascia.
      */
     private fun applyVolumeCap(eff: EffectiveSettings, decision: OutputDecision, inCall: Boolean) {
+        if (music.isVolumeFixed()) return
+        // Nella finestra di sorveglianza (Piano N° 11) governa lei: il tetto
+        // riprende a fine finestra (al massimo 4 s dopo), così un cambio a
+        // passi sopra il tetto non viene letto come salto del sistema.
+        if (volumeGuard != null) return
         if (!DeviceProfiles.capsVolume(decision, eff, inCall)) return
         val cap = eff.maxVolumePercent ?: return
         val capIndex = music.volumeIndexFor(cap)
@@ -3016,7 +3363,10 @@ class MusicWatchdogService : Service() {
             keepAwake = prefs.keepAwake && prefs.enabled,
             // Sorveglianza dopo una perdita solo nei suoi 20 s (lossAt resta salvato anche dopo).
             busy = attemptInProgress || OutputPolicy.lossPauseDue(lossAt, now, lossPaused) ||
-                pauseConfirmPending || lastSeenInCall,
+                pauseConfirmPending || lastSeenInCall ||
+                // Attesa di stabilizzazione e finestra di sorveglianza del
+                // volume (Piano N° 11): pochi secondi, devono scattare puntuali.
+                pendingVolumeApply != null || volumeGuard != null,
             reconnectSnooze = prefs.snoozeUntilReconnect,
             decision = decision,
             // In attesa di risposta o dopo un «Non ora» il telefono può dormire (Piano N° 25):
@@ -3054,8 +3404,15 @@ class MusicWatchdogService : Service() {
     // ------------------------------------------------------------------
 
     private fun setStatus(text: String) {
+        // Volume fisso (Piano N° 11): mostrato nello stato, una volta sola.
+        val fixedNote = if (::music.isInitialized && music.isVolumeFixed()) {
+            getString(R.string.status_volume_fixed)
+        } else {
+            null
+        }
+        val shown = if (fixedNote != null && !text.contains(fixedNote)) "$text · $fixedNote" else text
         val time = SimpleDateFormat("HH:mm:ss", Locale.ITALY).format(Date())
-        val line = "[$time] $text"
+        val line = "[$time] $shown"
         prefs.lastStatus = line
         if (prefs.enabled) {
             getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotification(line))
@@ -3200,6 +3557,14 @@ class MusicWatchdogService : Service() {
         private val ROUTING_TOKEN = Any()
         /** Segna i passi della salita graduale del volume (Piano N° 28). */
         private val VOLUME_RAMP_TOKEN = Any()
+        /** Segna le riletture nella finestra di sorveglianza del volume (Piano N° 11). */
+        private val VOLUME_GUARD_TOKEN = Any()
+        /** Segna l'applicazione del volume rimandata a uscita stabilizzata (Piano N° 11). */
+        private val VOLUME_SETTLE_TOKEN = Any()
+        /** Rilettura del volume nella finestra di sorveglianza (Piano N° 11). */
+        private const val VOLUME_GUARD_POLL_MS = 500L
+        /** Impostazione di sistema del volume musica osservata nella finestra (Piano N° 11). */
+        private const val VOLUME_MUSIC_SETTING = "volume_music"
         /** Attesa dopo l'ultimo cambio di riproduzione prima di guardare il flusso audio. */
         private const val PAUSE_PROBE_DELAY_MS = 1_000L
 

@@ -2,7 +2,7 @@ package com.alwaysmu.app
 
 /**
  * Tipo di dispositivo di un profilo (Piano N° 10), con il codice di una lettera del formato
- * AMDEV1/AMDEV2/AMDEV3/AMDEV4:
+ * AMDEV1/AMDEV2/AMDEV3/AMDEV4/AMDEV5:
  * B tutto ciò che [OutputPolicy.classify] mette in BLUETOOTH (A2DP, apparecchio acustico, BLE),
  * W cablato o USB, C modalità auto senza Bluetooth visibile, S altoparlante del telefono.
  */
@@ -47,16 +47,24 @@ data class DeviceProfile(
      * è min(scelto, tetto) e a ogni controllo il volume corrente sopra il tetto si abbassa.
      */
     val maxVolumePercent: Int? = null,
+    /**
+     * «Salva il volume cambiato a mano» (Piano N° 11): opt-in per dispositivo, spento di
+     * default, solo uscite esterne; acceso, un cambio a passi nella finestra di
+     * sorveglianza dopo la connessione diventa il nuovo [volumePercent] del profilo.
+     */
+    val saveManualVolume: Boolean = false,
 ) {
     /** Nessuna scelta propria: il primo a essere tolto quando la rubrica è piena. */
     val isDefault: Boolean
         get() = enabled && appKey == null && volumePercent == null && enforceVolume == null &&
-            graceSec == null && openAppFirst == null && !askOnConnect && maxVolumePercent == null
+            graceSec == null && openAppFirst == null && !askOnConnect && maxVolumePercent == null &&
+            !saveManualVolume
 
     /** Nessuna scelta salvabile, senza contare [enabled] (per l'altoparlante, che non lo usa). */
     internal val hasNoChoices: Boolean
         get() = appKey == null && volumePercent == null && enforceVolume == null &&
-            graceSec == null && openAppFirst == null && !askOnConnect && maxVolumePercent == null
+            graceSec == null && openAppFirst == null && !askOnConnect && maxVolumePercent == null &&
+            !saveManualVolume
 }
 
 /** Impostazioni generali (schermata principale); [speakerEnabled] = «Avvia la musica su» anche l'altoparlante. */
@@ -82,6 +90,8 @@ data class EffectiveSettings(
     val askOnConnect: Boolean = false,
     /** Tetto al volume del dispositivo attivo (Piano N° 29); null = nessun tetto. */
     val maxVolumePercent: Int? = null,
+    /** «Salva il volume cambiato a mano» del dispositivo attivo (Piano N° 11); mai altoparlante. */
+    val saveManualVolume: Boolean = false,
 )
 
 /** Uscita a cui Android instrada l'audio multimediale (da Android 13), senza API Android. */
@@ -260,7 +270,10 @@ object DeviceProfiles {
      * (Piano N° 25) è solo del profilo e mai dell'altoparlante: senza profilo è spento. Il tetto
      * al volume (Piano N° 29) è solo del profilo (null = nessun tetto), indipendente dal volume
      * proprio e consentito anche per l'altoparlante: [EffectiveSettings.volumePercent] è già
-     * min(scelto, tetto), così tentativo e «mantieni» applicano il volume già limitato.
+     * min(scelto, tetto), così tentativo e «sempre» applicano il volume già limitato.
+     * «Salva il volume cambiato a mano» (Piano N° 11) è solo del profilo e mai
+     * dell'altoparlante: senza profilo è spento. [EffectiveSettings.enforceVolume] è la
+     * scelta «solo all'avvio / sempre» (false/true), del profilo solo col suo volume.
      */
     fun resolve(
         p: DeviceProfile?, key: DeviceKey?, g: GlobalSettings, appInstalled: (String) -> Boolean = { true },
@@ -280,6 +293,7 @@ object DeviceProfiles {
             openAppFirst = p?.openAppFirst ?: g.openAppFirst,
             askOnConnect = p?.askOnConnect == true && !speaker,
             maxVolumePercent = cap,
+            saveManualVolume = p?.saveManualVolume == true && !speaker,
         )
     }
 
@@ -346,12 +360,16 @@ object DeviceProfiles {
  * `kind|addr|en|app|vol|enf|grace|open|ask|name`; in AMDEV1/AMDEV2 `ask` è spento. `AMDEV4`
  * (Piano N° 29) aggiunge `max` (`-` = nessun tetto, oppure 0–100, tetto al volume) dopo `ask`:
  * `kind|addr|en|app|vol|enf|grace|open|ask|max|name`; in AMDEV1/AMDEV2/AMDEV3 il tetto è null.
- * Si scrive AMDEV4 solo se almeno un profilo scritto ha un tetto (altoparlante compreso),
+ * `AMDEV5` (Piano N° 11) aggiunge `save` (`0`/`1` soltanto, «salva il volume cambiato a
+ * mano») dopo `max`: `kind|addr|en|app|vol|enf|grace|open|ask|max|save|name`; nei formati
+ * precedenti è spento. Si scrive AMDEV5 solo se almeno un profilo scritto non altoparlante
+ * ha `save` acceso, altrimenti AMDEV4 solo se almeno un profilo scritto ha un tetto
+ * (altoparlante compreso),
  * altrimenti AMDEV3 solo se almeno un profilo scritto non altoparlante ha `ask` acceso,
  * altrimenti AMDEV2 se almeno uno ha `open` impostato, altrimenti AMDEV1 come prima, byte
- * identici (una versione vecchia non legge AMDEV2/AMDEV3/AMDEV4: al downgrade la rubrica
+ * identici (una versione vecchia non legge AMDEV2/AMDEV3/AMDEV4/AMDEV5: al downgrade la rubrica
  * risulta vuota e la prima scrittura la
- * sovrascrive). Per l'altoparlante `ask` non vale mai: si scrive sempre `0` e in lettura un
+ * sovrascrive). Per l'altoparlante `ask` e `save` non valgono mai: si scrive sempre `0` e in lettura un
  * `1` sull'altoparlante si normalizza a spento (la riga resta valida). Righe non valide si scartano da sole; chiavi doppie: vince
  * l'ultima nella sua posizione; al massimo [DeviceProfiles.MAX_DEVICES] righe (le ultime).
  */
@@ -360,6 +378,7 @@ object DeviceProfileCodec {
     const val HEADER_V2 = "AMDEV2"
     const val HEADER_V3 = "AMDEV3"
     const val HEADER_V4 = "AMDEV4"
+    const val HEADER_V5 = "AMDEV5"
     const val MAX_RAW_CHARS = 4_000
 
     private val ADDR = Regex("^[0-9A-F]{2}:[0-9A-F]{2}$")
@@ -377,6 +396,7 @@ object DeviceProfileCodec {
             HEADER_V2 -> 2
             HEADER_V3 -> 3
             HEADER_V4 -> 4
+            HEADER_V5 -> 5
             else -> return emptyList()
         }
         val book = LinkedHashMap<DeviceKey, DeviceProfile>()
@@ -391,6 +411,7 @@ object DeviceProfileCodec {
 
     private fun parseLine(line: String, version: Int): DeviceProfile? {
         val fields = when (version) {
+            5 -> 12
             4 -> 11
             3 -> 10
             2 -> 9
@@ -426,12 +447,20 @@ object DeviceProfileCodec {
         // max (Piano N° 29): `-` = nessun tetto, oppure 0–100; altro scarta la riga.
         // In AMDEV1/AMDEV2/AMDEV3 non c'è: null. Vale anche per l'altoparlante.
         val max = if (version >= 4) optInt(f[9], 100) ?: return null else Opt(null)
+        // save (Piano N° 11): solo 0/1, niente `-`; prima di AMDEV5 è spento.
+        // Sull'altoparlante non vale mai: un 1 letto si normalizza a spento.
+        val saveRaw = if (version >= 5) when (f[10]) {
+            "1" -> true
+            "0" -> false
+            else -> return null
+        } else false
+        val save = saveRaw && kind != DeviceKind.SPEAKER
         val rawName = f[fields - 1]
         val name = if (kind == DeviceKind.CAR || kind == DeviceKind.SPEAKER) {
             if (rawName.isNotEmpty()) return null
             ""
         } else DeviceProfiles.sanitizeName(rawName)
-        return DeviceProfile(DeviceKey(kind, name, addr), enabled, app, vol.v, enforce.v, grace.v, open.v, ask, max.v)
+        return DeviceProfile(DeviceKey(kind, name, addr), enabled, app, vol.v, enforce.v, grace.v, open.v, ask, max.v, save)
     }
 
     /** Valore facoltativo letto: [v] null = `-`. */
@@ -455,18 +484,23 @@ object DeviceProfileCodec {
 
     /**
      * Sempre righe valide: nomi ripuliti, addr solo per B, nome vuoto per C e S, valori nei limiti.
+     * AMDEV5 solo se un profilo scritto non altoparlante ha «salva il volume cambiato a
+     * mano» acceso (il solo altoparlante con save acceso non fa salire il formato); senza,
      * AMDEV4 solo se un profilo scritto ha un tetto al volume (altoparlante compreso: per lui
      * il tetto vale); senza tetti, AMDEV3 solo se un profilo scritto non altoparlante ha
      * «chiedi alla connessione» acceso (il solo altoparlante con ask acceso non fa salire il
      * formato); senza, AMDEV2 se un profilo ha «apri l'app prima» impostato; senza nemmeno
-     * quello, AMDEV1 identico a prima. L'altoparlante scrive sempre ask 0.
+     * quello, AMDEV1 identico a prima. L'altoparlante scrive sempre ask 0 e save 0.
      */
     fun write(book: List<DeviceProfile>): String {
         val written = book.takeLast(DeviceProfiles.MAX_DEVICES)
-        val v4 = written.any { it.maxVolumePercent != null }
-        val v3 = !v4 && written.any { it.askOnConnect && it.key.kind != DeviceKind.SPEAKER }
-        val v2 = !v4 && !v3 && written.any { it.openAppFirst != null }
-        val sb = StringBuilder(if (v4) HEADER_V4 else if (v3) HEADER_V3 else if (v2) HEADER_V2 else HEADER)
+        val v5 = written.any { it.saveManualVolume && it.key.kind != DeviceKind.SPEAKER }
+        val v4 = !v5 && written.any { it.maxVolumePercent != null }
+        val v3 = !v5 && !v4 && written.any { it.askOnConnect && it.key.kind != DeviceKind.SPEAKER }
+        val v2 = !v5 && !v4 && !v3 && written.any { it.openAppFirst != null }
+        val sb = StringBuilder(
+            if (v5) HEADER_V5 else if (v4) HEADER_V4 else if (v3) HEADER_V3 else if (v2) HEADER_V2 else HEADER
+        )
         for (p in written) {
             val k = p.key
             val bt = k.kind == DeviceKind.BLUETOOTH
@@ -479,13 +513,18 @@ object DeviceProfileCodec {
                 .append('|').append(p.volumePercent?.coerceIn(0, 100)?.toString() ?: "-")
                 .append('|').append(p.enforceVolume?.let { if (it) "1" else "0" } ?: "-")
                 .append('|').append(p.graceSec?.let(ConnectGrace::clampSeconds)?.toString() ?: "-")
-            if (v2 || v3 || v4) sb.append('|').append(p.openAppFirst?.let { if (it) "1" else "0" } ?: "-")
-            if (v3 || v4) {
+            if (v2 || v3 || v4 || v5) sb.append('|').append(p.openAppFirst?.let { if (it) "1" else "0" } ?: "-")
+            if (v3 || v4 || v5) {
                 sb.append('|').append(
                     if (p.askOnConnect && k.kind != DeviceKind.SPEAKER) '1' else '0'
                 )
             }
-            if (v4) sb.append('|').append(p.maxVolumePercent?.coerceIn(0, 100)?.toString() ?: "-")
+            if (v4 || v5) sb.append('|').append(p.maxVolumePercent?.coerceIn(0, 100)?.toString() ?: "-")
+            if (v5) {
+                sb.append('|').append(
+                    if (p.saveManualVolume && k.kind != DeviceKind.SPEAKER) '1' else '0'
+                )
+            }
             sb.append('|').append(name)
         }
         return sb.toString()

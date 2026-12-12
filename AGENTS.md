@@ -32,7 +32,7 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   quando è visto (`errorSince`, solo in memoria), poi tentativi normali col backoff; pure e testate.
 - `ConnectionTimingPolicy.kt`: apprendimento della finestra di connessione per app dalle ultime 3–5 ripartenze autonome tempestive, percentile 80° con margine di 1 s e tetto di 30 s; misura esclusa se la sessione identifica un'altra app o il pacchetto non è noto, senza allargare la soglia di armamento della pausa; attesa scelta dall'utente come minimo, app non auto-riprendenti invariate; pura e testata.
 - `DeviceProfiles.kt`: profili per dispositivo (Piano N° 10). Chiave tipo B/W/C/S + nome + ultimi
-  2 byte dell'indirizzo; formato AMDEV1/AMDEV2/AMDEV3/AMDEV4 nel file `alwaysmu_devices` (chiave
+  2 byte dell'indirizzo; formato AMDEV1/AMDEV2/AMDEV3/AMDEV4/AMDEV5 nel file `alwaysmu_devices` (chiave
   `device_profiles`, escluso dal backup, al massimo 20 dispositivi e nomi di 40 caratteri); uscita attiva
   (instradata, poi ultima collegata); regola «per dispositivo, altrimenti globale»; `DEVICE_OFF`;
   l'altoparlante attivo = «Avvia la musica su»; «apri l'app prima» scelta manuale tri-stato per profilo
@@ -48,9 +48,13 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   a tempo è l'eccezione periodica al Piano N° 18 (`capPollNeeded`, cadenza pianificata attuale
   e wake lock tenuto, così un volume alzato a mano sopra il tetto si abbassa anche a schermo
   spento; nelle ore di silenzio solo ai controlli da eventi, come prima), scritto in AMDEV4 (`max` `-`/0–100 dopo `ask`) solo se almeno un profilo
-  scritto ha un tetto, altrimenti AMDEV3/AMDEV2/AMDEV1 byte-identici (downgrade: una versione
-  vecchia non legge AMDEV2/AMDEV3/AMDEV4, rubrica vuota e sovrascritta alla prima scrittura);
-  pura e testata.
+  scritto ha un tetto, altrimenti AMDEV3/AMDEV2/AMDEV1 byte-identici; «salva il volume
+  cambiato a mano» opt-in per profilo (Piano N° 11: `saveManualVolume` spento di default,
+  solo uscite esterne, mai altoparlante, indipendente dal volume proprio), scritto in
+  AMDEV5 (`save` 0/1 dopo `max`) solo se almeno un profilo scritto non altoparlante lo
+  accende, altrimenti formati precedenti byte-identici (downgrade: una versione vecchia
+  non legge AMDEV2/AMDEV3/AMDEV4/AMDEV5, rubrica vuota e sovrascritta alla prima
+  scrittura); pura e testata.
 - `AskOnConnectPolicy.kt`: «chiedi alla connessione» (Piano N° 25): episodio solo in memoria armato
   solo a una connessione vera del dispositivo attivo (`AddedOutput.CONNECT`, ingresso in modalità auto solo se riapre la
   finestra, `startupConnect` al boot; mai blip, doppione, companion o dispositivo disattivato); un
@@ -73,7 +77,9 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   `ACTION_ASK_PLAY`/`ACTION_ASK_SKIP` con id episodio, `deleteIntent` = «Non ora».
 - `DeviceRows.kt` e `DevicesActivity.kt` (non esportata): schermata «Dispositivi», l'unico posto dove
   compaiono i nomi dei dispositivi (righe con l'altoparlante sempre primo, app, «apri l'app prima»,
-  volume, tetto al volume anche per l'altoparlante (Piano N° 29), attesa, «chiedi alla connessione» nascosta per l'altoparlante come l'attesa con avviso se le
+  volume «solo all'avvio / sempre», nota di sorveglianza e «salva il volume cambiato a
+  mano» (Piano N° 11, nascosti per l'altoparlante; avviso volume fisso se il dispositivo
+  collegato ora lo è), tetto al volume anche per l'altoparlante (Piano N° 29), attesa, «chiedi alla connessione» nascosta per l'altoparlante come l'attesa con avviso se le
   notifiche sono disattivate o il canale `ask_on_connect` ha importanza NONE, interruttore attivo
   sì/no; per l'altoparlante è «Avvia la musica su»);
   `DeviceRows` pura e testata.
@@ -94,9 +100,10 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   (`capPollNeeded`, Piano N° 29) e chiamata sotto Android 12 senza listener
   (`callRequiresPolling`); senza allarme armato la pausa a tempo segue la cadenza pianificata
   come prima, controllo lento (60 s) in attesa d'uscita o con `DEVICE_OFF`; pura e testata.
-- `VolumeOverridePolicy.kt`: con «Mantieni questo volume a ogni controllo» il volume si impone
-  sempre; spento, un volume cambiato a mano resta fino al cambio di uscita, connessione o volume
-  scelto (il volume si imposta solo all'avvio della musica); `onCapped` sincronizza l'indice
+- `VolumeOverridePolicy.kt`: scelta «solo all'avvio / sempre» (`enforce_volume`, chiave
+  invariata; del profilo solo col suo volume): «sempre» impone il volume a ogni controllo,
+  «solo all'avvio» lo imposta all'avvio della musica e un cambio a mano resta fino al
+  cambio di uscita, connessione o volume scelto; `onCapped` sincronizza l'indice
   atteso col tetto (Piano N° 29) solo dopo un abbassamento riuscito, `onRampStep` a ogni passo
   riuscito della salita graduale (Piano N° 28) e `onRampRetryableStop` (atteso azzerato, nessun
   `userOverride`) quando un passo fallisce o l'opt-in si spegne a rampa in corso, così il
@@ -121,6 +128,37 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   salita senza cambio a mano permanente (`onRampRetryableStop`: atteso azzerato, prossimo
   controllo riprova a passi o subito se l'opt-in è spento); pura e testata, guardie in
   `scripts/test_volume_ramp.py`.
+- `VolumeGuardPolicy.kt`: sorveglianza del volume dopo la connessione (Piano N° 11), pura e
+  testata, guardie in `scripts/test_volume_guard.py`. Prima applicazione del volume di una
+  connessione su uscita esterna (tentativo o «sempre», anche se già al target): rimandata a
+  1,5 s dalla connessione perché l'instradamento si stabilizzi (solo il volume, i comandi
+  di play non aspettano; allo scadere ricontrollo completo con impostazioni fresche, nessun
+  bypass di chiamata/silenzio/pausa/domanda), poi finestra di 4 s con ContentObserver su
+  Settings.System `volume_music` registrato solo nella finestra (tolto a fine finestra,
+  cambio dispositivo, nuova connessione, «Ferma» e `onDestroy`) più riletture ogni 0,5 s
+  nella sola finestra. Android non dice chi cambia il volume: distinzione per forma del
+  cambio, dichiarata in UI — entro ±1 dal target tollerato e mai reimposto, a passi di un
+  indice oltre la tolleranza è l'utente (si smette di imporre per la connessione e target,
+  anche con «sempre», e si osserva fino a fine finestra), salto improvviso lontano dal
+  target è il sistema che ripristina il suo volume (reimpostato subito, già col tetto
+  N° 29, al massimo 3 volte; un cambio a mano a salto unico può essere reimpostato una
+  volta: limite noto da verificare sul Pixel; ogni salto del sistema azzera il passo
+  visto, così un tasto seguito dai salti del sistema fino al limite non fa salvare il
+  volume del sistema, mentre un passo dopo il limite conta come cambio dell'utente).
+  Guardie fresche a apertura, osservazioni e
+  applicazione rimandata: mai in chiamata, fuori silenzio, nessuno snooze/ask, stessa
+  connessione/dispositivo con instradamento riletto ora (non la chiave in cache),
+  decisione ALLOW, target invariato (cambio target nelle
+  impostazioni chiude senza salvataggio); tetto N° 29 fermo nella finestra e ripreso a
+  fine finestra, rampa N° 28 apre la finestra a rampa finita (abort = nessuna finestra),
+  override esistente intatto fuori finestra, blocco delle imposizioni anche per
+  dispositivo rinominato (stessi ultimi 2 byte, `matchesKey`). «Salva il volume cambiato a mano» opt-in per
+  dispositivo: a fine finestra il valore finale di un cambio a passi diventa il volume
+  proprio del profilo (resto intatto, blocco spostato sul nuovo target col tetto);
+  spento, il volume dell'utente resta solo per la connessione. Volume fisso
+  (`AudioManager.isVolumeFixed`): nessuna imposizione, sorveglianza o tetto, mostrato
+  nello stato del servizio e nel dialogo del dispositivo collegato. Una finestra per
+  connessione e dispositivo; wake lock tenuto per attesa e finestra (pochi secondi).
 - `PlaybackPhase.kt`, `StartupVerify.kt`: fase della riproduzione (suona, sta partendo con
   caricamento o connessione, ferma) e verifica a passi di 500 ms dopo ogni comando (fino a 8 s se
   sta partendo), attesa iniziale di 6 s per le app note auto-riprendenti e 3 s per le altre; pure

@@ -63,7 +63,8 @@
     <string name="section_volume">Volume</string>
     <string name="volume_label">Volume musica: %1$d%%</string>
     <string name="volume_cd">Volume musica</string>
-    <string name="enforce_volume">Mantieni questo volume a ogni controllo (altrimenti viene impostato solo quando AlwaysMu avvia la musica e, se lo cambi a mano, resta il tuo fino alla prossima connessione)</string>
+    <string name="enforce_volume">Volume sempre: mantienilo a ogni controllo (spento: solo all\'avvio della musica; se lo cambi a mano coi tasti subito dopo la connessione, AlwaysMu smette di imporlo fino alla prossima connessione)</string>
+    <string name="status_volume_fixed">Volume fisso su questo dispositivo: AlwaysMu non può cambiarlo</string>
     <string name="apply_volume">Applica volume ora</string>
     <string name="volume_applied">Volume impostato al %1$d%%</string>
     <string name="volume_failed">Impossibile cambiare il volume (modalità Non disturbare?)</string>
@@ -317,7 +318,8 @@
     <string name="device_summary_speaker_off">Spento: la musica parte solo su auto, cuffie e casse («Avvia la musica su»)</string>
     <string name="device_summary_app">app %1$s</string>
     <string name="device_summary_volume">volume %1$d%%</string>
-    <string name="device_summary_volume_keep">volume %1$d%% mantenuto</string>
+    <string name="device_summary_volume_keep">volume %1$d%% sempre</string>
+    <string name="device_summary_save_manual">salva volume cambiato a mano</string>
     <string name="device_summary_grace">attesa %1$s</string>
     <string name="device_summary_open_first">apri l\'app prima</string>
     <string name="device_summary_no_open_first">play senza aprire l\'app</string>
@@ -344,7 +346,11 @@
     <string name="device_volume_own">Volume proprio per questo dispositivo</string>
     <string name="device_volume_label">Volume: %1$d%%</string>
     <string name="device_volume_cd">Volume per %1$s</string>
-    <string name="device_enforce">Mantieni questo volume a ogni controllo</string>
+    <string name="device_enforce">Volume sempre (a ogni controllo; spento: solo all\'avvio)</string>
+    <string name="device_volume_guard_note">Dopo la connessione AlwaysMu aspetta che l\'uscita si stabilizzi, imposta il volume e lo sorveglia per 4 secondi: se il sistema lo ripristina con un salto, lo reimposta; se lo cambi tu coi tasti, a passi, smette e lascia il tuo.</string>
+    <string name="device_save_manual">Salva il volume cambiato a mano come volume di questo dispositivo</string>
+    <string name="device_save_manual_note">Solo per il cambio a passi nei 4 secondi dopo la connessione: diventa il volume proprio di questo dispositivo.</string>
+    <string name="device_volume_fixed">Volume fisso su questo dispositivo: AlwaysMu non può cambiarlo.</string>
     <string name="device_max_own">Tetto al volume per questo dispositivo</string>
     <string name="device_max_label">Tetto: %1$d%%</string>
     <string name="device_max_cd">Tetto volume per %1$s</string>

@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Formati AMDEV1/AMDEV2/AMDEV3/AMDEV4 dei profili per dispositivo (Piano N° 10, 24, 25 e 29), nel file alwaysmu_devices. */
+/** Formati AMDEV1/AMDEV2/AMDEV3/AMDEV4/AMDEV5 dei profili per dispositivo (Piano N° 10, 11, 24, 25 e 29), nel file alwaysmu_devices. */
 class DeviceProfileCodecTest {
 
     private val ytm = "com.google.android.apps.youtube.music"
@@ -27,7 +27,7 @@ class DeviceProfileCodecTest {
     fun `null vuoto intestazione sbagliata o troppo lungo - nessun profilo`() {
         assertTrue(DeviceProfileCodec.parse(null).isEmpty())
         assertTrue(DeviceProfileCodec.parse("").isEmpty())
-        assertTrue(DeviceProfileCodec.parse("AMDEV5\nB|12:34|1|-|-|-|-|-|1|50|X").isEmpty())
+        assertTrue(DeviceProfileCodec.parse("AMDEV6\nB|12:34|1|-|-|-|-|-|1|50|1|X").isEmpty())
         assertTrue(DeviceProfileCodec.parse("AMDEV4").isEmpty())
         assertTrue(DeviceProfileCodec.parse("AMDEV2").isEmpty())
         assertTrue(DeviceProfileCodec.parse("AMDEV3").isEmpty())
@@ -448,5 +448,60 @@ class DeviceProfileCodecTest {
         val many = listOf(DeviceProfile(b("Vecchia", "00:01"), maxVolumePercent = 50)) +
             (2..21).map { DeviceProfile(b("D$it", "00:%02d".format(it))) }
         assertTrue(DeviceProfileCodec.write(many).startsWith("AMDEV1\n"))
+    }
+
+    @Test
+    fun `AMDEV5 - save 1 e 0, nome con barra verticale, andata e ritorno identica`() {
+        val raw = listOf(
+            "AMDEV5",
+            "B|AB:CD|1|-|60|0|-|-|0|-|1|Autoradio|VW",
+            "W||1|-|-|-|-|-|0|50|0|USB-C",
+            "S||1|-|20|0|-|-|0|-|1|",
+        ).joinToString("\n")
+        val book = DeviceProfileCodec.parse(raw)
+        assertEquals(3, book.size)
+        assertTrue(book[0].saveManualVolume)
+        assertEquals(60, book[0].volumePercent)
+        assertFalse(book[1].saveManualVolume)
+        assertEquals(50, book[1].maxVolumePercent)
+        // Altoparlante: save 1 letto si normalizza a spento, riga valida.
+        assertFalse(book[2].saveManualVolume)
+        // In scrittura l'altoparlante scrive save 0; il resto identico.
+        assertEquals(raw.replace("S||1|-|20|0|-|-|0|-|1|", "S||1|-|20|0|-|-|0|-|0|"),
+            DeviceProfileCodec.write(book))
+    }
+
+    @Test
+    fun `AMDEV5 solo se save acceso su un profilo scritto non altoparlante`() {
+        val car = DeviceProfile(b("Autoradio", "AB:CD"), volumePercent = 60, saveManualVolume = true)
+        val wired = DeviceProfile(w2(), maxVolumePercent = 50)
+        assertEquals(
+            "AMDEV5\nB|AB:CD|1|-|60|-|-|-|0|-|1|Autoradio\nW||1|-|-|-|-|-|0|50|0|USB-C",
+            DeviceProfileCodec.write(listOf(car, wired)),
+        )
+        // Spento save resta il tetto: AMDEV4. Senza tetto né save: AMDEV1.
+        assertTrue(DeviceProfileCodec.write(listOf(car.copy(saveManualVolume = false), wired))
+            .startsWith("AMDEV4\n"))
+        assertTrue(DeviceProfileCodec.write(listOf(car.copy(saveManualVolume = false)))
+            .startsWith("AMDEV1\n"))
+        // Il solo altoparlante con save acceso non fa salire il formato.
+        val speaker = DeviceProfile(DeviceKey.SPEAKER, volumePercent = 20, saveManualVolume = true)
+        assertTrue(DeviceProfileCodec.write(listOf(speaker)).startsWith("AMDEV1\n"))
+        // Formati precedenti: save spento.
+        assertFalse(DeviceProfileCodec.parse(example).any { it.saveManualVolume })
+    }
+
+    @Test
+    fun `AMDEV5 - save non valido o meno di 12 campi, riga scartata da sola`() {
+        for (bad in listOf(
+            "B|12:34|1|-|-|-|-|-|0|-|-|Cattiva",
+            "B|12:34|1|-|-|-|-|-|0|-|2|Cattiva",
+            "B|12:34|1|-|-|-|-|-|0|-|x|Cattiva",
+            "B|12:34|1|-|-|-|-|-|0|-|Cattiva", // 11 campi AMDEV4: manca save
+        )) {
+            val book = DeviceProfileCodec.parse("AMDEV5\n$bad\nB|AB:CD|1|-|60|-|-|-|0|-|1|Buona")
+            assertEquals(bad, listOf(b("Buona", "AB:CD")), book.map { it.key })
+            assertTrue(bad, book.single().saveManualVolume)
+        }
     }
 }

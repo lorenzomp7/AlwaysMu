@@ -62,6 +62,35 @@
             android:layout_height="wrap_content"
             android:text="@string/device_enforce" />
 
+        <TextView
+            android:id="@+id/profVolumeGuardNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/device_volume_guard_note"
+            android:textSize="12sp" />
+
+        <CheckBox
+            android:id="@+id/profSaveManual"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/device_save_manual" />
+
+        <TextView
+            android:id="@+id/profSaveManualNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/device_save_manual_note"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/profVolumeFixed"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/device_volume_fixed"
+            android:textSize="12sp"
+            android:visibility="gone" />
+
         <CheckBox
             android:id="@+id/profMaxOwn"
             android:layout_width="match_parent"

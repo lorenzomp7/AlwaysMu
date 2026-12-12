@@ -469,6 +469,13 @@ class MusicController(
     fun volumeIndexFor(percent: Int): Int =
         VolumeMath.indexFor(percent, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC))
 
+    /**
+     * Volume fisso (Piano N° 11): su alcuni dispositivi (es. uscita HDMI o auto) Android
+     * non lascia cambiare il volume del flusso musica; va mostrato nello stato invece di
+     * riprovare a imporlo.
+     */
+    fun isVolumeFixed(): Boolean = audio.isVolumeFixed
+
     // ---------- Avvio riproduzione ----------
 
     /** Play tramite la sessione multimediale dell'app (richiede accesso alle notifiche). */

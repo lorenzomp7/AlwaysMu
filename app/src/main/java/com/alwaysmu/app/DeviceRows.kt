@@ -35,10 +35,12 @@ data class RowSummary(
     val askOnConnect: Boolean = false,
     /** Tetto al volume (Piano N° 29); null = nessun tetto, anche per l'altoparlante. */
     val maxVolumePercent: Int? = null,
+    /** «Salva il volume cambiato a mano» (Piano N° 11); per l'altoparlante sempre false. */
+    val saveManualVolume: Boolean = false,
 ) {
     val isGlobal: Boolean
         get() = !off && appKey == null && volumePercent == null && graceSec == null &&
-            openAppFirst == null && !askOnConnect && maxVolumePercent == null
+            openAppFirst == null && !askOnConnect && maxVolumePercent == null && !saveManualVolume
 }
 
 /**
@@ -135,11 +137,14 @@ object DeviceRows {
      * l'altoparlante non ha attesa propria, ma ha «apri l'app prima» come gli altri; «chiedi alla
      * connessione» (Piano N° 25) per l'altoparlante è forzato spento. Il tetto al volume
      * (Piano N° 29, [maxVolumePercent] null = nessun tetto) è indipendente dal volume proprio
-     * e vale anche per l'altoparlante.
+     * e vale anche per l'altoparlante. «Salva il volume cambiato a mano» (Piano N° 11,
+     * [saveManualVolume]) è indipendente dal volume proprio e per l'altoparlante è
+     * forzato spento. [enforce] è la scelta «solo all'avvio / sempre» (false/true).
      */
     fun edited(
         p: DeviceProfile, appKey: String?, volumeOwn: Boolean, volume: Int, enforce: Boolean, grace: Int?,
         openAppFirst: Boolean?, askOnConnect: Boolean = false, maxVolumePercent: Int? = null,
+        saveManualVolume: Boolean = false,
     ): DeviceProfile =
         p.copy(
             appKey = appKey,
@@ -149,6 +154,7 @@ object DeviceRows {
             openAppFirst = openAppFirst,
             askOnConnect = askOnConnect && p.key.kind != DeviceKind.SPEAKER,
             maxVolumePercent = maxVolumePercent?.coerceIn(0, 100),
+            saveManualVolume = saveManualVolume && p.key.kind != DeviceKind.SPEAKER,
         )
 
     /** Riassunto della riga: spento prima di tutto, poi le scelte proprie. */
@@ -163,6 +169,7 @@ object DeviceRows {
             openAppFirst = p?.openAppFirst,
             askOnConnect = row.key.kind != DeviceKind.SPEAKER && p?.askOnConnect == true,
             maxVolumePercent = p?.maxVolumePercent?.coerceIn(0, 100),
+            saveManualVolume = row.key.kind != DeviceKind.SPEAKER && p?.saveManualVolume == true,
         )
     }
 }

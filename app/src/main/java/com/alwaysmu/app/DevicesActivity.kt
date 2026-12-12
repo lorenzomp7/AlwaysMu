@@ -236,6 +236,7 @@ class DevicesActivity : AppCompatActivity() {
                 getString(if (it) R.string.device_summary_open_first else R.string.device_summary_no_open_first)
             },
             if (s.askOnConnect) getString(R.string.device_summary_ask) else null,
+            if (s.saveManualVolume) getString(R.string.device_summary_save_manual) else null,
         ).joinToString(" · ")
     }
 
@@ -313,6 +314,7 @@ class DevicesActivity : AppCompatActivity() {
         val volumeLabel = view.findViewById<TextView>(R.id.profVolumeLabel)
         val volumeBar = view.findViewById<SeekBar>(R.id.profVolume)
         val enforce = view.findViewById<CheckBox>(R.id.profEnforce)
+        val saveManual = view.findViewById<CheckBox>(R.id.profSaveManual)
         val maxOwn = view.findViewById<CheckBox>(R.id.profMaxOwn)
         val maxLabel = view.findViewById<TextView>(R.id.profMaxLabel)
         val maxBar = view.findViewById<SeekBar>(R.id.profMax)
@@ -432,6 +434,14 @@ class DevicesActivity : AppCompatActivity() {
             override fun onStopTrackingTouch(sb: SeekBar) {}
         })
 
+        // «Salva il volume cambiato a mano» (Piano N° 11): opt-in per dispositivo,
+        // indipendente dal volume proprio, solo uscite esterne (nascosto per
+        // l'altoparlante sotto). Volume fisso: avviso solo se questo è il
+        // dispositivo collegato ora, perché isVolumeFixed parla dell'uscita attuale.
+        saveManual.isChecked = start.saveManualVolume && !speaker
+        view.findViewById<View>(R.id.profVolumeFixed).visibility =
+            if (row.connected && music.isVolumeFixed()) View.VISIBLE else View.GONE
+
         // Tetto al volume (Piano N° 29): opt-in indipendente dal volume proprio, anche per
         // l'altoparlante; slider indipendenti (muovere il volume non muove il tetto e viceversa).
         // Valore iniziale: tetto salvato, altrimenti volume proprio, altrimenti generale.
@@ -472,6 +482,7 @@ class DevicesActivity : AppCompatActivity() {
             for (id in listOf(
                 R.id.profGraceLabel, R.id.profGrace, R.id.profGraceEmptyNote, R.id.profGraceNote,
                 R.id.profAsk, R.id.profAskNote, R.id.profAskNoNotif,
+                R.id.profVolumeGuardNote, R.id.profSaveManual, R.id.profSaveManualNote,
             )) {
                 view.findViewById<View>(id).visibility = View.GONE
             }
@@ -493,6 +504,7 @@ class DevicesActivity : AppCompatActivity() {
                         base, chosenApp, volumeOwn.isChecked, volumeBar.progress, enforce.isChecked, grace,
                         chosenOpenFirst, ask.isChecked,
                         maxVolumePercent = if (maxOwn.isChecked) maxBar.progress else null,
+                        saveManualVolume = saveManual.isChecked,
                     )
                     prefs.deviceProfilesRaw = DeviceProfileCodec.write(DeviceProfiles.put(book, edited))
                     // Un solo Toast, senza nome del dispositivo (può finire nelle registrazioni dello schermo).

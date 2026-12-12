@@ -57,7 +57,11 @@ class Prefs(context: Context) {
         get() = sp.getInt(KEY_VOLUME, 50)
         set(v) = sp.edit().putInt(KEY_VOLUME, v.coerceIn(0, 100)).apply()
 
-    /** Se true il volume viene reimpostato ad ogni controllo, non solo quando la musica viene avviata. */
+    /**
+     * Scelta «solo all'avvio / sempre» (Piano N° 11): true = volume reimpostato a ogni
+     * controllo, false = solo quando AlwaysMu avvia la musica. Chiave invariata
+     * (`enforce_volume`): le preferenze esistenti valgono come prima.
+     */
     var enforceVolume: Boolean
         get() = sp.getBoolean(KEY_ENFORCE_VOLUME, false)
         set(v) = sp.edit().putBoolean(KEY_ENFORCE_VOLUME, v).apply()

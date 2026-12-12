@@ -420,4 +420,33 @@ class DeviceRowsTest {
         )[1]
         assertEquals(100, DeviceRows.summary(overRow).maxVolumePercent)
     }
+
+    @Test
+    fun `salva volume a mano - edited summary e resolve, altoparlante forzato spento`() {
+        val car = b("Autoradio", "AB:CD")
+        val e = DeviceRows.edited(
+            p(car), null, volumeOwn = false, volume = 60, enforce = false, grace = null,
+            openAppFirst = null, saveManualVolume = true,
+        )
+        assertTrue(e.saveManualVolume)
+        // Indipendente dal volume proprio: resta una scelta, la riga non è «generali».
+        assertFalse(e.isDefault)
+        val row = DeviceRows.build(listOf(e), null, speakerEnabled = true)[1]
+        assertTrue(DeviceRows.summary(row).saveManualVolume)
+        assertFalse(DeviceRows.summary(row).isGlobal)
+        val global = GlobalSettings(spotify, 50, enforceVolume = false, graceSeconds = 5,
+            speakerEnabled = true, openAppFirst = false)
+        assertTrue(DeviceProfiles.resolve(e, car, global).saveManualVolume)
+        assertFalse(DeviceProfiles.resolve(null, car, global).saveManualVolume)
+        // Altoparlante: edited forza spento e resolve non lo accende mai.
+        val sp = DeviceRows.edited(
+            DeviceProfile(DeviceKey.SPEAKER), null, volumeOwn = false, volume = 20,
+            enforce = false, grace = null, openAppFirst = null, saveManualVolume = true,
+        )
+        assertFalse(sp.saveManualVolume)
+        val spForced = DeviceProfile(DeviceKey.SPEAKER, saveManualVolume = true)
+        assertFalse(DeviceProfiles.resolve(spForced, DeviceKey.SPEAKER, global).saveManualVolume)
+        val spRow = DeviceRows.build(listOf(spForced), null, speakerEnabled = true)[0]
+        assertFalse(DeviceRows.summary(spRow).saveManualVolume)
+    }
 }
