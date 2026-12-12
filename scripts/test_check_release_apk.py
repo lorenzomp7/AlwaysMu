@@ -70,6 +70,10 @@ MERGED = """<?xml version="1.0" encoding="utf-8"?>
         android:permission="android.permission.BIND_COMPANION_DEVICE_SERVICE">
       <intent-filter><action android:name="android.companion.CompanionDeviceService"/></intent-filter>
     </service>
+    <service android:name=".AlwaysMuTileService" android:exported="true"
+        android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+      <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
+    </service>
     <provider android:name="androidx.startup.InitializationProvider" android:exported="false"/>
     <receiver android:name="androidx.profileinstaller.ProfileInstallReceiver" android:exported="true"
         android:permission="android.permission.DUMP">
@@ -92,6 +96,7 @@ class ComponentiTest(unittest.TestCase):
                 "com.alwaysmu.app.MainActivity",
                 "com.alwaysmu.app.BootReceiver",
                 "com.alwaysmu.app.CompanionWakeService",
+                "com.alwaysmu.app.AlwaysMuTileService",
                 "androidx.profileinstaller.ProfileInstallReceiver",
             },
         )
@@ -118,6 +123,7 @@ class ComponentiTest(unittest.TestCase):
         found = {
             "com.alwaysmu.app.MainActivity",
             "com.alwaysmu.app.CompanionWakeService",
+            "com.alwaysmu.app.AlwaysMuTileService",
             "androidx.profileinstaller.ProfileInstallReceiver",
         }
         errors = c.check_components("standard", found, ALLOWED)

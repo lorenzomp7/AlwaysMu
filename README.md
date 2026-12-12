@@ -26,6 +26,12 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
 - Non avvia la musica durante chiamate o con il telefono che squilla.
 - Riparte da solo dopo il riavvio del telefono, se era attivo.
 - Pulsante *Controlla ora* per un controllo immediato.
+- *Riquadro nelle impostazioni rapide*: puoi aggiungerlo al pannello delle impostazioni
+  rapide; un tocco fa da *Avvia*/*Ferma* come nella schermata principale, anche a telefono
+  bloccato senza sbloccarlo (in pausa o nelle ore di silenzio il tocco ferma il servizio,
+  non riprende né salta la fascia). Il sottotitolo (da Android 10) mostra lo stato:
+  *Spento*, *Attivo*, la pausa in corso (fino a che ora o fino alla connessione) o il
+  silenzio con l'ora di fine. Con una pressione lunga si apre l'app.
 - *Dispositivi*: profili per dispositivo con app, «apri l'app prima», volume, tetto al volume,
   attesa e attivo sì/no per auto, cuffie, casse e altoparlante (dove non scegli nulla valgono le
   impostazioni generali). Il *tetto al volume* (spento di default, anche per l'altoparlante) fa

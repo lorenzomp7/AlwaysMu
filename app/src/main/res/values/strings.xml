@@ -73,6 +73,20 @@
     <string name="quiet_save">Salva</string>
     <string name="status_quiet_until">Ore di silenzio fino alle %1$s: non avvio la musica</string>
     <string name="status_quiet">Ore di silenzio: non avvio la musica</string>
+    <!-- Riquadro delle impostazioni rapide (Piano N° 32): sottotitolo e descrizione per
+         TalkBack, con l'ora di fine della pausa o del silenzio quando è nota -->
+    <string name="tile_subtitle_off">Spento</string>
+    <string name="tile_subtitle_on">Attivo</string>
+    <string name="tile_subtitle_snooze_until">In pausa fino alle %1$s</string>
+    <string name="tile_subtitle_snooze_reconnect">In pausa fino alla connessione</string>
+    <string name="tile_subtitle_quiet_until">Silenzio fino alle %1$s</string>
+    <string name="tile_subtitle_quiet">Ore di silenzio</string>
+    <string name="tile_content_off">AlwaysMu spento. Tocca per avviarlo</string>
+    <string name="tile_content_on">AlwaysMu attivo. Tocca per fermarlo</string>
+    <string name="tile_content_snooze_until">AlwaysMu in pausa fino alle %1$s. Tocca per fermarlo</string>
+    <string name="tile_content_snooze_reconnect">AlwaysMu in pausa fino alla prossima connessione di cuffie o auto. Tocca per fermarlo</string>
+    <string name="tile_content_quiet_until">AlwaysMu nelle ore di silenzio fino alle %1$s. Tocca per fermarlo</string>
+    <string name="tile_content_quiet">AlwaysMu nelle ore di silenzio. Tocca per fermarlo</string>
     <string name="start_output_label">Avvia la musica su</string>
     <string name="start_output_external">Solo Bluetooth e cuffie (auto, cuffie, jack, USB)</string>
     <string name="start_output_any">Anche l\'altoparlante del telefono</string>

@@ -177,6 +177,25 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   PLAY_PAUSE di riserva, una per tentativo e solo dopo un'apertura (cadenza del backoff), non
   classificata in `MethodRanker` (codice `Q` nel registro); pura e testata, le chiamate Android
   (`queryIntentActivities` e intent esplicito con query vuota) stanno in `MusicController`.
+- `TilePolicy.kt` (pura e testata), `AlwaysMuTileService.kt`: riquadro delle impostazioni
+  rapide (Piano N° 32), tile non attivo e `TOGGLEABLE_TILE`, esportato in
+  `scripts/componenti-esportati.json` per entrambi i flavor ma protetto da
+  `BIND_QUICK_SETTINGS_TILE` (solo il sistema si collega), icona `ic_notification`, etichetta
+  `app_name`. Tocco come Avvia/Ferma di `MainActivity`, anche a telefono bloccato senza
+  sblocco: da spento `clearSnooze` + avvio col motivo USER (se l'avvio in primo piano è
+  negato, `IllegalStateException`, si apre `MainActivity` con `startActivityAndCollapse`:
+  PendingIntent da Android 14, Intent prima; nessuno stato ottimistico, il tile si aggiorna
+  quando il servizio scrive `enabled`), da acceso ferma e aggiorna — anche in pausa
+  temporanea o nelle ore di silenzio, che il tocco non salta. Facce `TileFace`
+  (spento/attivo/pausa a tempo/pausa fino alla connessione/silenzio, priorità pausa >
+  silenzio, pausa a tempo scaduta o di un altro boot ignorata, pausa fino alla connessione
+  anche di un altro boot — sopravvive al riavvio — e vince sul silenzio, tile «acceso»
+  finché il servizio è abilitato) con sottotitolo da Android 10 e descrizione di stato da
+  Android 11, ora di fine
+  HH:mm; pressione lunga = `QS_TILE_PREFERENCES` su `MainActivity` (nessun ramo sull'azione).
+  Ascolto delle preferenze solo tra `onStartListening` e `onStopListening` (riferimento
+  forte, chiavi `enabled`/`snooze_*`/`quiet_hours_*`/`last_status`, aggiornamento sul thread
+  principale), stato riletto fresco a ogni aggiornamento.
 - `PermissionRows.kt`: righe della sezione «Per funzionare bene» (stato, contatore, impostazioni con
   limitazioni dopo una richiesta, chiave `perm_asked`); pura e testata.
 - `Prefs.kt`, `MusicApp.kt`: impostazioni e catalogo app; la logica nel companion è testata.
