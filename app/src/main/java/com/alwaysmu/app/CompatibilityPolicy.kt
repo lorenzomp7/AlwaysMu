@@ -10,7 +10,7 @@ package com.alwaysmu.app
  * Android stanno in `MusicController.compatibilityProbe`.
  */
 
-/** Metodi controllati, nell'ordine mostrato: S N R B K L più Q (ricerca vuota). */
+/** Metodi controllati, nell'ordine mostrato: S N R B K L più Q (ricerca vuota) e U (pagina scelta). */
 enum class CompatibilityMethod(val code: Char) {
     SESSION('S'),
     NOTIFICATION('N'),
@@ -18,7 +18,8 @@ enum class CompatibilityMethod(val code: Char) {
     APP_BUTTON('B'),
     SYSTEM_KEY('K'),
     LAUNCH('L'),
-    EMPTY_SEARCH('Q');
+    EMPTY_SEARCH('Q'),
+    URL_PAGE('U');
 
     companion object {
         fun fromCode(code: Char): CompatibilityMethod? = entries.firstOrNull { it.code == code }
@@ -86,7 +87,10 @@ enum class CompatibilityDetail(val code: String) {
     OPT_IN_ACCESO("OAC"),
     OPT_IN_SPENTO("OSP"),
     OPT_IN_ACCESO_SENZA_LAUNCHER("OAS"),
-    OPT_IN_SPENTO_SENZA_LAUNCHER("OSS");
+    OPT_IN_SPENTO_SENZA_LAUNCHER("OSS"),
+    PAGINA_NON_IMPOSTATA("PNO"),
+    PAGINA_IMPOSTATA_GESTORE_DICHIARATO("PGD"),
+    PAGINA_IMPOSTATA_NESSUN_GESTORE("PNG");
 
     companion object {
         fun fromCode(code: String): CompatibilityDetail? = entries.firstOrNull { it.code == code }
@@ -137,6 +141,10 @@ data class CompatibilityProbeInput(
     val emptySearchOptIn: Boolean,
     val notificationOptIn: Boolean,
     val installedDetected: Boolean,
+    /** Pagina scelta impostata per l'app (Piano N° 33); mai l'indirizzo qui. */
+    val urlPageSet: Boolean = false,
+    /** Gestore VIEW dichiarato nell'app per la pagina; interrogato solo se impostata. */
+    val urlHandlerDeclared: Boolean = false,
 )
 
 /** Permessi di AlwaysMu rilevanti per il controllo (sola lettura, mai chiesti qui). */
@@ -196,7 +204,12 @@ object CompatibilityPolicy {
     const val BRAVE_PACKAGE = "com.brave.browser"
 
     /**
-     * Righe S N R B K L Q dai dati grezzi. Sessione: nella completa con
+     * Righe S N R B K L Q U dai dati grezzi. Pagina scelta U (Piano N° 33):
+     * nessuna pagina = opzione spenta con dettaglio «pagina non impostata»;
+     * pagina impostata e gestore VIEW dichiarato = dichiarato; pagina
+     * impostata senza gestore = non dichiarato (al tentativo si ripiega
+     * sull'apertura L). Solo codici chiusi: indirizzo e host mai in riga
+     * o in tabella, e la sintesi non cambia per U. Sessione: nella completa con
      * accesso, presente ora (con lo stato) o assente ora; completa senza
      * accesso, permesso mancante; standard, non verificabile (mai assente:
      * senza accesso alle notifiche AlwaysMu non può vederla). Play dalla
@@ -246,6 +259,20 @@ object CompatibilityPolicy {
                 input.emptySearchOptIn -> CompatibilityDetail.OPT_IN_ACCESO_SENZA_LAUNCHER
                 input.launcherDeclared -> CompatibilityDetail.OPT_IN_SPENTO
                 else -> CompatibilityDetail.OPT_IN_SPENTO_SENZA_LAUNCHER
+            },
+        ),
+        CompatibilityRow(
+            CompatibilityMethod.URL_PAGE,
+            when {
+                !input.urlPageSet -> CompatibilityOutcome.OPT_IN_SPENTO
+                input.urlHandlerDeclared -> CompatibilityOutcome.DICHIARATO
+                else -> CompatibilityOutcome.NON_DICHIARATO
+            },
+            when {
+                !input.urlPageSet -> CompatibilityDetail.PAGINA_NON_IMPOSTATA
+                input.urlHandlerDeclared ->
+                    CompatibilityDetail.PAGINA_IMPOSTATA_GESTORE_DICHIARATO
+                else -> CompatibilityDetail.PAGINA_IMPOSTATA_NESSUN_GESTORE
             },
         ),
     )
@@ -418,7 +445,7 @@ object CompatibilityPolicy {
  * file `alwaysmu_diag`, accanto a `method_stats` ed `event_log`; nessun file
  * nuovo, backup invariato). Formato a righe, niente JSON:
  * `AMCOMP1`, poi
- * `pacchetto;epochMs;flavor(S/C);versionCodeApp;S=codice.dettaglio,N=…,R=…,B=…,K=…,L=…,Q=…`
+ * `pacchetto;epochMs;flavor(S/C);versionCodeApp;S=codice.dettaglio,N=…,R=…,B=…,K=…,L=…,Q=…,U=…`
  * con codici brevi chiusi in corrispondenza uno a uno con gli enum. Solo
  * pacchetti e codici: mai etichette, titoli, testi di notifica, dispositivi
  * o modello. Ultimo controllo per pacchetto, tetto di [MAX_CHECKS] con via

@@ -62,6 +62,15 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.APP_MUSIC" />
         </intent>
+        <!-- Pagina scelta da aprire al posto dell'app (Piano N° 33, opt-in per
+             app): attività che dichiarano di gestire un indirizzo https nel
+             browser. Solo visibilità per il preflight nell'app scelta;
+             nessun permesso e nessun componente nuovi. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
     </queries>
 
     <!-- Predictive back (Piano N° 66): da Android 13 il gesto indietro mostra

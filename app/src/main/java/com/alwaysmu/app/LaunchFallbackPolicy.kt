@@ -56,13 +56,17 @@ object LaunchFallbackPolicy {
 
     /**
      * Arma il candidato in `openAndPlay`, o null se non c'è niente da avvisare:
-     * solo se l'app si può aprire dal launcher e il backoff consente
-     * l'apertura, e solo senza privilegio noto ([LaunchFallbackReason.NO_PRIVILEGE],
-     * apertura non tentata) oppure con privilegio ma invio fallito
-     * ([LaunchFallbackReason.DISPATCH_FAILED]). L'intent di avvio assente
-     * nonostante l'app apribile è escluso per entrambi i motivi: toccare non
-     * lo farebbe comparire, e la notifica prometterebbe un'apertura
-     * impossibile consumando budget, backoff e CMD L al tocco.
+     * solo se l'app si può aprire e il backoff consente l'apertura, e solo
+     * senza privilegio noto ([LaunchFallbackReason.NO_PRIVILEGE], apertura
+     * non tentata) oppure con privilegio ma invio fallito
+     * ([LaunchFallbackReason.DISPATCH_FAILED]). Vale anche per la pagina
+     * scelta U (Piano N° 33): [launchIntentPresent] è il bersaglio di
+     * apertura presente, intent del launcher per L o gestore VIEW per U
+     * (l'indirizzo non entra mai nel candidato: al tocco si rilegge la
+     * pagina valida del nuovo tentativo, altrimenti si apre l'app).
+     * Bersaglio assente nonostante l'app apribile è escluso per entrambi i
+     * motivi: toccare non lo farebbe comparire, e la notifica prometterebbe
+     * un'apertura impossibile consumando budget, backoff e CMD al tocco.
      * Un invio mai registrato nel budget (fase o chiamata cambiate) non è un
      * dispatch fallito. [suppressRearm] copre la finestra del tocco scaduta
      * prima dell'invio nello stesso tentativo: niente ri-notifica dell'episodio.

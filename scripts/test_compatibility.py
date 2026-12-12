@@ -124,7 +124,7 @@ class SolaLetturaTest(unittest.TestCase):
         run = corpo(self.activity, "private fun runCheck()")
         self.assertIn("executor.execute", run)
         self.assertIn("checkButton.isEnabled = false", run)
-        self.assertIn("music.compatibilityProbe(pkg, optInRicercaVuota, optInNotifica)", run)
+        self.assertIn("music.compatibilityProbe(pkg, optInRicercaVuota, optInNotifica, urlPaginaScelta)", run)
         self.assertIn("if (!destroyed)", run)
         self.assertIn("if (destroyed || isFinishing) return@runOnUiThread", run)
         # Persistenza solo dopo controllo esplicito riuscito, solo codici.
@@ -173,12 +173,14 @@ class PersistenzaTest(unittest.TestCase):
         ):
             self.assertIn(nome, policy)
 
-    def test_backup_invariato_nessun_file_nuovo(self):
+    def test_backup_solo_url_esclusi_piano33(self):
         for name in ("backup_rules.xml", "data_extraction_rules.xml"):
             testo = (RES / "xml" / name).read_text(encoding="utf-8")
             self.assertNotIn("compat", testo, name)
             self.assertIn("alwaysmu_devices.xml", testo, name)
             self.assertIn("alwaysmu_shortcuts.xml", testo, name)
+            # Piano N° 33: pagine scelte fuori da backup e trasferimento.
+            self.assertIn("alwaysmu_urls.xml", testo, name)
 
 
 class ManifestTest(unittest.TestCase):
@@ -192,7 +194,7 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(".MainActivity", compat.get(f"{AND}parentActivityName"))
         self.assertEqual([], list(compat.iter("intent-filter")))
 
-    def test_nessun_permesso_query_o_componente_esportato_nuovo(self):
+    def test_nessun_permesso_o_componente_nuovo_query_solo_view_https(self):
         root = ET.parse(MAIN / "AndroidManifest.xml").getroot()
         permessi = {el.get(f"{AND}name") for el in root.iter("uses-permission")}
         self.assertEqual(11, len(permessi))
@@ -210,6 +212,8 @@ class ManifestTest(unittest.TestCase):
                 "androidx.media3.session.MediaLibraryService",
                 "androidx.media3.session.MediaSessionService",
                 "android.media.action.MEDIA_PLAY_FROM_SEARCH",
+                # Piano N° 33: gestore https della pagina scelta (sola visibilità).
+                "android.intent.action.VIEW",
             },
             azioni,
         )

@@ -7,8 +7,9 @@ package com.alwaysmu.app
  * corrotto = spento): la variante per-dispositivo dell'Excel è rinviata, qui
  * vale solo la scelta globale. Il candidato si arma solo quando AlwaysMu ha
  * davvero aperto l'app musicale in questo tentativo — apertura L con invio
- * non fallito, tocco sull'avviso di ripartenza (Piano N° 39) come unico
- * privilegio, oppure ricerca vuota Q con invio riuscito — e solo con opt-in
+ * non fallito, pagina scelta U con invio non fallito (Piano N° 33), tocco
+ * sull'avviso di ripartenza (Piano N° 39) come unico privilegio, oppure
+ * ricerca vuota Q con invio riuscito — e solo con opt-in
  * acceso, schermo interattivo e telefono sbloccato in quel momento. Mai per
  * comandi senza apertura (R/S/N/B/K/PP), apertura non tentata per backoff,
  * candidato dell'avviso senza tocco, musica partita da sola (SELF) o
@@ -54,7 +55,10 @@ object HomeReturnPolicy {
         SEARCH,
 
         /** Apertura dopo il tocco sull'avviso di ripartenza, unico privilegio. */
-        TAP;
+        TAP,
+
+        /** Pagina scelta aperta al posto dell'app (Piano N° 33), invio non fallito. */
+        URL;
 
         /** Codice chiuso della riga HOME a invio accettato. */
         val sentDetail: String
@@ -62,6 +66,7 @@ object HomeReturnPolicy {
                 LAUNCH -> "SENT_L"
                 SEARCH -> "SENT_Q"
                 TAP -> "SENT_TAP"
+                URL -> "SENT_U"
             }
     }
 
@@ -116,7 +121,7 @@ object HomeReturnPolicy {
         if (tapWindowActive && !otherPrivilege) Source.TAP else Source.LAUNCH
 
     /**
-     * Armamento a un invio di apertura riuscito (L/TAP con dispatch diverso
+     * Armamento a un invio di apertura riuscito (L/TAP/U con dispatch diverso
      * da FAILED, Q con `playFromSearch` vero; lo decide il servizio): il
      * candidato nuovo vale solo con opt-in acceso, schermo interattivo e
      * telefono sbloccato in quel momento. L'ultima apertura decide: una Q

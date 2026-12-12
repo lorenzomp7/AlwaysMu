@@ -120,7 +120,9 @@ class PresentazioneTest(unittest.TestCase):
         self.assertEqual(main.count("firstRunCard.announceForAccessibility"), 1)
         self.assertEqual(main.count("title.announceForAccessibility"), 1)
         self.assertEqual(main.count("toggle.announceForAccessibility"), 1)
-        self.assertEqual(main.count("announceForAccessibility"), 5)
+        # Piano N° 33: quattro annunci propri della pagina scelta (errore,
+        # già attiva, salvata, cancellata), nessuno del feedback.
+        self.assertEqual(main.count("announceForAccessibility"), 9)
 
     def test_cooldown_20_secondi(self):
         policy = sorgente("FeedbackPolicy.kt")

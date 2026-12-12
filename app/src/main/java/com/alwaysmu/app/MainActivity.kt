@@ -23,6 +23,8 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
+import android.text.Editable
+import android.text.TextWatcher
 import android.text.format.DateFormat
 import android.util.TypedValue
 import android.widget.Button
@@ -42,6 +44,7 @@ import android.view.ContextThemeWrapper
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.animation.LinearInterpolator
+import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import androidx.appcompat.app.AlertDialog
 import androidx.core.app.NotificationManagerCompat
@@ -51,6 +54,8 @@ import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.textfield.MaterialAutoCompleteTextView
+import com.google.android.material.textfield.TextInputEditText
+import com.google.android.material.textfield.TextInputLayout
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import java.time.ZoneId
@@ -65,6 +70,26 @@ class MainActivity : AppCompatActivity() {
     private lateinit var playPauseFallback: CheckBox
     private lateinit var playFromSearch: CheckBox
     private lateinit var notificationPlay: CheckBox
+    private lateinit var browserUrlLayout: TextInputLayout
+    private lateinit var browserUrlInput: TextInputEditText
+    private lateinit var browserUrlSave: Button
+    private lateinit var browserUrlDelete: Button
+    private lateinit var browserUrlStatus: TextView
+
+    /**
+     * Pagina scelta (Piano N° 33) mostrata in «App musicale»: chiave app
+     * caricata, pagina salvata per quella chiave ed etichetta per testi e
+     * TalkBack. Il testo non salvato resta solo nel campo (e a rotazione
+     * nel bundle, solo per la stessa chiave): mai una bozza nelle
+     * preferenze. Dialogo di conferma aperto: se l'app cambia, abortisce.
+     */
+    private var browserUrlKey: String? = null
+    private var browserUrlSaved: String? = null
+    private var browserUrlLabel: String = ""
+    private var browserUrlLoaded = false
+    private var browserUrlDialog: AlertDialog? = null
+    private var pendingBrowserUrlDraftKey: String? = null
+    private var pendingBrowserUrlDraftText: String? = null
     private lateinit var volumeLabel: TextView
     private lateinit var volumeBar: SeekBar
     private lateinit var enforceVolume: CheckBox
@@ -272,6 +297,16 @@ class MainActivity : AppCompatActivity() {
         notificationPlay = findViewById(R.id.notificationPlay)
         // Play dalla notifica (Piano N° 12): solo versione completa, nascosto nella standard.
         notificationPlay.visibility = if (BuildConfig.HAS_MEDIA_LISTENER) View.VISIBLE else View.GONE
+        // Pagina scelta da aprire al posto dell'app (Piano N° 33): campo,
+        // salvataggio esplicito con conferma e cancellazione immediata.
+        browserUrlLayout = findViewById(R.id.browserUrlLayout)
+        browserUrlInput = findViewById(R.id.browserUrlInput)
+        browserUrlSave = findViewById(R.id.browserUrlSave)
+        browserUrlDelete = findViewById(R.id.browserUrlDelete)
+        browserUrlStatus = findViewById(R.id.browserUrlStatus)
+        pendingBrowserUrlDraftKey = savedInstanceState?.getString(KEY_BROWSER_URL_DRAFT_KEY)
+        pendingBrowserUrlDraftText = savedInstanceState?.getString(KEY_BROWSER_URL_DRAFT_TEXT)
+        setupBrowserUrl()
         // «Prova questa app» (Piano N° 21, Fase A): apre il controllo di
         // compatibilità in sola lettura sull'app selezionata (bersaglio
         // congelato all'apertura, predefinita risolta fresca lì).
@@ -382,6 +417,14 @@ class MainActivity : AppCompatActivity() {
             KEY_EXPANDED_SECTIONS,
             expandedSections.map { it.id }.toTypedArray(),
         )
+        // Testo pagina non salvato (Piano N° 33): solo nel bundle e solo
+        // per la stessa chiave app, mai una bozza nelle preferenze.
+        if (browserUrlLoaded && browserUrlKey != null) {
+            outState.putString(KEY_BROWSER_URL_DRAFT_KEY, browserUrlKey)
+            outState.putString(
+                KEY_BROWSER_URL_DRAFT_TEXT, browserUrlInput.text?.toString().orEmpty(),
+            )
+        }
     }
 
     override fun onResume() {
@@ -966,6 +1009,176 @@ class MainActivity : AppCompatActivity() {
             notificationPlay.setOnCheckedChangeListener { _, checked ->
                 prefs.setNotificationPlay(key, checked)
             }
+        }
+        // Pagina scelta (Piano N° 33) della stessa chiave: predefinita non
+        // risolta = campo disabilitato e mai la pagina di un'altra app;
+        // cambio app ricarica la sua pagina, le altre restano salvate.
+        val urlLabel = if (selected.isDefaultChoice && key != null) {
+            MusicApp.findKnown(key)?.label ?: key
+        } else {
+            selected.label
+        }
+        refreshBrowserUrl(key, urlLabel)
+    }
+
+    /** Ascoltatori del campo pagina scelta (Piano N° 33), una volta in onCreate. */
+    private fun setupBrowserUrl() {
+        browserUrlSave.setOnClickListener { saveBrowserUrl() }
+        browserUrlDelete.setOnClickListener { deleteBrowserUrl() }
+        browserUrlInput.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                saveBrowserUrl()
+                true
+            } else {
+                false
+            }
+        }
+        browserUrlInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                browserUrlLayout.error = null
+            }
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
+    }
+
+    /**
+     * Mostra la pagina salvata per [key] (null = predefinita non risolta:
+     * tutto disabilitato, campo vuoto, mai la pagina di un'altra app).
+     * Stessa chiave con testo non salvato: il testo resta (ritorno in primo
+     * piano); chiave diversa: dialogo di conferma abortito e campo
+     * ricaricato. A rotazione il testo non salvato torna solo per la
+     * stessa chiave.
+     */
+    private fun refreshBrowserUrl(key: String?, label: String) {
+        if (browserUrlLoaded && key != browserUrlKey) browserUrlDialog?.dismiss()
+        val saved = key?.let { prefs.browserUrl(it) }
+        val unsaved = browserUrlLoaded && key == browserUrlKey &&
+            browserUrlInput.text?.toString() != (browserUrlSaved ?: "")
+        browserUrlKey = key
+        browserUrlSaved = saved
+        browserUrlLabel = label
+        browserUrlLoaded = true
+        val enabled = key != null
+        browserUrlLayout.isEnabled = enabled
+        browserUrlInput.isEnabled = enabled
+        browserUrlSave.isEnabled = enabled
+        browserUrlDelete.isEnabled = enabled && saved != null
+        browserUrlInput.contentDescription = getString(R.string.browser_url_cd, label)
+        browserUrlSave.contentDescription = getString(R.string.browser_url_save_cd, label)
+        browserUrlDelete.contentDescription = getString(R.string.browser_url_delete_cd, label)
+        if (!unsaved) {
+            val draft = if (pendingBrowserUrlDraftKey == key) pendingBrowserUrlDraftText else null
+            pendingBrowserUrlDraftKey = null
+            pendingBrowserUrlDraftText = null
+            browserUrlLayout.error = null
+            browserUrlInput.setText(draft ?: saved ?: "")
+        }
+        browserUrlStatus.text = when {
+            key == null -> getString(R.string.browser_url_status_unresolved)
+            saved != null -> getString(R.string.browser_url_status_saved, label)
+            else -> getString(R.string.browser_url_status_none, label)
+        }
+    }
+
+    /** Errore specifico sul campo, annunciato a TalkBack; la pagina salvata resta. */
+    private fun showBrowserUrlError(messageRes: Int) {
+        val message = getString(messageRes)
+        browserUrlLayout.error = message
+        browserUrlInput.announceForAccessibility(message)
+    }
+
+    private fun browserUrlErrorRes(error: UrlValidationError?): Int = when (error) {
+        UrlValidationError.EMPTY -> R.string.browser_url_error_empty
+        UrlValidationError.TOO_LONG -> R.string.browser_url_error_too_long
+        UrlValidationError.SCHEME -> R.string.browser_url_error_scheme
+        UrlValidationError.HOST -> R.string.browser_url_error_host
+        UrlValidationError.CREDENTIALS -> R.string.browser_url_error_credentials
+        UrlValidationError.PORT -> R.string.browser_url_error_port
+        UrlValidationError.CHARACTERS, null -> R.string.browser_url_error_characters
+    }
+
+    /**
+     * Salvataggio esplicito della pagina (Piano N° 33): campo vuoto =
+     * errore che rimanda a «Cancella pagina», mai cancellazione implicita;
+     * indirizzo invalido = errore specifico e pagina precedente intatta;
+     * stessa pagina già attiva = nessun dialogo; prima attivazione o
+     * pagina diversa = conferma obbligatoria col rischio in chiaro. Se
+     * l'app cambia col dialogo aperto, la conferma abortisce.
+     */
+    private fun saveBrowserUrl() {
+        val key = browserUrlKey ?: return
+        val label = browserUrlLabel
+        val validation = UrlFallbackPolicy.validate(browserUrlInput.text?.toString())
+        val normalized = validation.url
+        if (normalized == null) {
+            showBrowserUrlError(browserUrlErrorRes(validation.error))
+            return
+        }
+        if (normalized == browserUrlSaved) {
+            browserUrlLayout.error = null
+            browserUrlInput.setText(normalized)
+            refreshBrowserUrl(key, label)
+            browserUrlStatus.announceForAccessibility(browserUrlStatus.text)
+            return
+        }
+        val book = prefs.browserUrls()
+        if (key !in book && book.size >= UrlFallbackPolicy.MAX_PAGES) {
+            showBrowserUrlError(R.string.browser_url_error_full)
+            return
+        }
+        lateinit var dialog: AlertDialog
+        dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.browser_url_confirm_title)
+            .setMessage(getString(R.string.browser_url_confirm_message, label))
+            .setNegativeButton(R.string.browser_url_confirm_cancel, null)
+            .setPositiveButton(R.string.browser_url_confirm_save) { _, _ ->
+                val stillSame = browserUrlKey == key &&
+                    appOptionKey(prefs.selectedApp) == key &&
+                    UrlFallbackPolicy.normalizedOrNull(
+                        browserUrlInput.text?.toString(),
+                    ) == normalized
+                if (!stillSame) {
+                    refreshAppOptions()
+                    return@setPositiveButton
+                }
+                if (prefs.setBrowserUrl(key, normalized)) {
+                    browserUrlSaved = normalized
+                    browserUrlLayout.error = null
+                    browserUrlInput.setText(normalized)
+                    refreshBrowserUrl(key, label)
+                    browserUrlStatus.announceForAccessibility(
+                        getString(R.string.browser_url_saved_announce, label),
+                    )
+                } else {
+                    showBrowserUrlError(R.string.browser_url_error_save_failed)
+                }
+            }
+            .setOnDismissListener {
+                if (browserUrlDialog === dialog) browserUrlDialog = null
+            }
+            .show()
+        browserUrlDialog = dialog
+    }
+
+    /**
+     * Cancellazione immediata della pagina (Piano N° 33): disattiva
+     * l'opt-in, campo svuotato, nessuna conferma e nessuna snackbar nuova.
+     */
+    private fun deleteBrowserUrl() {
+        val key = browserUrlKey ?: return
+        if (browserUrlSaved == null) return
+        val label = browserUrlLabel
+        if (prefs.clearBrowserUrl(key)) {
+            browserUrlSaved = null
+            browserUrlLayout.error = null
+            browserUrlInput.setText("")
+            refreshBrowserUrl(key, label)
+            browserUrlStatus.announceForAccessibility(
+                getString(R.string.browser_url_deleted_announce, label),
+            )
+        } else {
+            showBrowserUrlError(R.string.browser_url_error_save_failed)
         }
     }
 
@@ -2006,6 +2219,10 @@ class MainActivity : AppCompatActivity() {
 
         /** Id stabili delle sezioni espanse in savedInstanceState (Piano N° 59). */
         const val KEY_EXPANDED_SECTIONS = "expanded_sections"
+
+        /** Bozza pagina non salvata a rotazione (Piano N° 33): chiave app e testo, solo bundle. */
+        const val KEY_BROWSER_URL_DRAFT_KEY = "browser_url_draft_key"
+        const val KEY_BROWSER_URL_DRAFT_TEXT = "browser_url_draft_text"
 
         /** Durata dell'evidenziazione di successo (Piano N° 67). */
         const val SUCCESS_ANIMATION_MS = 600L

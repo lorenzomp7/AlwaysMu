@@ -89,9 +89,20 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
   lo dimentica dopo 3 fallimenti di fila e ogni 10 tentativi riprova l'ordine standard.
   L'apertura dell'app va per prima solo dopo 2 successi di fila; prima resta il secondo passo.
   *Azzera metodi ricordati, registro e controlli* riparte da zero.
+- *Pagina da aprire (facoltativa)* (in *App musicale*, per app): puoi salvare un indirizzo
+  **https** (per esempio una radio web o una playlist nel browser) da aprire in quell'app
+  quando gli altri comandi non bastano, invece di aprire l'app. Salvataggio esplicito con
+  conferma del rischio (la pagina può sostituire o ricaricare la scheda aperta e far perdere
+  posizione, riproduzione o dati non salvati; la musica potrebbe comunque non partire);
+  *Cancella pagina* la disattiva subito. Solo indirizzi https, senza nome utente o password;
+  l'indirizzo resta solo sul telefono, fuori dal backup, e non finisce nel registro. Senza
+  pagina AlwaysMu apre l'app come sempre. Con i profili per dispositivo vale la pagina
+  dell'app effettiva del dispositivo, ma dalla schermata principale modifichi solo quella
+  dell'app selezionata.
 - *Prova questa app* (in *App musicale*): schermata di controllo in sola lettura sull'app
   selezionata — *Controlla compatibilità* dice cosa dichiara l'app (sessione, Play dalla
-  notifica, ripresa senza aprirla, tasto all'app, tasto di sistema, apertura, ricerca vuota),
+  notifica, ripresa senza aprirla, tasto all'app, tasto di sistema, apertura, ricerca vuota,
+  pagina scelta),
   senza avviare la musica e senza aprirla, e salva l'esito in una tabella *Ultimi controlli*
   di sola lettura. Nella versione standard, senza accesso alle notifiche, la sessione risulta
   non verificabile e il Play dalla notifica non è applicabile; nella completa la sessione si
@@ -123,7 +134,11 @@ iniziale. In pratica, a ogni tentativo:
    multimediale (come il pulsante «riprendi» dei controlli multimediali di
    Android), se l'app lo permette e non ha una sessione attiva; quindi il tasto
    PLAY inviato all'app scelta e quello di sistema.
-4. Se ancora non suona, **apre l'app** e preme di nuovo play. Da Android 14 l'apertura
+4. Se ancora non suona, **apre l'app** — o la **pagina scelta** per quell'app, se l'hai
+   impostata: stessa cadenza e stesso privilegio dell'apertura, e in quel tentativo la
+   ricerca vuota non si usa — e preme di nuovo play. Se l'app non dichiara un gestore per
+   la pagina, apre l'app come sempre. «Apri l'app prima di premere play» e il metodo
+   ricordato non anticipano la pagina: prima vengono play, Play dalla notifica e ripresa. Da Android 14 l'apertura
    usa un PendingIntent con l'opt-in per gli avvii in background: conserva e trasferisce
    i privilegi che AlwaysMu ha già, ma **non li crea**. Senza *Mostra sopra altre app*,
    senza un dispositivo companion associato e senza l'app già visibile, Android non la
@@ -189,6 +204,8 @@ Struttura del codice (`app/src/main/java/com/alwaysmu/app/`):
 - `MusicApp.kt`: elenco app supportate con i nomi dei pacchetti
 - `CompatibilityPolicy.kt`, `CompatibilityActivity.kt`: controllo di compatibilità in sola
   lettura («Prova questa app») e tabella degli ultimi controlli
+- `UrlFallbackPolicy.kt`: pagina scelta https da aprire al posto dell'app (validazione,
+  persistenza fuori dal backup, decisione dell'apertura)
 - `MediaListenerService.kt`: sessioni multimediali e, solo con l'opt-in per app, pulsanti della sua notifica multimediale
 - `BootReceiver.kt`: riavvio automatico dopo il boot
 

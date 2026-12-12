@@ -22,7 +22,7 @@ enum class LogType(val code: String) {
  * Un evento del registro. Mai nomi o indirizzi dei dispositivi né testo libero: [pkg] è un nome di
  * pacchetto, [detail] un codice chiuso (OutputKind, metodo, esito…), [value] ms o minuti.
  * - OUT+/DUP/OUT-: detail = OutputKind; GRACE: value = ms; SNOOZE: detail M15|M60|RECONNECT|AUTO, value = minuti;
- * - TRY: pkg, detail = ordine ([MethodRanker.codes], SNRBKL nella completa e SRBKL nella standard), value 1 se esplorazione; CMD: pkg, detail S|N|R|B|K|L|PP|Q (N = Play dalla notifica, Piano N° 12, solo completa con opt-in; Q = ricerca vuota play-from-search, Piano N° 13); mai titolo o icona della notifica;
+ * - TRY: pkg, detail = ordine ([MethodRanker.codes], SNRBKL nella completa e SRBKL nella standard), value 1 se esplorazione; CMD: pkg, detail S|N|R|B|K|L|PP|Q|U (N = Play dalla notifica, Piano N° 12, solo completa con opt-in; Q = ricerca vuota play-from-search, Piano N° 13; U = apertura della pagina scelta, Piano N° 33, mai indirizzo o host); mai titolo o icona della notifica;
  * - NOTE: pkg = app selezionata, detail CMD|SELF|LATE|OTHER|UNKNOWN, value = ms dalla connessione;
  * - BRW: pkg, detail = [BrowserResume.logDetail] (esito e tipo di servizio, mai la classe), value = ms;
  * - RES: pkg, detail = [AttemptResult], value = durata ms.
@@ -49,7 +49,7 @@ enum class LogType(val code: String) {
  *   indice ripristinato o percentuale imparata (0 per gli skip); al massimo
  *   una riga per scollegamento con modo diverso da «lascia», mai nome o
  *   indirizzo del dispositivo.
- * - HOME: pkg = app aperta, detail = SENT_L|SENT_Q|SENT_TAP (richiesta Home accettata,
+ * - HOME: pkg = app aperta, detail = SENT_L|SENT_Q|SENT_TAP|SENT_U (richiesta Home accettata,
  *   Piano N° 40: non vuol dire Home mostrata) oppure SKIP_SCREEN|SKIP_LOCKED|SKIP_CALL|
  *   SKIP_QUIET|SKIP_SNOOZE|SKIP_CHANGED|SKIP_NOT_PLAYING|SKIP_STALE|SKIP_COOLDOWN|FAILED,
  *   value = ms dall'apertura all'invio o alla decisione di non inviare. Al massimo una riga
@@ -246,6 +246,7 @@ object EventLogFormat {
             val how = when (e.detail) {
                 "PP" -> "PLAY_PAUSE di riserva"
                 "Q" -> "ricerca vuota (play-from-search)"
+                "U" -> "apertura della pagina scelta"
                 else -> e.detail.singleOrNull()?.let(StartMethod::fromCode)?.let(::method) ?: "comando"
             }
             "Comando a ${app(e.pkg)}: $how"
@@ -380,7 +381,7 @@ object EventLogFormat {
     private fun homeText(e: LogEvent): String {
         val d = duration(e.value)
         return when (e.detail) {
-            "SENT_L", "SENT_Q", "SENT_TAP" -> "Home richiesta dopo l'avvio ($d dall'apertura)"
+            "SENT_L", "SENT_Q", "SENT_TAP", "SENT_U" -> "Home richiesta dopo l'avvio ($d dall'apertura)"
             "SKIP_SCREEN" -> "Home non richiesta: schermo spento ($d dall'apertura)"
             "SKIP_LOCKED" -> "Home non richiesta: telefono bloccato ($d dall'apertura)"
             "SKIP_CALL" -> "Home non richiesta: chiamata o audio da chiamata ($d dall'apertura)"

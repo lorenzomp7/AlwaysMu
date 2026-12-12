@@ -335,11 +335,12 @@ class AvvisoTest(unittest.TestCase):
                       presenta)
         self.assertIn("LaunchFallbackDecision.NOTIFICATIONS_OFF", presenta)
         self.assertIn('"NONOTIF"', presenta)
-        # Armamento solo in openAndPlay, due rami (privilegio / nessun privilegio).
-        self.assertEqual(s.count("LaunchFallbackPolicy.arm("), 2)
+        # Armamento solo nel ramo apertura: L privilegio/nessun privilegio
+        # più U nessun privilegio e U dispatch fallito (Piano N° 33).
+        self.assertEqual(s.count("LaunchFallbackPolicy.arm("), 4)
         apri = corpo(s, "private fun openAndPlay",
                      "private fun playThenVerify")
-        self.assertEqual(apri.count("LaunchFallbackPolicy.arm("), 2)
+        self.assertEqual(apri.count("LaunchFallbackPolicy.arm("), 4)
         self.assertIn("attemptCanOpenApp = attemptCanOpenApp", apri)
         self.assertIn("backoffCanLaunch = true", apri)
         self.assertIn("suppressRearm = launchFallbackTapAttemptSeq == attemptSeq",

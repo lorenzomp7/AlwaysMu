@@ -127,14 +127,18 @@ schermata lo spiega e il controllo resta disabilitato). «Controlla compatibilit
 dichiara l'app, senza avviare la musica e senza aprirla: nessun comando, nessun tasto, nessuna
 apertura, nessun collegamento al suo servizio, nessun permesso chiesto da lì.
 
-Significato degli esiti, righe S N R B K L più Q (ricerca vuota), poi permessi di AlwaysMu e
+Significato degli esiti, righe S N R B K L più Q (ricerca vuota) e U (pagina scelta, punto 33), poi permessi di AlwaysMu e
 contesto «Adesso» (chiamata, fase, ore di silenzio, pausa: solo informativo):
 
 - **dichiarato / non dichiarato**: l'app dichiara o no quel modo (servizio multimediale per la
   ripresa, ricevitore MEDIA_BUTTON per il tasto diretto, icona nel launcher per l'apertura —
   «senza icona nel launcher» non vuol dire «non installata» —, attività play-from-search per la
   ricerca vuota, con l'opzione per app accesa o spenta nel dettaglio). Il tasto di sistema è
-  sempre possibile da inviare, con esito non garantito.
+  sempre possibile da inviare, con esito non garantito. Per la pagina scelta U: nessuna pagina
+  impostata = opzione spenta; pagina impostata e gestore https dichiarato nell'app = dichiarato;
+  pagina impostata senza gestore = non dichiarato (al tentativo AlwaysMu apre l'app come sempre).
+  Il gestore si interroga solo se una pagina è impostata e nella tabella finiscono solo codici:
+  mai l'indirizzo o il sito. La sintesi non cambia per U.
 - **presente ora / assente ora**: sessione multimediale dell'app (solo versione completa con
   accesso alle notifiche, con il solo codice di stato, mai il titolo) o unico pulsante Play
   sicuro sulla sua notifica multimediale (solo completa, solo con l'opzione per app accesa;
@@ -151,7 +155,10 @@ per app, sola lettura; se l'app si aggiorna dopo il controllo, «da ricontrollar
 con la diagnostica. Non riempie le celle «Provato sul telefono» qui sopra — restano – — né la
 tabella «Dichiarato nel manifest» del punto 54: la trascrizione manuale in «provato» si fa
 solo dopo una prova reale sul telefono, app per app. Per Brave vale la nota fissa in
-schermata: è un browser, un'eventuale sessione riguarda solo la scheda con l'audio (punto 33).
+schermata: è un browser, un'eventuale sessione riguarda solo la scheda con l'audio; con una
+pagina scelta impostata per Brave (punto 33) AlwaysMu la apre al posto dell'app quando gli
+altri comandi non bastano, senza pagina apre Brave come sempre. Le celle «provato» di Brave
+restano – finché non c'è una prova reale sul Pixel.
 La prova attiva è la Fase B, da decidere con Lorenzo e da fare sul Pixel.
 
 ## Ripresa automatica alla connessione (punto 47)

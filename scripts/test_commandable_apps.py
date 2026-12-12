@@ -187,6 +187,8 @@ class QueryTest(unittest.TestCase):
                 "androidx.media3.session.MediaLibraryService",
                 "androidx.media3.session.MediaSessionService",
                 "android.media.action.MEDIA_PLAY_FROM_SEARCH",
+                # Piano N° 33: gestore https della pagina scelta (sola visibilità).
+                "android.intent.action.VIEW",
             },
             azioni,
         )

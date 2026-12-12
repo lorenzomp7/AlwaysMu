@@ -246,7 +246,7 @@ class EventLogFormatTest {
     @Test
     fun `righe HOME richiesta e non richiesta senza etichette`() {
         // Piano N° 40: «richiesta» è l'invio accettato, non la Home mostrata.
-        for (detail in listOf("SENT_L", "SENT_Q", "SENT_TAP")) {
+        for (detail in listOf("SENT_L", "SENT_Q", "SENT_TAP", "SENT_U")) {
             assertEquals(
                 "Home richiesta dopo l'avvio (6,5 s dall'apertura)",
                 text(LogType.HOME, spotify, detail, 6_500),
@@ -295,7 +295,7 @@ class EventLogFormatTest {
         assertEquals("Home non richiesta", text(LogType.HOME, spotify, "ALTRO", 6_500))
         // Mai etichette o pacchetti nel testo HOME: solo codici chiusi.
         val details = listOf(
-            "SENT_L", "SENT_Q", "SENT_TAP", "SKIP_SCREEN", "SKIP_LOCKED", "SKIP_CALL",
+            "SENT_L", "SENT_Q", "SENT_TAP", "SENT_U", "SKIP_SCREEN", "SKIP_LOCKED", "SKIP_CALL",
             "SKIP_QUIET", "SKIP_SNOOZE", "SKIP_CHANGED", "SKIP_NOT_PLAYING", "SKIP_STALE",
             "SKIP_COOLDOWN", "FAILED",
         )

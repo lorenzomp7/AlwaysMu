@@ -69,9 +69,10 @@ class ControllerTest(unittest.TestCase):
             controller,
         )
         self.assertIn("context, requestCode, intent,", controller)
-        # Apertura e ricerca vuota restano sul request code storico 23.
+        # Apertura, ricerca vuota e pagina scelta (Piano N° 33) restano sul
+        # request code storico 23.
         self.assertEqual(
-            controller.count("startActivityWithBalOptIn(intent, REQ_LAUNCH)"), 2)
+            controller.count("startActivityWithBalOptIn(intent, REQ_LAUNCH)"), 3)
 
     def test_guardie_fail_closed(self):
         controller = sorgente("MusicController.kt")
@@ -96,9 +97,10 @@ class ControllerTest(unittest.TestCase):
 class ServizioTest(unittest.TestCase):
     def test_armamento_solo_apertura_riuscita(self):
         servizio = sorgente("MusicWatchdogService.kt")
-        # Un solo punto di armamento, chiamato da openAndPlay (dispatch
-        # riuscito) e sendSearch (invio riuscito): mai da altri comandi.
-        self.assertEqual(servizio.count("armHomeReturn("), 3)  # def + 2 chiamate
+        # Un solo punto di armamento, chiamato da openAndPlay (dispatch L
+        # riuscito), openChosenPageAndPlay (dispatch U riuscito, Piano
+        # N° 33) e sendSearch (invio riuscito): mai da altri comandi.
+        self.assertEqual(servizio.count("armHomeReturn("), 4)  # def + 3 chiamate
         open_and_play = corpo(
             servizio, "private fun openAndPlay", "private fun playThenVerify")
         self.assertIn("if (dispatch != LaunchDispatch.FAILED)", open_and_play)

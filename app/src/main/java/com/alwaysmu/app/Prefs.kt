@@ -32,6 +32,16 @@ class Prefs(context: Context) {
         context.applicationContext.getSharedPreferences(SHORTCUTS_NAME, Context.MODE_PRIVATE)
 
     /**
+     * Pagine scelte da aprire al posto dell'app (Piano N° 33,
+     * [UrlFallbackPolicy]) in un quinto file, escluso dal backup e dal
+     * trasferimento (res/xml/backup_rules.xml e data_extraction_rules.xml):
+     * gli indirizzi restano solo su questo telefono e non finiscono mai in
+     * registro, stato, notifica o diagnostica.
+     */
+    val urls: SharedPreferences =
+        context.applicationContext.getSharedPreferences(URLS_NAME, Context.MODE_PRIVATE)
+
+    /**
      * App scelta: una delle app note, un'app qualsiasi scelta con "Altra
      * app…" oppure la voce «App musicale predefinita» (Piano N° 42, chiave
      * speciale [DefaultMusicAppPolicy.KEY] salvata come le altre scelte;
@@ -226,7 +236,7 @@ class Prefs(context: Context) {
         sp.edit().putBoolean(SectionCollapsePolicy.prefKey(section), expanded).apply()
 
     /**
-     * true se esiste già qualche preferenza salvata in [sp], [diag] o [devices]:
+     * true se esiste già qualche preferenza salvata in [sp], [diag], [devices] o [urls]:
      * distingue una prima installazione da un utente di una versione precedente
      * senza la chiave della prima configurazione ([FirstRunPolicy.decide]). Il
      * file [shortcuts] è escluso di proposito: i token delle scorciatoie li
@@ -235,7 +245,8 @@ class Prefs(context: Context) {
      * installazione risulterebbe «vecchia».
      */
     fun hasAnySavedPreference(): Boolean =
-        sp.all.isNotEmpty() || diag.all.isNotEmpty() || devices.all.isNotEmpty()
+        sp.all.isNotEmpty() || diag.all.isNotEmpty() || devices.all.isNotEmpty() ||
+            urls.all.isNotEmpty()
 
     /**
      * Ore di silenzio (Piano N° 16, [QuietHoursPolicy]): spente di default, 23:00–07:00 tutti
@@ -498,9 +509,48 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putString(KEY_PERM_ASKED, v).apply()
 
     /**
+     * Pagine scelte per app (Piano N° 33), formato di [BrowserUrlCodec]:
+     * chiave delle opzioni per app (app nota, pacchetto personalizzato o
+     * pacchetto risolto della predefinita, mai `@default_music_app`).
+     * Lettura validata a ogni uso e mai riscritta: intestazione o tipo
+     * corrotti = nessuna pagina, righe corrotte scartate da sole.
+     * L'indirizzo non si registra e non si mostra fuori dal campo in
+     * «App musicale».
+     */
+    fun browserUrls(): Map<String, String> = try {
+        BrowserUrlCodec.parse(urls.getString(KEY_BROWSER_URLS, null))
+    } catch (_: ClassCastException) {
+        emptyMap()
+    }
+
+    /** Pagina attiva per [appKey], validata e normalizzata; null = nessuna (opt-in spento). */
+    fun browserUrl(appKey: String): String? = browserUrls()[appKey]
+
+    /**
+     * Salva e attiva la pagina di [appKey] conservando le altre (anche di
+     * app non installate): false se chiave o indirizzo sono invalidi, se
+     * è una chiave nuova oltre il tetto (nessuno sfratto) o se la
+     * scrittura sincrona fallisce.
+     */
+    fun setBrowserUrl(appKey: String, url: String): Boolean {
+        val updated = BrowserUrlCodec.put(browserUrls(), appKey, url) ?: return false
+        return urls.edit().putString(KEY_BROWSER_URLS, BrowserUrlCodec.write(updated)).commit()
+    }
+
+    /** Cancella la pagina di [appKey] (disattiva l'opt-in), altre conservate. */
+    fun clearBrowserUrl(appKey: String): Boolean {
+        val current = browserUrls()
+        if (appKey !in current) return true
+        return urls.edit()
+            .putString(KEY_BROWSER_URLS, BrowserUrlCodec.write(BrowserUrlCodec.remove(current, appKey)))
+            .commit()
+    }
+
+    /**
      * «Azzera metodi ricordati, registro e controlli di compatibilità»: registro con la sola
      * riga dell'azzeramento, statistiche e tabella dei controlli tolte e generazione nuova
      * (il servizio scarta gli eventi in memoria e non apprende dal tentativo in corso).
+     * Le pagine scelte (Piano N° 33) non si toccano: sono impostazioni, non diagnostica.
      */
     fun clearDiagnostics(nowWallMs: Long) = diag.edit()
         .putString(KEY_EVENT_LOG, EventLog.write(listOf(LogEvent(nowWallMs, LogType.CLEARED))))
@@ -517,6 +567,9 @@ class Prefs(context: Context) {
         const val DEVICES_NAME = "alwaysmu_devices"
         /** File dei token delle scorciatoie (Piano N° 64), escluso dal backup. */
         const val SHORTCUTS_NAME = "alwaysmu_shortcuts"
+        /** File delle pagine scelte (Piano N° 33), escluso da backup e trasferimento. */
+        const val URLS_NAME = "alwaysmu_urls"
+        const val KEY_BROWSER_URLS = "browser_urls"
         const val KEY_DEVICE_PROFILES = "device_profiles"
         const val KEY_COMPANION_WAKE_ENABLED = "companion_wake_enabled"
         const val KEY_APP = "selected_app"

@@ -140,8 +140,12 @@ object MethodRanker {
      * Un PLAY o una ripresa (R) prima dell'apertura conta per il suo metodo (il Play
      * dalla notifica N prima dell'apertura conta come N, via [StartMethod.of]); l'apertura e tutti i
      * comandi dopo contano come una sola apertura (anche un N dopo l'apertura conta
-     * come apertura, non come N); il PLAY_PAUSE di riserva e la ricerca vuota
-     * play-from-search (Piano N° 13) non sono classificati. Annullato, ancora in
+     * come apertura, non come N); il PLAY_PAUSE di riserva, la ricerca vuota
+     * play-from-search (Piano N° 13) e la pagina scelta U (Piano N° 33) non
+     * sono classificati: U segna solo che un'apertura è avvenuta, così i PLAY
+     * successivi non premiano S/B/K e un suo successo non premia L, il
+     * preferito o l'apertura anticipata, né un fallimento penalizza L.
+     * Annullato, ancora in
      * caricamento o senza comandi: nessun verdetto. Senza musica: tutti falliti. Musica partita:
      * successo all'ultimo comando (se classificato e se non suona un'altra app, [appMatches]
      * false), falliti gli altri.
@@ -149,7 +153,7 @@ object MethodRanker {
     fun judge(o: AttemptOutcome, appMatches: Boolean?): List<Pair<StartMethod, Boolean>> {
         if (o.result != AttemptResult.PLAYING && o.result != AttemptResult.NO_MUSIC) return emptyList()
         if (o.steps.isEmpty()) return emptyList()
-        // Voci nell'ordine di prova; null = PLAY_PAUSE o ricerca vuota (non classificati).
+        // Voci nell'ordine di prova; null = PLAY_PAUSE, ricerca vuota o pagina U (non classificati).
         val entries = mutableListOf<StartMethod?>()
         var launched = false
         for (step in o.steps) {
@@ -163,6 +167,12 @@ object MethodRanker {
                 StartCommand.PLAY_PAUSE -> entries += null
                 // Ricerca vuota (Piano N° 13): non classificata, un suo successo non premia nessuno.
                 StartCommand.SEARCH -> entries += null
+                // Pagina scelta (Piano N° 33): non classificata come Q, ma da qui in
+                // poi è «dopo un'apertura»: i PLAY successivi non sono classificati.
+                StartCommand.URL -> {
+                    launched = true
+                    entries += null
+                }
             }
         }
         val classified = entries.filterNotNull().distinct()

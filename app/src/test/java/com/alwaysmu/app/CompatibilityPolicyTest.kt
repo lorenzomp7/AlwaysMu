@@ -7,7 +7,7 @@ import org.junit.Test
 
 /**
  * Controllo di compatibilità in sola lettura (Piano N° 21, Fase A): matrice
- * S N R B K L Q per flavor, accesso e opt-in, sintesi senza punteggi, codec
+ * S N R B K L Q U per flavor, accesso e opt-in, sintesi senza punteggi, codec
  * `AMCOMP1` fail-closed e staleness per versione. Dichiarato o presente ora
  * non è mai «provato».
  */
@@ -55,9 +55,9 @@ class CompatibilityPolicyTest {
     // ---------- Matrice righe ----------
 
     @Test
-    fun `ordine righe S N R B K L Q`() {
+    fun `ordine righe S N R B K L Q U`() {
         assertEquals(
-            listOf('S', 'N', 'R', 'B', 'K', 'L', 'Q'),
+            listOf('S', 'N', 'R', 'B', 'K', 'L', 'Q', 'U'),
             CompatibilityPolicy.rows(input()).map { it.method.code },
         )
     }

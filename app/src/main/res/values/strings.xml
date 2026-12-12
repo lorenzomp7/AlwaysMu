@@ -60,6 +60,33 @@
     <string name="play_pause_fallback">Tasto di riserva PLAY_PAUSE per questa app (solo se ignora il tasto PLAY: una volta per tentativo, mai durante una chiamata o se la musica sta già partendo)</string>
     <string name="play_from_search">Se non c\'è niente da riprendere, chiedi a questa app di suonare con una ricerca vuota (ultima risorsa, una volta per tentativo e solo dopo un\'apertura: può aprire l\'app e far partire un contenuto scelto da lei)</string>
     <string name="notification_play">Se la sessione non basta, premi Play sulla notifica multimediale di questa app (solo versione completa: AlwaysMu guarda solo i pulsanti della notifica di questa app, una volta per tentativo e mai durante una chiamata)</string>
+    <!-- Pagina scelta da aprire al posto dell'app (Piano N° 33): opt-in per app,
+         solo https, indirizzo solo sul telefono e mai nel registro. -->
+    <string name="browser_url_hint">Pagina da aprire (facoltativa)</string>
+    <string name="browser_url_note">Solo indirizzi https. Utile per una radio web o una playlist nel browser: se gli altri comandi non bastano, AlwaysMu apre questa pagina in questa app invece di aprire l\'app. Senza pagina apre l\'app come sempre.</string>
+    <string name="browser_url_save">Salva pagina</string>
+    <string name="browser_url_delete">Cancella pagina</string>
+    <string name="browser_url_status_saved">Pagina attiva per %1$s: sostituisce l\'apertura dell\'app.</string>
+    <string name="browser_url_status_none">Nessuna pagina per %1$s: AlwaysMu apre l\'app come sempre.</string>
+    <string name="browser_url_status_unresolved">App musicale predefinita non risolta: la pagina non si può modificare finché Android non indica un\'app.</string>
+    <string name="browser_url_cd">Pagina da aprire per %1$s</string>
+    <string name="browser_url_save_cd">Salva la pagina per %1$s</string>
+    <string name="browser_url_delete_cd">Cancella la pagina per %1$s</string>
+    <string name="browser_url_saved_announce">Pagina salvata e attiva per %1$s.</string>
+    <string name="browser_url_deleted_announce">Pagina cancellata per %1$s: AlwaysMu aprirà l\'app come sempre.</string>
+    <string name="browser_url_error_empty">Inserisci un indirizzo https, oppure usa «Cancella pagina» per disattivare la pagina.</string>
+    <string name="browser_url_error_too_long">Indirizzo troppo lungo: al massimo 2048 caratteri.</string>
+    <string name="browser_url_error_scheme">Solo indirizzi https: gli indirizzi http e gli altri schemi non sono accettati.</string>
+    <string name="browser_url_error_host">Nome del sito non valido: controlla la parte dopo https://.</string>
+    <string name="browser_url_error_credentials">L\'indirizzo non deve contenere nome utente o password.</string>
+    <string name="browser_url_error_port">Porta non valida: usa un numero da 1 a 65535.</string>
+    <string name="browser_url_error_characters">L\'indirizzo contiene spazi o caratteri non ammessi.</string>
+    <string name="browser_url_error_full">Hai già 32 pagine salvate: cancella la pagina di un\'altra app prima di aggiungerne una nuova.</string>
+    <string name="browser_url_error_save_failed">Salvataggio non riuscito: la pagina precedente resta attiva.</string>
+    <string name="browser_url_confirm_title">Aprire questa pagina automaticamente?</string>
+    <string name="browser_url_confirm_message">Quando gli altri comandi non bastano, AlwaysMu aprirà questa pagina in %1$s invece di aprire l\'app. Aprire la pagina può sostituire o ricaricare la scheda aperta e far perdere posizione, riproduzione o dati non salvati nella pagina; la musica potrebbe comunque non partire. L\'indirizzo resta solo su questo telefono e non finisce nel registro.</string>
+    <string name="browser_url_confirm_cancel">Annulla</string>
+    <string name="browser_url_confirm_save">Salva e attiva</string>
 
 
     <!-- Controllo di compatibilità in sola lettura (Piano N° 21, Fase A):
@@ -76,7 +103,7 @@
     <string name="compat_checking">Controllo in corso…</string>
     <string name="compat_installed_detected">Installazione: rilevata</string>
     <string name="compat_installed_not_detected">Installazione: non rilevata</string>
-    <string name="compat_brave_note">Brave è un browser: un\'eventuale sessione riguarda solo la scheda con l\'audio, non un catalogo musicale.</string>
+    <string name="compat_brave_note">Brave è un browser: un\'eventuale sessione riguarda solo la scheda con l\'audio, non un catalogo musicale. Se imposti una pagina da aprire per Brave, AlwaysMu la apre al posto dell\'app quando gli altri comandi non bastano; senza pagina apre Brave come sempre.</string>
     <string name="compat_synthesis_heading">Sintesi</string>
     <string name="compat_synthesis_not_detected">L\'app non risulta installata o avviabile: nessun comando risulta dichiarato senza aprirla e l\'apertura non risulta possibile.</string>
     <string name="compat_synthesis_declares">L\'app dichiara modi per comandarla senza aprirla. Dichiarato non vuol dire provato: l\'esito vero si vede solo sul telefono.</string>
@@ -89,6 +116,7 @@
     <string name="compat_synthesis_unknown_no_launcher">Tra i modi verificabili non risulta un comando dichiarato senza apertura, ma sessione o notifica non sono verificabili ora; senza icona nel launcher resta il tasto di sistema, con esito non garantito.</string>
     <string name="compat_methods_heading">Metodi</string>
     <string name="compat_method_empty_search">ricerca vuota</string>
+    <string name="compat_method_url_page">pagina scelta</string>
     <string name="compat_outcome_declared">dichiarato</string>
     <string name="compat_outcome_not_declared">non dichiarato</string>
     <string name="compat_outcome_present">presente ora</string>
@@ -123,6 +151,9 @@
     <string name="compat_detail_search_opt_in_off">opzione ricerca vuota spenta</string>
     <string name="compat_detail_search_opt_in_on_no_launcher">opzione ricerca vuota accesa, ma senza icona nel launcher non si può usare</string>
     <string name="compat_detail_search_opt_in_off_no_launcher">opzione ricerca vuota spenta e senza icona nel launcher non si può usare</string>
+    <string name="compat_detail_url_page_not_set">pagina non impostata: AlwaysMu apre l\'app come sempre</string>
+    <string name="compat_detail_url_page_handler">pagina impostata, gestore dichiarato nell\'app</string>
+    <string name="compat_detail_url_page_no_handler">pagina impostata, nessun gestore dichiarato nell\'app: si apre l\'app</string>
     <string name="compat_permissions_heading">Permessi AlwaysMu</string>
     <string name="compat_perm_overlay_title">Mostra sopra altre app</string>
     <string name="compat_perm_granted">concesso</string>
@@ -286,6 +317,7 @@
     <string name="status_default_music_app_no_launcher">Nessuna musica rilevata: %1$s è l\'app musicale predefinita ma non ha un\'icona nel launcher, quindi AlwaysMu può solo inviarle comandi senza aprirla; scegli un\'altra app qui o cambiala in Android</string>
     <string name="status_no_music_sending_play">Nessuna musica rilevata: invio play a %1$s (%2$s)…</string>
     <string name="status_no_music_opening">Nessuna musica: apro %1$s…</string>
+    <string name="status_opening_chosen_page">Nessuna musica: apro la pagina scelta in %1$s…</string>
     <!-- Piano N° 25: %1$s è il tipo d'uscita (output_kind_*), %2$s l'app; mai il nome del dispositivo -->
     <string name="status_ask_waiting">Dispositivo collegato (%1$s): aspetto la tua risposta per avviare %2$s</string>
     <string name="status_ask_declined">Non avvio la musica su questo dispositivo finché resta collegato: tocca «Riprendi» per avviarla</string>

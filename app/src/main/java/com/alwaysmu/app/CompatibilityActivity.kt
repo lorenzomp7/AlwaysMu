@@ -186,7 +186,8 @@ class CompatibilityActivity : AppCompatActivity() {
         }
         unresolved.visibility = View.GONE
         // Nota fissa per Brave (Piano N° 33): nessuna classificazione
-        // generica dei browser, solo la sessione della scheda con audio.
+        // generica dei browser, sessione della scheda con audio e pagina
+        // scelta che sostituisce l'apertura quando impostata.
         braveNote.visibility =
             if (pkg == CompatibilityPolicy.BRAVE_PACKAGE) View.VISIBLE else View.GONE
         checkButton.isEnabled = true
@@ -208,9 +209,12 @@ class CompatibilityActivity : AppCompatActivity() {
         val optInKey = MusicApp.findKnown(pkg)?.key ?: pkg
         val optInRicercaVuota = prefs.playFromSearch(optInKey)
         val optInNotifica = prefs.notificationPlay(optInKey)
+        // Pagina scelta (Piano N° 33): letta per la chiave dell'app, mai
+        // mostrata o salvata qui; il probe ne ricava solo la riga U a codici.
+        val urlPaginaScelta = prefs.browserUrl(optInKey)
         executor.execute {
             val result = try {
-                val probe = music.compatibilityProbe(pkg, optInRicercaVuota, optInNotifica)
+                val probe = music.compatibilityProbe(pkg, optInRicercaVuota, optInNotifica, urlPaginaScelta)
                 val contextNow = contextNow()
                 if (!destroyed) {
                     val check = CompatibilityCheck(
@@ -458,6 +462,7 @@ class CompatibilityActivity : AppCompatActivity() {
         CompatibilityMethod.SYSTEM_KEY -> R.string.method_system_key
         CompatibilityMethod.LAUNCH -> R.string.method_launch
         CompatibilityMethod.EMPTY_SEARCH -> R.string.compat_method_empty_search
+        CompatibilityMethod.URL_PAGE -> R.string.compat_method_url_page
     }
 
     private fun outcomeRes(outcome: CompatibilityOutcome): Int = when (outcome) {
@@ -509,6 +514,12 @@ class CompatibilityActivity : AppCompatActivity() {
             R.string.compat_detail_search_opt_in_on_no_launcher
         CompatibilityDetail.OPT_IN_SPENTO_SENZA_LAUNCHER ->
             R.string.compat_detail_search_opt_in_off_no_launcher
+        CompatibilityDetail.PAGINA_NON_IMPOSTATA ->
+            R.string.compat_detail_url_page_not_set
+        CompatibilityDetail.PAGINA_IMPOSTATA_GESTORE_DICHIARATO ->
+            R.string.compat_detail_url_page_handler
+        CompatibilityDetail.PAGINA_IMPOSTATA_NESSUN_GESTORE ->
+            R.string.compat_detail_url_page_no_handler
     }
 
     private fun synthesisRes(synthesis: CompatibilitySynthesis): Int = when (synthesis) {

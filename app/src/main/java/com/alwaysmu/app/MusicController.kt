@@ -26,6 +26,7 @@ import android.media.session.PlaybackState
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -1339,7 +1340,10 @@ class MusicController(
      * [NotificationPlayPolicy.pickActionIndex] (presente ora o assente ora,
      * senza distinguere pulsante ambiguo o Pause); opt-in spento o standard
      * = notifiche mai guardate. [optInRicercaVuota] è l'opt-in Piano N° 13
-     * dell'app, riportato nel dettaglio della riga Q.
+     * dell'app, riportato nel dettaglio della riga Q. [urlPaginaScelta] è la
+     * pagina scelta per l'app (Piano N° 33): solo se presente si interroga
+     * il gestore VIEW dichiarato, e nella riga U finiscono solo codici
+     * chiusi, mai l'indirizzo o l'host.
      *
      * Mai, qui: PLAY o PLAY_PAUSE, tasti, PendingIntent, apertura dell'app
      * o della ricerca, collegamento a un MediaBrowser, cambi di app, opt-in
@@ -1350,6 +1354,7 @@ class MusicController(
         pkg: String,
         optInRicercaVuota: Boolean,
         optInNotifica: Boolean,
+        urlPaginaScelta: String? = null,
     ): CompatibilityProbe {
         val completa = BuildConfig.HAS_MEDIA_LISTENER
         val evidence = commandableEvidence()
@@ -1392,6 +1397,9 @@ class MusicController(
                 emptySearchOptIn = optInRicercaVuota,
                 notificationOptIn = optInNotifica,
                 installedDetected = installedDetected,
+                urlPageSet = UrlFallbackPolicy.isValid(urlPaginaScelta),
+                urlHandlerDeclared = urlPaginaScelta
+                    ?.let { browserUrlTargetPresent(pkg, it) == true } ?: false,
             ),
         )
         return CompatibilityProbe(
@@ -1406,6 +1414,70 @@ class MusicController(
                 notificationAccess = if (completa) notificationAccess else null,
             ),
         )
+    }
+
+    /**
+     * Intent della pagina scelta (Piano N° 33): `ACTION_VIEW` sull'indirizzo
+     * validato e normalizzato ora ([UrlFallbackPolicy], corrotto = nessuna
+     * pagina), vincolato al pacchetto reale dell'app con `setPackage`,
+     * categoria `BROWSABLE` e il solo flag `NEW_TASK`: nessun componente,
+     * extra o referrer, mai `RESET_TASK_IF_NEEDED`, `CLEAR_TASK` o
+     * `SINGLE_TOP` (la scheda esistente la gestisce l'app, non AlwaysMu).
+     * L'indirizzo non si registra e non entra in eccezioni o testi.
+     */
+    private fun browserUrlIntent(pkg: String, url: String): Intent? {
+        if (pkg.isBlank()) return null
+        val normalized = UrlFallbackPolicy.normalizedOrNull(url) ?: return null
+        return Intent(Intent.ACTION_VIEW, Uri.parse(normalized))
+            .setPackage(pkg)
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
+    /**
+     * Preflight della pagina scelta (Piano N° 33), sola lettura: true se
+     * nell'app [pkg] c'è un'attività esportata e senza permesso che
+     * dichiara di gestire l'indirizzo (stessa intent dell'invio, scelta
+     * [ReceiverPicker] sul pacchetto esatto), false se non c'è nessun
+     * candidato o l'indirizzo è invalido, null se la query a
+     * PackageManager fallisce. Nessun candidato o query fallita = ripiego
+     * su L nello stesso tentativo, senza consumare CMD U, budget o backoff.
+     */
+    fun browserUrlTargetPresent(pkg: String, url: String): Boolean? {
+        val intent = browserUrlIntent(pkg, url) ?: return false
+        val candidates = try {
+            context.packageManager.queryIntentActivities(intent, 0).mapNotNull { r ->
+                r.activityInfo?.let { ReceiverCandidate(it.packageName, it.name, it.exported, it.permission) }
+            }
+        } catch (_: Exception) {
+            return null
+        }
+        return ReceiverPicker.pick(candidates, pkg) != null
+    }
+
+    /**
+     * Apre la pagina scelta nell'app (Piano N° 33, metodo U): preflight
+     * sulla stessa intent dell'invio e, solo con un candidato esportato
+     * senza permesso nel pacchetto esatto, invio con lo stesso opt-in BAL
+     * dell'apertura L ([startActivityWithBalOptIn], request [REQ_LAUNCH]):
+     * il privilegio deve già esistere (overlay, companion o tocco Piano
+     * N° 39, lo controlla il servizio), mai alla cieca e mai il solo
+     * overlay come per la ricerca vuota Q. [LaunchDispatch.FAILED] =
+     * indirizzo invalido, nessun candidato al preflight o invio rifiutato;
+     * il servizio chiama questa solo dopo un preflight positivo, quindi un
+     * FAILED qui conta come apertura tentata senza ripiego immediato su L.
+     */
+    fun openBrowserUrl(pkg: String, url: String): LaunchDispatch {
+        val intent = browserUrlIntent(pkg, url) ?: return LaunchDispatch.FAILED
+        val candidates = try {
+            context.packageManager.queryIntentActivities(intent, 0).mapNotNull { r ->
+                r.activityInfo?.let { ReceiverCandidate(it.packageName, it.name, it.exported, it.permission) }
+            }
+        } catch (_: Exception) {
+            return LaunchDispatch.FAILED
+        }
+        if (ReceiverPicker.pick(candidates, pkg) == null) return LaunchDispatch.FAILED
+        return startActivityWithBalOptIn(intent, REQ_LAUNCH)
     }
 
     /**

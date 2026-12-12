@@ -269,8 +269,10 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   e testate.
 - `AttemptBudget.kt`: tetto ai comandi per tentativo (2 PLAY normali, 1 Play dalla
   notifica con tetto separato solo completa con opt-in, 1 ripresa senza aprire l'app,
-  1 apertura, 1 PLAY_PAUSE di riserva solo con l'opzione dell'app, 1 ricerca vuota
-  play-from-search solo con l'opt-in dell'app e dopo un'apertura: al massimo 7 comandi
+  1 apertura (L o pagina scelta U Piano N° 33, stesso tetto `launches + urls < 1`),
+  1 PLAY_PAUSE di riserva solo con l'opzione dell'app, 1 ricerca vuota
+  play-from-search solo con l'opt-in dell'app, dopo un'apertura L e mai dopo U:
+  al massimo 7 comandi
   solo se N è usato con opt-in completa, altrimenti 6), scelta del metodo di play
   (`PlayMethods.pick` null se esaurito, mai ripiego K fuori budget), esito del tentativo
   (l'attesa tra due aperture è in `RelaunchBackoff`),
@@ -300,7 +302,10 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   fallimenti di fila, ordine standard ogni 10 tentativi; l'apertura dell'app per prima solo dopo 2
   successi di fila, `launchFirst`) e formato a righe delle statistiche (`MethodStatsCodec`, chiave
   `method_stats`, AMMETH1 invariato; i dati della 1.0.12 senza R restano validi, una
-  versione vecchia senza N scarta le voci N e il preferito N diventa nullo); pura e testata.
+  versione vecchia senza N scarta le voci N e il preferito N diventa nullo); la pagina
+  scelta U (Piano N° 33) non è un metodo ricordato: `judge` la tratta come Q non
+  classificata ma segna l'apertura avvenuta (PLAY dopo non premiano S/B/K, successo U
+  non premia L/preferito/apertura anticipata, fallimento non penalizza L); pura e testata.
 - `EventLog.kt`: registro «Ultimi comandi» (ultimi 100 eventi, anche le righe `BRW` della ripresa,
   formato a righe, chiave `event_log`
   nel file di preferenze a parte `alwaysmu_diag` con `method_stats` e `diag_generation`; azzeramento
@@ -593,13 +598,17 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   risolta fresca con etichetta+pacchetto; non risolta/AlwaysMu stessa/selettore = schermata
   esplicativa, controllo disabilitato, nessuna persistenza, mai `@default_music_app` in
   tabella. `MusicController.compatibilityProbe(pkg, optInRicercaVuota, optInNotifica)` riusa
-  `commandableEvidence` (Piano N° 42) in sola lettura: righe S N R B K L + Q con enum chiusa
+  `commandableEvidence` (Piano N° 42) in sola lettura: righe S N R B K L + Q + U (pagina scelta Piano N° 33) con enum chiusa
   DICHIARATO/NON_DICHIARATO/PRESENTE_ORA/ASSENTE_ORA/NON_VERIFICABILE/PERMESSO_MANCANTE/
   OPT_IN_SPENTO/SEMPRE_POSSIBILE/NON_APPLICABILE e dettagli a codici chiusi, poi permessi
   AlwaysMu (`canLaunchFromBackground`, accesso notifiche solo completa) e contesto «Adesso»
   (chiamata/fase/quiet/snooze, solo informativo, mai salvato); sintesi pura senza punteggi,
-  nota fissa Brave (sessione solo scheda audio, Piano N° 33, nessuna classificazione generica
-  browser), installazione rilevata/non rilevata da `getPackageInfo` senza affermazioni
+  nota fissa Brave (sessione solo scheda audio e pagina scelta che sostituisce l'apertura,
+  Piano N° 33, nessuna classificazione generica browser); riga U: nessuna pagina =
+  OPT_IN_SPENTO/pagina non impostata, pagina con gestore VIEW dichiarato = DICHIARATO,
+  pagina senza gestore = NON_DICHIARATO, query solo se pagina impostata, solo codici
+  (mai indirizzo/host), sintesi invariata, codec AMCOMP1 invariato (vecchia senza U si
+  legge, versione vecchia ignora U), installazione rilevata/non rilevata da `getPackageInfo` senza affermazioni
   assolute. S: completa+accesso sessioni filtrate sul pacchetto con solo codice di stato,
   completa senza accesso permesso mancante, standard non verificabile mai assente e nessun
   accesso notifiche. N: solo completa, solo opt-in Piano N° 12 acceso e accesso concesso,
@@ -622,6 +631,67 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   bersagli ≥48dp, scroll col testo grande. Test JVM `CompatibilityPolicyTest`, guardie in
   `scripts/test_compatibility.py`; significato dichiarato/presente-ora/non verificabile in
   `docs/compatibilita.md` (celle «provato» restano –, trascrizione solo dopo prova reale).
+- `UrlFallbackPolicy.kt` (pura e testata): pagina scelta da aprire al posto dell'app
+  (Piano N° 33, metodo U), opt-in per app con indirizzo https valido attivo e cancellazione
+  che disattiva, per qualsiasi app selezionata senza classificazione browser. Validazione
+  stretta a ogni lettura e prima dell'intent: solo https (http rifiutato), trim esterni,
+  max 2048 ASCII, niente spazi/controlli interni, backslash o altri schemi, host
+  DNS/localhost/IPv4/IPv6[] senza underscore/percentuali/Unicode/`xn--`, niente
+  credenziali, porta 1–65535 con `:443` tolta, percorso/query/frammento esatti senza
+  decode/recode, schema/host minuscoli, errori chiusi
+  EMPTY/TOO_LONG/SCHEME/HOST/CREDENTIALS/PORT/CHARACTERS senza eco. Persistenza file
+  `alwaysmu_urls` chiave `browser_urls`, codec `AMURL1` righe `chiaveApp<TAB>url`
+  ordinate max 32 (chiave nota/custom/pacchetto risolto predefinita, mai
+  `@default_music_app`; intestazione/tipo corrotto = nessuna, riga corrotta/duplicata/
+  invalida scartata da sola, salva/cancella conserva altre anche non installate, oltre
+  32 rifiuta nuovo senza sfratto, lettura mai riscrive), escluso da `backup_rules` e da
+  entrambe le sezioni `data_extraction_rules` (cloud/trasferimento); indirizzo/host mai in
+  registro/log/stato/notifica/compatibilità/diagnostica/errori/eccezioni (registro CMD U
+  «apertura della pagina scelta», TRY invariato, stato generico «Apro la pagina scelta in
+  <app>»); `clearDiagnostics`/statistiche non cancellano le pagine,
+  `hasAnySavedPreference` include il file. UI in «App musicale» dopo le checkbox e prima
+  di compatibilità: TextInputLayout outlined «Pagina da aprire (facoltativa)»,
+  TextInputEditText textUri una riga/Fatto/autofill no, «Salva pagina»/«Cancella pagina»
+  (cancella solo con salvata corrente), stato breve, nota solo https/radio web/playlist/
+  senza pagina apre app; carica `appOptionKey`, predefinita non risolta disabilitato mai
+  URL altra, cambio app ricarica altre restano, salvataggio esplicito (vuoto+Salva errore
+  che rimanda a Cancella, nessuna implicita; invalida errore specifico vecchia resta;
+  prima attivazione/cambio diversa conferma obbligatoria «Aprire questa pagina
+  automaticamente?» col rischio sostituire/ricaricare scheda, perdere
+  posizione/riproduzione/dati, musica potrebbe non partire, indirizzo solo telefono non
+  registro, Annulla/Salva e attiva; stessa nessun dialogo; cancellazione immediata campo
+  svuotato senza snackbar nuova; rotazione testo non salvato solo stessa chiave, bozza mai
+  persistita; app cambia col dialogo aperto conferma abortisce; TalkBack label nome app,
+  errori annunciabili, pulsanti ≥48dp, testo grande). Servizio: snapshot
+  `attemptBrowserUrl` a inizio tentativo dopo risoluzione app efficace (profili: vale
+  l'effettiva, UI modifica solo selezionata globale), mai log, azzerato fine/annulla/
+  destroy; sequenza PLAY→N→R→U→PLAY→PP senza Q (successo PLAY/N/R nessuna navigazione;
+  «apri prima»/`launchFirst` non anticipano U, primo PLAY/R; tocco #39 eccezione apertura
+  U; backoff/privilegio assente nessuna cieca, budget/backoff/statistiche puliti e
+  candidato #39 anche per U con bersaglio VIEW se pagina valida, altrimenti launcher L,
+  finestra scaduta nessuna cieca/ri-notifica). `openAndPlay` rilegge fresca prima del
+  consumo: U solo identica snapshot, cancellata/cambiata/aggiunta = L normale; decisione
+  pura URL/LAUNCH/BLOCKED/SKIP_OFFLINE con guardie fresche (seq, servizio, fase STOPPED,
+  fuori chiamata/quiet/snooze, nessuna ask, uscita ALLOW, errore sessione non bloccante,
+  app/pkg invariati, backoff, privilegio, budget, bersaglio); rete #26 opt-in e OFFLINE
+  certo = nessuna navigazione/consumo, ramo senza apertura, opt-in spento U come L; solo
+  dopo guardie backoff `onLaunch`, budget URL, CMD U, dispatch; non fallito stato generico,
+  attesa LAUNCH_DELAY, PLAY con N usato escluso; fallito dopo preflight conta, niente
+  ripiego L immediato, PLAY non provati niente Q, PP regole esistenti; fine tentativo
+  backoff `launches + urls`, reset successo/connessione/musica app come L.
+  `MusicController`: intent ACTION_VIEW su dato validato, `setPackage` pacchetto reale,
+  CATEGORY_BROWSABLE, solo NEW_TASK, nessun componente/extra/referrer e vietati
+  RESET/CLEAR/SINGLE; preflight stessa intent `queryIntentActivities`, candidato
+  pacchetto esatto esportato senza permesso (`ReceiverPicker`), nessun candidato/query
+  fallita = fallback L stesso tentativo senza CMD U/consumo, dispatch eccezione dopo
+  preflight = FAILED che conta; manifest `<queries>` VIEW+BROWSABLE+https, nessun
+  permesso/componente, baseline invariata; privilegio stesso L (overlay/companion/tocco,
+  non solo overlay Q), `startActivityWithBalOptIn` REQ_LAUNCH, LNCH PI/DIRECT;
+  `attemptCanOpenApp` falso U non si tenta. Interazioni: #40 sorgente URL/SENT_U armata a
+  dispatch non fallito; #21 riga U come sopra; #42 nessuna annotazione picker, cambio
+  predefinita non sposta la pagina; #22/#67 U è un comando senza nuovi dati. Test JVM
+  `UrlFallbackPolicyTest`, guardie in `scripts/test_browser_url.py`; #33 non spuntato,
+  celle Brave «provato» vuote finché manca la prova Pixel.
 - `Prefs.kt`, `MusicApp.kt`: impostazioni e catalogo app; la logica nel companion è testata.
 - `MainActivity.kt`: interfaccia e permessi. Interfaccia (Piano N° 66): predictive back
   dichiarato nel manifest (`enableOnBackInvokedCallback`, nessuna gestione personalizzata
@@ -668,8 +738,10 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   opzioni avanzate del servizio (chiave `launch_fallback_notification_enabled`,
   spento di default e corrotto = spento, configurazione attiva che espande la
   sezione Piano N° 59; standard = completa, nessun permesso/componente/manifest
-  nuovo, mai fullScreenIntent). Candidato armato solo in `openAndPlay`, legato
-  a tentativo e pacchetto, solo con app apribile e backoff che consente:
+  nuovo, mai fullScreenIntent). Candidato armato solo nel ramo apertura (`openAndPlay`/`openChosenPageAndPlay`), legato
+  a tentativo e pacchetto, solo con app apribile e backoff che consente, anche per la
+  pagina scelta U Piano N° 33 (bersaglio VIEW presente; al tocco pagina valida del nuovo
+  tentativo o apertura L):
   nessun privilegio (NO_PRIVILEGE, apertura non tentata) oppure privilegio ma
   dispatch FAILED (DISPATCH_FAILED); intent di avvio assente nonostante l'app
   apribile escluso per entrambi i motivi, invio non registrato nel budget
@@ -721,7 +793,8 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   nessun permesso/componente/manifest/dipendenza nuovi). Candidato
   (attemptSeq+pacchetto+sorgente+istante dispatch elapsedRealtime) armato
   solo a apertura riuscita nello stesso tentativo — L con dispatch diverso
-  da FAILED, TAP solo finestra del tocco attiva e nessun altro privilegio
+  da FAILED, U pagina scelta Piano N° 33 con dispatch diverso da FAILED
+  (sorgente URL, SENT_U), TAP solo finestra del tocco attiva e nessun altro privilegio
   altrimenti LAUNCH, Q solo con `playFromSearch` vero (ultima apertura
   decide: sostituisce o azzera) — e solo con opt-in acceso, schermo
   interattivo fail-closed (`isInteractiveFailClosed`, PowerManager
@@ -752,7 +825,7 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   accettato non vuol dire Home mostrata e nessun testo di stato lo
   dichiara. Registro `HOME` pacchetto+codice chiuso+ms apertura→invio o
   decisione, al massimo una riga per tentativo riuscito solo con opt-in e
-  candidato: SENT_L|SENT_Q|SENT_TAP, SKIP_SCREEN|LOCKED|CALL|QUIET|SNOOZE|
+  candidato: SENT_L|SENT_Q|SENT_TAP|SENT_U, SKIP_SCREEN|LOCKED|CALL|QUIET|SNOOZE|
   CHANGED|NOT_PLAYING|STALE|COOLDOWN, FAILED; testi `EventLogFormat`
   «Home richiesta/non richiesta» senza etichette. Test JVM
   `HomeReturnPolicyTest`/`EventLogFormatTest`, guardie in
