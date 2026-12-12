@@ -265,12 +265,6 @@ class CollegamentoTest(unittest.TestCase):
             1,
         )
 
-    def test_ci_assembla_release_e_verifica_profilo_negli_apk(self):
-        workflow = (ROOT / ".github" / "workflows" / "test.yml").read_text(encoding="utf-8")
-        self.assertIn("assembleStandardRelease assembleCompletaRelease --no-daemon", workflow)
-        self.assertIn("assets/dexopt/baseline.prof", workflow)
-        self.assertIn("assets/dexopt/baseline.profm", workflow)
-
 
 if __name__ == "__main__":
     unittest.main()

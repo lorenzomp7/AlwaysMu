@@ -378,9 +378,14 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   (nessun aggiornamento; il `ProfileInstallReceiver` è già in
   `scripts/componenti-esportati.json` per entrambi i flavor, protetto da
   `android.permission.DUMP`). Guardie in `scripts/test_baseline_profile.py` (sintassi HRF,
-  flag H/S/P, duplicati, tetto righe, classi e metodi esistenti nei sorgenti); la CI
-  (`.github/workflows/test.yml`) assembla le release di entrambi i flavor e verifica che
-  gli APK contengano `baseline.prof` e `baseline.profm` non vuoti.
+  flag H/S/P, duplicati, tetto righe, classi e metodi esistenti nei sorgenti; senza la
+  guardia sullo step CI, rimossa per il fix CI). Lo step CI di packaging release
+  (assembla le release di entrambi i flavor e verifica che gli APK contengano
+  `assets/dexopt/baseline.prof` e `baseline.profm` non vuoti) è presente solo in locale,
+  non nel `.github/workflows/test.yml` remoto, per il 403 sul permesso workflows del
+  connettore: il packaging di `baseline.prof`/`baseline.profm` non è verificato in CI
+  finché Lorenzo non applica lo step manualmente o non concede il permesso workflows
+  alla GitHub App, poi step e guardia vanno reintrodotti insieme.
 - Due flavor: `standard` (senza accesso alle notifiche) e `completa`
   (`HAS_MEDIA_LISTENER`, manifest in `app/src/completa/`).
 
