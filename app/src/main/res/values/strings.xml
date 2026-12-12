@@ -209,6 +209,8 @@
     <string name="success_feedback">Feedback quando la musica parte</string>
     <string name="success_feedback_note">Solo con l\'app aperta: una breve vibrazione e un\'evidenziazione dello stato quando AlwaysMu fa partire la musica.</string>
     <string name="gradual_volume">Alza il volume gradualmente</string>
+    <string name="launch_fallback_notification">Avvisami se non posso aprire l\'app musicale</string>
+    <string name="launch_fallback_notification_note">Se l\'apertura in background è bloccata, mostro una notifica: toccandola riprovo subito. In pausa, in chiamata o nelle ore di silenzio il tocco non avvia la musica.</string>
     <string name="gradual_volume_note">Quando AlwaysMu imposta un volume più alto, lo alza di un passo al secondo circa invece che tutto insieme. Abbassarlo resta immediato; se lo cambi a mano durante la salita, AlwaysMu si ferma e lascia il tuo volume.</string>
     <string name="quiet_hours">Ore di silenzio: nella fascia AlwaysMu non avvia la musica (quella già in riproduzione continua)</string>
     <string name="quiet_hours_summary">Fascia: %1$s</string>
@@ -376,6 +378,11 @@
     <string name="channel_name">Controllo musica</string>
     <string name="channel_relaunch_name">Problemi di avvio musica</string>
     <string name="channel_relaunch_description">Avvisi dopo ripetuti tentativi non riusciti di avviare la musica.</string>
+    <string name="channel_launch_fallback_name">Ripartenza musica</string>
+    <string name="channel_launch_fallback_description">Avviso quando AlwaysMu non può aprire l\'app musicale in background: toccandolo riprova subito.</string>
+    <!-- Piano N° 39: %1$s è solo l'etichetta dell'app, mai il pacchetto o il dispositivo -->
+    <string name="notif_launch_fallback_title">Tocca per far ripartire %1$s</string>
+    <string name="notif_launch_fallback_text">AlwaysMu non può aprire %1$s in background senza «Mostra sopra altre app». Tocca per riprovare adesso.</string>
     <string name="channel_ask_name">Chiedi prima di avviare la musica</string>
     <string name="channel_ask_description">Domanda alla connessione di un dispositivo, quando l\'opzione è attiva per quel dispositivo.</string>
     <!-- Piano N° 25: %1$s è l'app nel titolo e il tipo d'uscita nel testo; mai il nome del dispositivo -->

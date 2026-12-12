@@ -318,6 +318,16 @@ class MainActivity : AppCompatActivity() {
             setOnCheckedChangeListener { _, checked -> prefs.gradualVolumeEnabled = checked }
         }
 
+        // Avviso di ripartenza (Piano N° 39): spegnendolo, il controllo
+        // immediato cancella l'eventuale notifica presentata (sync nel servizio).
+        findViewById<CheckBox>(R.id.launchFallbackNotification).apply {
+            isChecked = prefs.launchFallbackNotificationEnabled
+            setOnCheckedChangeListener { _, checked ->
+                prefs.launchFallbackNotificationEnabled = checked
+                restartIfRunning()
+            }
+        }
+
         setupQuietHours()
 
         keepAwake.isChecked = prefs.keepAwake
@@ -487,12 +497,14 @@ class MainActivity : AppCompatActivity() {
     /**
      * Configurazione attiva dentro una sezione: espande di default solo
      * senza stato salvato. Avanzate del servizio: apri prima, attesa rete,
-     * feedback, ore di silenzio o uscita diversa da solo esterni.
+     * feedback, avviso di ripartenza, ore di silenzio o uscita diversa da
+     * solo esterni.
      * Companion: risveglio attivo. Diagnostica: mai attiva.
      */
     private fun hasActiveSectionConfig(section: CollapsibleSection): Boolean = when (section) {
         CollapsibleSection.SERVICE_ADVANCED ->
             prefs.openAppFirst || prefs.networkAwareRetry || prefs.successFeedbackEnabled ||
+                prefs.launchFallbackNotificationEnabled ||
                 prefs.quietHours.enabled || prefs.startOutput != OutputSetting.EXTERNAL_ONLY
         CollapsibleSection.COMPANION -> prefs.companionWakeEnabled
         CollapsibleSection.DIAGNOSTICS -> false

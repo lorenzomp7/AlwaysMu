@@ -436,8 +436,8 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   `section_expanded_service_advanced`/`companion`/`diagnostics` in `Prefs`, getter null se
   assente o corrotta, setter con `apply`), scritto SOLO al tocco dell'utente, mai in
   setup/init, per non rompere lo snapshot della prima configurazione (Piano N° 57);
-  configurazione attiva: avanzate = apri prima o attesa rete o feedback o ore di silenzio
-  attive o uscita diversa da solo esterni, companion = risveglio attivo, diagnostica mai
+  configurazione attiva: avanzate = apri prima o attesa rete o feedback o avviso di
+  ripartenza (Piano N° 39) o ore di silenzio attive o uscita diversa da solo esterni, companion = risveglio attivo, diagnostica mai
   attiva. Espansione forzata di navigazione non persistita (`expandSection(persist = false)`
   prima di scroll/focus nella prima configurazione, mappatura pura app/permessi → nessuna
   sezione perché mai collassate; nota finale che «Avvia la musica su» sta nelle opzioni
@@ -602,6 +602,75 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
   numerici anche larghi 64/56dp), focus riportato sul pulsante «Imposta» dopo la tastiera;
   controlli sui layout in `scripts/test_accessibility.py`. `BootReceiver.kt`: riavvio dopo
   il boot o un aggiornamento, col motivo; avvia prima il servizio, poi ripristina il risveglio companion (ogni eccezione solo registrata).
+- Apertura in background (Piano N° 23): verità dichiarata in README e backlog — il
+  PendingIntent BAL conserva/trasferisce i privilegi esistenti, non li crea; senza
+  overlay, app visibile, dispositivo companion associato o tocco su notifica non apre
+  l'app, e senza un privilegio noto L non si tenta alla cieca (budget, backoff e
+  statistiche restano puliti). `MusicController.launchApp` restituisce
+  `LaunchDispatch` PI|DIRECT|FAILED (PI/DIRECT = invio accettato, non app aperta):
+  intent `NEW_TASK|RESET_TASK_IF_NEEDED` invariato, da Android 14 PendingIntent
+  request 23 `FLAG_IMMUTABLE|FLAG_ONE_SHOT` con opzioni creatore e mittente
+  `MODE_BACKGROUND_ACTIVITY_START_ALLOWED` (nessuna costante di API successive),
+  prima `startActivity` diretto, eccezione o intent assente = FAILED. Helper
+  `startActivityWithBalOptIn` riusato dalla ricerca vuota Q (cancello overlay di
+  `sendSearch` invariato). Privilegio L `hasBackgroundLaunchPrivilege` = overlay
+  (`canLaunchFromBackground`, invariato per righe permessi, probe #21 e Q) oppure
+  dispositivo companion associato (`CompanionWakeManager.associatedCount`
+  generalizzato Activity→Context, da Android 12, eccezione = nessun privilegio
+  fail-closed), usato in `sendFirstPlay` (disponibilità L) e `openAndPlay`. Nel
+  servizio `launch()` registra CMD L, budget e backoff prima dell'invio (L conta
+  anche a invio fallito, come prima) e riga registro `LNCH` PI|DIRECT con
+  pacchetto e value = API Android solo a invio accettato; testi italiani in
+  `EventLogFormat`, test JVM in `EventLogFormatTest`.
+- `LaunchFallbackPolicy.kt` (pura e testata): avviso di ripartenza toccabile
+  (Piano N° 39), opt-in «Avvisami se non posso aprire l'app musicale» nelle
+  opzioni avanzate del servizio (chiave `launch_fallback_notification_enabled`,
+  spento di default e corrotto = spento, configurazione attiva che espande la
+  sezione Piano N° 59; standard = completa, nessun permesso/componente/manifest
+  nuovo, mai fullScreenIntent). Candidato armato solo in `openAndPlay`, legato
+  a tentativo e pacchetto, solo con app apribile e backoff che consente:
+  nessun privilegio (NO_PRIVILEGE, apertura non tentata) oppure privilegio ma
+  dispatch FAILED (DISPATCH_FAILED); intent di avvio assente nonostante l'app
+  apribile escluso per entrambi i motivi, invio non registrato nel budget
+  escluso.
+  Presentazione solo a fine dello stesso tentativo NO_MUSIC con guardie fresche
+  tutte (opt-in, servizio attivo, fuori chiamata/ore di silenzio/pausa, nessun
+  «chiedi» in attesa o rifiutato, uscita ALLOW, errore di sessione non
+  bloccante, musica non in riproduzione né in partenza, nessun episodio già
+  presentato): notifica dei fallimenti ripetuti nella stessa fine tentativo =
+  soppressione senza consumare il cooldown, notifiche/canale spenti = riga
+  NONOTIF senza sopprimere avvii, cooldown attivo = nessuna riga. Canale
+  `launch_fallback` «Ripartenza musica» IMPORTANCE_HIGH, notifica id 4, solo
+  etichetta dell'app (mai pacchetto/dispositivo), zero azioni, corpo = tocco
+  verso il servizio `ACTION_LAUNCH_FALLBACK_TAP` request 11 e swipe =
+  `ACTION_LAUNCH_FALLBACK_DISMISS` request 12, entrambi PendingIntent
+  `FLAG_IMMUTABLE|FLAG_UPDATE_CURRENT` con episodio monotono solo in memoria e
+  motivo RESTART, mai contentIntent diretto all'app musicale, scadenza 60 s
+  (`setTimeoutAfter` + Handler con token, riga TIMEOUT). Tocco e chiusura in
+  testa a `onStartCommand` prima di `prefs.enabled = true`: a controllo fermo
+  cancellano id 4 e `stopSelf` START_NOT_STICKY senza riaccendere; chiusura di
+  episodio presentato consumata senza controlli; episodio sconosciuto/scaduto
+  o opt-in spento = nessun privilegio e controllo normale. Tocco valido
+  consuma one-shot (riga TAP), arma la finestra di 10 s (terza sorgente di
+  privilegio) e posta il controllo completo con guardie fresche, nessun bypass
+  di pausa/chiamata/silenzio/«chiedi»: in `sendFirstPlay` finestra + app
+  apribile + backoff = `openAndPlay` subito come «apri l'app prima»,
+  indipendente dal piano, dispatch Piano N° 23 con budget/backoff/CMD L
+  normali e verifica normale; finestra scaduta prima dell'invio = flusso
+  normale senza apertura alla cieca e senza ri-notifica dell'episodio; tocco
+  durante un tentativo arma la finestra per quel tentativo senza annullarlo.
+  Cancellazione immediata silenziosa (unico `clearLaunchFallback` +
+  `syncLaunchFallback` a ogni controllo): musica in riproduzione, fine
+  tentativo riuscito, «Ferma», distruzione, ingresso in pausa/silenzio/
+  chiamata, opt-in spento; una sola notifica id 4, mai sostituzione attiva.
+  Anti-spam: cooldown 30 min dall'ultima presentazione persistita in ora reale
+  (`launch_fallback_last_shown_at`, default/corrotto 0; futuro entro il
+  cooldown sopprime, oltre è corrotto e consente), indipendente da pacchetto e
+  uscita, chiusura/tocco senza avvio non lo accorciano. Registro `LNCH`
+  SHOWN|TAP|DISMISS|TIMEOUT|NONOTIF con pacchetto, value = ms di presentazione
+  per TAP/TIMEOUT, mai etichette/dispositivi. Test JVM
+  `LaunchFallbackPolicyTest`/`EventLogFormatTest`, guardie in
+  `scripts/test_launch_fallback.py` (anche Piano N° 23).
 - `CompanionWakePolicy.kt` (pura e testata), `CompanionWakeManager.kt`, `CompanionWakeService.kt`:
   risveglio opzionale quando un dispositivo Bluetooth associato con Android (CompanionDeviceManager,
   da Android 12) è vicino (chiave `companion_wake_enabled` in `alwaysmu_devices`): solo con servizio e

@@ -136,6 +136,33 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean(KEY_GRADUAL_VOLUME_ENABLED, v).apply()
 
     /**
+     * «Avvisami se non posso aprire l'app musicale» (Piano N° 39,
+     * [LaunchFallbackPolicy]): spento di default; acceso, se l'apertura in
+     * background è bloccata AlwaysMu mostra una notifica toccabile per
+     * riprovare subito. Valore corrotto = spento.
+     */
+    var launchFallbackNotificationEnabled: Boolean
+        get() = try {
+            sp.getBoolean(KEY_LAUNCH_FALLBACK_NOTIFICATION_ENABLED, false)
+        } catch (_: ClassCastException) {
+            false
+        }
+        set(v) = sp.edit().putBoolean(KEY_LAUNCH_FALLBACK_NOTIFICATION_ENABLED, v).apply()
+
+    /**
+     * Ora reale dell'ultima presentazione dell'avviso di ripartenza (Piano
+     * N° 39): cooldown anti-spam di 30 minuti tra due presentazioni.
+     * Assente o corrotta = 0 (nessun cooldown).
+     */
+    var launchFallbackLastShownAt: Long
+        get() = try {
+            sp.getLong(KEY_LAUNCH_FALLBACK_LAST_SHOWN_AT, 0L).coerceAtLeast(0L)
+        } catch (_: ClassCastException) {
+            0L
+        }
+        set(v) = sp.edit().putLong(KEY_LAUNCH_FALLBACK_LAST_SHOWN_AT, v.coerceAtLeast(0L)).apply()
+
+    /**
      * Prima configurazione (Piano N° 57, [FirstRunPolicy]): null = chiave assente
      * (mai vista, o versione precedente senza la chiave), false = in corso,
      * true = completata o saltata. Un valore di tipo corrotto vale true: meglio
@@ -490,6 +517,8 @@ class Prefs(context: Context) {
         const val KEY_SUCCESS_FEEDBACK_ENABLED = "success_feedback_enabled"
         const val KEY_SUCCESS_SEQ = "success_seq"
         const val KEY_GRADUAL_VOLUME_ENABLED = "gradual_volume_enabled"
+        const val KEY_LAUNCH_FALLBACK_NOTIFICATION_ENABLED = "launch_fallback_notification_enabled"
+        const val KEY_LAUNCH_FALLBACK_LAST_SHOWN_AT = "launch_fallback_last_shown_at"
         const val KEY_FIRST_RUN_SETUP_DONE = "first_run_setup_done"
         const val KEY_QUIET_HOURS_ENABLED = "quiet_hours_enabled"
         const val KEY_QUIET_HOURS_START = "quiet_hours_start"

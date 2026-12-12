@@ -10,7 +10,7 @@ enum class LogType(val code: String) {
     SERVICE_ON("ON"), SERVICE_OFF("OFF"), OUTPUT_ON("OUT+"), OUTPUT_DUP("DUP"), OUTPUT_OFF("OUT-"), NOISY("NOISY"),
     GRACE("GRACE"), CALL("CALL"), CALL_END("CALL-"), SNOOZE("SNOOZE"), RESUME("RESUME"),
     ATTEMPT("TRY"), COMMAND("CMD"), RESULT("RES"), FIRST_NOTE("NOTE"), CLEARED("CLR"), BROWSER("BRW"),
-    HOLD("HOLD"), ASK("ASK"), QUIET("QUIET"), SESSION_ERROR("ERR"), SPOTIFY("SPOT");
+    HOLD("HOLD"), ASK("ASK"), QUIET("QUIET"), SESSION_ERROR("ERR"), SPOTIFY("SPOT"), LAUNCH("LNCH");
 
     companion object {
         fun fromCode(c: String): LogType? = entries.firstOrNull { it.code == c }
@@ -33,6 +33,10 @@ enum class LogType(val code: String) {
  *   N° 41), value = ms del blocco degli avvii; mai il messaggio, che sta solo nello stato live in memoria.
  * - SPOT: pkg = Spotify, detail = PLAY|PAUSE dal suo broadcast (solo standard, Piano N° 27),
  *   ai cambi di stato e al massimo una riga ogni 30 s; mai il titolo, solo nello stato live in memoria.
+ * - LNCH: pkg = app da aprire, detail = PI|DIRECT (invio accettato, Piano N° 23: PendingIntent
+ *   con opt-in BAL o avvio diretto; non vuol dire app aperta) con value = API Android, oppure
+ *   SHOWN|TAP|DISMISS|TIMEOUT|NONOTIF (avviso di ripartenza, Piano N° 39) con value = ms di
+ *   presentazione per TAP e TIMEOUT; mai etichette dell'app né dispositivi.
  * [atMs] è l'ora reale (solo per mostrarla); le durate vengono da elapsedRealtime.
  */
 data class LogEvent(
@@ -277,6 +281,16 @@ object EventLogFormat {
             "PLAY" -> "Spotify (broadcast): in riproduzione"
             "PAUSE" -> "Spotify (broadcast): in pausa"
             else -> "Spotify (broadcast)"
+        }
+        LogType.LAUNCH -> when (e.detail) {
+            "PI" -> "Apertura dell'app: invio con PendingIntent (Android API ${e.value})"
+            "DIRECT" -> "Apertura dell'app: avvio diretto (Android API ${e.value})"
+            "SHOWN" -> "Avviso di ripartenza mostrato: tocco per riprovare l'apertura"
+            "TAP" -> "Avviso di ripartenza toccato dopo ${duration(e.value)}: riprovo"
+            "DISMISS" -> "Avviso di ripartenza chiuso senza tocco"
+            "TIMEOUT" -> "Avviso di ripartenza scaduto dopo ${duration(e.value)}"
+            "NONOTIF" -> "Notifiche disattivate: avviso di ripartenza non mostrato"
+            else -> "Apertura dell'app"
         }
         LogType.HOLD -> when (e.detail) {
             StartReason.BOOT.name -> "Telefono acceso: nessun avvio per ${wholeSeconds(e.value)}"

@@ -554,6 +554,20 @@
                 android:text="@string/gradual_volume_note"
                 android:textSize="12sp" />
 
+            <!-- Avviso di ripartenza (Piano N° 39): opt-in, spento di default -->
+            <CheckBox
+                android:id="@+id/launchFallbackNotification"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/launch_fallback_notification" />
+
+            <TextView
+                android:id="@+id/launchFallbackNotificationNote"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/launch_fallback_notification_note"
+                android:textSize="12sp" />
+
             <!-- Ore di silenzio (Piano N° 16): interruttore, riepilogo fascia e scelta orari/giorni -->
             <CheckBox
                 android:id="@+id/quietHours"

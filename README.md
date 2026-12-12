@@ -59,6 +59,9 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
   può restare così fino al prossimo controllo o alla fine della fascia); «mantieni questo volume»
   e la pausa automatica dopo una tua pausa sono sospesi, le pause manuali dalla notifica restano
   possibili. A fine fascia il controllo riprende da solo.
+- *Avviso di ripartenza* (spento di default): se l'apertura in background è bloccata,
+  una notifica *Tocca per far ripartire …* permette di riprovare con un tocco, senza
+  concedere *Mostra sopra altre app*.
 - *Ultimi comandi*: registro degli ultimi 100 eventi (connessioni e scollegamenti per tipo di
   uscita, attesa dopo la connessione, chiamate, pause, comandi con il metodo usato, esiti e
   millisecondi dalla connessione alla prima nota), con *Copia* e *Condividi*. Non contiene nomi
@@ -104,7 +107,16 @@ iniziale. In pratica, a ogni tentativo:
    multimediale (come il pulsante «riprendi» dei controlli multimediali di
    Android), se l'app lo permette e non ha una sessione attiva; quindi il tasto
    PLAY inviato all'app scelta e quello di sistema.
-4. Se ancora non suona, **apre l'app** (serve *Mostra sopra altre app*) e preme di nuovo play.
+4. Se ancora non suona, **apre l'app** e preme di nuovo play. Da Android 14 l'apertura
+   usa un PendingIntent con l'opt-in per gli avvii in background: conserva e trasferisce
+   i privilegi che AlwaysMu ha già, ma **non li crea**. Senza *Mostra sopra altre app*,
+   senza un dispositivo companion associato e senza l'app già visibile, Android non la
+   lascia aprire: in quel caso AlwaysMu non tenta l'apertura alla cieca e manda solo
+   il tasto PLAY. Con l'opzione *Avvisami se non posso aprire l'app musicale* (in
+   *Servizio* → *Opzioni avanzate del servizio*, spenta di default) mostra invece una
+   notifica: toccandola riprova subito ad aprire l'app, perché il tocco è il
+   privilegio che mancava. In pausa, in chiamata o nelle ore di silenzio il tocco
+   non avvia la musica; l'avviso scade dopo un minuto e non si ripete per mezz'ora.
 5. Non riapre l'app prima di 5 minuti dall'apertura precedente, anche se quella è finita ancora
    in caricamento: nel frattempo manda solo il tasto PLAY. Dopo ogni apertura senza musica l'attesa
    cresce (5, 5, 5, 15 e poi 30 minuti); si azzera quando la musica parte con l'app scelta o
@@ -123,7 +135,7 @@ La sezione *«Per funzionare bene»* ha una riga per permesso, con lo stato (*Fa
 | Riga | A cosa serve |
 |---|---|
 | Notifica di AlwaysMu | Mostrare la notifica del servizio (Android 13+). Si chiede da *«Concedi»* o da *«Avvia»*, non più all'apertura dell'app |
-| Mostra sopra altre app | Aprire l'app musicale mentre AlwaysMu è in background |
+| Mostra sopra altre app | Aprire l'app musicale mentre AlwaysMu è in background (senza, e senza un dispositivo companion associato, l'apertura in background non è possibile: il PendingIntent di Android 14+ non crea il privilegio) |
 | Batteria senza limitazioni | Evitare che Android chiuda AlwaysMu a schermo spento |
 | Accesso alle notifiche | Solo nella versione completa: vedere quali app stanno suonando e premere play. Solo se accendi l'opzione per un'app, AlwaysMu guarda i pulsanti della sua notifica multimediale; non legge il contenuto delle altre notifiche. Facoltativo, ma contato nel totale |
 

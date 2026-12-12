@@ -201,6 +201,49 @@ class EventLogFormatTest {
         assertEquals(listOf(LogEvent(1_764_590_400_000L, LogType.HOLD, "", "BOOT", 12_000)), EventLog.parse(raw))
     }
     @Test
+    fun `righe LNCH apertura con PendingIntent o diretta`() {
+        assertEquals(
+            "Apertura dell'app: invio con PendingIntent (Android API 34)",
+            text(LogType.LAUNCH, spotify, "PI", 34),
+        )
+        assertEquals(
+            "Apertura dell'app: avvio diretto (Android API 33)",
+            text(LogType.LAUNCH, spotify, "DIRECT", 33),
+        )
+        assertEquals(
+            "Avviso di ripartenza mostrato: tocco per riprovare l'apertura",
+            text(LogType.LAUNCH, spotify, "SHOWN"),
+        )
+        assertEquals(
+            "Avviso di ripartenza toccato dopo 3,2 s: riprovo",
+            text(LogType.LAUNCH, spotify, "TAP", 3_200),
+        )
+        assertEquals(
+            "Avviso di ripartenza chiuso senza tocco",
+            text(LogType.LAUNCH, spotify, "DISMISS"),
+        )
+        assertEquals(
+            "Avviso di ripartenza scaduto dopo 1 min",
+            text(LogType.LAUNCH, spotify, "TIMEOUT", 60_000),
+        )
+        assertEquals(
+            "Notifiche disattivate: avviso di ripartenza non mostrato",
+            text(LogType.LAUNCH, spotify, "NONOTIF"),
+        )
+        assertEquals("Apertura dell'app", text(LogType.LAUNCH, spotify, "ALTRO", 34))
+        // Mai etichette o dispositivi nelle righe LNCH: solo codici chiusi.
+        for (detail in listOf("PI", "DIRECT", "SHOWN", "TAP", "DISMISS", "TIMEOUT", "NONOTIF")) {
+            val line = text(LogType.LAUNCH, spotify, detail, 34)
+            assertTrue(detail, !line.contains("Spotify") && !line.contains(spotify))
+        }
+        val raw = EventLog.write(listOf(LogEvent(1_764_590_400_000L, LogType.LAUNCH, spotify, "PI", 34)))
+        assertEquals(
+            listOf(LogEvent(1_764_590_400_000L, LogType.LAUNCH, spotify, "PI", 34)),
+            EventLog.parse(raw),
+        )
+    }
+
+    @Test
     fun `domanda alla connessione - testi ASK senza nome del dispositivo`() {
         assertEquals("Chiesto se avviare la musica alla connessione", text(LogType.ASK, detail = "SHOWN"))
         assertEquals("Risposta alla domanda: avvia la musica", text(LogType.ASK, detail = "YES"))

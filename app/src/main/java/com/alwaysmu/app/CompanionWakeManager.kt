@@ -22,7 +22,7 @@ object CompanionWakeManager {
             context.getSystemService(CompanionDeviceManager::class.java) != null
 
     @SuppressLint("MissingPermission")
-    fun associatedCount(context: Activity): Int {
+    fun associatedCount(context: Context): Int {
         val manager = context.getSystemService(CompanionDeviceManager::class.java) ?: return 0
         return addresses(manager).size
     }

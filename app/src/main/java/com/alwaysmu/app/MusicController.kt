@@ -1,6 +1,8 @@
 package com.alwaysmu.app
 
+import android.app.ActivityOptions
 import android.app.AppOpsManager
+import android.app.PendingIntent
 import android.app.Notification
 import android.app.SearchManager
 import android.app.UiModeManager
@@ -66,6 +68,34 @@ class MusicController(
         val canDraw = Settings.canDrawOverlays(context)
         if (canDraw || Build.VERSION.SDK_INT >= PermissionRows.OVERLAY_APPOP_BELOW_SDK) return canDraw
         return PermissionRows.overlayGranted(Build.VERSION.SDK_INT, canDraw, overlayAppOpAllowed())
+    }
+
+    /**
+     * Privilegio noto per aprire l'app da background (Piano N° 23): «Mostra sopra
+     * altre app» oppure un dispositivo companion associato (da Android 12; lettura
+     * fallita = nessun privilegio, fail-closed). Il PendingIntent BAL conserva e
+     * trasferisce i privilegi esistenti, non li crea: senza uno di questi (o senza
+     * app visibile o tocco su una notifica) l'apertura non è tentata alla cieca,
+     * altrimenti budget, backoff e statistiche si inquinerebbero con aperture
+     * impossibili. Non sostituisce [canLaunchFromBackground] dove serve sapere
+     * proprio dell'overlay (righe permessi, controllo di compatibilità, ricerca
+     * vuota).
+     */
+    fun hasBackgroundLaunchPrivilege(): Boolean {
+        if (canLaunchFromBackground()) return true
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+        return try {
+            CompanionWakeManager.associatedCount(context) > 0
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** true se [pkg] ha un intent di avvio dal launcher; lettura fallita = false. */
+    fun hasLaunchIntent(pkg: String): Boolean = try {
+        context.packageManager.getLaunchIntentForPackage(pkg) != null
+    } catch (_: Exception) {
+        false
     }
 
     @Suppress("DEPRECATION") // checkOpNoThrow: unsafeCheckOpNoThrow esiste solo da Android 10.
@@ -910,12 +940,8 @@ class MusicController(
             .setComponent(target)
             .putExtra(SearchManager.QUERY, PlayFromSearchPolicy.QUERY)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        return try {
-            context.startActivity(intent)
-            true
-        } catch (e: Exception) {
-            false
-        }
+        // Stesso invio dell'apertura (Piano N° 23); il cancello overlay resta nel servizio.
+        return startActivityWithBalOptIn(intent) != LaunchDispatch.FAILED
     }
 
     // ---------- App comandabili (Piano N° 42) ----------
@@ -1133,15 +1159,60 @@ class MusicController(
         )
     }
 
-    /** Apre l'app musicale. Da background funziona solo con il permesso "mostra sopra altre app". */
-    fun launchApp(pkg: String): Boolean {
-        val intent = context.packageManager.getLaunchIntentForPackage(pkg) ?: return false
+    /**
+     * Apre l'app musicale (Piano N° 23). Da background serve un privilegio noto
+     * ([hasBackgroundLaunchPrivilege], lo controlla il servizio): il PendingIntent
+     * con opt-in BAL di Android 14+ conserva e trasferisce i privilegi esistenti,
+     * non li crea, quindi senza overlay, app visibile, dispositivo companion
+     * associato o tocco su una notifica non apre nulla. [LaunchDispatch.PI] e
+     * [LaunchDispatch.DIRECT] significano solo invio accettato, non app aperta:
+     * lo dice la verifica successiva del tentativo.
+     */
+    fun launchApp(pkg: String): LaunchDispatch {
+        val intent = try {
+            context.packageManager.getLaunchIntentForPackage(pkg)
+        } catch (_: Exception) {
+            null
+        } ?: return LaunchDispatch.FAILED
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        return startActivityWithBalOptIn(intent)
+    }
+
+    /**
+     * Invio di un intent di attività con opt-in BAL (Piano N° 23), riusato da
+     * apertura e ricerca vuota: da Android 14 PendingIntent creato e inviato con
+     * `MODE_BACKGROUND_ACTIVITY_START_ALLOWED` da entrambi i lati (creatore e
+     * mittente), prima `startActivity` diretto come sempre. Nessuna costante
+     * delle API successive: il privilegio deve già esistere, qui si dichiara solo
+     * che lo si vuole usare. Eccezione = [LaunchDispatch.FAILED].
+     */
+    private fun startActivityWithBalOptIn(intent: Intent): LaunchDispatch {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            return try {
+                context.startActivity(intent)
+                LaunchDispatch.DIRECT
+            } catch (_: Exception) {
+                LaunchDispatch.FAILED
+            }
+        }
         return try {
-            context.startActivity(intent)
-            true
-        } catch (e: Exception) {
-            false
+            val creatorOptions = ActivityOptions.makeBasic()
+                .setPendingIntentCreatorBackgroundActivityStartMode(
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+                )
+            val pendingIntent = PendingIntent.getActivity(
+                context, 23, intent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT,
+                creatorOptions.toBundle(),
+            )
+            val senderOptions = ActivityOptions.makeBasic()
+                .setPendingIntentBackgroundActivityStartMode(
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+                )
+            pendingIntent.send(context, 0, null, null, null, null, senderOptions.toBundle())
+            LaunchDispatch.PI
+        } catch (_: Exception) {
+            LaunchDispatch.FAILED
         }
     }
 

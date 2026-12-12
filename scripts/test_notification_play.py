@@ -90,11 +90,25 @@ class MappaturaTest(unittest.TestCase):
                 self.assertNotIn(vietato, testo, f"{name}: {vietato}")
 
     def test_pending_intent_solo_in_play_via_notification_senza_argomenti(self):
+        # Unico send con argomenti ammesso: l'invio BAL dell'apertura
+        # (Piano N° 23) in startActivityWithBalOptIn, con opzioni del
+        # mittente e nessun fill-in; il Play dalla notifica resta send().
+        bal = (".send(context, 0, null, null, null, null, "
+               "senderOptions.toBundle())")
         for path in KT.glob("*.kt"):
             testo = path.read_text(encoding="utf-8")
-            for match in re.finditer(r"\.send\([^)]*\)", testo):
+            for match in re.finditer(r"\.send\(", testo):
                 self.assertEqual(path.name, "MusicController.kt", match.group(0))
-                self.assertEqual(match.group(0), ".send()", match.group(0))
+                resto = testo[match.start():]
+                self.assertTrue(
+                    resto.startswith(".send()") or resto.startswith(bal),
+                    resto[:80],
+                )
+        controller_bal = sorgente("MusicController.kt")
+        self.assertEqual(controller_bal.count(bal), 1)
+        helper = corpo(controller_bal, "private fun startActivityWithBalOptIn",
+                       "private companion object")
+        self.assertIn(bal, helper)
         controller = sorgente("MusicController.kt")
         play = corpo(controller, "fun playViaNotification", "private fun mappedNotifications")
         self.assertIn("intent.send()", play)
