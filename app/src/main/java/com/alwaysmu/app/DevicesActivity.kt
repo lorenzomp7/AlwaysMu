@@ -14,7 +14,6 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
-import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationManagerCompat
@@ -22,7 +21,6 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat
 import com.google.android.material.materialswitch.MaterialSwitch
-import com.google.android.material.snackbar.Snackbar
 
 /**
  * Schermata «Dispositivi» (Piano N° 10, passo 2), non esportata: per ogni uscita vista app, «apri
@@ -30,7 +28,7 @@ import com.google.android.material.snackbar.Snackbar
  * uscite esterne), ri-sincronizzazione del volume (Piano N° 43, solo
  * Bluetooth), tetto al volume (Piano N° 29, anche altoparlante),
  * attesa, «chiedi alla connessione» (Piano N° 25, solo uscite esterne) e attivo sì/no. È l'unico posto, con il file
- * `alwaysmu_devices`, dove compaiono i nomi dei dispositivi: mai in Toast, log, stato o notifica. La logica sta in [DeviceRows] e [DeviceProfiles];
+ * `alwaysmu_devices`, dove compaiono i nomi dei dispositivi: mai in avvisi, log, stato o notifica. La logica sta in [DeviceRows] e [DeviceProfiles];
  * ogni scrittura rilegge il file prima (il servizio lo aggiorna alle connessioni).
  */
 class DevicesActivity : AppCompatActivity() {
@@ -47,8 +45,11 @@ class DevicesActivity : AppCompatActivity() {
     /** Dialoghi aperti: chiusi in onDestroy (rotazione), le modifiche non salvate si perdono come in MainActivity. */
     private val openDialogs = mutableListOf<DialogInterface>()
 
-    /** Snackbar con annullamento in corso (Piano N° 60): una alla volta, chiusa in [onPause]. */
-    private var activeSnackbar: Snackbar? = null
+    /**
+     * Avvisi brevi (Piano N° 60): snackbar senza azione al posto dei Toast, una alla volta,
+     * chiuse in [onPause] ([UiNotices], senza ancora: qui non c'è la barra in basso).
+     */
+    private lateinit var notices: UiNotices
 
     /** Righe mostrate (chiave e vista): se le chiavi non cambiano si aggiornano sul posto e il focus resta. */
     private var shown: List<Pair<DeviceKey, View>> = emptyList()
@@ -65,6 +66,7 @@ class DevicesActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_devices)
+        notices = UiNotices(findViewById(R.id.devicesRoot))
         // Titolo della finestra (recenti, TalkBack): il manifest non ha label, eredita AlwaysMu.
         setTitle(R.string.devices_title)
         prefs = Prefs(this)
@@ -87,8 +89,7 @@ class DevicesActivity : AppCompatActivity() {
 
     override fun onPause() {
         // Snackbar (Piano N° 60): fuori dalla schermata non resta appesa.
-        activeSnackbar?.dismiss()
-        activeSnackbar = null
+        notices.onPause()
         prefs.devices.unregisterOnSharedPreferenceChangeListener(devicesListener)
         prefs.sp.unregisterOnSharedPreferenceChangeListener(settingsListener)
         outputCallback?.let { music.unregisterOutputCallback(it) }
@@ -704,9 +705,9 @@ class DevicesActivity : AppCompatActivity() {
                         playlistUri = emptySave.second,
                     )
                     prefs.deviceProfilesRaw = DeviceProfileCodec.write(DeviceProfiles.put(book, edited))
-                    // Un solo Toast, senza nome del dispositivo (può finire nelle registrazioni dello schermo).
-                    if (clamped) Toast.makeText(this, R.string.device_grace_clamped, Toast.LENGTH_LONG).show()
-                    else Toast.makeText(this, R.string.device_saved, Toast.LENGTH_SHORT).show()
+                    // Un solo avviso, senza nome del dispositivo (può finire nelle registrazioni
+                    // dello schermo); il dialogo è già chiuso, la snackbar si vede.
+                    showInfo(if (clamped) R.string.device_grace_clamped else R.string.device_saved)
                     checkNowIfRunning()
                 }
                 .setNegativeButton(R.string.device_cancel, null)
@@ -760,9 +761,9 @@ class DevicesActivity : AppCompatActivity() {
     /**
      * «Dimentica» (o «Ripristina» per l'altoparlante): la riga esce dal file, scelte come le
      * generali. Per l'altoparlante si tolgono solo le scelte del profilo: «Avvia la musica su»
-     * ([Prefs.startOutput]) resta intatto. Se un profilo c'era davvero, una snackbar offre
-     * «Annulla» (Piano N° 60) con lo snapshot esatto preso prima della rimozione; il testo non
-     * contiene mai il nome del dispositivo. La conferma esistente resta prima di qui.
+     * ([Prefs.startOutput]) resta intatto. Se un profilo c'era davvero, una snackbar senza
+     * azione lo dice (Piano N° 60); il testo non contiene mai il nome del dispositivo. La
+     * conferma esistente resta prima di qui.
      */
     private fun forget(key: DeviceKey) {
         val book = readBook()
@@ -770,48 +771,21 @@ class DevicesActivity : AppCompatActivity() {
         val stored = snapshot?.key ?: key
         prefs.deviceProfilesRaw = DeviceProfileCodec.write(DeviceProfiles.remove(book, stored))
         checkNowIfRunning()
-        val plan = SnackbarPolicy.decide(SnackbarCase.DEVICE_FORGET, changed = snapshot != null)
-        if (plan != null && snapshot != null) {
-            showActionSnackbar(
-                plan,
+        // Avviso senza azione (Piano N° 60: «Annulla» solo nei tre casi dell'Excel); la
+        // conferma prima di «Dimentica» resta. Mai il nome del dispositivo nel testo.
+        if (snapshot != null) {
+            showInfo(
                 if (key.kind == DeviceKind.SPEAKER) {
                     R.string.device_speaker_choices_reset
                 } else {
                     R.string.device_forgotten
                 },
-            ) {
-                // Rubrica riletta al tocco: il servizio può aver ricreato il
-                // profilo di default o l'utente può averlo modificato.
-                val restored = SnackbarPolicy.restoreDevice(readBook(), snapshot)
-                if (restored == null) {
-                    Toast.makeText(this, R.string.snackbar_undo_conflict, Toast.LENGTH_LONG).show()
-                } else {
-                    prefs.deviceProfilesRaw = DeviceProfileCodec.write(restored)
-                    checkNowIfRunning()
-                    Toast.makeText(this, R.string.device_restored, Toast.LENGTH_SHORT).show()
-                }
-            }
+            )
         }
     }
 
-    /**
-     * Snackbar con azione (Piano N° 60) sulla radice della schermata, senza
-     * CoordinatorLayout e con i colori Material di default: una alla volta
-     * (la precedente si chiude), nessun annuncio TalkBack aggiuntivo oltre
-     * alla snackbar stessa, chiusa in [onPause].
-     */
-    private fun showActionSnackbar(plan: SnackbarPlan, messageRes: Int, onAction: () -> Unit) {
-        activeSnackbar?.dismiss()
-        val snackbar = Snackbar.make(findViewById(R.id.devicesRoot), messageRes, plan.durationMs)
-            .setAction(
-                when (plan.action) {
-                    SnackbarActionKind.UNDO -> R.string.snackbar_undo
-                    SnackbarActionKind.RETRY -> R.string.snackbar_retry
-                },
-            ) { onAction() }
-        activeSnackbar = snackbar
-        snackbar.show()
-    }
+    /** Avviso informativo (Piano N° 60) al posto di un Toast, senza azione. */
+    private fun showInfo(messageRes: Int) = notices.showInfo(getString(messageRes))
 
     /**
      * Le scelte valgono dal prossimo controllo: lo anticipa se il servizio è attivo. È anche

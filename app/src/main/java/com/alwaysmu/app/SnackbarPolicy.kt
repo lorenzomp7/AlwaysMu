@@ -1,18 +1,12 @@
 package com.alwaysmu.app
 
 /**
- * Caso di snackbar con azione (Piano N° 60): annullamento di «Dimentica»/
- * «Ripristina» in «Dispositivi», annullamento del salvataggio delle ore di
- * silenzio e del salto della prima configurazione, e i tre casi dell'Excel:
- * volume cambiato («Annulla» rimette il valore di prima), controllo fermato
- * («Annulla» lo riavvia) e app musicale che non risponde («Riprova» esegue
- * «Controlla ora»). Gli altri avvisi sono informativi, senza azione
- * ([SnackbarPolicy.INFO_DURATION_MS]).
+ * Caso di snackbar con azione (Piano N° 60), solo i tre dell'Excel: volume cambiato
+ * («Annulla» rimette il valore di prima), controllo fermato («Annulla» lo riavvia) e app
+ * musicale che non risponde («Riprova» esegue «Controlla ora»). Tutti gli altri avvisi sono
+ * snackbar informative senza azione ([SnackbarPolicy.INFO_DURATION_MS]).
  */
 enum class SnackbarCase {
-    DEVICE_FORGET,
-    QUIET_HOURS_SAVE,
-    FIRST_RUN_SKIP,
     VOLUME_CHANGE,
     SERVICE_STOP,
     APP_NOT_RESPONDING,
@@ -45,9 +39,8 @@ data class FailureNotice(val show: Boolean, val series: FailureSeries)
 /**
  * Logica pura delle snackbar con annullamento/riprova (Piano N° 60),
  * senza dipendenze Android (così si testa sulla JVM): quale azione offrire
- * per ogni caso, ripristino del profilo dimenticato senza sovrascrivere
- * scelte fatte nel frattempo e guardia sull'annullamento delle ore di
- * silenzio. Testi e presentazione stanno nelle attività.
+ * per i tre casi dell'Excel e quando mostrare «non risponde». Testi e
+ * presentazione stanno nelle attività ([UiNotices]).
  */
 object SnackbarPolicy {
 
@@ -83,97 +76,17 @@ object SnackbarPolicy {
 
     /**
      * Piano per [case], oppure null se [changed] è false: senza un cambio
-     * vero (profilo assente, ore di silenzio invariate) non c'è niente da
-     * annullare e nessuna snackbar compare (es. volume rilasciato sullo
-     * stesso valore). L'app che non risponde offre «Riprova», gli altri casi
+     * vero non c'è niente da annullare e nessuna snackbar compare (es. volume
+     * rilasciato sullo stesso valore). L'app che non risponde offre «Riprova», gli altri casi
      * «Annulla».
      */
     fun decide(case: SnackbarCase, changed: Boolean): SnackbarPlan? {
         if (!changed) return null
         val action = when (case) {
-            SnackbarCase.DEVICE_FORGET,
-            SnackbarCase.QUIET_HOURS_SAVE,
-            SnackbarCase.FIRST_RUN_SKIP,
             SnackbarCase.VOLUME_CHANGE,
             SnackbarCase.SERVICE_STOP -> SnackbarActionKind.UNDO
             SnackbarCase.APP_NOT_RESPONDING -> SnackbarActionKind.RETRY
         }
         return SnackbarPlan(case, action)
     }
-
-    /**
-     * Rubrica dopo l'annullamento di «Dimentica»/«Ripristina», con
-     * [snapshot] il profilo esatto salvato prima della rimozione; null se
-     * il ripristino è in conflitto con lo stato attuale e non va fatto
-     * (l'attività mostra il messaggio di conflitto, senza scrivere nulla):
-     *
-     * - profilo assente: si rimette com'era ([DeviceProfiles.put]), ma con
-     *   la rubrica già a [DeviceProfiles.MAX_DEVICES] si rifiuta invece di
-     *   sfrattare un altro dispositivo per fare posto;
-     * - profilo ricreato di default (il servizio lo ha rivisto alla
-     *   connessione, nessuna scelta propria): si sostituisce con lo
-     *   snapshot conservando la chiave corrente, così un nome cambiato nel
-     *   frattempo resta quello nuovo;
-     * - profilo già uguale allo snapshot nelle scelte: niente da fare, la
-     *   rubrica resta com'è;
-     * - profilo modificato nel frattempo (scelte proprie o disattivato):
-     *   null, le scelte nuove non si sovrascrivono.
-     *
-     * Per l'altoparlante [DeviceProfile.enabled] non conta (è «Avvia la
-     * musica su», che «Ripristina» non tocca) e attesa e «chiedi alla
-     * connessione» non valgono: un suo profilo esistente ha sempre scelte
-     * proprie, quindi o è già uguale allo snapshot o è in conflitto.
-     */
-    fun restoreDevice(book: List<DeviceProfile>, snapshot: DeviceProfile): List<DeviceProfile>? {
-        val current = DeviceProfiles.find(book, snapshot.key)
-            ?: return if (book.size >= DeviceProfiles.MAX_DEVICES) {
-                null
-            } else {
-                DeviceProfiles.put(book, snapshot)
-            }
-        if (sameChoices(current, snapshot)) return book
-        if (!isRecreatedDefault(current)) return null
-        val restored = snapshot.copy(key = current.key)
-        return book.map { if (it === current) restored else it }
-    }
-
-    /** Profilo ricreato senza scelte: di default, o altoparlante senza scelte (enabled non conta). */
-    private fun isRecreatedDefault(p: DeviceProfile): Boolean =
-        if (p.key.kind == DeviceKind.SPEAKER) p.hasNoChoices else p.isDefault
-
-    /** Stesse scelte di [b], ignorando la chiave e i campi che per quel tipo non valgono. */
-    private fun sameChoices(a: DeviceProfile, b: DeviceProfile): Boolean {
-        val speaker = a.key.kind == DeviceKind.SPEAKER
-        return (speaker || a.enabled == b.enabled) &&
-            a.appKey == b.appKey &&
-            a.volumePercent == b.volumePercent &&
-            a.enforceVolume == b.enforceVolume &&
-            (speaker || a.graceSec == b.graceSec) &&
-            a.openAppFirst == b.openAppFirst &&
-            (speaker || a.askOnConnect == b.askOnConnect) &&
-            a.maxVolumePercent == b.maxVolumePercent &&
-            (speaker || a.saveManualVolume == b.saveManualVolume) &&
-            (speaker || a.disconnectVolumeMode == b.disconnectVolumeMode) &&
-            // «Ri-sincronizza il volume» (Piano N° 43) conta solo Bluetooth.
-            (a.key.kind != DeviceKind.BLUETOOTH || a.volumeNudge == b.volumeNudge) &&
-            // Campi AMDEV8 (Piano N° 13, 16, 28, 40); l'URI conta solo con la playlist.
-            a.gradualVolume == b.gradualVolume &&
-            a.homeReturn == b.homeReturn &&
-            a.ignoreQuietHours == b.ignoreQuietHours &&
-            a.emptyAction == b.emptyAction &&
-            (a.emptyAction != EmptyAction.PLAYLIST || a.playlistUri == b.playlistUri)
-    }
-
-    /**
-     * Annullamento del salvataggio delle ore di silenzio consentito solo
-     * se il valore corrente è ancora quello appena salvato ([savedNew]):
-     * se nel frattempo le ore sono cambiate di nuovo (interruttore o un
-     * altro salvataggio) lo snapshot vecchio non deve sovrascriverle.
-     */
-    fun canUndoQuietHours(current: QuietHours, savedNew: QuietHours): Boolean =
-        current == savedNew
-
-    /** Come [canUndoQuietHours], sull'elenco di fasce (Piano N° 16). */
-    fun canUndoQuietSchedule(current: QuietSchedule, savedNew: QuietSchedule): Boolean =
-        current == savedNew
 }

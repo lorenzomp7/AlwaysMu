@@ -70,7 +70,6 @@
     <string name="first_run_skip">Salta</string>
     <string name="first_run_finished_announce">Prima configurazione completata</string>
     <string name="first_run_skipped_announce">Prima configurazione saltata</string>
-    <string name="first_run_restored">Prima configurazione ripristinata</string>
 
     <string name="section_app">App musicale</string>
     <string name="app_menu_hint">App da avviare</string>
@@ -292,7 +291,6 @@
     <string name="quiet_save">Salva</string>
     <!-- Snackbar con annullamento (Piano N° 60): salvataggio ore di silenzio -->
     <string name="quiet_hours_saved">Ore di silenzio salvate</string>
-    <string name="quiet_hours_restored">Ore di silenzio ripristinate</string>
     <string name="status_quiet_until">Ore di silenzio fino alle %1$s: non avvio la musica</string>
     <string name="status_quiet">Ore di silenzio: non avvio la musica</string>
     <!-- Riquadro delle impostazioni rapide (Piano N° 32): sottotitolo e descrizione per
@@ -476,7 +474,6 @@
          Mai il nome del dispositivo in questi testi. -->
     <string name="snackbar_undo">Annulla</string>
     <string name="snackbar_retry">Riprova</string>
-    <string name="snackbar_undo_conflict">Impossibile annullare: le impostazioni sono cambiate nel frattempo</string>
     <string name="shortcut_stopped">AlwaysMu è fermo</string>
     <string name="shortcut_pause_failed">Impossibile mettere in pausa AlwaysMu. Riprova dall\'app.</string>
     <string name="status_running">Attivo · %1$s</string>
@@ -599,7 +596,6 @@
     <!-- Snackbar con annullamento (Piano N° 60): mai il nome del dispositivo -->
     <string name="device_forgotten">Dispositivo dimenticato</string>
     <string name="device_speaker_choices_reset">Scelte dell\'altoparlante ripristinate</string>
-    <string name="device_restored">Dispositivo ripristinato</string>
     <!-- ===== Pacchetto C (documentazione e file separati) ===== -->
     <!-- Pannello di scelta app (Piano N° 63): intestazioni delle sezioni e caricamento. -->
     <string name="app_picker_section_catalog">App del catalogo</string>

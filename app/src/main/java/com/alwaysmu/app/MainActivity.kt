@@ -698,8 +698,8 @@ class MainActivity : AppCompatActivity() {
             announceFirstRunStep()
         }
         // Salta: segna completata e nasconde, senza toccare nient'altro
-        // (né servizio, né pause, né impostazioni), con snackbar «Annulla»
-        // (Piano N° 60, vedi skipFirstRun).
+        // (né servizio, né pause, né impostazioni), con una snackbar senza
+        // azione (Piano N° 60, vedi skipFirstRun).
         firstRunSkip.setOnClickListener { skipFirstRun() }
         renderFirstRun()
     }
@@ -861,35 +861,19 @@ class MainActivity : AppCompatActivity() {
      * Salto della prima configurazione (Piano N° 60): come la fine segna
      * completata (commit sincrono in [Prefs]) e nasconde la carta senza
      * toccare altro, col focus sul titolo principale, ma il testo di salto
-     * lo mostra la snackbar con «Annulla» invece dell'annuncio TalkBack di
-     * [finishFirstRun], così non viene annunciato due volte. «Annulla»
-     * segna di nuovo in corso (commit sincrono), rimostra la carta allo
-     * stesso passo, la scrolla in vista e mette il focus sul titolo del
-     * passo.
+     * lo mostra una snackbar senza azione invece dell'annuncio TalkBack di
+     * [finishFirstRun], così non viene annunciato due volte.
      */
     private fun skipFirstRun() {
-        val step = firstRunStep
         prefs.firstRunSetupDone = true
         firstRunVisible = false
         firstRunCard.visibility = View.GONE
         val title = findViewById<TextView>(R.id.mainTitle)
         title.isFocusable = true
         title.requestFocus()
-        val plan = SnackbarPolicy.decide(SnackbarCase.FIRST_RUN_SKIP, changed = true) ?: return
-        showActionSnackbar(plan, R.string.first_run_skipped_announce) {
-            if (prefs.firstRunSetupDone != true || firstRunVisible) {
-                showInfo(R.string.snackbar_undo_conflict)
-                return@showActionSnackbar
-            }
-            prefs.firstRunSetupDone = false
-            firstRunVisible = true
-            firstRunStep = step
-            renderFirstRun()
-            scrollToChild(firstRunCard)
-            firstRunStepTitle.isFocusable = true
-            firstRunStepTitle.post { firstRunStepTitle.requestFocus() }
-            showInfo(R.string.first_run_restored)
-        }
+        // Avviso senza azione (Piano N° 60: «Annulla» solo nei tre casi dell'Excel); il
+        // testo del salto sta nella snackbar, senza annuncio duplicato.
+        showInfo(R.string.first_run_skipped_announce)
     }
 
     /**
@@ -1385,36 +1369,24 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * Salvataggio dell'elenco (aggiunta, modifica, eliminazione): interruttore com'è,
-     * ricontrollo immediato a servizio attivo e snackbar «Annulla» (Piano N° 60) solo se
-     * l'elenco è cambiato davvero; l'annullamento rimette lo snapshot solo se il salvato
-     * nuovo è ancora quello corrente.
+     * ricontrollo immediato a servizio attivo e conferma in una snackbar senza azione
+     * (Piano N° 60) solo se il salvataggio è avvenuto e l'elenco è cambiato davvero.
      */
     private fun saveQuietSchedule(
         newValue: QuietSchedule,
         messageRes: Int = R.string.quiet_hours_saved,
     ) {
-        // Snapshot subito prima della scrittura: è il valore che «Annulla» ripristina.
-        val snapshot = prefs.quietSchedule
-        // Elenco non salvato (invalido): nessuna conferma e nessun «Annulla».
+        val before = prefs.quietSchedule
+        // Elenco non salvato (invalido): nessuna conferma.
         if (!prefs.setQuietSchedule(newValue)) {
             refreshQuietHours()
             return
         }
         refreshQuietHours()
         restartIfRunning()
-        val plan = SnackbarPolicy.decide(
-            SnackbarCase.QUIET_HOURS_SAVE, changed = snapshot != newValue,
-        ) ?: return
-        showActionSnackbar(plan, messageRes) {
-            if (!SnackbarPolicy.canUndoQuietSchedule(prefs.quietSchedule, newValue)) {
-                showInfo(R.string.snackbar_undo_conflict)
-            } else {
-                prefs.setQuietSchedule(snapshot)
-                refreshQuietHours()
-                restartIfRunning()
-                showInfo(R.string.quiet_hours_restored)
-            }
-        }
+        // Conferma senza azione (Piano N° 60: «Annulla» solo nei tre casi dell'Excel), solo
+        // se l'elenco è cambiato davvero.
+        if (before != newValue) showInfo(messageRes)
     }
 
     /**
