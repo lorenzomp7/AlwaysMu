@@ -102,10 +102,13 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   animata solo se `ANIMATOR_DURATION_SCALE` > 0, nascosta dopo 4 s o in `onPause`, nessun annuncio
   TalkBack in più. Vibrazione al tocco di Avvia/Ferma con `performHapticFeedback` (CONFIRM da
   API 30, VIRTUAL_KEY prima, nessun permesso VIBRATE). Tolti la casella «Feedback quando la musica
-  parte», la sua nota e l'evidenziazione dello sfondo; la chiave `success_feedback_enabled` resta
-  in `Prefs` e `FeedbackPolicy` resta solo per l'emissione nel servizio (`incrementSuccessSeq`), da
-  togliere con B. Descrizione storica della versione con opzione:
-- `FeedbackPolicy.kt`: feedback di successo (Piano N° 67), opt-in
+  parte», la sua nota e l'evidenziazione dello sfondo. Con l'ondata 2 di B (82ae123, eecf44a) sono
+  tolti anche `FeedbackPolicy`, `Prefs.successFeedbackEnabled`, `successSeq` e
+  `incrementSuccessSeq`: il servizio segnala il successo solo con `AttemptNotice.onSuccess`. Le
+  chiavi `success_feedback_enabled` e `success_seq` restano in `Prefs` solo come costanti di
+  versioni precedenti, salvate ma ignorate. Descrizione storica della versione con opzione (codice
+  non più presente):
+- (storico) `FeedbackPolicy.kt`: feedback di successo (Piano N° 67), opt-in
   `success_feedback_enabled` spento di default (casella «Feedback quando la musica parte» in
   «Servizio», con nota «solo con l'app aperta»), solo in primo piano: emissione solo da
   `MusicWatchdogService.finishPlaying()` con esito PLAYING e passi del tentativo non vuoti

@@ -46,6 +46,12 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   come prima, controllo lento (60 s) in attesa d'uscita o con `DEVICE_OFF`; pura e testata.
 - `AfterCall.kt`: chiamate (modi audio, attesa di 4 s dopo la fine, controllo ogni 5 s in chiamata
   sotto Android 12); pura e testata.
+- Aggiornamento del 13/12/2026 (Piano N° 16, 1777b04): ore di silenzio per dispositivo.
+  `QuietHoursPolicy.appliesTo(quiet, ignoreQuietHours)` (pura e testata); nel servizio
+  `isQuietFor(key)` = fascia attiva e dispositivo senza «Ignora le ore di silenzio» (campo `quiet`
+  di AMDEV8) e `isQuietNow()` delega a `isQuietFor(activeKey)`; riga QUIET e allarme restano della
+  fascia. Interruttore «Ignora le ore di silenzio» in «Dispositivi». La fascia resta una sola
+  (l'elenco di più fasce chiesto dall'Excel non è fatto).
 - `QuietHoursPolicy.kt`: ore di silenzio (Piano N° 16), una fascia opt-in spenta di default
   (23:00–07:00, tutti i giorni; chiavi `quiet_hours_enabled`/`_start`/`_end`/`_days` in `Prefs`,
   lettura validata e scrittura atomica, valori corrotti o fascia invalida fail-open): fascia

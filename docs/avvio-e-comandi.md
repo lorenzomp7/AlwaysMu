@@ -133,19 +133,31 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   `startup_update_until_elapsed` e `startup_update_boot`, `restoreUpdate`), cancello d'avvio dopo la
   finestra di tolleranza (`StartGate`, `StartBlock`) e ricontrollo alla fine dell'attesa (almeno 1 s);
   pura e testata.
-- Aggiornamento del 13/12/2026 (Piano N° 26, ondata 2 di A): nell'interfaccia la casella globale
-  «Aspetta la connessione» è tolta; al suo posto la casella per app «Ha contenuti scaricati»
-  (`offlineContent` in «App musicale», subito dopo «Play dalla notifica», chiave per app con
-  `Prefs.hasOfflineContent`/`setHasOfflineContent`, `offline_content_pkgs`). Il servizio nel
-  main_muse di oggi legge ancora `prefs.networkAwareRetry` (chiave `network_aware_retry`, ormai
-  senza casella): il passaggio a «aspetta la rete per tutte le app tranne quelle con contenuti
-  scaricati» è nel lavoro di B (default cambiato per tutti, deviazione dichiarata). Stringa
-  `network_aware_retry` tolta perché non più usata. Descrizione di partenza:
+- Aggiornamento del 13/12/2026 (Piano N° 26, ondate 2 di A e B, 7a4bf84 e 82ae123): il servizio
+  aspetta la rete per **tutte le app tranne quelle segnate «Ha contenuti scaricati»**
+  (`NetworkPolicy.waitsForNetwork(prefs.hasOfflineContent(app))`, nei tre punti che prima
+  leggevano l'opzione globale: ricontrollo al ritorno della rete, cancello dell'avvio, apertura nel
+  tentativo). Nell'interfaccia la casella globale «Aspetta la connessione» non c'è più; al suo
+  posto la casella per app «Ha contenuti scaricati» in «App musicale» (`offline_content_pkgs`).
+  **Cambio del comportamento di default**, voluto dalla voce dell'Excel e dichiarato come
+  deviazione: il vecchio valore di `network_aware_retry` è ignorato (resta in `Prefs` solo come
+  costante di versioni precedenti), quindi chi l'aveva spento (era il default) ora ha l'attesa
+  della rete per ogni app senza la casella: con la rete certamente assente AlwaysMu non apre
+  l'app e riprova quando la rete torna. UNKNOWN resta fail-open. Guardia
+  `scripts/test_offline_content.py`, regola nei test JVM `NetworkPolicyTest`. Descrizione di
+  partenza (l'opzione globale descritta qui sotto non esiste più):
 - `NetworkPolicy.kt`: retry consapevole della rete (Piano N° 26), opt-in `network_aware_retry` spento
   di default: blocca l'avvio solo con la rete certamente assente (OFFLINE, nessuna rete attiva o senza
   capacità INTERNET), UNKNOWN fail-open (captive portal, INTERNET non validata, capacità non leggibili),
   ricontrollo immediato OFFLINE → ONLINE via `registerDefaultNetworkCallback` senza mai azzerare il
   backoff delle aperture; pura e testata, le chiamate Android stanno in `MusicController`.
+- `EmptyResumePolicy.kt` (Piano N° 13, solo parte pura, fb833b8): `resolve(profile, appOptIn,
+  uri)` → niente, ricerca vuota o playlist; la scelta del profilo (campo `empty` di AMDEV8) vince,
+  null = opt-in per app della ricerca vuota; playlist con URI non valido = niente (fail-closed).
+  `PlaylistUriPolicy.validate`: https tramite `UrlFallbackPolicy` o schema di un'app, vietati
+  intent, file, content, javascript, data, http, android-app; al massimo 512 caratteri; l'URI non
+  va mai nel registro. Test `EmptyResumePolicyTest`. Il collegamento nel servizio e la scelta in
+  «Dispositivi» non sono ancora fatti.
 - `PlayFromSearchPolicy.kt`: play-from-search con ricerca vuota (Piano N° 13), opt-in per app
   `play_from_search_pkgs` spento di default: ultima risorsa dopo PLAY, ripresa, apertura e
   PLAY_PAUSE di riserva, una per tentativo e solo dopo un'apertura (cadenza del backoff), non

@@ -22,7 +22,8 @@ Avvio della musica e comandi → [docs/avvio-e-comandi.md](docs/avvio-e-comandi.
 - `AttemptBudget.kt`, `RelaunchBackoff.kt`: tetto ai comandi per tentativo e attesa tra due aperture.
 - `BrowserResume.kt`, `MethodRanker.kt`, `ReceiverPicker.kt`: ripresa senza aprire l'app, metodi, tasti.
 - `StartupHold.kt`: attesa all'avvio del servizio (motivo dell'avvio, boot, aggiornamento).
-- `NetworkPolicy.kt`, `PlayFromSearchPolicy.kt`, `UrlFallbackPolicy.kt`: rete, play-from-search, pagina web.
+- `NetworkPolicy.kt`, `PlayFromSearchPolicy.kt`, `UrlFallbackPolicy.kt`: rete (attesa tranne «Ha contenuti scaricati»), play-from-search, pagina web.
+- `EmptyResumePolicy.kt` (con `PlaylistUriPolicy`): cosa fare senza niente da riprendere, per dispositivo (parte pura).
 - `CommandableAppsPolicy.kt`, `DefaultMusicAppPolicy.kt`: app comandabili e app musicale predefinita.
 - Apertura in background (Piano N° 23), `LaunchFallbackPolicy.kt`, `HomeReturnPolicy.kt`.
 - `CompanionWakePolicy.kt`, `CompanionWakeManager.kt`, `CompanionWakeService.kt`: risveglio companion.
@@ -36,9 +37,9 @@ Regole e pause → [docs/regole-e-pause.md](docs/regole-e-pause.md)
 - `OutputPolicy.kt`: uscita audio, quando avviare o mettere in pausa.
 - `SnoozePolicy.kt`, `PauseDetector.kt`: pause dalla notifica e pausa dell'utente.
 - `ConnectGrace.kt`, `ConnectionTimingPolicy.kt`: tolleranza dopo la connessione e suo apprendimento.
-- `AskOnConnectPolicy.kt`: «chiedi alla connessione».
+- `AskOnConnectPolicy.kt`, `AskOpenActivity.kt`: «chiedi alla connessione» e il suo pulsante «Apri app».
 - `WakePolicy.kt`, `IdleCheckPolicy.kt`, `AfterCall.kt`: wake lock, controlli a riposo, chiamate.
-- `QuietHoursPolicy.kt`: ore di silenzio.
+- `QuietHoursPolicy.kt`: ore di silenzio, per dispositivo con `appliesTo` («Ignora le ore di silenzio»).
 
 Interfaccia → [docs/interfaccia.md](docs/interfaccia.md) (scrittura dei testi: [docs/scrittura-ui.md](docs/scrittura-ui.md))
 - `MainActivity.kt`, `Prefs.kt`, `MusicApp.kt`: interfaccia, permessi, impostazioni e catalogo app;
@@ -47,7 +48,6 @@ Interfaccia → [docs/interfaccia.md](docs/interfaccia.md) (scrittura dei testi:
 - `StatusPanel.kt`, `CheckTimesPolicy.kt`: riga ultimo/prossimo controllo e spunta di successo accanto allo stato.
 - `UiNotices.kt`, `SnackbarPolicy.kt`: snackbar sopra la barra fissa; «Annulla» di «Ferma» con `SnoozePolicy.restoreAfterUndo`.
 - `PermissionRows.kt`, `StatusAnnounce.kt`: righe dei permessi e testo di stato per TalkBack.
-- `FeedbackPolicy.kt`: resta solo per l'emissione nel servizio (da togliere con B); l'interfaccia non la usa più.
 - `AppSearchPolicy.kt`, `AppPickerDialog.kt`: scelta dell'app con ricerca.
 - `TilePolicy.kt`, `AlwaysMuTileService.kt`, `ShortcutPolicy.kt`, `ShortcutPublisher.kt`, `ShortcutActivity.kt`.
 - `CompatibilityPolicy.kt`, `CompatibilityActivity.kt`: controllo di compatibilità.
