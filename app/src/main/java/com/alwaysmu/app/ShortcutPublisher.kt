@@ -33,11 +33,9 @@ object ShortcutPublisher {
      * Pubblica le scorciatoie; true se Android ha accettato la
      * pubblicazione. Manager assente, limite di frequenza attivo, massimo di
      * scorciatoie nullo o eccezioni di Android valgono false, in silenzio:
-     * alla prossima apertura si riprova. [regenerate] è ignorato (non ci
-     * sono più token da rigenerare): la firma resta per i chiamanti attuali.
+     * alla prossima apertura si riprova.
      */
-    @Suppress("UNUSED_PARAMETER")
-    fun publish(context: Context, regenerate: Boolean = false): Boolean {
+    fun publish(context: Context): Boolean {
         cleanLegacyTokens(context)
         return try {
             val manager = context.getSystemService(ShortcutManager::class.java) ?: return false

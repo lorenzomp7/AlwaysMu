@@ -41,7 +41,7 @@ HSPLcom/alwaysmu/app/MusicController;->hasNotificationAccess()Z
 HSPLcom/alwaysmu/app/MusicController;->currentOutputKind()Lcom/alwaysmu/app/OutputKind;
 Lcom/alwaysmu/app/MusicController;
 HSPLcom/alwaysmu/app/ShortcutPublisher;-><clinit>()V
-HSPLcom/alwaysmu/app/ShortcutPublisher;->publish(Landroid/content/Context;Z)Z
+HSPLcom/alwaysmu/app/ShortcutPublisher;->publish(Landroid/content/Context;)Z
 PLcom/alwaysmu/app/ShortcutPublisher;->reportUsed(Landroid/content/Context;Lcom/alwaysmu/app/ShortcutAction;)V
 Lcom/alwaysmu/app/ShortcutPublisher;
 Lcom/alwaysmu/app/R;

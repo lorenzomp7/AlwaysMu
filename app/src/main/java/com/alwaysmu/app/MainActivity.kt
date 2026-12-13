@@ -434,7 +434,7 @@ class MainActivity : AppCompatActivity() {
 
         // Scorciatoie dinamiche del launcher (Piano N° 64): pubblicate a ogni
         // apertura. Il pulsante «Rigenera» non c'è più (Piano N° 60/64).
-        ShortcutPublisher.publish(this, regenerate = false)
+        ShortcutPublisher.publish(this)
 
         setupDevices()
         setupCompanionWake()
