@@ -43,7 +43,11 @@ data class DeviceProfile(
     val volumePercent: Int? = null,
     val enforceVolume: Boolean? = null,
     val graceSec: Int? = null,
-    /** «Apri l'app prima di premere play» su questo dispositivo (Piano N° 24): scelta manuale, null = generali. */
+    /**
+     * «Apri l'app prima di premere play» su questo dispositivo (Piano N° 24), null = generali.
+     * Scelta manuale, oppure true imparato dal servizio ([CallLikeLearnPolicy]) se l'audio è
+     * uscito come una chiamata su un dispositivo Bluetooth senza scelta.
+     */
     val openAppFirst: Boolean? = null,
     /**
      * «Chiedi alla connessione» (Piano N° 25): opt-in per dispositivo, spento di default, solo

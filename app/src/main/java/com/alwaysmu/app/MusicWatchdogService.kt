@@ -5180,11 +5180,16 @@ class MusicWatchdogService : Service() {
         pauseDetector.onPoll(true, pauseOutputAllowed(), false, now)
         // Avviata da AlwaysMu con un comando: il flusso audio può segnalare la pausa (fermata entro 15 s compresa).
         if (budget.steps.isNotEmpty()) pauseArming.onStartedByCommand(now)
-        val warn = if (music.isCallLikeAudio()) " ⚠ audio in modalità chiamata (Bluetooth HFP)" else ""
+        // Audio uscito come una chiamata (Piano N° 24): sul dispositivo Bluetooth attivo senza
+        // scelta manuale si impara «apri prima l'app» (al posto del vecchio avviso ⚠).
+        val learnedOpenFirst = learnOpenFirstIfCallLike(app)
         // Scritta sul disco con l'esito, subito dopo.
         if (awaitingFirstNote) noteFirstMusic(FirstNote.who(budget.steps.isNotEmpty(), false), flush = false)
         val commanded = budget.steps.isNotEmpty()
-        finishAttempt("${app.label} avviata$warn", AttemptResult.PLAYING)
+        finishAttempt(
+            if (learnedOpenFirst) getString(R.string.status_started_learned, app.label) else "${app.label} avviata",
+            AttemptResult.PLAYING,
+        )
         // Conferma per l'interfaccia (Piano N° 60 e 67): solo musica partita con un comando.
         if (AttemptNotice.reports(AttemptResult.PLAYING, commanded)) AttemptNotice.onSuccess()
         // Ritorno alla Home (Piano N° 40): candidato dello stesso tentativo e
@@ -5203,6 +5208,59 @@ class MusicWatchdogService : Service() {
         if (FeedbackPolicy.shouldEmit(commanded, prefs.successFeedbackEnabled, music.isInCall(), isQuietNow())) {
             prefs.incrementSuccessSeq()
         }
+    }
+
+    /**
+     * Auto-apprendimento «apri prima l'app» (Piano N° 24, [CallLikeLearnPolicy]): scrive
+     * openAppFirst = true nel profilo del dispositivo attivo (creato se manca), riga LRN nel
+     * registro e avviso una volta (passaggio da null a true). Restituisce se ha imparato.
+     */
+    private fun learnOpenFirstIfCallLike(app: MusicApp): Boolean {
+        val key = activeKey ?: return false
+        val book = DeviceProfileCodec.parse(prefs.deviceProfilesRaw)
+        val existing = DeviceProfiles.find(book, key)
+        if (!CallLikeLearnPolicy.decide(music.isCallLikeAudio(), music.isInCall(), key.kind, existing?.openAppFirst)) {
+            return false
+        }
+        prefs.deviceProfilesRaw = DeviceProfileCodec.write(
+            DeviceProfiles.put(book, (existing ?: DeviceProfile(key)).copy(openAppFirst = true)),
+        )
+        log(LogType.LEARN, budget.pkg.ifEmpty { app.key }, "OPEN_FIRST", key.kind.code.code.toLong())
+        notifyOpenFirstLearned(key.kind)
+        return true
+    }
+
+    /** Avviso «Apro prima l'app» (Piano N° 24): tipo d'uscita, mai il nome del dispositivo. */
+    private fun notifyOpenFirstLearned(kind: DeviceKind) {
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        val channel = manager.getNotificationChannel(RETRY_FAILURE_CHANNEL_ID) ?: return
+        if (!NotificationManagerCompat.from(this).areNotificationsEnabled() ||
+            channel.importance == NotificationManager.IMPORTANCE_NONE
+        ) return
+        val kindText = getString(
+            when (kind) {
+                DeviceKind.BLUETOOTH -> R.string.output_kind_bluetooth
+                DeviceKind.WIRED -> R.string.output_kind_wired
+                DeviceKind.CAR -> R.string.output_kind_car
+                DeviceKind.SPEAKER -> R.string.output_generic
+            }
+        )
+        val open = PendingIntent.getActivity(
+            this, REQ_OPEN_FIRST_LEARNED, Intent(this, DevicesActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val text = getString(R.string.notif_open_first_text, kindText)
+        val notification = NotificationCompat.Builder(this, RETRY_FAILURE_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(getString(R.string.notif_open_first_title))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+        manager.notify(OPEN_FIRST_NOTIFICATION_ID, notification)
     }
 
     /** Scarta il brano di confronto del tentativo senza osservazione (N° 22). */
@@ -5723,6 +5781,10 @@ class MusicWatchdogService : Service() {
         /** Canale dell'avviso di ripartenza (Piano N° 39). */
         private const val LAUNCH_FALLBACK_CHANNEL_ID = "launch_fallback"
         private const val LAUNCH_FALLBACK_NOTIFICATION_ID = 4
+        /** Avviso «Apro prima l'app» imparato (Piano N° 24), canale [RETRY_FAILURE_CHANNEL_ID]. */
+        private const val OPEN_FIRST_NOTIFICATION_ID = 5
+        /** Richiesta del PendingIntent dell'avviso «Apro prima l'app» (Piano N° 24). */
+        private const val REQ_OPEN_FIRST_LEARNED = 13
         /** Ricontrollo breve mentre la musica sta partendo da sola e la domanda aspetta (DEFER). */
         private const val ASK_DEFER_MS = 2_000L
         /** Margine dopo la finestra di tolleranza perché l'instradamento torni sul dispositivo del lampo. */

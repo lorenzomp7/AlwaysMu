@@ -326,6 +326,10 @@
     <string name="status_ask_declined">Non avvio la musica su questo dispositivo finché resta collegato: tocca «Riprendi» per avviarla</string>
     <string name="status_ask_no_notif">Notifiche disattivate: non avvio la musica su questo dispositivo finché resta collegato</string>
     <!-- ===== Pacchetto B (logica e servizio) ===== -->
+    <!-- Piano N° 24: %1$s è il tipo d'uscita (output_kind_*), mai il nome del dispositivo -->
+    <string name="notif_open_first_title">Apro prima l\'app</string>
+    <string name="notif_open_first_text">Per il dispositivo %1$s collegato apro prima l\'app: l\'audio usciva come una chiamata</string>
+    <string name="status_started_learned">%1$s avviata. L\'audio usciva come una chiamata: la prossima volta apro prima l\'app</string>
     <!-- ===== fine B ===== -->
     <string name="auto_pause_label">Se metti in pausa tu, AlwaysMu aspetta: %1$s</string>
     <string name="auto_pause_off">non aspetta (riavvia al controllo successivo)</string>
@@ -495,7 +499,7 @@
     <string name="device_no">no</string>
     <string name="device_open_first_yes">Sì, apri l\'app prima</string>
     <string name="device_open_first_no">No, premi play senza aprire l\'app</string>
-    <string name="device_open_first_note">Utile se su questo dispositivo l\'audio parte «chiuso», come una chiamata.</string>
+    <string name="device_open_first_note">Utile se su questo dispositivo l\'audio parte «chiuso», come una chiamata. Con il Bluetooth AlwaysMu lo imposta da solo la prima volta che succede; qui puoi cambiarlo.</string>
     <string name="device_volume_own">Volume proprio per questo dispositivo</string>
     <string name="device_volume_label">Volume: %1$d%%</string>
     <string name="device_volume_cd">Volume per %1$s</string>
