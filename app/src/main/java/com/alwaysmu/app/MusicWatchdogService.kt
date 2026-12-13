@@ -5367,7 +5367,10 @@ class MusicWatchdogService : Service() {
         flushLog()
     }
 
-    /** [appLabel]: nome dell'app del tentativo, per «%1$s non risponde» (Piano N° 60); mai un dispositivo. */
+    /**
+     * [appLabel]: nome dell'app risolta del tentativo (per la predefinita quello dell'app
+     * predefinita, vedi startPlayback), per «%1$s non risponde» (Piano N° 60); mai un dispositivo.
+     */
     private fun finishAttempt(status: String, result: AttemptResult, appLabel: String = "") {
         attemptInProgress = false
         // Snapshot pagina scelta azzerato a fine tentativo (Piano N° 33).
@@ -5392,10 +5395,13 @@ class MusicWatchdogService : Service() {
             getString(R.string.status_relaunch_failures, RelaunchBackoff.MAX_FAILURES)
         } else status
         setStatus(finalStatus)
-        // «%1$s non risponde · Riprova» nell'interfaccia (Piano N° 60): solo dopo almeno un comando.
-        if (appLabel.isNotEmpty() && result == AttemptResult.NO_MUSIC &&
+        // «%1$s non risponde · Riprova» nell'interfaccia (Piano N° 60): solo dopo almeno un
+        // comando e col nome dell'app risolta (startPlayback risolve la predefinita: mai il
+        // segnaposto @default_music_app, filtrato anche da failureLabel).
+        val failedLabel = AttemptNotice.failureLabel(appLabel)
+        if (failedLabel != null && result == AttemptResult.NO_MUSIC &&
             AttemptNotice.reports(result, budget.steps.isNotEmpty())
-        ) AttemptNotice.onFailure(appLabel)
+        ) AttemptNotice.onFailure(failedLabel)
         val failureNoticeShown = if (retry.shouldNotify) notifyRelaunchFailures() else false
         onAttemptFinished(budget.outcome(result, SystemClock.elapsedRealtime()), closedKept)
         // Avviso di ripartenza (Piano N° 39): solo qui, a fine tentativo,

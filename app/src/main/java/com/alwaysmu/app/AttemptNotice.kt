@@ -55,6 +55,14 @@ object AttemptNotice {
     fun reports(result: AttemptResult, commanded: Boolean): Boolean =
         commanded && (result == AttemptResult.NO_MUSIC || result == AttemptResult.PLAYING)
 
+    /**
+     * Nome da mostrare in «%1$s non risponde»: quello dell'app risolta davvero (per la
+     * predefinita il nome dell'app predefinita); null se vuoto o se è il segnaposto
+     * [DefaultMusicAppPolicy.KEY], che non va mai mostrato.
+     */
+    fun failureLabel(label: String): String? =
+        label.trim().takeIf { it.isNotEmpty() && !DefaultMusicAppPolicy.isDefaultKey(it) }
+
     /** Vero se [seq] è successivo all'ultimo visto dall'interfaccia. */
     fun isNew(seq: Long, lastSeen: Long): Boolean = seq > lastSeen
 

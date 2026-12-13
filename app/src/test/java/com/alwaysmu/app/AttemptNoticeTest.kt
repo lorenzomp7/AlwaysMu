@@ -49,4 +49,12 @@ class AttemptNoticeTest {
         assertFalse(AttemptNotice.reports(AttemptResult.STILL_STARTING, commanded = true))
         assertFalse(AttemptNotice.reports(AttemptResult.CANCELLED, commanded = true))
     }
+
+    @Test
+    fun `nome del fallimento mai vuoto ne segnaposto della predefinita`() {
+        assertEquals("Spotify", AttemptNotice.failureLabel("Spotify"))
+        assertEquals(null, AttemptNotice.failureLabel(""))
+        assertEquals(null, AttemptNotice.failureLabel("  "))
+        assertEquals(null, AttemptNotice.failureLabel(DefaultMusicAppPolicy.KEY))
+    }
 }
