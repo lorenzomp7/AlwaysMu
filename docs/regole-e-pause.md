@@ -50,8 +50,23 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   `QuietHoursPolicy.appliesTo(quiet, ignoreQuietHours)` (pura e testata); nel servizio
   `isQuietFor(key)` = fascia attiva e dispositivo senza «Ignora le ore di silenzio» (campo `quiet`
   di AMDEV8) e `isQuietNow()` delega a `isQuietFor(activeKey)`; riga QUIET e allarme restano della
-  fascia. Interruttore «Ignora le ore di silenzio» in «Dispositivi». La fascia resta una sola
-  (l'elenco di più fasce chiesto dall'Excel non è fatto).
+  fascia. Interruttore «Ignora le ore di silenzio» in «Dispositivi».
+- Aggiornamento del 13/12/2026 (Piano N° 16, b80fd09): ore di silenzio come **elenco di fasce**
+  (fino a 6), ognuna con orari e giorni. `QuietHoursPolicy` (pura): `QuietWindow` (inizio, fine,
+  giorni del giorno d'inizio, regola della mezzanotte di sempre) e `QuietSchedule` (interruttore +
+  fasce, `MAX_WINDOWS` = 6); `isQuiet` = almeno una fascia attiva; `nextTransitionMs` sui confini
+  di tutte le fasce e sui salti del fuso, con fasce che si toccano o si sovrappongono unite;
+  `quietUntilMs` per «fino alle HH:MM»; `isValid`; `fromLegacy`. `QuietScheduleCodec.kt`: chiave
+  `quiet_hours_windows`, intestazione `AMQH1` e righe `inizio;fine;giorni`, righe invalide
+  scartate, al massimo 6. Conversione: senza la chiave nuova la fascia singola salvata
+  (`quiet_hours_*`) diventa la prima e unica, con i suoi giorni (deviazione dichiarata: i giorni
+  scelti si conservano invece di forzarli tutti); `setQuietSchedule` scrive anche le chiavi
+  vecchie. Nel servizio solo `quietStateNow` e `isQuietFor` usano l'elenco; anche riquadro rapido
+  e controllo di compatibilità lo leggono. Interfaccia nelle opzioni avanzate: interruttore,
+  «Fasce: N di 6», una riga per fascia (`item_quiet_window.xml`) con «Modifica» ed «Elimina»,
+  «Aggiungi fascia», dialogo con i TimePicker e i giorni come chip Lu…Do (48dp); ogni salvataggio
+  passa da «Annulla» (`SnackbarPolicy.canUndoQuietSchedule`). Test `QuietScheduleTest`. La
+  descrizione qui sotto è quella della fascia singola, che resta come prima fascia convertita.
 - `QuietHoursPolicy.kt`: ore di silenzio (Piano N° 16), una fascia opt-in spenta di default
   (23:00–07:00, tutti i giorni; chiavi `quiet_hours_enabled`/`_start`/`_end`/`_days` in `Prefs`,
   lettura validata e scrittura atomica, valori corrotti o fascia invalida fail-open): fascia

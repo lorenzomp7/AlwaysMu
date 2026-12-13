@@ -17,6 +17,11 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   `prefs.lastStatus` e nella notifica; stato generico, «Ferma» e distruzione azzerano il
   live; pure e testate, guardie in
   `scripts/test_free_text_status.py`.
+- Aggiornamento del 13/12/2026 (Piano N° 13): righe della playlist senza mai l'URI: `CMD` con
+  dettaglio `P` («apertura della playlist scelta»), `LNCH` `PI`/`DIRECT` a invio accettato,
+  `P_FAILED` («Apertura della playlist non riuscita») e `P_BLOCKED` («Playlist non aperta:
+  AlwaysMu non può aprire l'app da qui»). L'URI non va nemmeno nello stato (guardia
+  `scripts/test_playlist.py`).
 - `EventLog.kt`: registro «Ultimi comandi» (ultimi 100 eventi, anche le righe `BRW` della ripresa,
   formato a righe, chiave `event_log`
   nel file di preferenze a parte `alwaysmu_diag` con `method_stats` e `diag_generation`; azzeramento

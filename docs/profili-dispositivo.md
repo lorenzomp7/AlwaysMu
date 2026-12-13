@@ -52,7 +52,14 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
 - Aggiornamento del 13/12/2026 per «Dispositivi»: due righe nuove a 3 stati come «apri l'app
   prima» (come le generali, sì, no): «Alza il volume gradualmente: %1$s» (Piano N° 28) e «Torna
   alla Home dopo l'avvio: %1$s» (Piano N° 40, con nota sul limite); `DeviceRows.edited` conserva
-  i campi AMDEV8.
+  i campi AMDEV8. Poi (stesso giorno): interruttore «Ignora le ore di silenzio» (Piano N° 16,
+  campo `quiet`) e riga «Se non c'è niente da riprendere: %1$s» (Piano N° 13, 8d8b874) con quattro
+  scelte (come le generali, niente, riproduci qualcosa, apri una playlist); con «Apri una
+  playlist» si apre il campo dell'indirizzo e «Usa» lo accetta solo se `PlaylistUriPolicy` lo
+  valida (errore sul campo, finestra aperta). Al salvataggio `DeviceRows.emptyToSave` tiene la
+  scelta dell'utente se cambiata, altrimenti quella del file; l'URI solo con la playlist e solo se
+  valido (campi `empty` ed `euri`). Il riassunto della riga mostra rampa, Home, ore di silenzio e
+  azione (3ea3821).
 - `DeviceRows.kt` e `DevicesActivity.kt` (non esportata): schermata «Dispositivi», l'unico posto dove
   compaiono i nomi dei dispositivi (righe con l'altoparlante sempre primo, app, «apri l'app prima»,
   volume «solo all'avvio / sempre», nota di sorveglianza e «salva il volume cambiato a

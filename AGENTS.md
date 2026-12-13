@@ -23,7 +23,7 @@ Avvio della musica e comandi → [docs/avvio-e-comandi.md](docs/avvio-e-comandi.
 - `BrowserResume.kt`, `MethodRanker.kt`, `ReceiverPicker.kt`: ripresa senza aprire l'app, metodi, tasti.
 - `StartupHold.kt`: attesa all'avvio del servizio (motivo dell'avvio, boot, aggiornamento).
 - `NetworkPolicy.kt`, `PlayFromSearchPolicy.kt`, `UrlFallbackPolicy.kt`: rete (attesa tranne «Ha contenuti scaricati»), play-from-search, pagina web.
-- `EmptyResumePolicy.kt` (con `PlaylistUriPolicy`): cosa fare senza niente da riprendere, per dispositivo (parte pura).
+- `EmptyResumePolicy.kt` (`EmptyResumePolicy`, `EmptyCommandPolicy`, `PlaylistUriPolicy`): cosa fare senza niente da riprendere, per dispositivo (ricerca vuota o playlist).
 - `CommandableAppsPolicy.kt`, `DefaultMusicAppPolicy.kt`: app comandabili e app musicale predefinita.
 - Apertura in background (Piano N° 23), `LaunchFallbackPolicy.kt`, `HomeReturnPolicy.kt`.
 - `CompanionWakePolicy.kt`, `CompanionWakeManager.kt`, `CompanionWakeService.kt`: risveglio companion.
@@ -39,7 +39,7 @@ Regole e pause → [docs/regole-e-pause.md](docs/regole-e-pause.md)
 - `ConnectGrace.kt`, `ConnectionTimingPolicy.kt`: tolleranza dopo la connessione e suo apprendimento.
 - `AskOnConnectPolicy.kt`, `AskOpenActivity.kt`: «chiedi alla connessione» e il suo pulsante «Apri app».
 - `WakePolicy.kt`, `IdleCheckPolicy.kt`, `AfterCall.kt`: wake lock, controlli a riposo, chiamate.
-- `QuietHoursPolicy.kt`: ore di silenzio, per dispositivo con `appliesTo` («Ignora le ore di silenzio»).
+- `QuietHoursPolicy.kt` (`QuietWindow`, `QuietSchedule`), `QuietScheduleCodec.kt`: ore di silenzio come elenco di fasce (AMQH1), per dispositivo con `appliesTo`.
 
 Interfaccia → [docs/interfaccia.md](docs/interfaccia.md) (scrittura dei testi: [docs/scrittura-ui.md](docs/scrittura-ui.md))
 - `MainActivity.kt`, `Prefs.kt`, `MusicApp.kt`: interfaccia, permessi, impostazioni e catalogo app;

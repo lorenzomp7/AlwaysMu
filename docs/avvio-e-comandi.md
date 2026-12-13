@@ -151,13 +151,24 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   capacità INTERNET), UNKNOWN fail-open (captive portal, INTERNET non validata, capacità non leggibili),
   ricontrollo immediato OFFLINE → ONLINE via `registerDefaultNetworkCallback` senza mai azzerare il
   backoff delle aperture; pura e testata, le chiamate Android stanno in `MusicController`.
-- `EmptyResumePolicy.kt` (Piano N° 13, solo parte pura, fb833b8): `resolve(profile, appOptIn,
+- `EmptyResumePolicy.kt` (Piano N° 13, fb833b8, 8ca4bba, 8d8b874): `resolve(profile, appOptIn,
   uri)` → niente, ricerca vuota o playlist; la scelta del profilo (campo `empty` di AMDEV8) vince,
   null = opt-in per app della ricerca vuota; playlist con URI non valido = niente (fail-closed).
   `PlaylistUriPolicy.validate`: https tramite `UrlFallbackPolicy` o schema di un'app, vietati
   intent, file, content, javascript, data, http, android-app; al massimo 512 caratteri; l'URI non
-  va mai nel registro. Test `EmptyResumePolicyTest`. Il collegamento nel servizio e la scelta in
-  «Dispositivi» non sono ancora fatti.
+  va mai nel registro. Nel servizio (`sendSearch`) l'azione viene da `EmptyResumePolicy.resolve`
+  («come le generali» = l'opt-in per app di prima, nessun cambiamento per chi aggiorna) e il
+  comando da `EmptyCommandPolicy.decide`: mai in chiamata, tetto dei comandi (la playlist usa lo
+  slot della ricerca), ricerca dietro «Mostra sopra altre app» come prima, playlist dietro il
+  privilegio delle altre aperture (overlay, companion o finestra del tocco della 39) e
+  un'attività che gestisca l'URI. `MusicController.openPlaylist(pkg, uri)`: `ACTION_VIEW` sempre
+  con `setPackage(pkg)` e `FLAG_ACTIVITY_NEW_TASK`, URI ricontrollato, preflight sull'attività
+  esportata del pacchetto esatto (`playlistTargetPresent`), stesso opt-in BAL delle altre
+  aperture (`REQ_PLAYLIST` = 13), ogni eccezione = `FAILED`. Registro: `CMD P` (mai l'URI),
+  `LNCH` PI/DIRECT a invio accettato, `P_FAILED`, `P_BLOCKED`; stato
+  `status_opening_playlist`; la Home (40) si arma anche dopo la playlist. Scelta in
+  «Dispositivi» in docs/profili-dispositivo.md. Test `EmptyResumePolicyTest`,
+  `EventLogFormatTest`, guardia `scripts/test_playlist.py`.
 - `PlayFromSearchPolicy.kt`: play-from-search con ricerca vuota (Piano N° 13), opt-in per app
   `play_from_search_pkgs` spento di default: ultima risorsa dopo PLAY, ripresa, apertura e
   PLAY_PAUSE di riserva, una per tentativo e solo dopo un'apertura (cadenza del backoff), non
