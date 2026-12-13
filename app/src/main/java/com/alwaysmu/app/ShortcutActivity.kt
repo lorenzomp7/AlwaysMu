@@ -7,20 +7,20 @@ import android.widget.Toast
 
 /**
  * Trampolino delle scorciatoie dinamiche del launcher (Piano N° 64):
- * attività non esportata, traslucida, fuori dai recenti e senza storia, che
- * si chiude subito. Valida azione e token segreto ([ShortcutPolicy.decide])
- * prima di ogni effetto: un token mancante, corrotto o di un'altra azione
- * non fa niente — nessuna azione, nessun toast, nessun log — e il token non
- * si registra né si mostra mai. Gli extra si rimuovono appena letti, così
- * non restano nell'intent dell'attività.
+ * attività non esportata (la avviano solo AlwaysMu e il launcher per le
+ * scorciatoie di AlwaysMu), traslucida, fuori dai recenti e senza storia,
+ * che si chiude subito. Decide l'azione ([ShortcutPolicy.decide]) prima di
+ * ogni effetto: un'azione sconosciuta (anche le ritirate «avvia» e
+ * «pausa_15») non fa niente — nessuna azione, nessun toast, nessun log.
+ * Gli extra si rimuovono appena letti (anche il vecchio token, se una
+ * scorciatoia non ancora aggiornata lo porta ancora).
  *
  * Gli effetti sono quelli dei comandi esistenti, senza scorciatoie intorno
  * alle guardie del servizio (chiamata, ore di silenzio, «chiedi alla
- * connessione»): «Avvia» come il pulsante dell'app e il tocco sul riquadro
- * (pause temporanee tolte, motivo utente), «Controlla ora» come il pulsante
- * in «Servizio», «Pausa 15 min» come l'azione della notifica ma solo a
- * servizio attivo (da fermo è un no-op con toast, non lo accende per
- * metterlo in pausa), «Ferma» come il pulsante dell'app.
+ * connessione»): «Controlla ora» come il pulsante dell'app, «Pausa 1 ora»
+ * come l'azione «1 h» della notifica ma solo a servizio attivo (da fermo è
+ * un no-op con il toast «AlwaysMu è fermo», non lo accende per metterlo in
+ * pausa), «Ferma» come il pulsante dell'app.
  */
 class ShortcutActivity : Activity() {
 
@@ -53,22 +53,20 @@ class ShortcutActivity : Activity() {
             if (handled) return
             handled = true
             val actionId = intent?.getStringExtra(EXTRA_ACTION)
-            val token = intent?.getStringExtra(EXTRA_TOKEN)
-            // Extra rimossi subito: il token non resta nell'intent né in giro.
+            // Extra rimossi subito, compreso il token delle scorciatoie della
+            // versione precedente non ancora aggiornate: non si legge mai.
             intent?.removeExtra(EXTRA_ACTION)
-            intent?.removeExtra(EXTRA_TOKEN)
+            intent?.removeExtra(LEGACY_EXTRA_TOKEN)
 
             val prefs = Prefs(this)
-            when (val decision = ShortcutPolicy.decide(
-                actionId, token, prefs.shortcutTokens(), prefs.enabled,
-            )) {
+            when (val decision = ShortcutPolicy.decide(actionId, prefs.enabled)) {
                 ShortcutDecision.Reject -> Unit // In silenzio: nessun effetto, toast o log.
                 is ShortcutDecision.NoOp -> {
                     toast(R.string.shortcut_stopped)
                     ShortcutPublisher.reportUsed(this, decision.action)
                 }
                 is ShortcutDecision.Execute -> {
-                    dispatch(prefs, decision.effect)
+                    dispatch(decision.effect)
                     ShortcutPublisher.reportUsed(this, decision.action)
                 }
             }
@@ -78,27 +76,15 @@ class ShortcutActivity : Activity() {
         }
     }
 
-    private fun dispatch(prefs: Prefs, effect: ShortcutEffect) {
+    private fun dispatch(effect: ShortcutEffect) {
         when (effect) {
-            ShortcutEffect.START_SERVICE -> {
-                // Come «Avvia» in MainActivity e sul riquadro: si riparte
-                // senza pause temporanee, col motivo utente.
-                prefs.clearSnooze()
-                try {
-                    MusicWatchdogService.start(this, reason = StartReason.USER)
-                } catch (_: IllegalStateException) {
-                    // Avvio in primo piano negato dal background: si apre
-                    // l'app senza extra (niente token), da cui avviare a mano.
-                    openApp()
-                }
-            }
             ShortcutEffect.CHECK_NOW -> try {
                 MusicWatchdogService.start(this, MusicWatchdogService.ACTION_CHECK_NOW)
             } catch (_: IllegalStateException) {
                 openApp()
             }
-            ShortcutEffect.SNOOZE_15 -> try {
-                MusicWatchdogService.start(this, MusicWatchdogService.ACTION_SNOOZE_15)
+            ShortcutEffect.SNOOZE_60 -> try {
+                MusicWatchdogService.start(this, MusicWatchdogService.ACTION_SNOOZE_60)
             } catch (_: IllegalStateException) {
                 // Niente apertura dell'app per una pausa: solo l'avviso.
                 toast(R.string.shortcut_pause_failed)
@@ -107,7 +93,7 @@ class ShortcutActivity : Activity() {
         }
     }
 
-    /** Apre [MainActivity] senza extra: il token non deve mai viaggiare oltre. */
+    /** Apre [MainActivity] senza extra: avvio in primo piano negato dal background. */
     private fun openApp() {
         try {
             startActivity(
@@ -127,7 +113,10 @@ class ShortcutActivity : Activity() {
         /** [ShortcutAction.id] della scorciatoia toccata. */
         const val EXTRA_ACTION = "com.alwaysmu.app.extra.SHORTCUT_ACTION"
 
-        /** Token segreto dell'azione: mai registrato, mostrato o inoltrato. */
-        const val EXTRA_TOKEN = "com.alwaysmu.app.extra.SHORTCUT_TOKEN"
+        /**
+         * Extra del token delle scorciatoie della versione precedente: non si
+         * legge, si toglie soltanto dall'intent.
+         */
+        const val LEGACY_EXTRA_TOKEN = "com.alwaysmu.app.extra.SHORTCUT_TOKEN"
     }
 }
