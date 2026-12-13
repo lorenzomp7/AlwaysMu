@@ -364,7 +364,7 @@ class StringheTest(unittest.TestCase):
             "snackbar_retry": "Riprova",
             "device_forgotten": "Dispositivo dimenticato",
             "device_speaker_choices_reset": r"Scelte dell\'altoparlante ripristinate",
-            "quiet_hours_saved": "Ore di silenzio salvate",
+            "quiet_hours_saved": "Fascia di silenzio salvata",
             "quiet_window_deleted": "Fascia eliminata",
             "device_restored": "Dispositivo ripristinato",
             "snackbar_service_stopped": "Controllo fermato",

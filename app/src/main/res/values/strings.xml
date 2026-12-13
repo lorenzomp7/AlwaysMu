@@ -21,14 +21,14 @@
     <string name="snackbar_app_not_responding">%1$s non risponde</string>
     <!-- Per app (Piano N° 26): l'app suona anche senza rete. -->
     <string name="offline_content">Ha contenuti scaricati</string>
-    <!-- Ore di silenzio come elenco di fasce (Piano N° 16). -->
+    <!-- Fasce di silenzio (Piano N° 16): «Fasce di silenzio» la sezione, «Fascia di silenzio» la singola fascia. -->
     <string name="quiet_add">Aggiungi fascia</string>
     <string name="quiet_edit">Modifica</string>
     <string name="quiet_delete">Elimina</string>
     <string name="quiet_window_edit_cd">Modifica la fascia %1$s</string>
     <string name="quiet_window_delete_cd">Elimina la fascia %1$s</string>
     <string name="quiet_windows_count">Fasce: %1$d di %2$d</string>
-    <string name="quiet_windows_none">Nessuna fascia: aggiungine una per usare le ore di silenzio.</string>
+    <string name="quiet_windows_none">Nessuna fascia di silenzio: aggiungine una.</string>
     <string name="quiet_window_title">Fascia di silenzio</string>
     <string name="quiet_window_deleted">Fascia eliminata</string>
     <string name="quiet_window_restored">Fascia ripristinata</string>
@@ -205,7 +205,7 @@
     <string name="compat_now_heading">Adesso</string>
     <string name="compat_now_title">Contesto</string>
     <string name="compat_now_outcome">solo informativo</string>
-    <string name="compat_now_detail">Chiamata: %1$s. Riproduzione: %2$s. Ore di silenzio: %3$s. Pausa: %4$s. Non blocca il controllo e non viene salvato.</string>
+    <string name="compat_now_detail">Chiamata: %1$s. Riproduzione: %2$s. Fascia di silenzio: %3$s. Pausa: %4$s. Non blocca il controllo e non viene salvato.</string>
     <string name="compat_yes">sì</string>
     <string name="compat_no">no</string>
     <string name="compat_phase_playing">musica in riproduzione</string>
@@ -273,11 +273,11 @@
     <string name="open_app_first">Apri l\'app musicale prima di premere play (porta l\'app in primo piano, ma evita l\'audio «chiuso» da chiamata)</string>
     <string name="gradual_volume">Alza il volume gradualmente</string>
     <string name="launch_fallback_notification">Avvisami se non posso aprire l\'app musicale</string>
-    <string name="launch_fallback_notification_note">Se l\'apertura in background è bloccata, mostro una notifica: toccandola riprovo subito. In pausa, in chiamata o nelle ore di silenzio il tocco non avvia la musica.</string>
+    <string name="launch_fallback_notification_note">Se l\'apertura in background è bloccata, mostro una notifica: toccandola riprovo subito. In pausa, in chiamata o in una fascia di silenzio il tocco non avvia la musica.</string>
     <string name="home_return">Torna alla Home dopo l\'avvio</string>
     <string name="home_return_note">Solo se AlwaysMu ha aperto l\'app musicale con schermo acceso e telefono sbloccato e la musica è partita: dopo circa un secondo e mezzo mostro la schermata Home. Non posso tornare all\'app di prima (per esempio il navigatore) né accorgermi se nel frattempo hai cambiato app o stai usando il telefono: in quel caso lascia spenta questa opzione.</string>
     <string name="gradual_volume_note">Parte 2 passi sotto il volume scelto e sale di un passo ogni mezzo secondo. Si ferma se tocchi il volume.</string>
-    <string name="quiet_hours">Ore di silenzio: nella fascia AlwaysMu non avvia la musica (quella già in riproduzione continua)</string>
+    <string name="quiet_hours">Fasce di silenzio: in una fascia AlwaysMu non avvia la musica (quella già in riproduzione continua)</string>
     <string name="quiet_start_label">Inizio</string>
     <string name="quiet_end_label">Fine</string>
     <string name="quiet_days_label">Giorni</string>
@@ -291,8 +291,8 @@
     <string name="quiet_overnight_note">Se la fine è prima dell\'inizio, la fascia finisce il giorno dopo: i giorni scelti sono quelli dell\'inizio (es. venerdì 23:00–07:00 copre fino alle 07:00 del sabato).</string>
     <string name="quiet_invalid_note">Scegli almeno un giorno e orari di inizio e fine diversi.</string>
     <string name="quiet_save">Salva</string>
-    <!-- Snackbar con annullamento (Piano N° 60): salvataggio ore di silenzio -->
-    <string name="quiet_hours_saved">Ore di silenzio salvate</string>
+    <!-- Snackbar senza azione (Piano N° 60): fascia di silenzio aggiunta o modificata -->
+    <string name="quiet_hours_saved">Fascia di silenzio salvata</string>
     <string name="status_quiet_until">Fascia di silenzio fino alle %1$s</string>
     <string name="status_quiet">Fascia di silenzio: non avvio la musica</string>
     <!-- Riquadro delle impostazioni rapide (Piano N° 32): sottotitolo e descrizione per
@@ -381,13 +381,13 @@
     <string name="device_summary_no_gradual">volume subito</string>
     <string name="device_summary_home">torna alla Home</string>
     <string name="device_summary_no_home">resta nell\'app</string>
-    <string name="device_summary_ignore_quiet">anche nelle ore di silenzio</string>
+    <string name="device_summary_ignore_quiet">anche nelle fasce di silenzio</string>
     <string name="device_summary_empty_nothing">senza niente da riprendere: niente</string>
     <string name="device_summary_empty_search">senza niente da riprendere: riproduci qualcosa</string>
     <string name="device_summary_empty_playlist">senza niente da riprendere: playlist</string>
-    <!-- Piano N° 16: ore di silenzio per dispositivo -->
-    <string name="device_ignore_quiet">Ignora le ore di silenzio</string>
-    <string name="device_ignore_quiet_note">Su questo dispositivo AlwaysMu avvia la musica anche nelle ore di silenzio. Chiamate e pause restano rispettate.</string>
+    <!-- Piano N° 16: fasce di silenzio per dispositivo -->
+    <string name="device_ignore_quiet">Ignora le fasce di silenzio</string>
+    <string name="device_ignore_quiet_note">Su questo dispositivo AlwaysMu avvia la musica anche nelle fasce di silenzio. Chiamate e pause restano rispettate.</string>
     <!-- Piano N° 13: azione senza niente da riprendere, per dispositivo -->
     <string name="status_opening_playlist">Niente da riprendere: apro la playlist scelta in %1$s…</string>
     <string name="device_empty">Se non c\'è niente da riprendere: %1$s</string>

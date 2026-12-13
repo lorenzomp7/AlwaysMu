@@ -28,7 +28,7 @@ enum class LogType(val code: String) {
  * - RES: pkg, detail = [AttemptResult], value = durata ms.
  * - HOLD: detail = [StartReason] arrivato BOOT|UPDATE, value = ms dell'attesa del solo motivo arrivato (Piano N° 37).
  * - ASK: detail = SHOWN|YES|NO|TIMEOUT|NONOTIF («chiedi alla connessione», Piano N° 25); mai il nome del dispositivo.
- * - QUIET: detail = START|END (ore di silenzio, Piano N° 16), solo ai cambi di stato osservati
+ * - QUIET: detail = START|END (fasce di silenzio, Piano N° 16), solo ai cambi di stato osservati
  *   dal controllo: il primo controllo di un'istanza inizializza lo stato senza riga.
  * - ERR: pkg = app scelta in STATE_ERROR, detail = MSG|NONE (c'era un messaggio o no, Piano
  *   N° 41), value = ms del blocco degli avvii; mai il messaggio, che sta solo nello stato live in memoria.
@@ -298,9 +298,9 @@ object EventLogFormat {
             else -> "Domanda alla connessione"
         }
         LogType.QUIET -> when (e.detail) {
-            "START" -> "Ore di silenzio: inizio, non avvio la musica"
-            "END" -> "Ore di silenzio: fine, riprendo i controlli"
-            else -> "Ore di silenzio"
+            "START" -> "Fascia di silenzio: inizio, non avvio la musica"
+            "END" -> "Fascia di silenzio: fine, riprendo i controlli"
+            else -> "Fascia di silenzio"
         }
         LogType.SESSION_ERROR -> {
             val block = if (e.value > 0L) ": non riavvio per ${duration(e.value)}, poi riprovo" else ""
@@ -403,7 +403,7 @@ object EventLogFormat {
             "SKIP_SCREEN" -> "Home non richiesta: schermo spento ($d dall'apertura)"
             "SKIP_LOCKED" -> "Home non richiesta: telefono bloccato ($d dall'apertura)"
             "SKIP_CALL" -> "Home non richiesta: chiamata o audio da chiamata ($d dall'apertura)"
-            "SKIP_QUIET" -> "Home non richiesta: ore di silenzio ($d dall'apertura)"
+            "SKIP_QUIET" -> "Home non richiesta: fascia di silenzio ($d dall'apertura)"
             "SKIP_SNOOZE" -> "Home non richiesta: pausa temporanea ($d dall'apertura)"
             "SKIP_CHANGED" -> "Home non richiesta: contesto cambiato ($d dall'apertura)"
             "SKIP_NOT_PLAYING" -> "Home non richiesta: musica non più in riproduzione ($d dall'apertura)"

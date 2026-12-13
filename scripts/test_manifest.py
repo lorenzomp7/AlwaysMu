@@ -123,7 +123,7 @@ class AvvisoRipartenzaTest(unittest.TestCase):
         self.assertIn("Avvisami se non posso aprire l\\'app musicale", s)
         self.assertIn(
             "Se l\\'apertura in background è bloccata, mostro una notifica: "
-            "toccandola riprovo subito. In pausa, in chiamata o nelle ore di "
+            "toccandola riprovo subito. In pausa, in chiamata o in una fascia di "
             "silenzio il tocco non avvia la musica.",
             s,
         )
