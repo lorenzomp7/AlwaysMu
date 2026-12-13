@@ -82,7 +82,9 @@ class EmptyResumePolicyTest {
         assertEquals(EmptyCommand.NONE, d(EmptyResume.Search, searchTarget = false))
         // La playlist bloccata si registra come fallimento.
         assertEquals(EmptyCommand.PLAYLIST_BLOCKED, d(pl, privilege = false))
-        assertEquals(EmptyCommand.PLAYLIST_BLOCKED, d(pl, playlistTarget = false))
+        // L'app scelta non apre l'indirizzo: esito separato, anche senza privilegio.
+        assertEquals(EmptyCommand.PLAYLIST_NO_TARGET, d(pl, playlistTarget = false))
+        assertEquals(EmptyCommand.PLAYLIST_NO_TARGET, d(pl, privilege = false, playlistTarget = false))
         // I privilegi della ricerca non contano per la playlist e viceversa.
         assertEquals(EmptyCommand.PLAYLIST, d(pl, overlay = false, searchTarget = false))
         assertEquals(EmptyCommand.SEARCH, d(EmptyResume.Search, privilege = false, playlistTarget = false))

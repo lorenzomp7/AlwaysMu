@@ -36,8 +36,10 @@ enum class EmptyCommand {
     SEARCH,
     /** Apertura della playlist (CMD «P», mai l'URI). */
     PLAYLIST,
-    /** Playlist scelta ma da qui non si può aprire: si registra il fallimento, nessun comando. */
+    /** Playlist scelta ma AlwaysMu non ha il privilegio di aprire l'app: si registra, nessun comando. */
     PLAYLIST_BLOCKED,
+    /** Playlist scelta ma l'app scelta non gestisce quell'indirizzo: si registra, nessun comando. */
+    PLAYLIST_NO_TARGET,
 }
 
 /**
@@ -61,8 +63,11 @@ object EmptyCommandPolicy {
         inCall || !budgetAllows -> EmptyCommand.NONE
         action is EmptyResume.Search ->
             if (canLaunchFromBackground && searchTargetPresent) EmptyCommand.SEARCH else EmptyCommand.NONE
-        action is EmptyResume.Playlist ->
-            if (hasLaunchPrivilege && playlistTargetPresent) EmptyCommand.PLAYLIST else EmptyCommand.PLAYLIST_BLOCKED
+        action is EmptyResume.Playlist -> when {
+            !playlistTargetPresent -> EmptyCommand.PLAYLIST_NO_TARGET
+            !hasLaunchPrivilege -> EmptyCommand.PLAYLIST_BLOCKED
+            else -> EmptyCommand.PLAYLIST
+        }
         else -> EmptyCommand.NONE
     }
 }

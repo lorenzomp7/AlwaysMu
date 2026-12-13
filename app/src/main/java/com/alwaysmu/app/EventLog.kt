@@ -34,7 +34,8 @@ enum class LogType(val code: String) {
  *   N° 41), value = ms del blocco degli avvii; mai il messaggio, che sta solo nello stato live in memoria.
  * - SPOT: pkg = Spotify, detail = PLAY|PAUSE dal suo broadcast (solo standard, Piano N° 27),
  *   ai cambi di stato e al massimo una riga ogni 30 s; mai il titolo, solo nello stato live in memoria.
- * - LNCH: P_FAILED|P_BLOCKED = playlist non aperta (Piano N° 13), mai l'URI;
+ * - LNCH: P_FAILED|P_BLOCKED|P_NOAPP = playlist non aperta (Piano N° 13: invio fallito, nessun
+ *   privilegio di apertura, l'app scelta non gestisce l'indirizzo), mai l'URI;
  * - LNCH: pkg = app da aprire, detail = PI|DIRECT (invio accettato, Piano N° 23: PendingIntent
  *   con opt-in BAL o avvio diretto; non vuol dire app aperta) con value = API Android, oppure
  *   SHOWN|TAP|DISMISS|TIMEOUT|NONOTIF (avviso di ripartenza, Piano N° 39) con value = ms di
@@ -321,6 +322,7 @@ object EventLogFormat {
             "NONOTIF" -> "Notifiche disattivate: avviso di ripartenza non mostrato"
             "P_FAILED" -> "Apertura della playlist non riuscita"
             "P_BLOCKED" -> "Playlist non aperta: AlwaysMu non può aprire l'app da qui"
+            "P_NOAPP" -> "Playlist non aperta: l'app scelta non apre questo indirizzo"
             else -> "Apertura dell'app"
         }
         LogType.TRACK -> trackText(e)
