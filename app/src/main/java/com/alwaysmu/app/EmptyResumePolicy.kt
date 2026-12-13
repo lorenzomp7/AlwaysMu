@@ -28,6 +28,45 @@ object EmptyResumePolicy {
     }
 }
 
+/** Comando da inviare quando non c'è niente da riprendere (Piano N° 13). */
+enum class EmptyCommand {
+    /** Nessun comando: il tentativo finisce. */
+    NONE,
+    /** Ricerca vuota play-from-search (CMD «Q»). */
+    SEARCH,
+    /** Apertura della playlist (CMD «P», mai l'URI). */
+    PLAYLIST,
+    /** Playlist scelta ma da qui non si può aprire: si registra il fallimento, nessun comando. */
+    PLAYLIST_BLOCKED,
+}
+
+/**
+ * Decisione del comando (Piano N° 13), pura: [action] da [EmptyResumePolicy.resolve]; il tetto
+ * dei comandi vale per tutte e due ([budgetAllows], lo slot della ricerca: la playlist conta
+ * come la ricerca); la ricerca richiede l'attività play-from-search ([searchTargetPresent]) e
+ * «Mostra sopra altre app» ([canLaunchFromBackground]); la playlist un privilegio di apertura
+ * noto come le altre aperture ([hasLaunchPrivilege], Piano N° 23) e un'attività dell'app che
+ * gestisca l'URI ([playlistTargetPresent]). Mai in chiamata ([inCall]).
+ */
+object EmptyCommandPolicy {
+    fun decide(
+        action: EmptyResume,
+        inCall: Boolean,
+        budgetAllows: Boolean,
+        canLaunchFromBackground: Boolean,
+        searchTargetPresent: Boolean,
+        hasLaunchPrivilege: Boolean,
+        playlistTargetPresent: Boolean,
+    ): EmptyCommand = when {
+        inCall || !budgetAllows -> EmptyCommand.NONE
+        action is EmptyResume.Search ->
+            if (canLaunchFromBackground && searchTargetPresent) EmptyCommand.SEARCH else EmptyCommand.NONE
+        action is EmptyResume.Playlist ->
+            if (hasLaunchPrivilege && playlistTargetPresent) EmptyCommand.PLAYLIST else EmptyCommand.PLAYLIST_BLOCKED
+        else -> EmptyCommand.NONE
+    }
+}
+
 /**
  * URI della playlist da aprire (Piano N° 13): https validato da [UrlFallbackPolicy], oppure lo
  * schema di un'app musicale nell'elenco chiuso [ALLOWED_SCHEMES]. Ogni altro schema è

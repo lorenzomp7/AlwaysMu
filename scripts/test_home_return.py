@@ -111,7 +111,7 @@ class ServizioTest(unittest.TestCase):
         # Un solo punto di armamento, chiamato da openAndPlay (dispatch L
         # riuscito), openChosenPageAndPlay (dispatch U riuscito, Piano
         # N° 33) e sendSearch (invio riuscito): mai da altri comandi.
-        self.assertEqual(servizio.count("armHomeReturn("), 4)  # def + 3 chiamate
+        self.assertEqual(servizio.count("armHomeReturn("), 5)  # def + 4 chiamate (anche la playlist, N° 13)
         open_and_play = corpo(
             servizio, "private fun openAndPlay", "private fun playThenVerify")
         self.assertIn("if (dispatch != LaunchDispatch.FAILED)", open_and_play)

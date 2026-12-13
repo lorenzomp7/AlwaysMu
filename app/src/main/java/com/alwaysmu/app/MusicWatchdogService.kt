@@ -5133,28 +5133,64 @@ class MusicWatchdogService : Service() {
     }
 
     /**
-     * Ricerca vuota play-from-search (Piano N° 13) se il tetto e l'opt-in dell'app la permettono;
-     * false se non inviata. Può aprire l'app in primo piano: senza «Mostra sopra altre app» non
-     * si prova nemmeno, e senza un'attività che la gestisca non conta come comando.
+     * Niente da riprendere (Piano N° 13): l'azione del dispositivo attivo, altrimenti l'opt-in
+     * per app della ricerca vuota ([EmptyResumePolicy.resolve]); il comando lo decide
+     * [EmptyCommandPolicy] (tetto dei comandi, chiamata, privilegi). Ricerca vuota (CMD Q) come
+     * prima; playlist (CMD P, mai l'URI) con lo stesso invio delle altre aperture
+     * ([MusicController.openPlaylist]), nello slot della ricerca. false se nessun comando inviato.
      */
     private fun sendSearch(app: MusicApp, pkg: String): Boolean {
-        if (!music.canLaunchFromBackground()) return false
-        if (music.playFromSearchTarget(pkg) == null) return false
-        val allowed = budget.allows(
-            StartCommand.SEARCH, music.playbackPhase(), music.isInCall(),
-            searchEnabled = prefs.playFromSearch(app.key),
+        val eff = attemptEff
+        val action = EmptyResumePolicy.resolve(eff?.emptyAction, prefs.playFromSearch(app.key), eff?.playlistUri)
+        if (action == EmptyResume.None) return false
+        val inCall = music.isInCall()
+        val command = EmptyCommandPolicy.decide(
+            action = action,
+            inCall = inCall,
+            budgetAllows = budget.allows(StartCommand.SEARCH, music.playbackPhase(), inCall, searchEnabled = true),
+            canLaunchFromBackground = action is EmptyResume.Search && music.canLaunchFromBackground(),
+            searchTargetPresent = action is EmptyResume.Search && music.playFromSearchTarget(pkg) != null,
+            hasLaunchPrivilege = action is EmptyResume.Playlist && (
+                music.hasBackgroundLaunchPrivilege() || LaunchFallbackPolicy.tapWindowActive(
+                    launchFallbackTapUntilMs, SystemClock.elapsedRealtime(),
+                )
+                ),
+            playlistTargetPresent = action is EmptyResume.Playlist && music.playlistTargetPresent(pkg, action.uri),
         )
-        if (!allowed) return false
-        // Anche un intent rifiutato conta: una sola ricerca vuota per tentativo.
-        budget.record(StartCommand.SEARCH)
-        log(LogType.COMMAND, pkg, "Q")
-        setStatus(getString(R.string.status_play_from_search, app.label))
-        // Candidato Home (Piano N° 40) solo a invio riuscito: l'ultima
-        // apertura decide e sostituisce (o azzera) quello dell'apertura L.
-        if (music.playFromSearch(pkg)) {
-            armHomeReturn(HomeReturnPolicy.Source.SEARCH, pkg)
+        when (command) {
+            EmptyCommand.NONE -> return false
+            EmptyCommand.PLAYLIST_BLOCKED -> {
+                log(LogType.LAUNCH, pkg, "P_BLOCKED")
+                return false
+            }
+            EmptyCommand.SEARCH -> {
+                // Anche un intent rifiutato conta: una sola ricerca vuota per tentativo.
+                budget.record(StartCommand.SEARCH)
+                log(LogType.COMMAND, pkg, "Q")
+                setStatus(getString(R.string.status_play_from_search, app.label))
+                // Candidato Home (Piano N° 40) solo a invio riuscito: l'ultima
+                // apertura decide e sostituisce (o azzera) quello dell'apertura L.
+                if (music.playFromSearch(pkg)) {
+                    armHomeReturn(HomeReturnPolicy.Source.SEARCH, pkg)
+                }
+                return true
+            }
+            EmptyCommand.PLAYLIST -> {
+                val uri = (action as EmptyResume.Playlist).uri
+                // Conta nello slot della ricerca anche se l'invio fallisce; nel registro mai l'URI.
+                budget.record(StartCommand.SEARCH)
+                log(LogType.COMMAND, pkg, "P")
+                setStatus(getString(R.string.status_opening_playlist, app.label))
+                val dispatch = music.openPlaylist(pkg, uri)
+                if (dispatch == LaunchDispatch.FAILED) {
+                    log(LogType.LAUNCH, pkg, "P_FAILED")
+                } else {
+                    log(LogType.LAUNCH, pkg, dispatch.name, Build.VERSION.SDK_INT.toLong())
+                    armHomeReturn(HomeReturnPolicy.Source.SEARCH, pkg)
+                }
+                return true
+            }
         }
-        return true
     }
 
     /**
