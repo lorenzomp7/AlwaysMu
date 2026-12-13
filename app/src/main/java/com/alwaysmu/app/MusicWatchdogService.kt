@@ -5180,8 +5180,13 @@ class MusicWatchdogService : Service() {
         if (action == EmptyResume.None) return false
         val inCall = music.isInCall()
         // Completa con sessione dell'app: prima transportControls.playFromSearch("", null).
-        val sessionSearch = action is EmptyResume.Search &&
-            PlayFromSearchPolicy.useSession(BuildConfig.HAS_MEDIA_LISTENER, music.hasSessionFor(pkg))
+        // Solo se la sessione dichiara ACTION_PLAY_FROM_SEARCH.
+        val sessionSearch = action is EmptyResume.Search && BuildConfig.HAS_MEDIA_LISTENER &&
+            PlayFromSearchPolicy.useSession(
+                BuildConfig.HAS_MEDIA_LISTENER,
+                music.hasSessionFor(pkg),
+                PlayFromSearchPolicy.actionsSupportSearch(music.sessionActions(pkg)),
+            )
         val command = EmptyCommandPolicy.decide(
             action = action,
             inCall = inCall,
@@ -5208,14 +5213,18 @@ class MusicWatchdogService : Service() {
                 return false
             }
             EmptyCommand.SEARCH -> {
+                // Prima la sessione (completa), che non apre l'app; se non c'è o fallisce,
+                // l'intent come prima, solo con overlay e attività. Senza nessuna delle due
+                // nessun comando: niente «Q» fittizio nel registro.
+                val viaSession = sessionSearch && music.playFromSearchViaSession(pkg)
+                val intentPossible = !viaSession &&
+                    music.canLaunchFromBackground() && music.playFromSearchTarget(pkg) != null
+                if (!PlayFromSearchPolicy.searchSent(viaSession, intentPossible)) return false
                 // Anche un intent rifiutato conta: una sola ricerca vuota per tentativo.
                 budget.record(StartCommand.SEARCH)
                 log(LogType.COMMAND, pkg, "Q")
                 setStatus(getString(R.string.status_play_from_search, app.label))
-                // Prima la sessione (completa), che non apre l'app; se non c'è o fallisce,
-                // l'intent come prima, solo con overlay e attività (non apre nulla altrimenti).
-                if (sessionSearch && music.playFromSearchViaSession(pkg)) return true
-                if (!music.canLaunchFromBackground() || music.playFromSearchTarget(pkg) == null) return true
+                if (viaSession) return true
                 // Candidato Home (Piano N° 40) solo a invio riuscito: l'ultima
                 // apertura decide e sostituisce (o azzera) quello dell'apertura L.
                 if (music.playFromSearch(pkg)) {

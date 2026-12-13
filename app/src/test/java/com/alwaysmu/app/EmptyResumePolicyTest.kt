@@ -92,9 +92,19 @@ class EmptyResumePolicyTest {
 
     @Test
     fun `completa con sessione - la ricerca vuota passa dalla sessione senza overlay`() {
-        assertEquals(true, PlayFromSearchPolicy.useSession(hasMediaListener = true, sessionAvailable = true))
-        assertEquals(false, PlayFromSearchPolicy.useSession(hasMediaListener = false, sessionAvailable = true))
-        assertEquals(false, PlayFromSearchPolicy.useSession(hasMediaListener = true, sessionAvailable = false))
+        assertEquals(true, PlayFromSearchPolicy.useSession(true, true, true))
+        assertEquals(false, PlayFromSearchPolicy.useSession(false, true, true))
+        assertEquals(false, PlayFromSearchPolicy.useSession(true, false, true))
+        // La sessione deve dichiarare ACTION_PLAY_FROM_SEARCH.
+        assertEquals(false, PlayFromSearchPolicy.useSession(true, true, false))
+        assertEquals(true, PlayFromSearchPolicy.actionsSupportSearch(2048L or 4L))
+        assertEquals(false, PlayFromSearchPolicy.actionsSupportSearch(4L))
+        assertEquals(false, PlayFromSearchPolicy.actionsSupportSearch(null))
+        assertEquals(2048L, PlayFromSearchPolicy.ACTION_PLAY_FROM_SEARCH)
+        // Sessione fallita e intent impossibile: nessun comando, nessuna «Q».
+        assertEquals(false, PlayFromSearchPolicy.searchSent(viaSession = false, intentPossible = false))
+        assertEquals(true, PlayFromSearchPolicy.searchSent(viaSession = true, intentPossible = false))
+        assertEquals(true, PlayFromSearchPolicy.searchSent(viaSession = false, intentPossible = true))
         assertEquals(
             EmptyCommand.SEARCH,
             EmptyCommandPolicy.decide(EmptyResume.Search, false, true, false, false, false, false, sessionSearch = true),

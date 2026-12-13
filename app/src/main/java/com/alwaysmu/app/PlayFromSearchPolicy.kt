@@ -29,6 +29,20 @@ object PlayFromSearchPolicy {
      * completa ([hasMediaListener]) con una sessione dell'app disponibile ([sessionAvailable]) la
      * ricerca vuota passa prima dalla sessione; l'intent resta il ripiego.
      */
-    fun useSession(hasMediaListener: Boolean, sessionAvailable: Boolean): Boolean =
-        hasMediaListener && sessionAvailable
+    fun useSession(hasMediaListener: Boolean, sessionAvailable: Boolean, sessionSupportsSearch: Boolean): Boolean =
+        hasMediaListener && sessionAvailable && sessionSupportsSearch
+
+    /** Copia di `PlaybackState.ACTION_PLAY_FROM_SEARCH`. */
+    const val ACTION_PLAY_FROM_SEARCH = 1L shl 11
+
+    /** La sessione dichiara la ricerca ([actions] di `PlaybackState`, null = stato assente). */
+    fun actionsSupportSearch(actions: Long?): Boolean =
+        actions != null && (actions and ACTION_PLAY_FROM_SEARCH) != 0L
+
+    /**
+     * La ricerca vuota conta come inviata (CMD «Q», slot del budget) solo se è partita dalla
+     * sessione ([viaSession]) o se l'intent si può inviare ([intentPossible]: overlay e
+     * attività). Altrimenti nessun comando e nessuna riga fittizia.
+     */
+    fun searchSent(viaSession: Boolean, intentPossible: Boolean): Boolean = viaSession || intentPossible
 }

@@ -44,7 +44,11 @@ class RicercaVuotaSessioneTest(unittest.TestCase):
         self.assertIn("transportControls.playFromSearch(PlayFromSearchPolicy.QUERY, null)", sessione)
         servizio = sorgente("MusicWatchdogService.kt")
         send = corpo(servizio, "private fun sendSearch(", "/**\n     * Apre l'app se il tetto")
-        self.assertIn("PlayFromSearchPolicy.useSession(BuildConfig.HAS_MEDIA_LISTENER, music.hasSessionFor(pkg))", send)
+        self.assertIn("action is EmptyResume.Search && BuildConfig.HAS_MEDIA_LISTENER &&", send)
+        self.assertIn("PlayFromSearchPolicy.actionsSupportSearch(music.sessionActions(pkg))", send)
+        # Niente «Q» se né la sessione né l'intent sono partiti.
+        self.assertLess(send.index("PlayFromSearchPolicy.searchSent(viaSession, intentPossible)"),
+                        send.index('log(LogType.COMMAND, pkg, "Q")'))
         self.assertLess(send.index("music.playFromSearchViaSession(pkg)"), send.index("music.playFromSearch(pkg)"))
 
 
