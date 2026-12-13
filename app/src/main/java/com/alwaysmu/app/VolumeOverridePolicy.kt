@@ -33,6 +33,12 @@ object VolumeOverridePolicy {
         targetIndex: Int,
         currentIndex: Int,
         enforceVolume: Boolean = false,
+        /**
+         * Tolleranza ±1 sul punto di partenza della rampa (Bluetooth che riporta pre ± 1): solo
+         * vicino all'impostazione, da finishPlaying nel tentativo. Nella ripresa dopo la fine del
+         * tentativo false: uno scarto di 1 è più probabilmente un tasto premuto.
+         */
+        tolerantPending: Boolean = true,
     ): VolumeOverridePlan {
         if (enforceVolume) {
             // «Sempre»: nessun cambio a mano rispettato qui, il volume torna al target a ogni controllo.
@@ -65,7 +71,8 @@ object VolumeOverridePolicy {
             // «Ancora lì» anche entro la tolleranza del Bluetooth che riporta pre ± 1, purché
             // sotto il target: non è un cambio a mano.
             val stillThere = expected == currentIndex || (
-                expected != null && kotlin.math.abs(currentIndex - expected) <= VolumeRampPolicy.TOLERANCE &&
+                tolerantPending && expected != null &&
+                    kotlin.math.abs(currentIndex - expected) <= VolumeRampPolicy.TOLERANCE &&
                     currentIndex < targetIndex
                 )
             // Già al target (il Bluetooth ci è arrivato da solo): salita fatta, nessun cambio a mano.

@@ -326,4 +326,18 @@ class VolumeRampPolicyTest {
         assertTrue(VolumeRampPolicy.otherAppPlaying("com.whatsapp", "com.spotify.music"))
         assertTrue(VolumeRampPolicy.otherAppPlaying("com.whatsapp", null))
     }
+
+    @Test
+    fun `ripresa dopo la fine del tentativo - pre meno 1 e un cambio a mano`() {
+        val output = DeviceKey(DeviceKind.BLUETOOTH, "Cuffie", "AA:BB")
+        val first = VolumeOverridePolicy.plan(VolumeOverrideState(), output, 1L, 10, 2)
+        val state = VolumeOverridePolicy.onRampPreStart(first.state, 8)
+        val resumed = VolumeOverridePolicy.plan(state, output, 1L, 10, 7, tolerantPending = false)
+        assertFalse(resumed.shouldApply)
+        assertTrue(resumed.state.userOverride)
+        // Esattamente al punto di partenza: la salita riprende anche senza tolleranza.
+        assertTrue(VolumeOverridePolicy.plan(state, output, 1L, 10, 8, tolerantPending = false).shouldApply)
+        // Nel tentativo (finishPlaying) la tolleranza resta.
+        assertTrue(VolumeOverridePolicy.plan(state, output, 1L, 10, 7).shouldApply)
+    }
 }

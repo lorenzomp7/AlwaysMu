@@ -2150,7 +2150,9 @@ class MusicWatchdogService : Service() {
      * rispettato, dopo abort o fallimento della rampa o con applicazione
      * rifiutata.
      */
-    private fun applyVolumeWithOverride(percent: Int, enforce: Boolean, bypassSettle: Boolean = false) {
+    private fun applyVolumeWithOverride(
+        percent: Int, enforce: Boolean, bypassSettle: Boolean = false, tolerantPending: Boolean = true,
+    ) {
         val targetIndex = music.volumeIndexFor(percent)
         // Ritorno del dispositivo di una cancellazione rimandata (Piano
         // N° 43) visto qui prima del refresh: decisione sull'atteso sul
@@ -2215,6 +2217,7 @@ class MusicWatchdogService : Service() {
             targetIndex = targetIndex,
             currentIndex = currentIndex,
             enforceVolume = enforce,
+            tolerantPending = tolerantPending,
         )
         volumeOverride = plan.state
         if (!plan.shouldApply) {
@@ -4303,7 +4306,7 @@ class MusicWatchdogService : Service() {
                         otherAppPlaying = VolumeRampPolicy.otherAppPlaying(music.playingPackage(), selectedPackage),
                     )
                 ) {
-                    applyVolumeWithOverride(attemptVolume, enforce = false)
+                    applyVolumeWithOverride(attemptVolume, enforce = false, tolerantPending = false)
                 }
             }
             sessionErrorStatus != null -> setStatus(sessionErrorStatus)
