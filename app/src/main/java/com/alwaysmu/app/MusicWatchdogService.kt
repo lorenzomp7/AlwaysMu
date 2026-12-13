@@ -115,6 +115,8 @@ class MusicWatchdogService : Service() {
     private var lastConnectedKey: DeviceKey? = null
     private var attemptKey: DeviceKey? = null
     private var attemptVolume = 50
+    /** Musica vista partire nel tentativo in corso: da qui la rampa del volume può salire (Piano N° 28). */
+    private var attemptPlayingSeen = false
     /**
      * L'app del tentativo si può aprire dal launcher: false solo per
      * l'app musicale predefinita risolta senza icona (Piano N° 42), che
@@ -2235,6 +2237,17 @@ class MusicWatchdogService : Service() {
             VolumeRampPolicy.isGradual(currentIndex, targetIndex, maxIndex) &&
             volumeRampGuardsPass(activeKey, volumeConnectionId, targetIndex)
         ) {
+            if (VolumeRampPolicy.holdsRamp(attemptInProgress, attemptPlayingSeen)) {
+                // Tentativo prima del play (Piano N° 28): solo il punto di partenza, 2 passi sotto
+                // il target; la salita parte da finishPlaying. Nessuna sorveglianza qui: si
+                // apre a rampa finita, dopo PLAYING.
+                val pre = VolumeRampPolicy.preStartIndex(currentIndex, targetIndex, maxIndex)
+                if (pre != currentIndex && music.applyVolumeIndex(pre)) {
+                    volumeOverride = VolumeOverridePolicy.onRampStep(volumeOverride, pre)
+                    noteAppliedVolume(pre, activeKey, volumeConnectionId)
+                }
+                return
+            }
             // Rampa N° 28: la finestra di sorveglianza si apre a rampa finita.
             startVolumeRamp(currentIndex, targetIndex, maxIndex, armGuardOnComplete = firstGuard)
         } else if (music.applyVolume(percent)) {
@@ -4405,6 +4418,7 @@ class MusicWatchdogService : Service() {
         // snapshot dopo la risoluzione e prima dei comandi; mai registrato.
         attemptBrowserUrl = prefs.browserUrl(attemptAppKey)
         attemptInProgress = true
+        attemptPlayingSeen = false
         attemptKey = activeKey
         attemptEff = eff
         attemptVolume = eff.volumePercent
@@ -5210,6 +5224,8 @@ class MusicWatchdogService : Service() {
         // Musica partita: avviso di ripartenza cancellato (Piano N° 39).
         clearLaunchFallback()
         clearRelaunchBackoff()
+        // Rampa del volume (Piano N° 28) solo da qui, dopo PLAYING.
+        attemptPlayingSeen = true
         applyAttemptVolume()
         // La musica ha suonato: una fermata successiva può essere una pausa dell'utente.
         val now = SystemClock.elapsedRealtime()

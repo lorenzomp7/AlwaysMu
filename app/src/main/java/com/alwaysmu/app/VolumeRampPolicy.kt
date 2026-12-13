@@ -56,6 +56,25 @@ object VolumeRampPolicy {
         }
     }
 
+    /**
+     * Indice da impostare subito all'inizio di un tentativo con la rampa attiva, prima del play:
+     * max(corrente, target − [START_BELOW_STEPS]), limitato a 0..[maxIndex]; la salita vera
+     * parte solo dopo PLAYING ([holdsRamp]). Mai sotto il volume attuale né sopra il target.
+     */
+    fun preStartIndex(fromIndex: Int, toIndex: Int, maxIndex: Int): Int {
+        if (maxIndex <= 0) return fromIndex
+        val from = fromIndex.coerceIn(0, maxIndex)
+        val to = toIndex.coerceIn(0, maxIndex)
+        return if (to <= from) from else maxOf(from, to - START_BELOW_STEPS)
+    }
+
+    /**
+     * La rampa resta ferma finché il tentativo in corso non ha visto la musica partire: prima
+     * del play solo [preStartIndex], la salita parte da `finishPlaying`.
+     */
+    fun holdsRamp(attemptInProgress: Boolean, playingSeen: Boolean): Boolean =
+        attemptInProgress && !playingSeen
+
     /** true se la salita da [fromIndex] a [toIndex] va fatta a passi (più di un indice). */
     fun isGradual(fromIndex: Int, toIndex: Int, maxIndex: Int): Boolean =
         plan(fromIndex, toIndex, maxIndex).size > 1

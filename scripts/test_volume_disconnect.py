@@ -120,9 +120,11 @@ class ServizioTest(unittest.TestCase):
         # first-guard, percorsi senza nudge e ripristino del nudge
         # (Piano N° 43, mai nel gap), riapplicazione della sorveglianza,
         # passi della rampa, tetto.
-        self.assertEqual(self.servizio.count("noteAppliedVolume("), 10)
+        # 11: anche il punto di partenza della rampa prima del play (Piano N° 28).
+        self.assertEqual(self.servizio.count("noteAppliedVolume("), 11)
         immediata = corpo(self.servizio, "private fun applyVolumeWithOverride(")
         self.assertIn("noteAppliedVolume(targetIndex, activeKey, volumeConnectionId)", immediata)
+        self.assertIn("noteAppliedVolume(pre, activeKey, volumeConnectionId)", immediata)
         guardia = corpo(self.servizio, "private fun onVolumeGuardObserved(")
         self.assertIn(
             "noteAppliedVolume(state.targetIndex, state.outputKey, state.connectionId)",

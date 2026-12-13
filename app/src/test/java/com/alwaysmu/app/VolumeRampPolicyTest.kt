@@ -190,4 +190,23 @@ class VolumeRampPolicyTest {
             VolumeOverridePolicy.onRampStep(state, 10),
         )
     }
+
+    @Test
+    fun `prima del play solo il punto di partenza 2 passi sotto`() {
+        assertEquals(8, VolumeRampPolicy.preStartIndex(0, 10, 15))
+        assertEquals(8, VolumeRampPolicy.preStartIndex(7, 10, 15))
+        assertEquals(9, VolumeRampPolicy.preStartIndex(9, 10, 15))
+        assertEquals(6, VolumeRampPolicy.preStartIndex(6, 3, 15))
+        assertEquals(6, VolumeRampPolicy.preStartIndex(2, 8, 8))
+        assertEquals(4, VolumeRampPolicy.preStartIndex(4, 99, 0))
+        // Dal punto di partenza la salita dopo PLAYING è [t-1, t].
+        assertEquals(listOf(9, 10), VolumeRampPolicy.plan(VolumeRampPolicy.preStartIndex(0, 10, 15), 10, 15))
+    }
+
+    @Test
+    fun `la rampa aspetta la musica nel tentativo`() {
+        assertTrue(VolumeRampPolicy.holdsRamp(attemptInProgress = true, playingSeen = false))
+        assertFalse(VolumeRampPolicy.holdsRamp(attemptInProgress = true, playingSeen = true))
+        assertFalse(VolumeRampPolicy.holdsRamp(attemptInProgress = false, playingSeen = false))
+    }
 }
