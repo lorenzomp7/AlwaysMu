@@ -289,7 +289,7 @@ object EventLogFormat {
             "SHOWN" -> "Chiesto se avviare la musica alla connessione"
             "YES" -> "Risposta alla domanda: avvia la musica"
             "NO" -> "Risposta alla domanda: non ora"
-            "OPEN" -> "Risposta alla domanda: apri l'app (non ora per AlwaysMu)"
+            "OPEN" -> "Risposta alla domanda: apri l'app, AlwaysMu non avvia la musica"
             "TIMEOUT" -> "Nessuna risposta alla domanda: musica non avviata"
             "NONOTIF" -> "Notifiche disattivate: domanda non mostrata, musica non avviata"
             else -> "Domanda alla connessione"

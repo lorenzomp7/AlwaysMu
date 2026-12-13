@@ -6,6 +6,11 @@ data class VolumeOverrideState(
     val targetIndex: Int? = null,
     val expectedIndex: Int? = null,
     val userOverride: Boolean = false,
+    /**
+     * Punto di partenza della rampa impostato prima del play (Piano N° 28,
+     * [VolumeOverridePolicy.onRampPreStart]): la salita al target è ancora da fare.
+     */
+    val rampPending: Boolean = false,
 )
 
 data class VolumeOverridePlan(
@@ -53,6 +58,16 @@ object VolumeOverridePolicy {
         }
         if (state.userOverride) return VolumeOverridePlan(state, shouldApply = false)
         val expected = state.expectedIndex
+        if (state.rampPending) {
+            // Dopo il punto di partenza della rampa (Piano N° 28): se il volume è ancora lì la
+            // salita va fatta; se è cambiato è un cambio a mano e si rispetta.
+            val cleared = state.copy(rampPending = false)
+            return if (expected == currentIndex) {
+                VolumeOverridePlan(cleared, shouldApply = currentIndex != targetIndex)
+            } else {
+                VolumeOverridePlan(cleared.copy(userOverride = true), shouldApply = false)
+            }
+        }
         if (expected != null && currentIndex != expected) {
             val overridden = state.copy(userOverride = true)
             return VolumeOverridePlan(overridden, shouldApply = false)
@@ -83,7 +98,15 @@ object VolumeOverridePolicy {
      * l'atteso è il target, come [onApplied]. Il resto dello stato non cambia.
      */
     fun onRampStep(state: VolumeOverrideState, stepIndex: Int): VolumeOverrideState =
-        state.copy(expectedIndex = stepIndex)
+        state.copy(expectedIndex = stepIndex, rampPending = false)
+
+    /**
+     * Punto di partenza della rampa impostato (o già raggiunto) prima del play (Piano N° 28,
+     * [VolumeRampPolicy.preStartIndex]): l'atteso è [preIndex] e la salita resta da fare, così
+     * il [plan] dopo PLAYING la fa partire anche con «solo all'avvio» se il volume è ancora lì.
+     */
+    fun onRampPreStart(state: VolumeOverrideState, preIndex: Int): VolumeOverrideState =
+        state.copy(expectedIndex = preIndex, rampPending = true)
 
     /**
      * Salita graduale fermata senza un cambio a mano (Piano N° 28): un passo

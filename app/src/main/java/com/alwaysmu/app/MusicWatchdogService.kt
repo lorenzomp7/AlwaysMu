@@ -117,6 +117,8 @@ class MusicWatchdogService : Service() {
     private var attemptVolume = 50
     /** Musica vista partire nel tentativo in corso: da qui la rampa del volume può salire (Piano N° 28). */
     private var attemptPlayingSeen = false
+    /** Scritture dello stato ([setStatus]), solo in memoria. */
+    private var statusSeq = 0L
     /**
      * L'app del tentativo si può aprire dal launcher: false solo per
      * l'app musicale predefinita risolta senza icona (Piano N° 42), che
@@ -180,8 +182,8 @@ class MusicWatchdogService : Service() {
         val connectionId: Long,
         /** Sorveglianza N° 11 da aprire a rampa finita (prima applicazione della connessione). */
         val armGuardOnComplete: Boolean = false,
-        /** Indici saliti dall'ultimo passo (il primo può essere un salto, Piano N° 28). */
-        var lastJump: Int = 0,
+        /** Volume da cui è partito l'ultimo passo, se era un salto di più indici (Piano N° 28). */
+        var jumpFromIndex: Int? = null,
     )
 
     private var volumeRamp: VolumeRamp? = null
@@ -2244,9 +2246,12 @@ class MusicWatchdogService : Service() {
                 // il target; la salita parte da finishPlaying. Nessuna sorveglianza qui: si
                 // apre a rampa finita, dopo PLAYING.
                 val pre = VolumeRampPolicy.preStartIndex(currentIndex, targetIndex, maxIndex)
-                if (pre != currentIndex && music.applyVolumeIndex(pre)) {
-                    volumeOverride = VolumeOverridePolicy.onRampStep(volumeOverride, pre)
-                    noteAppliedVolume(pre, activeKey, volumeConnectionId)
+                // Anche se il volume è già al punto di partenza: la salita resta da fare
+                // (rampPending), altrimenti dopo PLAYING il piano con «solo all'avvio» la
+                // considererebbe fatta.
+                if (pre == currentIndex || music.applyVolumeIndex(pre)) {
+                    volumeOverride = VolumeOverridePolicy.onRampPreStart(volumeOverride, pre)
+                    if (pre != currentIndex) noteAppliedVolume(pre, activeKey, volumeConnectionId)
                 }
                 return
             }
@@ -3005,7 +3010,7 @@ class MusicWatchdogService : Service() {
             return
         }
         val currentIndex = music.currentVolumeIndex()
-        if (VolumeRampPolicy.shouldAbortAfterJump(ramp.expectedIndex, currentIndex, ramp.lastJump)) {
+        if (VolumeRampPolicy.shouldAbortAfterJump(ramp.expectedIndex, currentIndex, ramp.jumpFromIndex)) {
             // Cambio a mano durante la salita (oltre la tolleranza per il
             // ritardo Bluetooth): si lascia il volume com'è.
             abortVolumeRamp(ramp)
@@ -3032,7 +3037,7 @@ class MusicWatchdogService : Service() {
             stopVolumeRampForRetry(ramp)
             return
         }
-        ramp.lastJump = step - ramp.expectedIndex
+        ramp.jumpFromIndex = ramp.expectedIndex.takeIf { step - it > 1 }
         ramp.expectedIndex = step
         ramp.nextStep++
         volumeOverride = VolumeOverridePolicy.onRampStep(volumeOverride, step)
@@ -5288,8 +5293,10 @@ class MusicWatchdogService : Service() {
                 commanded = budget.steps.isNotEmpty(), nowMs = now, callEndedAtMs = callEndedAt,
             )
         ) return
+        val attemptSeqAtSchedule = attemptSeq.toLong()
+        val statusSeqAtSchedule = statusSeq
         HandlerCompat.postDelayed(
-            handler, { confirmOpenFirstLearning(app, key, pkg) },
+            handler, { confirmOpenFirstLearning(app, key, pkg, attemptSeqAtSchedule, statusSeqAtSchedule) },
             LEARN_TOKEN, CallLikeLearnPolicy.CONFIRM_DELAY_MS,
         )
     }
@@ -5299,7 +5306,9 @@ class MusicWatchdogService : Service() {
      * audio ancora come una chiamata. Scrive openAppFirst = true nel profilo (creato se manca),
      * riga LRN col pacchetto del tentativo (nessuna riga se vuoto), stato e avviso una volta.
      */
-    private fun confirmOpenFirstLearning(app: MusicApp, key: DeviceKey, pkg: String) {
+    private fun confirmOpenFirstLearning(
+        app: MusicApp, key: DeviceKey, pkg: String, attemptSeqThen: Long, statusSeqThen: Long,
+    ) {
         if (destroyed || !prefs.enabled) return
         val fresh = music.activeOutputKey(music.currentOutputKind(), lastConnectedKey)
         val book = DeviceProfileCodec.parse(prefs.deviceProfilesRaw)
@@ -5309,6 +5318,8 @@ class MusicWatchdogService : Service() {
                 sameKey = fresh == key || matchesKey(fresh, key),
                 musicPlaying = music.isAnyMusicPlaying(),
                 profileOpenFirst = existing?.openAppFirst,
+                nowMs = SystemClock.elapsedRealtime(),
+                callEndedAtMs = callEndedAt,
             )
         ) return
         prefs.deviceProfilesRaw = DeviceProfileCodec.write(
@@ -5318,7 +5329,9 @@ class MusicWatchdogService : Service() {
             log(LogType.LEARN, pkg, "OPEN_FIRST", key.kind.code.code.toLong())
             flushLog()
         }
-        setStatus(getString(R.string.status_started_learned, app.label))
+        if (CallLikeLearnPolicy.showsLearnedStatus(attemptSeqThen, attemptSeq.toLong(), statusSeqThen, statusSeq)) {
+            setStatus(getString(R.string.status_started_learned, app.label))
+        }
         notifyOpenFirstLearned(key.kind)
     }
 
@@ -5718,6 +5731,8 @@ class MusicWatchdogService : Service() {
      * trova già e annuncia quello; uno stato generico azzera il live precedente.
      */
     private fun setStatus(status: StatusText) {
+        // Ogni scrittura dello stato si conta (Piano N° 24: lo stato imparato non copre uno più recente).
+        statusSeq++
         // Volume fisso (Piano N° 11): mostrato nello stato, una volta sola, in entrambe.
         val fixedNote = if (::music.isInitialized && music.isVolumeFixed()) {
             getString(R.string.status_volume_fixed)

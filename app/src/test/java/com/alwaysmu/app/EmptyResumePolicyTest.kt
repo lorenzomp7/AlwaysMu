@@ -38,9 +38,28 @@ class EmptyResumePolicyTest {
         )) {
             assertNull(bad.toString(), PlaylistUriPolicy.validate(bad))
         }
-        assertEquals(512, PlaylistUriPolicy.MAX_CHARS)
-        val max = "spotify:" + "y".repeat(504)
+        assertEquals(384, PlaylistUriPolicy.MAX_CHARS)
+        assertEquals(DeviceProfileCodec.MAX_URI_BYTES, PlaylistUriPolicy.MAX_CHARS)
+        val max = "spotify:" + "y".repeat(376)
         assertEquals(max, PlaylistUriPolicy.validate(max))
         assertNull(PlaylistUriPolicy.validate(max + "y"))
+    }
+
+    @Test
+    fun `validate - solo schemi di app musicali in elenco`() {
+        for (bad in listOf("tel:123", "sms:123", "market://details?id=x", "mailto:a@b.c", "geo:0,0", "foo:bar")) {
+            assertNull(bad, PlaylistUriPolicy.validate(bad))
+        }
+        for (ok in listOf("spotify:playlist:x", "deezer://playlist/1", "tidal://playlist/x", "ytmusic://playlist?list=x",
+            "vnd.youtube:x", "soundcloud://playlists/1", "qobuz://playlist/1")) {
+            assertEquals(ok, PlaylistUriPolicy.validate(ok))
+        }
+    }
+
+    @Test
+    fun `validate - solo ASCII stampabile, niente surrogati o caratteri invisibili`() {
+        for (bad in listOf("spotify:a\uD800b", "spotify:a\u200Bb", "spotify:a\u202Eb", "spotify:é", "spotify:a\u00A0b")) {
+            assertNull(bad, PlaylistUriPolicy.validate(bad))
+        }
     }
 }

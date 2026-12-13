@@ -67,4 +67,18 @@ class CallLikeLearnPolicyTest {
         assertFalse(CallLikeLearnPolicy.confirm(true, false, sameKey = true, musicPlaying = false, profileOpenFirst = null))
         assertFalse(CallLikeLearnPolicy.confirm(true, false, sameKey = true, musicPlaying = true, profileOpenFirst = false))
     }
+
+    @Test
+    fun `stato imparato solo se nessun tentativo o stato piu recente`() {
+        assertTrue(CallLikeLearnPolicy.showsLearnedStatus(3L, 3L, 10L, 10L))
+        assertFalse(CallLikeLearnPolicy.showsLearnedStatus(3L, 4L, 10L, 10L))
+        assertFalse(CallLikeLearnPolicy.showsLearnedStatus(3L, 3L, 10L, 11L))
+    }
+
+    @Test
+    fun `seconda lettura - chiamata finita nel frattempo esclude ancora 30 s`() {
+        assertFalse(CallLikeLearnPolicy.confirm(true, false, true, true, null, nowMs = now, callEndedAtMs = now - 100L))
+        assertTrue(CallLikeLearnPolicy.confirm(true, false, true, true, null, nowMs = now, callEndedAtMs = now - 30_000L))
+        assertTrue(CallLikeLearnPolicy.confirm(true, false, true, true, null))
+    }
 }
