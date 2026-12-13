@@ -542,4 +542,14 @@ class DeviceRowsTest {
         assertNull(changed.gradualVolume)
         assertEquals(false, changed.homeReturn)
     }
+
+    @Test
+    fun `keptChoice - vale la scelta dell utente solo se cambiata, altrimenti il file`() {
+        // Non toccata: vince il valore riletto (es. openAppFirst imparato dal servizio).
+        assertEquals(true, DeviceRows.keptChoice<Boolean?>(null, null, true))
+        // Cambiata: vince l'utente, anche tornando a «come le generali».
+        assertEquals(false, DeviceRows.keptChoice<Boolean?>(null, false, true))
+        assertNull(DeviceRows.keptChoice<Boolean?>(true, null, true))
+        assertEquals(true, DeviceRows.keptChoice<Boolean?>(false, true, false))
+    }
 }

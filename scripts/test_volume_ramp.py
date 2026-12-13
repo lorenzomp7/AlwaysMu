@@ -204,7 +204,7 @@ class InterfacciaTest(unittest.TestCase):
         self.assertEqual(valori["device_gradual"], "Alza il volume gradualmente: %1$s")
         devices = sorgente("DevicesActivity.kt")
         self.assertIn("R.id.profGradual", devices)
-        self.assertIn("gradualVolume = chosenGradual", devices)
+        self.assertIn("gradualVolume = DeviceRows.keptChoice(start.gradualVolume, chosenGradual, base.gradualVolume)", devices)
         main = sorgente("MainActivity.kt")
         self.assertIn("R.id.gradualVolume", main)
         self.assertIn("prefs.gradualVolumeEnabled", main)

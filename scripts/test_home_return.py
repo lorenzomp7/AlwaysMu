@@ -46,7 +46,7 @@ class PrefsTest(unittest.TestCase):
         self.assertIn("homeReturn = prefs.homeReturnEnabled", servizio)
         devices = sorgente("DevicesActivity.kt")
         self.assertIn("R.id.profHome", devices)
-        self.assertIn("homeReturn = chosenHome", devices)
+        self.assertIn("homeReturn = DeviceRows.keptChoice(start.homeReturn, chosenHome, base.homeReturn)", devices)
 
 
 class NessunPermessoTest(unittest.TestCase):

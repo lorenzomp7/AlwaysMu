@@ -631,13 +631,13 @@ class DevicesActivity : AppCompatActivity() {
                     val base = DeviceProfiles.find(book, row.key) ?: start
                     val edited = DeviceRows.edited(
                         base, chosenApp, volumeOwn.isChecked, volumeBar.progress, enforce.isChecked, grace,
-                        chosenOpenFirst, ask.isChecked,
+                        DeviceRows.keptChoice(start.openAppFirst, chosenOpenFirst, base.openAppFirst), ask.isChecked,
                         maxVolumePercent = if (maxOwn.isChecked) maxBar.progress else null,
                         saveManualVolume = saveManual.isChecked,
                         disconnectVolumeMode = chosenDisconnect,
                         volumeNudge = volumeNudge.isChecked,
-                        gradualVolume = chosenGradual,
-                        homeReturn = chosenHome,
+                        gradualVolume = DeviceRows.keptChoice(start.gradualVolume, chosenGradual, base.gradualVolume),
+                        homeReturn = DeviceRows.keptChoice(start.homeReturn, chosenHome, base.homeReturn),
                     )
                     prefs.deviceProfilesRaw = DeviceProfileCodec.write(DeviceProfiles.put(book, edited))
                     // Un solo Toast, senza nome del dispositivo (può finire nelle registrazioni dello schermo).
