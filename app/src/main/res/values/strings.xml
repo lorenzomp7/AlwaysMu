@@ -2,6 +2,9 @@
     <string name="app_name">AlwaysMu</string>
     <string name="intro">A intervalli regolari AlwaysMu controlla che ci sia musica in riproduzione. Se non c\'è, apre l\'app scelta, preme play e imposta il volume.</string>
 
+    <!-- ===== Pacchetto A (interfaccia) ===== -->
+    <!-- ===== fine A ===== -->
+
     <!-- Prima configurazione (Piano N° 57): carta inline in cima allo scroll, tre passi.
          Avanzamento sempre consentito; «Salta» a ogni passo, «Indietro» dal secondo. -->
     <string name="first_run_title">Prima configurazione</string>
@@ -322,6 +325,8 @@
     <string name="status_ask_waiting">Dispositivo collegato (%1$s): aspetto la tua risposta per avviare %2$s</string>
     <string name="status_ask_declined">Non avvio la musica su questo dispositivo finché resta collegato: tocca «Riprendi» per avviarla</string>
     <string name="status_ask_no_notif">Notifiche disattivate: non avvio la musica su questo dispositivo finché resta collegato</string>
+    <!-- ===== Pacchetto B (logica e servizio) ===== -->
+    <!-- ===== fine B ===== -->
     <string name="auto_pause_label">Se metti in pausa tu, AlwaysMu aspetta: %1$s</string>
     <string name="auto_pause_off">non aspetta (riavvia al controllo successivo)</string>
     <string name="auto_pause_hint">Minuti (0 – 120, 0 = non aspettare)</string>
@@ -526,4 +531,6 @@
     <string name="device_forgotten">Dispositivo dimenticato</string>
     <string name="device_speaker_choices_reset">Scelte dell\'altoparlante ripristinate</string>
     <string name="device_restored">Dispositivo ripristinato</string>
+    <!-- ===== Pacchetto C (documentazione e file separati) ===== -->
+    <!-- ===== fine C ===== -->
 </resources>

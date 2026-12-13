@@ -1,0 +1,42 @@
+package com.alwaysmu.app
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Piano N° 60 e 67: esiti dei tentativi per l'interfaccia. */
+class AttemptNoticeTest {
+
+    @Test
+    fun `fallimento aumenta il contatore e ricorda l app`() {
+        val before = AttemptNotice.failureSeq
+        AttemptNotice.onFailure("Spotify")
+        assertEquals(before + 1, AttemptNotice.failureSeq)
+        assertEquals("Spotify", AttemptNotice.failureAppLabel)
+        assertTrue(AttemptNotice.isNew(AttemptNotice.failureSeq, before))
+        assertFalse(AttemptNotice.isNew(AttemptNotice.failureSeq, AttemptNotice.failureSeq))
+    }
+
+    @Test
+    fun `successo aumenta solo il suo contatore e avvisa gli ascoltatori`() {
+        var calls = 0
+        val l: () -> Unit = { calls++ }
+        AttemptNotice.addListener(l)
+        val failures = AttemptNotice.failureSeq
+        val before = AttemptNotice.successSeq
+        AttemptNotice.onSuccess()
+        AttemptNotice.removeListener(l)
+        AttemptNotice.onSuccess()
+        assertEquals(before + 2, AttemptNotice.successSeq)
+        assertEquals(failures, AttemptNotice.failureSeq)
+        assertEquals(1, calls)
+    }
+
+    @Test
+    fun `isNew confronta col valore visto`() {
+        assertFalse(AttemptNotice.isNew(0L, 0L))
+        assertTrue(AttemptNotice.isNew(3L, 2L))
+        assertFalse(AttemptNotice.isNew(2L, 3L))
+    }
+}

@@ -1,0 +1,56 @@
+package com.alwaysmu.app
+
+import java.util.concurrent.CopyOnWriteArrayList
+
+/**
+ * Esiti dei tentativi di avvio per l'interfaccia (Piano N° 60 e 67), solo in memoria.
+ * Il servizio chiama [onFailure] quando un tentativo con comandi finisce senza musica e
+ * [onSuccess] quando la musica parte dopo un tentativo; l'interfaccia confronta i contatori con
+ * quelli visti in onResume ([isNew]) per mostrare «%1$s non risponde · Riprova» o la conferma.
+ * Gli ascoltatori sono chiamati sul thread di chi scrive: l'interfaccia deve passare al main thread.
+ */
+object AttemptNotice {
+
+    @Volatile
+    var failureSeq: Long = 0L
+        private set
+
+    /** Nome dell'app del fallimento più recente (mai il nome di un dispositivo). */
+    @Volatile
+    var failureAppLabel: String? = null
+        private set
+
+    @Volatile
+    var successSeq: Long = 0L
+        private set
+
+    private val listeners = CopyOnWriteArrayList<() -> Unit>()
+
+    fun onFailure(appLabel: String) {
+        synchronized(this) {
+            failureAppLabel = appLabel
+            failureSeq += 1
+        }
+        notifyListeners()
+    }
+
+    fun onSuccess() {
+        synchronized(this) { successSeq += 1 }
+        notifyListeners()
+    }
+
+    fun addListener(l: () -> Unit) {
+        listeners.addIfAbsent(l)
+    }
+
+    fun removeListener(l: () -> Unit) {
+        listeners.remove(l)
+    }
+
+    /** Vero se [seq] è successivo all'ultimo visto dall'interfaccia. */
+    fun isNew(seq: Long, lastSeen: Long): Boolean = seq > lastSeen
+
+    private fun notifyListeners() {
+        for (l in listeners) l()
+    }
+}
