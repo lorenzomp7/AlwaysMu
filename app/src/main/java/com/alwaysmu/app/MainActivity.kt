@@ -186,6 +186,9 @@ class MainActivity : AppCompatActivity() {
      */
     private lateinit var notices: UiNotices
 
+    /** Pannelli aperti (scelta app, Piano N° 63): chiusi in [onDestroy]. */
+    private val openDialogs = mutableListOf<DialogInterface>()
+
     /** Ultimo fallimento d'avvio già visto ([AttemptNotice.failureSeq], base letta in onResume). */
     private var lastSeenFailureSeq = 0L
 
@@ -494,6 +497,14 @@ class MainActivity : AppCompatActivity() {
         refreshStatus(announceChange = false)
         updateCheckTimesTicker()
         refreshMethodSummary()
+    }
+
+    override fun onDestroy() {
+        // Pannello di scelta app (Piano N° 63): niente finestra appesa all'attività chiusa;
+        // un caricamento ancora in corso non lo riapre (controlla isShowing).
+        openDialogs.toList().forEach { it.dismiss() }
+        openDialogs.clear()
+        super.onDestroy()
     }
 
     override fun onPause() {
@@ -1240,43 +1251,54 @@ class MainActivity : AppCompatActivity() {
      * con etichetta risolta se nota e capacità del pacchetto risolto.
      * Sola annotazione: l'app scelta cambia solo al tocco dell'utente.
      */
+    /**
+     * «Altra app…» (Piano N° 63): pannello dal basso aperto subito con le sagome; tutte
+     * le query (PackageManager, etichette, capacità comandabili, app predefinita) e le
+     * letture delle preferenze girano in [loadEntries] sull'executor del pannello, mai
+     * sul thread principale. Pannello registrato e chiuso in [onDestroy].
+     */
     private fun pickOtherApp() {
-        val known = MusicApp.KNOWN.mapNotNull { app ->
-            app.installedPackage(packageManager)?.let { pkg ->
-                AppPickerEntry(pkg, app.label, emptySearchOptIn = prefs.playFromSearch(app.key))
-            }
-        }
-        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val installed = packageManager.queryIntentActivities(launcher, 0)
-            .map {
-                val pkg = it.activityInfo.packageName
-                AppPickerEntry(
-                    pkg,
-                    it.loadLabel(packageManager).toString(),
-                    emptySearchOptIn = prefs.playFromSearch(pkg),
-                )
-            }
-        val resolution = music.defaultMusicAppResolution()
-        val defaultEntry = defaultMusicAppEntry(
-            this,
-            resolution,
-            emptySearchOptIn = resolution.decision.packageName
-                ?.let { prefs.playFromSearch(MusicApp.findKnown(it)?.key ?: it) } ?: false,
-        )
-        val entries = music.commandableEntries(
-            listOf(defaultEntry) +
-                AppSearchPolicy.mergeKnownAndInstalled(known, installed, packageName),
-        )
-        val selected = prefs.selectedApp
-        val checkedIndex = entries.indexOfFirst { entry ->
-            val key = entry.key
-            key != null && (key == selected.key || MusicApp.findKnown(key)?.key == selected.key)
-        }
-        showAppPicker(
+        // Scritta dentro loadEntries; letta in isChecked dopo che il risultato è tornato
+        // sul thread principale (passaggio per la coda dei messaggi).
+        var selected: MusicApp? = null
+        val dialog = showAppPicker(
             context = this,
             titleRes = R.string.other_app_title,
-            entries = entries,
-            checkedIndex = checkedIndex,
+            loadEntries = {
+                selected = prefs.selectedApp
+                val known = MusicApp.KNOWN.mapNotNull { app ->
+                    app.installedPackage(packageManager)?.let { pkg ->
+                        AppPickerEntry(pkg, app.label, emptySearchOptIn = prefs.playFromSearch(app.key))
+                    }
+                }
+                val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                val installed = packageManager.queryIntentActivities(launcher, 0)
+                    .map {
+                        val pkg = it.activityInfo.packageName
+                        AppPickerEntry(
+                            pkg,
+                            it.loadLabel(packageManager).toString(),
+                            emptySearchOptIn = prefs.playFromSearch(pkg),
+                        )
+                    }
+                val resolution = music.defaultMusicAppResolution()
+                val defaultEntry = defaultMusicAppEntry(
+                    this,
+                    resolution,
+                    emptySearchOptIn = resolution.decision.packageName
+                        ?.let { prefs.playFromSearch(MusicApp.findKnown(it)?.key ?: it) } ?: false,
+                )
+                music.commandableEntries(
+                    listOf(defaultEntry) +
+                        AppSearchPolicy.mergeKnownAndInstalled(known, installed, packageName),
+                )
+            },
+            isChecked = { entry ->
+                val key = entry.key
+                val sel = selected
+                key != null && sel != null &&
+                    (key == sel.key || MusicApp.findKnown(key)?.key == sel.key)
+            },
             onPick = { entry ->
                 val pkg = entry.key ?: return@showAppPicker
                 prefs.selectedApp = if (DefaultMusicAppPolicy.isDefaultKey(pkg)) {
@@ -1290,6 +1312,8 @@ class MainActivity : AppCompatActivity() {
             },
             onCancel = { refreshAppList() },
         )
+        openDialogs += dialog
+        dialog.setOnDismissListener { openDialogs.remove(it) }
     }
 
     /** Android 15 disegna l'app sotto barra di stato e di navigazione: lasciamo lo spazio giusto. */
