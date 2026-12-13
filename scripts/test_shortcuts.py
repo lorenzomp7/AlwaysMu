@@ -1,125 +1,81 @@
 """Guardie sulle scorciatoie del launcher (Piano N° 64): python3 -m unittest discover -s scripts
 
-Verifica senza telefono di manifest e risorse: solo scorciatoie dinamiche
-(niente statiche né meta-data nel manifest), trampolino non esportato,
-traslucido e fuori dai recenti, testi «Controlla ora · Pausa 1 ora ·
-Ferma», niente più token, trampolino che si chiude sempre. La logica
-(azioni, ritirate, decide, troncamento) è nei test JVM ShortcutPolicyTest.
+Scorciatoie statiche (res/xml/shortcuts.xml) verso MainActivity con le azioni
+CHECK_NOW, PAUSE_1H e STOP; manifest, file xml e testi sono in test_manifest.py
+(ScorciatoieTest). Qui solo il cablaggio che un test JVM non vede: MainActivity
+gestisce l'azione in onCreate (solo alla prima creazione) e in onNewIntent con
+ShortcutPolicy, BootReceiver ritira le vecchie scorciatoie dinamiche
+all'aggiornamento, niente più trampolino né token. La regola (azioni, decide,
+id ritirati) è nei test JVM ShortcutPolicyTest.
 """
 
 import unittest
-import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
 MAIN = ROOT / "app" / "src" / "main"
 KT = MAIN / "java" / "com" / "alwaysmu" / "app"
-AND = "{http://schemas.android.com/apk/res/android}"
-
-
-def manifest() -> ET.Element:
-    return ET.parse(MAIN / "AndroidManifest.xml").getroot()
-
-
-def activity(name: str) -> ET.Element:
-    for el in manifest().iter("activity"):
-        if el.get(f"{AND}name") == name:
-            return el
-    raise AssertionError(f"activity {name} non trovata nel manifest")
 
 
 def sorgente(name: str) -> str:
     return (KT / name).read_text(encoding="utf-8")
 
 
-class ManifestTest(unittest.TestCase):
-    def test_trampolino_non_esportato_traslucido_senza_storia(self):
-        el = activity(".ShortcutActivity")
-        self.assertEqual(el.get(f"{AND}exported"), "false")
-        self.assertEqual(el.get(f"{AND}excludeFromRecents"), "true")
-        self.assertEqual(el.get(f"{AND}noHistory"), "true")
-        self.assertNotEqual(el.get(f"{AND}directBootAware"), "true")
-        tema = el.get(f"{AND}theme") or ""
-        self.assertTrue("Translucent" in tema or "NoDisplay" in tema, tema)
-
-    def test_nessuna_scorciatoia_statica(self):
-        # Niente meta-data android.app.shortcuts e niente res/xml/shortcuts.xml:
-        # solo dinamiche, così i token segreti restano nascosti.
-        for el in manifest().iter("meta-data"):
-            self.assertNotEqual(el.get(f"{AND}name"), "android.app.shortcuts")
-        self.assertFalse((MAIN / "res" / "xml" / "shortcuts.xml").exists())
-        self.assertEqual(list(activity(".MainActivity").iter("meta-data")), [])
+def corpo(testo: str, firma: str) -> str:
+    inizio = testo.index(firma)
+    apertura = testo.index("{", inizio)
+    livello = 0
+    for i in range(apertura, len(testo)):
+        if testo[i] == "{":
+            livello += 1
+        elif testo[i] == "}":
+            livello -= 1
+            if livello == 0:
+                return testo[apertura + 1 : i]
+    raise AssertionError(firma)
 
 
-def stringhe() -> dict:
-    root = ET.parse(MAIN / "res" / "values" / "strings.xml").getroot()
-    return {el.get("name"): (el.text or "") for el in root.iter("string")}
+class MainActivityTest(unittest.TestCase):
+    def setUp(self):
+        self.main = sorgente("MainActivity.kt")
+
+    def test_azione_in_on_create_e_on_new_intent(self):
+        on_create = corpo(self.main, "override fun onCreate(savedInstanceState: Bundle?)")
+        self.assertIn("if (savedInstanceState == null) handleShortcut(intent)", on_create)
+        on_new = corpo(self.main, "override fun onNewIntent(intent: Intent)")
+        self.assertIn("setIntent(intent)", on_new)
+        self.assertIn("handleShortcut(intent)", on_new)
+
+    def test_decisione_pura_e_azione_consumata(self):
+        handle = corpo(self.main, "private fun handleShortcut(intent: Intent?)")
+        self.assertIn("FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY", handle)
+        self.assertIn("ShortcutPolicy.decide(intent.action, prefs.enabled)", handle)
+        self.assertLess(handle.index("intent.action = Intent.ACTION_MAIN"), handle.index("when (decision.effect)"))
+        self.assertIn("MusicWatchdogService.ACTION_CHECK_NOW", handle)
+        self.assertIn("MusicWatchdogService.ACTION_SNOOZE_60", handle)
+        self.assertIn("MusicWatchdogService.stop(this)", handle)
+        self.assertIn("reportShortcutUsed(decision.action.id)", handle)
+        self.assertNotIn("Log.", handle)
 
 
-class TestiTest(unittest.TestCase):
-    def test_controlla_ora_pausa_1_ora_ferma(self):
-        testi = stringhe()
-        self.assertEqual("Controlla ora", testi["shortcut_controlla_ora"])
-        self.assertEqual("Pausa 1 ora", testi["shortcut_pausa_1h"])
-        self.assertEqual("Pausa di 1 ora", testi["shortcut_pausa_1h_long"])
-        self.assertEqual("Ferma", testi["shortcut_ferma"])
-        self.assertEqual("Scorciatoia non più disponibile", testi["shortcut_disabled"])
-        self.assertEqual("AlwaysMu è fermo", testi["shortcut_stopped"])
-        nota = testi["shortcut_note"]
-        self.assertIn("Controlla ora, Pausa 1 ora e Ferma", nota)
-        self.assertNotIn("codice", nota)
+class VecchieScorciatoieTest(unittest.TestCase):
+    def test_niente_trampolino_ne_pubblicazione_dinamica(self):
+        for nome in ("ShortcutActivity.kt", "ShortcutPublisher.kt"):
+            self.assertFalse((KT / nome).exists(), nome)
+        for path in KT.glob("*.kt"):
+            testo = path.read_text(encoding="utf-8")
+            self.assertNotIn("setDynamicShortcuts", testo, path.name)
+            self.assertNotIn("SHORTCUT_TOKEN", testo, path.name)
 
-
-class SenzaTokenTest(unittest.TestCase):
-    def test_nessun_token_e_nessun_registro(self):
-        for name in ("ShortcutPolicy.kt", "ShortcutActivity.kt", "ShortcutPublisher.kt"):
-            with self.subTest(file=name):
-                testo = sorgente(name)
-                self.assertNotIn("Log.", testo)
-                self.assertNotIn("println", testo)
-                self.assertNotIn("SecureRandom", testo)
-                self.assertNotIn("shortcutTokens", testo)
-                self.assertNotIn("storeShortcutTokens", testo)
-        publisher = sorgente("ShortcutPublisher.kt")
-        self.assertIn("fun publish(context: Context): Boolean", publisher)
-        self.assertIn('deleteSharedPreferences(LEGACY_TOKENS_FILE)', publisher)
-        self.assertIn('LEGACY_TOKENS_FILE = "alwaysmu_shortcuts"', publisher)
-        # Le ritirate si tolgono e, se salvate sulla Home, si disattivano.
-        self.assertIn("removeDynamicShortcuts(ShortcutPolicy.RETIRED_IDS)", publisher)
-        self.assertIn("disableShortcuts(", publisher)
-        self.assertIn("R.string.shortcut_disabled", publisher)
-        self.assertIn("ACTION_SNOOZE_60", sorgente("ShortcutActivity.kt"))
-
-    def test_trampolino_silenzioso_e_chiuso_sempre(self):
-        # handle() è avvolta in try/catch (silenzio) a copertura di lettura
-        # extra, Prefs, decide e dispatch; finish() sta nel finally sia in
-        # onCreate sia in onNewIntent, così il trampolino si chiude sempre.
-        activity_kt = sorgente("ShortcutActivity.kt")
-        handle = activity_kt.split("private fun handle", 1)[1].split(
-            "private fun dispatch", 1
-        )[0]
-        self.assertLess(handle.index("try {"), handle.index("getStringExtra"))
-        self.assertIn("catch (_: Exception)", handle)
-        self.assertGreater(
-            handle.index("catch (_: Exception)"), handle.index("dispatch(decision.effect)")
-        )
-        self.assertIn("savedInstanceState == null", activity_kt)
-        self.assertEqual(activity_kt.count("} finally {\n            finish()"), 2)
-
-    def test_pubblicazione_dinamica_con_guardie(self):
-        publisher = sorgente("ShortcutPublisher.kt")
-        for atteso in (
-            "isRateLimitingActive",
-            "maxShortcutCountPerActivity",
-            "updateShortcuts",
-            "setDynamicShortcuts",
-            "reportShortcutUsed",
-            "MainActivity::class.java",
-            "ShortcutActivity::class.java",
-            "R.mipmap.ic_launcher",
-        ):
-            with self.subTest(atteso=atteso):
-                self.assertIn(atteso, publisher)
+    def test_ritiro_all_aggiornamento(self):
+        boot = sorgente("BootReceiver.kt")
+        self.assertIn("if (reason == StartReason.UPDATE) LegacyShortcuts.retire(context)", boot)
+        legacy = sorgente("LegacyShortcuts.kt")
+        self.assertIn("removeDynamicShortcuts(ShortcutPolicy.RETIRED_IDS)", legacy)
+        self.assertIn("disableShortcuts(", legacy)
+        self.assertIn("R.string.shortcut_disabled", legacy)
+        self.assertIn('LEGACY_TOKENS_FILE = "alwaysmu_shortcuts"', legacy)
+        self.assertIn("deleteSharedPreferences(LEGACY_TOKENS_FILE)", legacy)
 
 
 if __name__ == "__main__":

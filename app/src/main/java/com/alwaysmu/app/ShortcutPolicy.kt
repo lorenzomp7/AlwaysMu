@@ -1,86 +1,66 @@
 package com.alwaysmu.app
 
 /**
- * Azioni delle scorciatoie dinamiche del launcher (Piano N° 64), in ordine di
- * [rank]: «Controlla ora · Pausa 1 ora · Ferma». Gli [id] sono stabili (li usa
- * Android per riconoscere le scorciatoie già pubblicate o salvate sulla
- * schermata Home) e non vanno mai rinominati.
+ * Scorciatoie statiche del launcher (Piano N° 64, `res/xml/shortcuts.xml`), in ordine di
+ * [rank]: «Controlla ora · Pausa 1 ora · Ferma». Ognuna apre [MainActivity] con l'azione
+ * [action]; [id] è quello della scorciatoia nel file xml (stabile, mai rinominato).
  */
-enum class ShortcutAction(val id: String, val rank: Int) {
-    CONTROLLA_ORA("controlla_ora", 0),
-    PAUSA_1H("pausa_1h", 1),
-    FERMA("ferma", 2),
+enum class ShortcutAction(val id: String, val action: String, val rank: Int) {
+    CHECK_NOW("check_now", "com.alwaysmu.app.shortcut.CHECK_NOW", 0),
+    PAUSE_1H("pause_1h", "com.alwaysmu.app.shortcut.PAUSE_1H", 1),
+    STOP("stop", "com.alwaysmu.app.shortcut.STOP", 2),
 }
 
-/** Effetto di una scorciatoia riconosciuta: cosa deve fare [ShortcutActivity]. */
+/** Effetto di una scorciatoia riconosciuta: cosa fa [MainActivity]. */
 enum class ShortcutEffect { CHECK_NOW, SNOOZE_60, STOP_SERVICE }
 
-/** Esito della decisione su una scorciatoia (Piano N° 64). */
+/** Esito della decisione su un'azione arrivata a [MainActivity] (Piano N° 64). */
 sealed interface ShortcutDecision {
 
     /** Azione riconosciuta: esegui [effect]. */
     data class Execute(val action: ShortcutAction, val effect: ShortcutEffect) : ShortcutDecision
 
-    /** Azione sconosciuta o mancante (anche le vecchie «avvia» e «pausa_15»): nessun effetto. */
+    /** Nessuna azione di scorciatoia (apertura normale o azione sconosciuta): nessun effetto. */
     data object Reject : ShortcutDecision
 
-    /**
-     * Niente da fare: «Pausa 1 ora» con il servizio fermo. Non deve
-     * accendere il servizio solo per metterlo in pausa.
-     */
+    /** «Pausa 1 ora» con il servizio fermo: non fa nulla, non accende il servizio per metterlo in pausa. */
     data class NoOp(val action: ShortcutAction) : ShortcutDecision
 }
 
 /**
- * Scorciatoie dinamiche del launcher (Piano N° 64), logica pura testata sulla
- * JVM: le chiamate Android (ShortcutManager, intent, servizio) stanno in
- * [ShortcutPublisher] e [ShortcutActivity].
- *
- * Niente token: il trampolino [ShortcutActivity] non è esportato, quindi lo
- * avviano solo AlwaysMu e il launcher per conto delle scorciatoie pubblicate
- * da AlwaysMu. Le scorciatoie restano dinamiche (non statiche in
- * `shortcuts.xml`) e puntano al trampolino, che si chiude subito.
+ * Logica pura delle scorciatoie (Piano N° 64), testata sulla JVM. [MainActivity] è esportata:
+ * anche un'altra app può mandarle queste azioni, e Lorenzo lo accetta; gli effetti sono gli
+ * stessi dei comandi dell'app e le guardie del servizio (chiamata, ore di silenzio, «chiedi alla
+ * connessione») restano quelle di sempre.
  */
 object ShortcutPolicy {
 
     /**
-     * Id delle scorciatoie della versione precedente (Avvia, Pausa 15 min):
-     * si tolgono dalle dinamiche e, se salvate sulla schermata Home, si
-     * disattivano con un messaggio.
+     * Id delle scorciatoie dinamiche delle versioni precedenti (Avvia, Pausa 15 min e le tre
+     * dinamiche della #64 con i token): all'aggiornamento si tolgono e, se salvate sulla Home,
+     * si disattivano con un messaggio ([LegacyShortcuts]). Mai uguali agli [ShortcutAction.id].
      */
-    val RETIRED_IDS: List<String> = listOf("avvia", "pausa_15")
+    val RETIRED_IDS: List<String> = listOf("avvia", "pausa_15", "controlla_ora", "pausa_1h", "ferma")
 
-    /** Azione dall'[ShortcutAction.id] ricevuto, null se sconosciuta o mancante. */
-    fun parse(id: String?): ShortcutAction? =
-        ShortcutAction.entries.firstOrNull { it.id == id }
+    /** Azione da quella dell'intent, null se sconosciuta o mancante. */
+    fun parse(intentAction: String?): ShortcutAction? =
+        ShortcutAction.entries.firstOrNull { it.action == intentAction }
 
     /** Effetto di ogni azione. */
     fun effectOf(action: ShortcutAction): ShortcutEffect = when (action) {
-        ShortcutAction.CONTROLLA_ORA -> ShortcutEffect.CHECK_NOW
-        ShortcutAction.PAUSA_1H -> ShortcutEffect.SNOOZE_60
-        ShortcutAction.FERMA -> ShortcutEffect.STOP_SERVICE
+        ShortcutAction.CHECK_NOW -> ShortcutEffect.CHECK_NOW
+        ShortcutAction.PAUSE_1H -> ShortcutEffect.SNOOZE_60
+        ShortcutAction.STOP -> ShortcutEffect.STOP_SERVICE
     }
 
     /**
-     * Decisione prima di ogni effetto: si risolve l'azione e solo dopo si
-     * guarda lo stato. «Pausa 1 ora» con il servizio fermo ([enabled]
-     * false) è un [ShortcutDecision.NoOp]: la pausa non deve accendere il
-     * servizio. «Controlla ora» vale anche da fermo (accende il servizio
-     * come il pulsante dell'app), «Ferma» lo lascia fermo; le guardie
-     * esistenti (chiamata, ore di silenzio, «chiedi alla connessione»)
-     * restano quelle del servizio: nessuna scorciatoia le salta.
+     * Decisione prima di ogni effetto: «Pausa 1 ora» con il servizio fermo ([enabled] false) è un
+     * [ShortcutDecision.NoOp]; «Controlla ora» vale anche da fermo (avvia il controllo, come la
+     * scorciatoia di prima); «Ferma» lo lascia fermo.
      */
-    fun decide(actionId: String?, enabled: Boolean): ShortcutDecision {
-        val action = parse(actionId) ?: return ShortcutDecision.Reject
-        if (action == ShortcutAction.PAUSA_1H && !enabled) return ShortcutDecision.NoOp(action)
+    fun decide(intentAction: String?, enabled: Boolean): ShortcutDecision {
+        val action = parse(intentAction) ?: return ShortcutDecision.Reject
+        if (action == ShortcutAction.PAUSE_1H && !enabled) return ShortcutDecision.NoOp(action)
         return ShortcutDecision.Execute(action, effectOf(action))
     }
-
-    /**
-     * Prime [maxCount] azioni in ordine di rank: alcuni launcher accettano
-     * meno scorciatoie delle tre pubblicate ([ShortcutPublisher] passa il
-     * massimo di Android), e un massimo nullo o negativo non pubblica niente.
-     */
-    fun truncate(actions: List<ShortcutAction>, maxCount: Int): List<ShortcutAction> =
-        actions.sortedBy { it.rank }.take(maxCount.coerceAtLeast(0))
 }

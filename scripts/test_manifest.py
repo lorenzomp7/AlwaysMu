@@ -530,3 +530,52 @@ class CompatibilitaTest(unittest.TestCase):
         testi = stringhe()
         self.assertIn("controlli di compatibilità", testi["diag_reset_confirm"])
         self.assertIn("controlli", testi["diag_reset"])
+
+
+class ScorciatoieTest(unittest.TestCase):
+    """Piano N° 64: tre scorciatoie statiche verso MainActivity, testi italiani."""
+
+    AZIONI = {
+        "check_now": ("com.alwaysmu.app.shortcut.CHECK_NOW", "shortcut_controlla_ora"),
+        "pause_1h": ("com.alwaysmu.app.shortcut.PAUSE_1H", "shortcut_pausa_1h"),
+        "stop": ("com.alwaysmu.app.shortcut.STOP", "shortcut_ferma"),
+    }
+
+    def test_meta_data_su_main_activity(self):
+        root = ET.parse(MANIFEST_MAIN).getroot()
+        main = next(
+            el for el in root.iter("activity") if el.get(f"{AND}name") == ".MainActivity"
+        )
+        meta = [
+            (el.get(f"{AND}name"), el.get(f"{AND}resource")) for el in main.iter("meta-data")
+        ]
+        self.assertEqual([("android.app.shortcuts", "@xml/shortcuts")], meta)
+        nomi = {el.get(f"{AND}name") for el in root.iter("activity")}
+        self.assertNotIn(".ShortcutActivity", nomi)
+
+    def test_tre_scorciatoie_statiche_verso_main_activity(self):
+        root = ET.parse(RES / "xml" / "shortcuts.xml").getroot()
+        scorciatoie = list(root.iter("shortcut"))
+        self.assertEqual(list(self.AZIONI), [el.get(f"{AND}shortcutId") for el in scorciatoie])
+        for el in scorciatoie:
+            sid = el.get(f"{AND}shortcutId")
+            azione, testo = self.AZIONI[sid]
+            with self.subTest(shortcut=sid):
+                self.assertEqual(f"@string/{testo}", el.get(f"{AND}shortcutShortLabel"))
+                self.assertEqual(f"@string/{testo}_long", el.get(f"{AND}shortcutLongLabel"))
+                intenti = list(el.iter("intent"))
+                self.assertEqual(1, len(intenti))
+                self.assertEqual(azione, intenti[0].get(f"{AND}action"))
+                self.assertEqual("com.alwaysmu.app", intenti[0].get(f"{AND}targetPackage"))
+                self.assertEqual(
+                    "com.alwaysmu.app.MainActivity", intenti[0].get(f"{AND}targetClass")
+                )
+
+    def test_testi(self):
+        testi = stringhe()
+        self.assertEqual("Controlla ora", testi["shortcut_controlla_ora"])
+        self.assertEqual("Pausa 1 ora", testi["shortcut_pausa_1h"])
+        self.assertEqual("Pausa di 1 ora", testi["shortcut_pausa_1h_long"])
+        self.assertEqual("Ferma", testi["shortcut_ferma"])
+        self.assertEqual("Scorciatoia non più disponibile", testi["shortcut_disabled"])
+        self.assertIn("Controlla ora, Pausa 1 ora e Ferma", testi["shortcut_note"])

@@ -102,6 +102,11 @@
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
             </intent-filter>
+            <!-- Scorciatoie statiche del launcher (Piano N° 64): Controlla ora · Pausa 1 ora ·
+                 Ferma, ognuna verso MainActivity con la sua azione (ShortcutPolicy). -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
 
         <!-- Schermata «Dispositivi» (Piano N° 10): solo dall'app, nome e icona quelli di AlwaysMu -->
@@ -119,22 +124,6 @@
             android:exported="false"
             android:parentActivityName=".MainActivity"
             android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
-
-        <!-- Trampolino delle scorciatoie dinamiche del launcher (Piano N° 64): non
-             esportato (lo raggiunge solo la scorciatoia pubblicata dall'app, col token
-             segreto dell'azione), traslucido, fuori dai recenti, senza storia e chiuso
-             subito. Nessuna scorciatoia statica (niente meta-data su MainActivity):
-             solo dinamiche da ShortcutPublisher, così i token restano nascosti.
-             Non directBootAware: prima dello sblocco le scorciatoie non agiscono. -->
-        <activity
-            android:name=".ShortcutActivity"
-            android:directBootAware="false"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:label="@string/app_name"
-            android:launchMode="singleTop"
-            android:noHistory="true"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <!-- «Apri app» della domanda alla connessione (Piano N° 25): non esportata (la
              raggiunge solo il PendingIntent immutabile della notifica), trasparente, fuori dai

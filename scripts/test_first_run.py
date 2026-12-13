@@ -2,8 +2,8 @@
 
 Verifica senza telefono: carta inline gone di default in cima allo scroll
 prima dell'introduzione, pulsanti di almeno 48dp con testi da strings.xml,
-decisione presa dallo snapshot prima di setContentView, setup e
-ShortcutPublisher, salto e fine che scrivono true, avvio condiviso col
+decisione presa dallo snapshot prima di setContentView e dei setup,
+salto e fine che scrivono true, avvio condiviso col
 toggle via startServiceFromUi, policy pura senza Android, chiave letterale
 e snapshot delle preferenze senza il file delle scorciatoie. La logica
 (decide, next, previous, restore) è nei test JVM FirstRunPolicyTest.
@@ -200,7 +200,6 @@ class DecisioneSnapshotTest(unittest.TestCase):
                 "FirstRunPolicy.decide(setupDone, prefs.hasAnySavedPreference())",
                 "setContentView(R.layout.activity_main)",
                 "setupHeadings()",
-                "ShortcutPublisher.publish(this)",
             )
         }
         ordine = [
@@ -209,7 +208,6 @@ class DecisioneSnapshotTest(unittest.TestCase):
             "FirstRunPolicy.decide(setupDone, prefs.hasAnySavedPreference())",
             "setContentView(R.layout.activity_main)",
             "setupHeadings()",
-            "ShortcutPublisher.publish(this)",
         ]
         valori = [posizioni[nome] for nome in ordine]
         self.assertEqual(valori, sorted(valori), posizioni)
