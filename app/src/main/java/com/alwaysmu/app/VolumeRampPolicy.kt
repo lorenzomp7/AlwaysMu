@@ -87,4 +87,15 @@ object VolumeRampPolicy {
      */
     fun shouldAbort(expectedIndex: Int, currentIndex: Int): Boolean =
         abs(currentIndex - expectedIndex) > TOLERANCE
+
+    /**
+     * Come [shouldAbort], ma nel passo subito dopo un salto di [lastJump] indici (il primo passo
+     * parte fino a 2 sotto il target, anche da molto più in basso): un dispositivo Bluetooth
+     * lento può riportare ancora un valore intermedio tra il volume di prima e il salto. Solo
+     * verso il basso la tolleranza si allarga fino a [lastJump]; verso l'alto resta [TOLERANCE].
+     */
+    fun shouldAbortAfterJump(expectedIndex: Int, currentIndex: Int, lastJump: Int): Boolean {
+        val below = maxOf(TOLERANCE, lastJump)
+        return currentIndex > expectedIndex + TOLERANCE || currentIndex < expectedIndex - below
+    }
 }

@@ -115,7 +115,7 @@ class ServizioTest(unittest.TestCase):
     def test_guardie_fresche_a_ogni_passo(self):
         passo = corpo(self.servizio, "private fun applyVolumeRampStep")
         self.assertIn("volumeRampGuardsPass(", passo)
-        self.assertIn("VolumeRampPolicy.shouldAbort(", passo)
+        self.assertIn("VolumeRampPolicy.shouldAbortAfterJump(", passo)
         guardie = corpo(self.servizio, "private fun volumeRampGuardsPass")
         for attesa in (
             # Opt-in riletto fresco (per dispositivo, altrimenti generale):

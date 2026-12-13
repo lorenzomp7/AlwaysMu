@@ -209,4 +209,19 @@ class VolumeRampPolicyTest {
         assertFalse(VolumeRampPolicy.holdsRamp(attemptInProgress = true, playingSeen = true))
         assertFalse(VolumeRampPolicy.holdsRamp(attemptInProgress = false, playingSeen = false))
     }
+
+    @Test
+    fun `dopo il salto iniziale la tolleranza si allarga solo verso il basso`() {
+        // Salto da 0 a 8: il Bluetooth può riportare ancora 0..7 al passo dopo.
+        assertFalse(VolumeRampPolicy.shouldAbortAfterJump(8, 0, 8))
+        assertFalse(VolumeRampPolicy.shouldAbortAfterJump(8, 5, 8))
+        assertFalse(VolumeRampPolicy.shouldAbortAfterJump(8, 9, 8))
+        assertTrue(VolumeRampPolicy.shouldAbortAfterJump(8, 10, 8))
+        // Passi di uno: come shouldAbort (±1).
+        assertFalse(VolumeRampPolicy.shouldAbortAfterJump(9, 8, 1))
+        assertTrue(VolumeRampPolicy.shouldAbortAfterJump(9, 7, 1))
+        assertTrue(VolumeRampPolicy.shouldAbortAfterJump(9, 11, 1))
+        // Nessun passo ancora (lastJump 0): tolleranza normale.
+        assertTrue(VolumeRampPolicy.shouldAbortAfterJump(5, 3, 0))
+    }
 }
