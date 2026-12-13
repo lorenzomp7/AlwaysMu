@@ -39,15 +39,16 @@ Regole e pause → [docs/regole-e-pause.md](docs/regole-e-pause.md)
 - `ConnectGrace.kt`, `ConnectionTimingPolicy.kt`: tolleranza dopo la connessione e suo apprendimento.
 - `AskOnConnectPolicy.kt`, `AskOpenActivity.kt`: «chiedi alla connessione» e il suo pulsante «Apri app».
 - `WakePolicy.kt`, `IdleCheckPolicy.kt`, `AfterCall.kt`: wake lock, controlli a riposo, chiamate.
-- `QuietHoursPolicy.kt` (`QuietWindow`, `QuietSchedule`), `QuietScheduleCodec.kt`: ore di silenzio come elenco di fasce (AMQH1), per dispositivo con `appliesTo`.
+- `QuietHoursPolicy.kt` (`QuietWindow`, `QuietSchedule`), `QuietScheduleCodec.kt`: fasce di silenzio (elenco, formato AMQH1), per dispositivo con `appliesTo`.
 
 Interfaccia → [docs/interfaccia.md](docs/interfaccia.md) (scrittura dei testi: [docs/scrittura-ui.md](docs/scrittura-ui.md))
 - `MainActivity.kt`, `Prefs.kt`, `MusicApp.kt`: interfaccia, permessi, impostazioni e catalogo app;
   `BootReceiver.kt` (riavvio dopo boot o aggiornamento) è descritto con `MainActivity`.
-- `IntervalSteps.kt`, `IntervalSection.kt`, `SectionCollapsePolicy.kt`, `FirstRunPolicy.kt`: intervallo, sezioni, prima configurazione.
-- `StatusPanel.kt`, `CheckTimesPolicy.kt`: riga ultimo/prossimo controllo e spunta di successo accanto allo stato.
-- `UiNotices.kt`, `SnackbarPolicy.kt`: snackbar sopra la barra fissa; «Annulla» di «Ferma» con `SnoozePolicy.restoreAfterUndo`.
-- `PermissionRows.kt`, `StatusAnnounce.kt`: righe dei permessi e testo di stato per TalkBack.
+- `IntervalSteps.kt`, `IntervalSection.kt`, `SectionCollapsePolicy.kt`, `FirstRunPolicy.kt`: intervallo (salvato e applicato subito), sezioni, prima configurazione.
+- `StatusPanel.kt`, `StatusIconPolicy.kt`, `CheckTimesPolicy.kt`: icona di stato sempre presente, spunta quando lo stato passa a «in riproduzione» (nessuna con le animazioni spente), riga ultimo/prossimo controllo.
+- `UiNotices.kt`, `SnackbarPolicy.kt`: snackbar sopra la barra fissa al posto dei Toast; i tre casi dell'Excel (volume, «Ferma» con `SnoozePolicy.restoreAfterUndo`, «non risponde · Riprova») e niente finestre di conferma: ogni azione distruttiva ha «Annulla» (o si compie alla chiusura se non si può disfare).
+- `PermissionRows.kt`, `StatusAnnounce.kt`: righe dei permessi e testo di stato, letto da TalkBack tramite la regione live (nessun annuncio manuale).
+- `AppStatsText.kt`: statistiche dell'app in «Diagnostica» (metodo ricordato, «Ripresa diversa: N volte»).
 - `AppSearchPolicy.kt`, `AppPickerDialog.kt`: scelta dell'app con ricerca.
 - `TilePolicy.kt`, `AlwaysMuTileService.kt`, `ShortcutPolicy.kt`, `LegacyShortcuts.kt`, `res/xml/shortcuts.xml`: riquadro e scorciatoie statiche.
 - `CompatibilityPolicy.kt`, `CompatibilityActivity.kt`: controllo di compatibilità.

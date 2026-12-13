@@ -9,18 +9,33 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   tolta la casella globale `networkAwareRetry` dalle opzioni avanzate e dalla regola delle sezioni
   attive. Logica nel servizio in docs/avvio-e-comandi.md.
 - `IntervalSection.kt` (Piano N° 58, ondata 2 del 13/12/2026): la sezione «Intervallo» spostata
-  da `MainActivity` senza cambiare comportamento (chip, «Personalizza», contatore, salvataggio
-  immediato e riavvio ritardato).
-- `StatusPanel.kt` (Piani N° 55 e 67, ondata 2 del 13/12/2026): riga «Ultimo controllo … fa ·
-  prossimo tra …» e spunta di successo accanto allo stato, spostate da `MainActivity`; testo di
-  stato, annunci TalkBack e Avvia/Ferma restano in `MainActivity`.
+  da `MainActivity` (chip, «Personalizza», contatore). Dal 13/12/2026 (d493de5, alla lettera
+  dell'Excel) salvataggio immediato e ricontrollo subito a servizio attivo, solo se il valore è
+  cambiato: nessun riavvio ritardato.
+- `StatusPanel.kt` (Piani N° 55 e 67, ondata 2 del 13/12/2026): icona di stato sempre presente
+  accanto al testo (fermo, attivo, spunta), riga «Ultimo controllo … fa · prossimo tra …» e spunta
+  animata al passaggio a «in riproduzione», spostate da `MainActivity`; testo di stato (regione
+  live) e Avvia/Ferma restano in `MainActivity`, che chiama `refreshIcon()` a ogni aggiornamento.
+- `StatusIconPolicy.kt` (Piani N° 55 e 67, 13/12/2026, 42ff092 e 987d4ba), pura e testata: icona
+  `icon(enabled, playing, animationsOn)` = STOPPED a controllo spento, PLAYING (spunta) con la
+  musica in riproduzione e le animazioni di sistema accese, altrimenti ACTIVE (con le animazioni
+  spente nessuna spunta, nemmeno ferma: «Tutto spento se Android ha le animazioni disattivate»);
+  `animateCheck(prev, playing, anim)` anima solo il passaggio da «non in riproduzione» (il primo
+  stato visto dopo l'apertura non anima). «In riproduzione» = stato persistito, senza orario e
+  senza la nota dopo « · », che coincide con uno dei testi `status_playing`, `status_playing_app`
+  («%1$s in riproduzione»), `status_playing_snoozed_*`, `status_started`, `status_started_learned`
+  (`isPlayingStatus`, `matchesFormat`). Icona fuori dall'albero accessibile
+  (`importantForAccessibility="no"`): lo stato è già nel testo.
+- `AppStatsText.kt` (Piani N° 9 e 22, 9b64026), pura e testata: testo delle statistiche dell'app in
+  «Diagnostica», riga del metodo ricordato e, se ce n'è almeno una, «Ripresa diversa: N volte»,
+  anche con «Ricorda il metodo» spento.
 - `IntervalSteps.kt` (Piano N° 58, dal 13/12/2026 al posto di `IntervalPolicy.kt`): 5 chip
   `PRESETS_SECONDS` = 30 s, 1 min, 5 min, 15 min, 1 h più il chip «Personalizza»; contatore −/+
   (`intervalMinus`, `intervalValue` in regione live polite, `intervalPlus`) visibile con
   «Personalizza» o con un valore non preset; passi `next`/`prev` entro 10 s–1 h: sotto il minuto
   a multipli di 10 s, da 1 min a multipli di 1 min, scendendo da sopra il minuto mai sotto 60 s in
-  un passo. Niente più campo numerico né pulsante «Imposta»: salvataggio immediato, riavvio del
-  servizio con un ritardo di 700 ms. Limiti da `Prefs` (`const val`); pura e testata
+  un passo. Niente più campo numerico né pulsante «Imposta»: salvataggio immediato e ricontrollo
+  subito a servizio attivo (nessun ritardo, d493de5). Limiti da `Prefs` (`const val`); pura e testata
   (`IntervalStepsTest`).
 - `CheckSchedule.kt` e `CheckTimesPolicy.kt` (Piano N° 55): il servizio scrive in memoria
   l'istante dell'ultimo controllo e del prossimo programmato (`elapsedRealtime`, ascoltatori sul
@@ -28,11 +43,18 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   `checkTimesText` sotto lo stato: «Ultimo controllo … fa · prossimo tra …», senza «prossimo»
   quando il servizio è a riposo; aggiornata ogni secondo solo a schermata visibile e servizio
   attivo.
-- `UiNotices.kt` (Piano N° 60): snackbar della schermata principale sulla radice, ancorate
-  sopra la barra fissa (`setAnchorView(R.id.bottomBar)`), una alla volta, chiuse in `onPause`,
-  niente CoordinatorLayout e colori di default; `showAction` con «Annulla»/«Riprova» e
-  `showInfo` (4 s) al posto dei Toast. `AttemptNotice.kt` (in memoria) porta all'interfaccia
-  gli esiti dei tentativi del servizio («%1$s non risponde» con «Riprova»).
+- `UiNotices.kt` (Piano N° 60): snackbar sulla radice della schermata, nella principale ancorate
+  sopra la barra fissa (`UiNotices(root, R.id.bottomBar)`), in «Dispositivi» senza ancora (non ha
+  la barra); una alla volta, chiuse in `onPause`, niente CoordinatorLayout e colori di default,
+  nessun annuncio TalkBack in più. `showAction(plan, message, fromService, onDismissWithoutAction,
+  onAction)` con «Annulla»/«Riprova» (un avviso dal servizio non sostituisce una snackbar con
+  azione ancora visibile) e `showInfo` (4 s) al posto dei Toast. Azioni rinviate
+  (`onDismissWithoutAction`, solo per `SnackbarPolicy.commitsOnDismiss`): l'azione resta in
+  `pendingCommit` e si compie una volta sola alla chiusura senza «Annulla» (tempo, scorrimento,
+  avviso successivo) o subito in `onPause`, senza dipendere dall'animazione di chiusura;
+  «Annulla» la cancella. `AttemptNotice.kt` (in memoria) porta all'interfaccia gli esiti dei
+  tentativi del servizio («%1$s non risponde» con «Riprova»; istantanea atomica
+  `AttemptNotice.failure` con numero e nome dell'app).
 - `TilePolicy.kt` (pura e testata), `AlwaysMuTileService.kt`: riquadro delle impostazioni
   rapide (Piano N° 32), tile non attivo e `TOGGLEABLE_TILE`, esportato in
   `scripts/componenti-esportati.json` per entrambi i flavor ma protetto da
@@ -42,7 +64,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   negato, `IllegalStateException`, si apre `MainActivity` con `startActivityAndCollapse`:
   PendingIntent da Android 14, Intent prima; nessuno stato ottimistico, il tile si aggiorna
   quando il servizio scrive `enabled`), da acceso ferma e aggiorna — anche in pausa
-  temporanea o nelle ore di silenzio, che il tocco non salta. Facce `TileFace`
+  temporanea o in una fascia di silenzio, che il tocco non salta. Facce `TileFace`
   (spento/attivo/pausa a tempo/pausa fino alla connessione/silenzio, priorità pausa >
   silenzio, pausa a tempo scaduta o di un altro boot ignorata, pausa fino alla connessione
   anche di un altro boot — sopravvive al riavvio — e vince sul silenzio, tile «acceso»
@@ -74,26 +96,25 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   manifest, xml e testi in `scripts/test_manifest.py`; cablaggio in `scripts/test_shortcuts.py`.
 - `PermissionRows.kt`: righe della sezione «Per funzionare bene» (stato, contatore, impostazioni con
   limitazioni dopo una richiesta, chiave `perm_asked`); pura e testata.
-- `StatusAnnounce.kt`: testo di stato per TalkBack (Piano N° 62), senza ●/○ iniziale e senza
-  orari `[HH:mm:ss]` ovunque; pura e testata (`cleaned`, `heading`, `shouldAnnounce`,
-  `shouldAnnounceLiveChange`: il listener dello stato live annuncia e cancella
-  l'«Attivo/Fermo» in attesa solo se `LiveStatus.current() != null`; a live azzerato
-  solo refresh silenzioso, mai il generico stantio né doppio annuncio live→generico).
-  In `MainActivity` l'annuncio pieno con `announceForAccessibility` parte da
-  `KEY_STATUS` nel listener delle preferenze o dal listener live con un live nuovo
-  presente (mai a live azzerato, vedi sopra), se il testo pulito cambia dall'ultimo
-  mostrato o conferma una transizione in attesa: a `KEY_ENABLED` il dettaglio è ancora
-  stantio e annunciarlo darebbe un doppio annuncio (prima stantio, poi nuovo). Siccome
-  non ogni transizione scrive uno stato nuovo («Ferma» da app/tile no, «Ferma» da
-  notifica e il controllo d'avvio di norma sì), a `KEY_ENABLED` si aggiorna la schermata
-  e si programma il solo «Attivo/Fermo» dopo 700 ms (`ENABLED_ANNOUNCE_DELAY_MS`),
-  cancellato dallo stato nuovo se arriva in tempo e in `onPause`. Apertura e tocco
-  Avvia/Ferma non annunciano direttamente, ma l'annuncio dal listener può seguire il tocco.
+- `StatusAnnounce.kt`: testo di stato per lo schermo e per TalkBack (Piano N° 62), senza ●/○
+  iniziale e senza orari `[HH:mm:ss]` ovunque; pura e testata (`cleaned`, `heading`,
+  `shouldAnnounce`, `shouldAnnounceLiveChange`, `ENABLED_ANNOUNCE_DELAY_MS`). Dal 13/12/2026
+  (7582bc8, alla lettera dell'Excel) niente annunci manuali dello stato: `statusText` è una
+  regione live «polite» e TalkBack legge il testo quando cambia. `refreshStatus()` mostra il
+  testo pulito e lo riscrive solo se è cambiato (un controllo che riscrive lo stesso stato con
+  un orario nuovo non viene riannunciato); `refreshControls()` aggiorna subito pulsante
+  Avvia/Ferma, `stateDescription` («attivo»/«fermo»), «Controlla ora» e icona. A un cambio di
+  `KEY_ENABLED` o a live azzerato il dettaglio è ancora vecchio: `scheduleStatusRefresh()`
+  aspetta 700 ms (`ENABLED_ANNOUNCE_DELAY_MS`) prima di riscrivere il testo, annullato dallo
+  stato nuovo se arriva in tempo e in `onPause`, così la regione live non legge prima il testo
+  vecchio e poi il nuovo. Righe dei permessi con lo stato a parole («concesso», «da
+  concedere»).
 - Conferma di successo (Piano N° 67), dal 13/12/2026 (ondata 2): sempre attiva, senza opzione.
-  A un `AttemptNotice.successSeq` nuovo (base letta in `onResume` prima del listener, solo in
-  primo piano) `StatusPanel` mostra accanto allo stato la spunta animata `res/drawable/avd_check.xml`
-  (trimPathEnd 0 → 1 in 400 ms, `?attr/colorPrimary`, contentDescription «Musica ripartita»),
-  animata solo se `ANIMATOR_DURATION_SCALE` > 0, nascosta dopo 4 s o in `onPause`, nessun annuncio
+  Dal 13/12/2026 (987d4ba, alla lettera dell'Excel) la spunta segue lo stato, non il tentativo:
+  quando il testo di stato passa a «in riproduzione» (`StatusIconPolicy.animateCheck`) l'icona di
+  `StatusPanel` diventa la spunta animata `res/drawable/avd_check.xml` (trimPathEnd 0 → 1 in
+  400 ms, `?attr/colorPrimary`) e resta finché la musica suona; con `ANIMATOR_DURATION_SCALE` 0
+  nessuna spunta (icona «attivo»). Niente spostamenti: l'icona c'è sempre. Nessun annuncio
   TalkBack in più. Vibrazione al tocco di Avvia/Ferma con `performHapticFeedback` (CONFIRM da
   API 30, VIRTUAL_KEY prima, nessun permesso VIBRATE). Tolti la casella «Feedback quando la musica
   parte», la sua nota e l'evidenziazione dello sfondo. Con l'ondata 2 di B (82ae123, eecf44a) sono
@@ -136,7 +157,8 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   nessuna preferenza salvata la vede una volta sola), null con preferenze = utente di una
   versione precedente, segnata true in silenzio e mai mostrata. Salto e fine scrivono true e
   nascondono senza toccare altro, con focus sul titolo principale; la fine annuncia a TalkBack,
-  il salto mostra invece la snackbar «Annulla» (Piano N° 60) senza annuncio duplicato; «Avvia
+  il salto mostra invece una snackbar senza azione (Piano N° 60: non è un'azione distruttiva)
+  senza annuncio duplicato; «Avvia
   controllo e finisci» usa `startServiceFromUi()` condivisa col toggle dell'header
   (`askNotificationPermission` + `clearSnooze` + avvio, annuncio dal listener di stato, Piano
   N° 62), «Finisci senza avviare» chiude soltanto e a servizio già attivo il primario è «Fatto»
@@ -147,7 +169,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   (niente fisarmonica, niente animazione, solo GONE/VISIBLE) con contenitori `gone` di
   default e id interni invariati: «Opzioni avanzate del servizio» dentro «Servizio» dopo
   intervallo completo e «Controlla ora» (spostato dopo i preset; dentro: apri prima, attesa
-  rete, feedback con nota, ore di silenzio, «Avvia la musica su», pausa automatica, attesa
+  rete, avviso di ripartenza, fasce di silenzio, «Avvia la musica su», pausa automatica, attesa
   connessione con nota, nota e pulsante scorciatoie), «Risveglio con dispositivo associato»
   (descrizione, avviso non disponibile, controlli; toggle con id `sectionCompanion`) e
   «Diagnostica» (metodo ricordato, registro, azzera; toggle con id `sectionDiag`). Mai
@@ -162,41 +184,45 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   `section_expanded_service_advanced`/`companion`/`diagnostics` in `Prefs`, getter null se
   assente o corrotta, setter con `apply`), scritto SOLO al tocco dell'utente, mai in
   setup/init, per non rompere lo snapshot della prima configurazione (Piano N° 57);
-  configurazione attiva: avanzate = apri prima o attesa rete o feedback o avviso di
-  ripartenza (Piano N° 39) o ore di silenzio attive o uscita diversa da solo esterni, companion = risveglio attivo, diagnostica mai
+  configurazione attiva: avanzate = apri prima o attesa rete o avviso di
+  ripartenza (Piano N° 39) o fasce di silenzio attive o uscita diversa da solo esterni, companion = risveglio attivo, diagnostica mai
   attiva. Espansione forzata di navigazione non persistita (`expandSection(persist = false)`
   prima di scroll/focus nella prima configurazione, mappatura pura app/permessi → nessuna
   sezione perché mai collassate; nota finale che «Avvia la musica su» sta nelle opzioni
   avanzate di «Servizio»), `scrollToChild` accumula `top` risalendo i genitori fino al
   contenuto dello ScrollView dentro `post`. Pura e testata, guardie in
   `scripts/test_collapsible_sections.py`.
-- `SnackbarPolicy.kt`: snackbar con annullamento/riprova (Piano N° 60). Aggiornamento del
-  13/12/2026: non più «solo quattro casi». Casi attuali: `DEVICE_FORGET`, `QUIET_HOURS_SAVE`,
-  `FIRST_RUN_SKIP`, `VOLUME_CHANGE` («Volume al %1$d%%» con «Annulla», solo se il valore è
-  cambiato), `SERVICE_STOP` («Controllo fermato» con «Annulla», che riavvia senza togliere le
-  pause), `APP_NOT_RESPONDING` («%1$s non risponde» con «Riprova» → controllo subito), più gli
-  avvisi senza azione (`INFO_DURATION_MS` 4 s); via `SHORTCUT_REGENERATE_FAILED` e il pulsante
-  «Rigenera». Presentazione nella schermata principale con `UiNotices`. Descrizione storica dei
-  casi di partenza: «Annulla» su Dimentica/Ripristina in «Dispositivi» (snapshot esatto del profilo
-  prima della rimozione, conferma esistente intatta, mai il nome del dispositivo nel testo,
-  altoparlante solo scelte del profilo con «Avvia la musica su» intatto, messaggi
-  `device_forgotten`/`device_speaker_choices_reset`/`device_restored`), «Annulla» sul salvataggio
-  delle ore di silenzio dal dialogo solo se cambiato (snapshot di `prefs.quietHours` subito prima
-  di `setQuietHours`, annullamento solo se il corrente è ancora il salvato nuovo, poi
-  `setQuietHours(snapshot)` + refresh + `restartIfRunning`, interruttore senza snackbar), «Annulla»
-  sul salto della prima configurazione (testo `first_run_skipped_announce` nella snackbar senza
-  `announceForAccessibility` duplicato, annullamento con `firstRunSetupDone=false` in commit,
-  carta rimostrata allo stesso passo con scroll e focus sul titolo del passo) e «Riprova» sulla
-  rigenerazione scorciatoie fallita (ripete `publish(regenerate = true)` solo al tocco, successo
-  col Toast `shortcut_regenerated` invariato, `shortcut_regenerate_failed` senza «Riprova più
-  tardi»). `SnackbarPolicy` pura e testata (`SnackbarCase`/`SnackbarActionKind`/`SnackbarPlan`
-  12 s, `decide(case, changed)` null se invariato, `restoreDevice` assente → rimette ma rifiuta a
-  rubrica piena `MAX_DEVICES` senza sfrattare, ricreato di default → sostituisce conservando la
-  chiave corrente, già uguale → invariata, modificato → null; `canUndoQuietHours` corrente ==
-  salvato nuovo); conflitto con Toast `snackbar_undo_conflict` senza scrivere nulla. Presentazione
-  con helper `showActionSnackbar` per attività: `Snackbar.make` su `root`/`devicesRoot`, niente
-  CoordinatorLayout, una alla volta, `activeSnackbar` chiusa in `onPause`, colori Material di
-  default, nessun annuncio TalkBack aggiuntivo; guardie in `scripts/test_snackbars.py`.
+- `SnackbarPolicy.kt`: snackbar con «Annulla»/«Riprova» (Piano N° 60), pura e testata. Dal
+  13/12/2026 alla lettera dell'Excel: i tre casi «Volume al 60% · Annulla» (`VOLUME_CHANGE`,
+  rimette il valore di prima, solo se cambiato), «Controllo fermato · Annulla» (`SERVICE_STOP`,
+  riavvia rimettendo la pausa che c'era, `SnoozePolicy.restoreAfterUndo`) e «Spotify non
+  risponde · Riprova» (`APP_NOT_RESPONDING`, controllo subito a servizio attivo, solo al primo
+  fallimento di una serie: `onAttemptSeqs`, `FailureSeries`, `notDisplayed`, `onRetry`); poi
+  «Niente finestre di conferma: c'è Annulla» (5cdbfd1): ogni azione distruttiva agisce subito,
+  senza dialogo, con «Annulla»:
+  - `DEVICE_FORGET`: «Dimentica»/«Ripristina» in «Dispositivi», «Dispositivo dimenticato ·
+    Annulla» o «Scelte dell'altoparlante ripristinate · Annulla», mai il nome del dispositivo;
+    l'altoparlante perde solo le scelte del profilo, «Avvia la musica su» intatto. «Annulla»
+    rilegge la rubrica e usa `restoreDevice(book, snapshot)`: assente → rimette lo snapshot
+    (rifiuta a rubrica piena `MAX_DEVICES` senza sfrattare), ricreato di default → sostituisce
+    conservando la chiave corrente, già uguale nelle scelte (`sameChoices`, campi AMDEV8
+    compresi) → invariata, modificato → null; poi «Dispositivo ripristinato».
+  - `QUIET_WINDOW_DELETE`: «Elimina» di una fascia, «Fascia eliminata · Annulla»; rimette
+    l'elenco di prima solo se il salvato è ancora quello (`canUndoQuietSchedule`), poi «Fascia
+    ripristinata».
+  - `BROWSER_URL_DELETE`: «Cancella pagina» (Piano N° 33), «Pagina cancellata per … · Annulla»;
+    la rimette solo se per quell'app non ne è stata salvata un'altra
+    (`canUndoBrowserUrlDelete`), poi «Pagina ripristinata».
+  - `DIAG_RESET` e `COMPANION_REMOVE`: azzeramento di metodi, registro e controlli e rimozione
+    delle associazioni del risveglio. Non si possono disfare, quindi si compiono alla chiusura
+    senza «Annulla» (`commitsOnDismiss`, azione rinviata di `UiNotices`).
+
+  Annullamento impossibile = «Impossibile annullare: le impostazioni sono cambiate nel
+  frattempo» senza scrivere nulla. Restano senza azione (non distruttivi) il salvataggio di una
+  fascia («Fascia di silenzio salvata», solo se salvato e cambiato), il salto della prima
+  configurazione e gli altri avvisi (`INFO_DURATION_MS` 4 s); con azione 12 s
+  (`SnackbarPlan`), `decide(case, changed)` null se invariato. La conferma prima di attivare una
+  pagina (Piano N° 33) resta: abilita, non cancella. Guardie in `scripts/test_snackbars.py`.
 - `AppSearchPolicy.kt` e `AppPickerDialog.kt`: pannello dal basso di scelta app con ricerca e
   sezioni (Piano N° 63, rifatto il 13/12/2026), solo nel pannello condiviso `showAppPicker`
   («Altra app…» in `MainActivity` e pulsante app del profilo in `DevicesActivity`, registrato in
@@ -291,7 +317,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   (`checkTimesText`, `CheckTimesPolicy`); Avvia/Ferma (`toggleButton`) e «Controlla ora»
   (`checkNowButton`) non sono più nell'header né in «Servizio» ma nella barra fissa in basso
   (`bottomBar`, fuori dallo ScrollView, almeno 48dp), sopra la quale si ancorano le snackbar. Accessibilità (Piano N° 62): titolo e sezioni intestazioni
-  TalkBack (`setupHeadings`, anche «Giorni» nel dialogo ore di silenzio), `labelFor` su
+  TalkBack (`setupHeadings`, anche «Giorni» nel dialogo della fascia di silenzio), `labelFor` su
   intervallo/pausa automatica/attesa, descrizione su slider volume e chip preset, figli
   delle righe permessi/dispositivi fuori dall'albero (descrizione sul genitore), regioni
   live polite per fascia invalida e avviso «chiedi» senza notifiche, bersagli di almeno
@@ -304,7 +330,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   a mano di 30–60 regole HRF (solo classi `com/alwaysmu/app`, niente wildcard, niente
   `MediaListenerService` o classi di flavor: vale per entrambi) sul percorso d'avvio
   (`MainActivity.onCreate`/`onResume`, `Prefs`, policy di prima configurazione/intervallo/
-  ore di silenzio/sezioni/permessi, `MusicController`, `ShortcutPolicy` e `MainActivity.handleShortcut`, `R` e classi
+  fasce di silenzio/sezioni/permessi, `MusicController`, `ShortcutPolicy` e `MainActivity.handleShortcut`, `R` e classi
   interne; `DevicesActivity` e dialogo scelta app solo post-avvio). Limiti onesti: è
   manuale e **non misurato** (nessuna generazione da Macrobenchmark su telefono), quindi
   il beneficio è presunto, non dimostrato; è **inerte sugli APK debug distribuiti** finora
