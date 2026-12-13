@@ -217,8 +217,10 @@ object DeviceRows {
             gradualVolume = p?.gradualVolume,
             homeReturn = p?.homeReturn,
             ignoreQuietHours = p?.ignoreQuietHours == true,
-            // Una playlist senza URI non vale (come in resolve): non si mostra.
-            emptyAction = p?.emptyAction?.takeIf { it != EmptyAction.PLAYLIST || p.playlistUri != null },
+            // Una playlist senza URI valido non apre nulla (EmptyResumePolicy): non si mostra.
+            emptyAction = p?.emptyAction?.takeIf {
+                it != EmptyAction.PLAYLIST || PlaylistUriPolicy.validate(p.playlistUri) != null
+            },
         )
     }
 }
