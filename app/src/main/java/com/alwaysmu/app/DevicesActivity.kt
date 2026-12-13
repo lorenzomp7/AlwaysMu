@@ -505,6 +505,47 @@ class DevicesActivity : AppCompatActivity() {
                     .setNegativeButton(R.string.device_cancel, null)
             )
         }
+        // «Se non c'è niente da riprendere» (Piano N° 13): come le generali (opzione per app),
+        // niente, riproduci qualcosa o apri una playlist; l'URI si chiede e si valida subito.
+        val emptyButton = view.findViewById<Button>(R.id.profEmpty)
+        var chosenEmpty: EmptyAction? = start.emptyAction
+        var chosenPlaylist: String? = start.playlistUri
+        fun emptyText(value: EmptyAction?): String = getString(
+            when (value) {
+                null -> R.string.device_empty_global
+                EmptyAction.NOTHING -> R.string.device_empty_nothing
+                EmptyAction.PLAY_SOMETHING -> R.string.device_empty_search
+                EmptyAction.PLAYLIST -> R.string.device_empty_playlist
+            }
+        )
+        fun showEmpty() {
+            emptyButton.text = getString(R.string.device_empty, emptyText(chosenEmpty))
+        }
+        showEmpty()
+        emptyButton.setOnClickListener {
+            val choices = listOf(null, EmptyAction.NOTHING, EmptyAction.PLAY_SOMETHING, EmptyAction.PLAYLIST)
+            track(
+                AlertDialog.Builder(this)
+                    .setTitle(name)
+                    .setSingleChoiceItems(
+                        choices.map(::emptyText).toTypedArray(), choices.indexOf(chosenEmpty).coerceAtLeast(0)
+                    ) { d, which ->
+                        d.dismiss()
+                        val pick = choices[which]
+                        if (pick == EmptyAction.PLAYLIST) {
+                            askPlaylistUri(chosenPlaylist) { uri ->
+                                chosenEmpty = EmptyAction.PLAYLIST
+                                chosenPlaylist = uri
+                                showEmpty()
+                            }
+                        } else {
+                            chosenEmpty = pick
+                            showEmpty()
+                        }
+                    }
+                    .setNegativeButton(R.string.device_cancel, null)
+            )
+        }
 
         // Volume: proprio sì/no; senza volume proprio valgono volume e «mantieni» generali (come resolve).
         val ownVolume = start.volumePercent != null
@@ -645,6 +686,10 @@ class DevicesActivity : AppCompatActivity() {
                     val (grace, clamped) = if (speaker) null to false else DeviceRows.parseGrace(graceInput.text.toString())
                     val book = readBook()
                     val base = DeviceProfiles.find(book, row.key) ?: start
+                    val emptySave = DeviceRows.emptyToSave(
+                        start.emptyAction, start.playlistUri, chosenEmpty, chosenPlaylist,
+                        base.emptyAction, base.playlistUri,
+                    )
                     val edited = DeviceRows.edited(
                         base, chosenApp, volumeOwn.isChecked, volumeBar.progress, enforce.isChecked, grace,
                         DeviceRows.keptChoice(start.openAppFirst, chosenOpenFirst, base.openAppFirst), ask.isChecked,
@@ -655,6 +700,8 @@ class DevicesActivity : AppCompatActivity() {
                         gradualVolume = DeviceRows.keptChoice(start.gradualVolume, chosenGradual, base.gradualVolume),
                         homeReturn = DeviceRows.keptChoice(start.homeReturn, chosenHome, base.homeReturn),
                         ignoreQuietHours = DeviceRows.keptChoice(start.ignoreQuietHours, ignoreQuiet.isChecked, base.ignoreQuietHours),
+                        emptyAction = emptySave.first,
+                        playlistUri = emptySave.second,
                     )
                     prefs.deviceProfilesRaw = DeviceProfileCodec.write(DeviceProfiles.put(book, edited))
                     // Un solo Toast, senza nome del dispositivo (può finire nelle registrazioni dello schermo).
@@ -667,6 +714,38 @@ class DevicesActivity : AppCompatActivity() {
                     if (speaker) forget(row.key) else confirmForget(row.key, name)
                 }
         )
+    }
+
+    /**
+     * Indirizzo della playlist (Piano N° 13): campo con l'URI attuale; «Usa» lo accetta solo se
+     * [PlaylistUriPolicy] lo valida, altrimenti l'errore resta sul campo e la finestra aperta.
+     */
+    private fun askPlaylistUri(current: String?, onOk: (String) -> Unit) {
+        val input = EditText(this).apply {
+            setText(current.orEmpty())
+            hint = getString(R.string.device_playlist_hint)
+            isSingleLine = true
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.device_playlist_title)
+            .setView(input)
+            .setPositiveButton(R.string.device_playlist_ok, null)
+            .setNegativeButton(R.string.device_cancel, null)
+            .create()
+        dialog.setOnDismissListener { openDialogs.remove(it) }
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val valid = PlaylistUriPolicy.validate(input.text?.toString())
+                if (valid == null) {
+                    input.error = getString(R.string.device_playlist_invalid)
+                } else {
+                    onOk(valid)
+                    dialog.dismiss()
+                }
+            }
+        }
+        dialog.show()
+        openDialogs += dialog
     }
 
     private fun confirmForget(key: DeviceKey, name: String) {

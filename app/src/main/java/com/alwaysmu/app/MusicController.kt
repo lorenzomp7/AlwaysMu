@@ -1383,6 +1383,52 @@ class MusicController(
      * `SINGLE_TOP` (la scheda esistente la gestisce l'app, non AlwaysMu).
      * L'indirizzo non si registra e non entra in eccezioni o testi.
      */
+    /**
+     * Intent della playlist (Piano N° 13): `ACTION_VIEW` sull'URI ricontrollato con
+     * [PlaylistUriPolicy.validate], SEMPRE con `setPackage` (mai un intent implicito senza
+     * pacchetto) e `FLAG_ACTIVITY_NEW_TASK`; null se pacchetto vuoto o URI non valido.
+     */
+    private fun playlistIntent(pkg: String, uri: String?): Intent? {
+        if (pkg.isBlank()) return null
+        val valid = PlaylistUriPolicy.validate(uri) ?: return null
+        return try {
+            Intent(Intent.ACTION_VIEW, Uri.parse(valid))
+                .setPackage(pkg)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Preflight della playlist (Piano N° 13): true se l'app [pkg] ha un'attività esportata per l'URI. */
+    fun playlistTargetPresent(pkg: String, uri: String?): Boolean {
+        val intent = playlistIntent(pkg, uri) ?: return false
+        val candidates = try {
+            context.packageManager.queryIntentActivities(intent, 0).mapNotNull { r ->
+                r.activityInfo?.let { ReceiverCandidate(it.packageName, it.name, it.exported, it.permission) }
+            }
+        } catch (_: Exception) {
+            return false
+        }
+        return ReceiverPicker.pick(candidates, pkg) != null
+    }
+
+    /**
+     * Apre la playlist nell'app (Piano N° 13): stesso preflight e stesso invio con opt-in BAL
+     * delle altre aperture (Piano N° 23, request code [REQ_PLAYLIST]); il privilegio lo
+     * controlla il servizio. Ogni errore = [LaunchDispatch.FAILED], mai un'eccezione.
+     */
+    fun openPlaylist(pkg: String, uri: String?): LaunchDispatch = try {
+        val intent = playlistIntent(pkg, uri)
+        if (intent == null || !playlistTargetPresent(pkg, uri)) {
+            LaunchDispatch.FAILED
+        } else {
+            startActivityWithBalOptIn(intent, REQ_PLAYLIST)
+        }
+    } catch (_: Exception) {
+        LaunchDispatch.FAILED
+    }
+
     private fun browserUrlIntent(pkg: String, url: String): Intent? {
         if (pkg.isBlank()) return null
         val normalized = UrlFallbackPolicy.normalizedOrNull(url) ?: return null
@@ -1517,6 +1563,9 @@ class MusicController(
 
         /** Request code del PendingIntent della richiesta Home (Piano N° 40). */
         const val REQ_HOME = 40
+
+        /** Request code del PendingIntent dell'apertura della playlist (Piano N° 13). */
+        const val REQ_PLAYLIST = 13
 
         /** Segna timeout e tetto del collegamento della ripresa su [keyHandler]. */
         val RESUME_TOKEN = Any()

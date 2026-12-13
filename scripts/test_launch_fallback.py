@@ -88,8 +88,11 @@ class BalTest(unittest.TestCase):
         # Cancello overlay della ricerca vuota invariato nel servizio.
         send_search = corpo(self.servizio, "private fun sendSearch",
                             "/**\n     * Apre l'app se il tetto")
-        self.assertIn("if (!music.canLaunchFromBackground()) return false",
+        # Ora tramite EmptyCommandPolicy (Piano N° 13): la ricerca vuota resta dietro
+        # l'overlay, la playlist dietro il privilegio delle altre aperture.
+        self.assertIn("canLaunchFromBackground = action is EmptyResume.Search && music.canLaunchFromBackground()",
                       send_search)
+        self.assertIn("music.hasBackgroundLaunchPrivilege()", send_search)
 
     def test_privilegio_overlay_o_companion_fail_closed(self):
         privilegio = corpo(

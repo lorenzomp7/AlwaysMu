@@ -568,4 +568,26 @@ class DeviceRowsTest {
         assertNull(DeviceRows.summary(row(DeviceProfile(key, emptyAction = EmptyAction.PLAYLIST))).emptyAction)
         assertFalse(DeviceRows.summary(row(DeviceProfile(key, gradualVolume = true))).isGlobal)
     }
+
+    @Test
+    fun `emptyToSave - scelta dell utente se cambiata, URI solo valido e solo con la playlist`() {
+        val ok = "spotify:playlist:x"
+        // Non toccata: vince il file.
+        assertEquals(EmptyAction.PLAY_SOMETHING to null,
+            DeviceRows.emptyToSave(null, null, null, null, EmptyAction.PLAY_SOMETHING, null))
+        // Cambiata in playlist con URI valido.
+        assertEquals(EmptyAction.PLAYLIST to ok, DeviceRows.emptyToSave(null, null, EmptyAction.PLAYLIST, ok, null, null))
+        // Cambiato solo l'URI.
+        assertEquals(EmptyAction.PLAYLIST to "spotify:y",
+            DeviceRows.emptyToSave(EmptyAction.PLAYLIST, ok, EmptyAction.PLAYLIST, "spotify:y", EmptyAction.PLAYLIST, ok))
+        // Playlist con URI non valido: non si salva, torna come le generali.
+        assertEquals(null to null, DeviceRows.emptyToSave(null, null, EmptyAction.PLAYLIST, "tel:1", null, null))
+        // Altre azioni: niente URI.
+        assertEquals(EmptyAction.NOTHING to null, DeviceRows.emptyToSave(EmptyAction.PLAYLIST, ok, EmptyAction.NOTHING, ok, null, null))
+        val key = DeviceKey(DeviceKind.BLUETOOTH, "Cuffie", "12:34")
+        val e = DeviceRows.edited(DeviceProfile(key), null, false, 0, false, null, null,
+            emptyAction = EmptyAction.NOTHING, playlistUri = ok)
+        assertEquals(EmptyAction.NOTHING, e.emptyAction)
+        assertNull(e.playlistUri)
+    }
 }

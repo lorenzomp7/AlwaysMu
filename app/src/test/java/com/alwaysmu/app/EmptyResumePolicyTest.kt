@@ -62,4 +62,29 @@ class EmptyResumePolicyTest {
             assertNull(bad, PlaylistUriPolicy.validate(bad))
         }
     }
+
+    @Test
+    fun `comando senza niente da riprendere - tetto, chiamata e privilegi`() {
+        val pl = EmptyResume.Playlist("spotify:x")
+        fun d(
+            action: EmptyResume, inCall: Boolean = false, budget: Boolean = true, overlay: Boolean = true,
+            searchTarget: Boolean = true, privilege: Boolean = true, playlistTarget: Boolean = true,
+        ) = EmptyCommandPolicy.decide(action, inCall, budget, overlay, searchTarget, privilege, playlistTarget)
+        assertEquals(EmptyCommand.NONE, d(EmptyResume.None))
+        assertEquals(EmptyCommand.SEARCH, d(EmptyResume.Search))
+        assertEquals(EmptyCommand.PLAYLIST, d(pl))
+        // Mai in chiamata, mai oltre il tetto (la playlist usa lo slot della ricerca).
+        for (a in listOf(EmptyResume.Search, pl)) {
+            assertEquals(EmptyCommand.NONE, d(a, inCall = true))
+            assertEquals(EmptyCommand.NONE, d(a, budget = false))
+        }
+        assertEquals(EmptyCommand.NONE, d(EmptyResume.Search, overlay = false))
+        assertEquals(EmptyCommand.NONE, d(EmptyResume.Search, searchTarget = false))
+        // La playlist bloccata si registra come fallimento.
+        assertEquals(EmptyCommand.PLAYLIST_BLOCKED, d(pl, privilege = false))
+        assertEquals(EmptyCommand.PLAYLIST_BLOCKED, d(pl, playlistTarget = false))
+        // I privilegi della ricerca non contano per la playlist e viceversa.
+        assertEquals(EmptyCommand.PLAYLIST, d(pl, overlay = false, searchTarget = false))
+        assertEquals(EmptyCommand.SEARCH, d(EmptyResume.Search, privilege = false, playlistTarget = false))
+    }
 }

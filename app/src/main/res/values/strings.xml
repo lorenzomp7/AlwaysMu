@@ -389,6 +389,17 @@
     <!-- Piano N° 16: ore di silenzio per dispositivo -->
     <string name="device_ignore_quiet">Ignora le ore di silenzio</string>
     <string name="device_ignore_quiet_note">Su questo dispositivo AlwaysMu avvia la musica anche nelle ore di silenzio. Chiamate e pause restano rispettate.</string>
+    <!-- Piano N° 13: azione senza niente da riprendere, per dispositivo -->
+    <string name="status_opening_playlist">Niente da riprendere: apro la playlist scelta in %1$s…</string>
+    <string name="device_empty">Se non c\'è niente da riprendere: %1$s</string>
+    <string name="device_empty_global">Come le impostazioni generali</string>
+    <string name="device_empty_nothing">Niente</string>
+    <string name="device_empty_search">Riproduci qualcosa</string>
+    <string name="device_empty_playlist">Apri una playlist</string>
+    <string name="device_playlist_title">Indirizzo della playlist</string>
+    <string name="device_playlist_hint">Per esempio spotify:playlist:… oppure https://…</string>
+    <string name="device_playlist_invalid">Indirizzo non valido: usa un link https o un indirizzo di Spotify, Deezer, Tidal, YouTube, SoundCloud o Qobuz, senza spazi</string>
+    <string name="device_playlist_ok">Usa</string>
     <!-- ===== fine B ===== -->
     <string name="auto_pause_label">Se metti in pausa tu, AlwaysMu aspetta: %1$s</string>
     <string name="auto_pause_off">non aspetta (riavvia al controllo successivo)</string>

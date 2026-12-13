@@ -22,7 +22,7 @@ enum class LogType(val code: String) {
  * Un evento del registro. Mai nomi o indirizzi dei dispositivi né testo libero: [pkg] è un nome di
  * pacchetto, [detail] un codice chiuso (OutputKind, metodo, esito…), [value] ms o minuti.
  * - OUT+/DUP/OUT-: detail = OutputKind; GRACE: value = ms; SNOOZE: detail M15|M60|RECONNECT|AUTO, value = minuti;
- * - TRY: pkg, detail = ordine ([MethodRanker.codes], SNRBKL nella completa e SRBKL nella standard), value 1 se esplorazione; CMD: pkg, detail S|N|R|B|K|L|PP|Q|U (N = Play dalla notifica, Piano N° 12, solo completa con opt-in; Q = ricerca vuota play-from-search, Piano N° 13; U = apertura della pagina scelta, Piano N° 33, mai indirizzo o host); mai titolo o icona della notifica;
+ * - TRY: pkg, detail = ordine ([MethodRanker.codes], SNRBKL nella completa e SRBKL nella standard), value 1 se esplorazione; CMD: pkg, detail S|N|R|B|K|L|PP|Q|U|P (P = playlist scelta, Piano N° 13, mai l'URI; N = Play dalla notifica, Piano N° 12, solo completa con opt-in; Q = ricerca vuota play-from-search, Piano N° 13; U = apertura della pagina scelta, Piano N° 33, mai indirizzo o host); mai titolo o icona della notifica;
  * - NOTE: pkg = app selezionata, detail CMD|SELF|LATE|OTHER|UNKNOWN, value = ms dalla connessione;
  * - BRW: pkg, detail = [BrowserResume.logDetail] (esito e tipo di servizio, mai la classe), value = ms;
  * - RES: pkg, detail = [AttemptResult], value = durata ms.
@@ -34,6 +34,7 @@ enum class LogType(val code: String) {
  *   N° 41), value = ms del blocco degli avvii; mai il messaggio, che sta solo nello stato live in memoria.
  * - SPOT: pkg = Spotify, detail = PLAY|PAUSE dal suo broadcast (solo standard, Piano N° 27),
  *   ai cambi di stato e al massimo una riga ogni 30 s; mai il titolo, solo nello stato live in memoria.
+ * - LNCH: P_FAILED|P_BLOCKED = playlist non aperta (Piano N° 13), mai l'URI;
  * - LNCH: pkg = app da aprire, detail = PI|DIRECT (invio accettato, Piano N° 23: PendingIntent
  *   con opt-in BAL o avvio diretto; non vuol dire app aperta) con value = API Android, oppure
  *   SHOWN|TAP|DISMISS|TIMEOUT|NONOTIF (avviso di ripartenza, Piano N° 39) con value = ms di
@@ -254,6 +255,7 @@ object EventLogFormat {
                 "PP" -> "PLAY_PAUSE di riserva"
                 "Q" -> "ricerca vuota (play-from-search)"
                 "U" -> "apertura della pagina scelta"
+                "P" -> "apertura della playlist scelta"
                 else -> e.detail.singleOrNull()?.let(StartMethod::fromCode)?.let(::method) ?: "comando"
             }
             "Comando a ${app(e.pkg)}: $how"
@@ -317,6 +319,8 @@ object EventLogFormat {
             "DISMISS" -> "Avviso di ripartenza chiuso senza tocco"
             "TIMEOUT" -> "Avviso di ripartenza scaduto dopo ${duration(e.value)}"
             "NONOTIF" -> "Notifiche disattivate: avviso di ripartenza non mostrato"
+            "P_FAILED" -> "Apertura della playlist non riuscita"
+            "P_BLOCKED" -> "Playlist non aperta: AlwaysMu non può aprire l'app da qui"
             else -> "Apertura dell'app"
         }
         LogType.TRACK -> trackText(e)

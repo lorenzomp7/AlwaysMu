@@ -452,4 +452,11 @@ class EventLogFormatTest {
     fun `riga ASK OPEN dell apri app`() {
         assertEquals("Risposta alla domanda: apri l'app, AlwaysMu non avvia la musica", text(LogType.ASK, detail = "OPEN"))
     }
+
+    @Test
+    fun `righe della playlist senza URI`() {
+        assertEquals("Comando a Spotify: apertura della playlist scelta", text(LogType.COMMAND, spotify, "P"))
+        assertEquals("Apertura della playlist non riuscita", text(LogType.LAUNCH, spotify, "P_FAILED"))
+        assertEquals("Playlist non aperta: AlwaysMu non può aprire l'app da qui", text(LogType.LAUNCH, spotify, "P_BLOCKED"))
+    }
 }
