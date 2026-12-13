@@ -81,4 +81,11 @@ class CallLikeLearnPolicyTest {
         assertTrue(CallLikeLearnPolicy.confirm(true, false, true, true, null, nowMs = now, callEndedAtMs = now - 30_000L))
         assertTrue(CallLikeLearnPolicy.confirm(true, false, true, true, null))
     }
+
+    @Test
+    fun `nome del dispositivo nell avviso, tipo d uscita se manca`() {
+        assertEquals("WH-1000XM4", CallLikeLearnPolicy.deviceLabel("WH-1000XM4", "Bluetooth"))
+        assertEquals("Bluetooth", CallLikeLearnPolicy.deviceLabel("", "Bluetooth"))
+        assertEquals("Bluetooth", CallLikeLearnPolicy.deviceLabel("   ", "Bluetooth"))
+    }
 }

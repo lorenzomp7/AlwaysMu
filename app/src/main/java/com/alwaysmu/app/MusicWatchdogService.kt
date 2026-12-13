@@ -5401,31 +5401,36 @@ class MusicWatchdogService : Service() {
             flushLog()
         }
         if (CallLikeLearnPolicy.showsLearnedStatus(attemptSeqThen, attemptSeq.toLong(), statusSeqThen, statusSeq)) {
-            setStatus(getString(R.string.status_started_learned, app.label))
+            setStatus(getString(R.string.status_started_learned, app.label, learnedDeviceLabel(key)))
         }
-        notifyOpenFirstLearned(key.kind)
+        notifyOpenFirstLearned(key)
     }
 
     /** Avviso «Apro prima l'app» (Piano N° 24): tipo d'uscita, mai il nome del dispositivo. */
-    private fun notifyOpenFirstLearned(kind: DeviceKind) {
+    /** «X» di «Per le cuffie X» (Piano N° 24): nome del profilo, altrimenti il tipo d'uscita. */
+    private fun learnedDeviceLabel(key: DeviceKey): String =
+        CallLikeLearnPolicy.deviceLabel(key.name, outputKindLabel(key.kind))
+
+    private fun outputKindLabel(kind: DeviceKind): String = getString(
+        when (kind) {
+            DeviceKind.BLUETOOTH -> R.string.output_kind_bluetooth
+            DeviceKind.WIRED -> R.string.output_kind_wired
+            DeviceKind.CAR -> R.string.output_kind_car
+            DeviceKind.SPEAKER -> R.string.output_generic
+        }
+    )
+
+    private fun notifyOpenFirstLearned(key: DeviceKey) {
         val manager = getSystemService(NotificationManager::class.java) ?: return
         val channel = manager.getNotificationChannel(RETRY_FAILURE_CHANNEL_ID) ?: return
         if (!NotificationManagerCompat.from(this).areNotificationsEnabled() ||
             channel.importance == NotificationManager.IMPORTANCE_NONE
         ) return
-        val kindText = getString(
-            when (kind) {
-                DeviceKind.BLUETOOTH -> R.string.output_kind_bluetooth
-                DeviceKind.WIRED -> R.string.output_kind_wired
-                DeviceKind.CAR -> R.string.output_kind_car
-                DeviceKind.SPEAKER -> R.string.output_generic
-            }
-        )
         val open = PendingIntent.getActivity(
             this, REQ_OPEN_FIRST_LEARNED, Intent(this, DevicesActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val text = getString(R.string.notif_open_first_text, kindText)
+        val text = getString(R.string.notif_open_first_text, learnedDeviceLabel(key))
         val notification = NotificationCompat.Builder(this, RETRY_FAILURE_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(getString(R.string.notif_open_first_title))

@@ -19,6 +19,13 @@ package com.alwaysmu.app
  */
 object CallLikeLearnPolicy {
 
+    /**
+     * Nome con cui l'avviso e lo stato indicano il dispositivo (Piano N° 24, «Per le cuffie X
+     * apro prima l'app»): il nome del profilo, o [fallback] (il tipo d'uscita) se è vuoto. Solo
+     * avviso e stato: nel registro resta il solo tipo d'uscita.
+     */
+    fun deviceLabel(name: String, fallback: String): String = name.trim().ifEmpty { fallback }
+
     /** Dopo la fine di una chiamata SCO può restare aperto: per questo tempo non si impara. */
     const val AFTER_CALL_EXCLUDE_MS = 30_000L
 
