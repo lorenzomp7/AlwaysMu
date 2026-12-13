@@ -15,6 +15,9 @@
          per avviare la musica» accesa, senza rete l'avvio aspetta che la rete torni. Solo stato
          della rete predefinita, nessun dato sul traffico. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- «Prova app» (Piano N° 21, fase B): chiude l'app provata per la fase «app chiusa».
+         Permesso normale, concesso all'installazione. -->
+    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
     <uses-permission android:name="android.permission.REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE" />
     <uses-permission android:name="android.permission.REQUEST_COMPANION_START_FOREGROUND_SERVICES_FROM_BACKGROUND" />
 
@@ -124,6 +127,15 @@
             android:exported="false"
             android:parentActivityName=".MainActivity"
             android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
+
+        <!-- «Prova app» (Piano N° 21, fase B): prova reale dei metodi, non esportata, aperta solo
+             da «Prova questa app». Niente ricreazione alla rotazione: la prova continua. -->
+        <activity
+            android:name=".AppTrialActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:parentActivityName=".CompatibilityActivity" />
 
         <!-- «Apri app» della domanda alla connessione (Piano N° 25): non esportata (la
              raggiunge solo il PendingIntent immutabile della notifica), trasparente, fuori dai

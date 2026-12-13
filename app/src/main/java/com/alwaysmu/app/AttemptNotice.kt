@@ -57,6 +57,15 @@ object AttemptNotice {
         commanded && (result == AttemptResult.NO_MUSIC || result == AttemptResult.PLAYING)
 
     /**
+     * «%1$s non risponde · Riprova» solo per un fallimento vero: nessuna musica dopo almeno un
+     * comando ([reports]) e non un fallimento senza rete ([offline], Piano N° 26,
+     * [NetworkPolicy.isOfflineFailure]): lì lo stato dice già «Nessuna rete: riprendo quando
+     * torna» e «Riprova» non servirebbe.
+     */
+    fun reportsFailure(result: AttemptResult, commanded: Boolean, offline: Boolean): Boolean =
+        result == AttemptResult.NO_MUSIC && reports(result, commanded) && !offline
+
+    /**
      * Nome da mostrare in «%1$s non risponde»: quello dell'app risolta davvero (per la
      * predefinita il nome dell'app predefinita); null se vuoto o se è il segnaposto
      * [DefaultMusicAppPolicy.KEY], che non va mai mostrato.

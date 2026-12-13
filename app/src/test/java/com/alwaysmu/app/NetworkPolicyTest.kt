@@ -137,21 +137,73 @@ class NetworkPolicyTest {
         assertFalse(NetworkPolicy.clearsOfflineWait(true, null))
     }
 
+    /** Stati visti in fila con la sola transizione pura, come fa il servizio. */
+    private class Net(var seen: Boolean = false, var previous: NetworkState? = null, var waitActive: Boolean = false) {
+        var rechecks = 0
+        var clears = 0
+        fun see(state: NetworkState): NetworkTransition {
+            val t = NetworkPolicy.onNetworkState(seen, previous, state, waitActive)
+            seen = t.seen
+            previous = state
+            if (t.clear) {
+                waitActive = false
+                clears++
+            }
+            if (t.recheck) rechecks++
+            return t
+        }
+    }
+
     @Test
     fun `sequenza vera OFFLINE, UNKNOWN, ONLINE - l attesa per la rete si toglie e si ricontrolla`() {
-        var state = RelaunchBackoff.onOfflineFailure(RelaunchBackoff.State(), 1_000L)
-        var offlineSeen = false
-        var rechecks = 0
-        for (net in listOf(NetworkState.OFFLINE, NetworkState.UNKNOWN, NetworkState.ONLINE)) {
-            if (net == NetworkState.OFFLINE) offlineSeen = true
-            val cleared = NetworkPolicy.clearsOfflineWait(state.offlineUntilMs > 0L, net)
-            if (cleared) state = state.copy(offlineUntilMs = 0L)
-            if (NetworkPolicy.recheckOnOnline(offlineSeen || cleared, net)) rechecks++
-            if (net == NetworkState.ONLINE) offlineSeen = false
-        }
-        assertEquals(0L, state.offlineUntilMs)
-        assertEquals(1, rechecks)
+        val net = Net(waitActive = true)
+        for (s in listOf(NetworkState.OFFLINE, NetworkState.UNKNOWN, NetworkState.ONLINE)) net.see(s)
+        assertEquals(1, net.clears)
+        assertEquals(1, net.rechecks)
+        assertFalse(net.seen)
         // Con il vecchio criterio (solo OFFLINE → ONLINE diretto) non si toglieva.
         assertFalse(NetworkPolicy.shouldRecheck(NetworkState.UNKNOWN, NetworkState.ONLINE))
+    }
+
+    @Test
+    fun `stato iniziale OFFLINE letto all avvio - al ritorno della rete si ricontrolla`() {
+        val net = Net()
+        // Lettura iniziale: nessuno stato prima, rete assente.
+        val first = net.see(NetworkState.OFFLINE)
+        assertTrue(first.seen)
+        assertFalse(first.recheck)
+        // Primo callback uguale: nessun ricontrollo, l'assenza resta ricordata.
+        assertFalse(net.see(NetworkState.OFFLINE).recheck)
+        assertFalse(net.see(NetworkState.UNKNOWN).recheck)
+        assertTrue(net.see(NetworkState.ONLINE).recheck)
+        assertEquals(1, net.rechecks)
+    }
+
+    @Test
+    fun `OFFLINE letto dal controllo e poi ONLINE dal callback - si ricontrolla`() {
+        val net = Net(previous = NetworkState.ONLINE)
+        net.see(NetworkState.OFFLINE) // lettura del controllo
+        net.see(NetworkState.OFFLINE) // callback con lo stesso stato
+        assertTrue(net.see(NetworkState.ONLINE).recheck)
+    }
+
+    @Test
+    fun `ONLINE ripetuto o senza assenza - nessun ricontrollo, attesa tolta una volta sola`() {
+        val net = Net(previous = NetworkState.ONLINE)
+        assertFalse(net.see(NetworkState.ONLINE).recheck)
+        assertFalse(net.see(NetworkState.UNKNOWN).recheck)
+        assertFalse(net.see(NetworkState.ONLINE).recheck)
+        val withWait = Net(previous = NetworkState.UNKNOWN, waitActive = true)
+        val t = withWait.see(NetworkState.ONLINE)
+        assertTrue(t.clear)
+        assertTrue(t.recheck)
+        assertFalse(withWait.see(NetworkState.ONLINE).clear)
+        assertEquals(1, withWait.rechecks)
+    }
+
+    @Test
+    fun `UNKNOWN non cancella l assenza vista e non toglie l attesa`() {
+        val t = NetworkPolicy.onNetworkState(seen = true, previous = NetworkState.OFFLINE, state = NetworkState.UNKNOWN, waitActive = true)
+        assertEquals(NetworkTransition(seen = true, clear = false, recheck = false), t)
     }
 }

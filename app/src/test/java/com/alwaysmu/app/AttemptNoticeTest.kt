@@ -51,6 +51,22 @@ class AttemptNoticeTest {
     }
 
     @Test
+    fun `non risponde - mai dopo un fallimento senza rete`() {
+        assertTrue(AttemptNotice.reportsFailure(AttemptResult.NO_MUSIC, commanded = true, offline = false))
+        // Stato «Nessuna rete: riprendo quando torna»: nessun «non risponde · Riprova».
+        assertFalse(AttemptNotice.reportsFailure(AttemptResult.NO_MUSIC, commanded = true, offline = true))
+        assertFalse(AttemptNotice.reportsFailure(AttemptResult.NO_MUSIC, commanded = false, offline = false))
+        assertFalse(AttemptNotice.reportsFailure(AttemptResult.PLAYING, commanded = true, offline = false))
+        assertFalse(AttemptNotice.reportsFailure(AttemptResult.STILL_STARTING, commanded = true, offline = false))
+        assertFalse(AttemptNotice.reportsFailure(AttemptResult.CANCELLED, commanded = true, offline = false))
+        // Coerente con isOfflineFailure: nessuna musica, app che aspetta la rete, rete assente.
+        val offline = NetworkPolicy.isOfflineFailure(noMusic = true, waitsForNetwork = true, state = NetworkState.OFFLINE)
+        assertFalse(AttemptNotice.reportsFailure(AttemptResult.NO_MUSIC, commanded = true, offline = offline))
+        val withContent = NetworkPolicy.isOfflineFailure(noMusic = true, waitsForNetwork = false, state = NetworkState.OFFLINE)
+        assertTrue(AttemptNotice.reportsFailure(AttemptResult.NO_MUSIC, commanded = true, offline = withContent))
+    }
+
+    @Test
     fun `nome del fallimento mai vuoto ne segnaposto della predefinita`() {
         assertEquals("Spotify", AttemptNotice.failureLabel("Spotify"))
         assertEquals(null, AttemptNotice.failureLabel(""))

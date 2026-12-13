@@ -28,11 +28,18 @@ class ServizioReteTest(unittest.TestCase):
             servizio.count("NetworkPolicy.waitsForNetwork(prefs.hasOfflineContent("), 4)
         self.assertIn("NetworkPolicy.isOfflineFailure(", servizio)
         # Attesa per la rete tolta a ogni ONLINE, dal callback e dal controllo (persistente).
-        self.assertIn("NetworkPolicy.clearsOfflineWait(backoff.offlineUntilMs > 0L, state)", servizio)
-        self.assertEqual(servizio.count("clearOfflineWaitIfOnline("), 3)  # def + callback + controllo
+        # Una sola transizione pura per callback, lettura iniziale e controllo (def + 3 usi).
+        self.assertIn(
+            "NetworkPolicy.onNetworkState(offlineSeenSinceOnline, lastNetworkState, state, "
+            "backoff.offlineUntilMs > 0L)", servizio)
+        self.assertEqual(servizio.count("onNetworkSeen("), 4)
+        self.assertIn("onNetworkSeen(music.networkState())", servizio)
+        self.assertIn("if (networkState != null) onNetworkSeen(networkState)", servizio)
+        self.assertNotIn("clearOfflineWaitIfOnline(", servizio)
+        self.assertNotIn("lastNetworkState = music.networkState()", servizio)
         self.assertNotIn("offlineBackoffArmed", servizio)
         # Al ritorno della rete solo l'attesa per la rete, mai tutto il backoff.
-        self.assertIn("saveRelaunchBackoff(RelaunchBackoff.onNetworkOnline(backoff))", servizio)
+        self.assertIn("if (t.clear) saveRelaunchBackoff(RelaunchBackoff.onNetworkOnline(backoff))", servizio)
 
     def test_prefs_chiave_per_app_e_vecchia_casella_tolta(self):
         prefs = sorgente("Prefs.kt")

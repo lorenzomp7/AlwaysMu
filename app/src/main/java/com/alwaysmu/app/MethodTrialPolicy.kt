@@ -1,0 +1,240 @@
+package com.alwaysmu.app
+
+/** Fase della prova reale (Piano N° 21): app chiusa, poi app in background. */
+enum class TrialPhase(val code: Char) {
+    CLOSED('C'), BACKGROUND('G');
+
+    companion object {
+        fun fromCode(c: Char): TrialPhase? = entries.firstOrNull { it.code == c }
+    }
+}
+
+/** Esito di un passo della prova. */
+enum class TrialOutcome(val code: Char) {
+    /** Musica partita: [TrialResult.firstNoteMs] è il tempo dal comando alla prima nota. */
+    PLAYING('P'),
+    /** Nessuna musica entro [MethodTrialPolicy.MAX_WAIT_MS]. */
+    NO_MUSIC('N'),
+    /** Il metodo non c'è per questa app (nessuna sessione, nessun servizio, nessun ricevitore…). */
+    UNAVAILABLE('U'),
+    /** Prova annullata durante questo passo. */
+    CANCELLED('X');
+
+    companion object {
+        fun fromCode(c: Char): TrialOutcome? = entries.firstOrNull { it.code == c }
+    }
+}
+
+data class TrialStep(val phase: TrialPhase, val method: StartMethod)
+
+data class TrialResult(val step: TrialStep, val outcome: TrialOutcome, val firstNoteMs: Long? = null)
+
+/** Perché la prova si ferma prima della fine. */
+enum class TrialCancel { CALL, OUTPUT_CHANGED, USER }
+
+/**
+ * Prova reale dei metodi (Piano N° 21, fase B), logica pura: per l'app scelta esegue in sequenza
+ * ogni metodo del punto 9 (S, R, B, K, L; il Play dalla notifica no, è un'opzione dell'app) prima
+ * con l'app chiusa e poi con l'app in background, misura i ms dal comando alla prima nota con un
+ * tetto per metodo e trasforma gli esiti nei verdetti delle statistiche del punto 9. Le chiamate
+ * Android (comandi, chiusura dell'app, lettura della riproduzione) stanno in `MusicController`, la
+ * regia nell'attività «Prova app».
+ */
+object MethodTrialPolicy {
+    /** Tetto per metodo: senza musica entro questo tempo il metodo non ha funzionato. */
+    const val MAX_WAIT_MS = 15_000L
+
+    /** Lettura della riproduzione durante l'attesa. */
+    const val POLL_MS = 250L
+
+    /** Dopo la pausa: attesa massima che la musica si fermi. */
+    const val STOP_WAIT_MS = 5_000L
+
+    /** Dopo la chiusura dell'app o il ritorno in primo piano, prima del comando. */
+    const val SETTLE_MS = 1_500L
+
+    /** Metodi del punto 9 nell'ordine della prova. */
+    val METHODS = listOf(
+        StartMethod.SESSION, StartMethod.BROWSER, StartMethod.APP_BUTTON, StartMethod.SYSTEM_KEY, StartMethod.LAUNCH,
+    )
+
+    /**
+     * Passi della prova: tutti i metodi con l'app chiusa, poi tutti con l'app in background.
+     * Nella standard ([hasMediaListener] false) S c'è solo se una sessione dell'app è
+     * disponibile ora ([sessionAvailable]); nella completa sempre (la sessione può comparire
+     * quando l'app si avvia).
+     */
+    fun steps(hasMediaListener: Boolean, sessionAvailable: Boolean): List<TrialStep> {
+        val methods = METHODS.filter { it != StartMethod.SESSION || hasMediaListener || sessionAvailable }
+        return TrialPhase.entries.flatMap { phase -> methods.map { TrialStep(phase, it) } }
+    }
+
+    /**
+     * Esito dell'attesa dopo il comando: [TrialOutcome.PLAYING] alla prima nota,
+     * [TrialOutcome.NO_MUSIC] al tetto o subito se il comando è già fallito ([failed]: ripresa
+     * rifiutata o scaduta, apertura respinta da Android), null se si continua ad aspettare.
+     */
+    fun outcomeAt(elapsedMs: Long, playing: Boolean, failed: Boolean = false): TrialOutcome? = when {
+        playing -> TrialOutcome.PLAYING
+        failed || elapsedMs >= MAX_WAIT_MS -> TrialOutcome.NO_MUSIC
+        else -> null
+    }
+
+    /**
+     * Annullamento, con priorità: chiamata o suoneria (si ferma subito, mai musica in chiamata),
+     * uscita cambiata, poi «Annulla» dell'utente. null = si continua.
+     */
+    fun cancelReason(inCall: Boolean, outputChanged: Boolean, userCancelled: Boolean): TrialCancel? = when {
+        inCall -> TrialCancel.CALL
+        outputChanged -> TrialCancel.OUTPUT_CHANGED
+        userCancelled -> TrialCancel.USER
+        else -> null
+    }
+
+    /**
+     * Verdetti per le statistiche del punto 9 ([MethodRanker.update]): solo i passi con esito
+     * chiaro (musica partita o no); metodi non disponibili e passi annullati non contano.
+     */
+    fun verdicts(results: List<TrialResult>): List<Pair<StartMethod, Boolean>> = results.mapNotNull { r ->
+        when (r.outcome) {
+            TrialOutcome.PLAYING -> r.step.method to true
+            TrialOutcome.NO_MUSIC -> r.step.method to false
+            else -> null
+        }
+    }
+
+    /** I passi rimasti dopo un annullamento valgono [TrialOutcome.CANCELLED], senza verdetto. */
+    fun cancelledRest(steps: List<TrialStep>, done: Int): List<TrialResult> =
+        steps.drop(done).map { TrialResult(it, TrialOutcome.CANCELLED) }
+
+    /** Metodo che ha funzionato prima (meno ms) con l'app chiusa, poi in background; null se nessuno. */
+    fun bestMethod(results: List<TrialResult>): StartMethod? =
+        results.filter { it.outcome == TrialOutcome.PLAYING }
+            .minWithOrNull(compareBy<TrialResult>({ it.step.phase.ordinal }, { it.firstNoteMs ?: Long.MAX_VALUE }))
+            ?.step?.method
+}
+
+/**
+ * Ultimi risultati della prova reale per app (Piano N° 21), a righe nel file diag:
+ * `AMTRY1`, poi `pacchetto|oraReale|fase|metodo|esito|ms` (ms `-` senza musica). Una prova
+ * nuova sostituisce le righe della stessa app; al massimo [MAX_APPS] app (le ultime provate).
+ * Righe non valide si scartano. Mai titoli, nomi di dispositivi o altro testo libero.
+ */
+object TrialResultCodec {
+    const val HEADER = "AMTRY1"
+    const val MAX_APPS = 30
+    const val MAX_RAW_CHARS = 16_000
+
+    data class Entry(val pkg: String, val atMs: Long, val result: TrialResult)
+
+    fun parse(raw: String?): List<Entry> {
+        if (raw.isNullOrEmpty() || raw.length > MAX_RAW_CHARS) return emptyList()
+        val lines = raw.split('\n')
+        if (lines.first() != HEADER) return emptyList()
+        return lines.drop(1).mapNotNull(::parseLine)
+    }
+
+    private fun parseLine(line: String): Entry? {
+        val f = line.split('|')
+        if (f.size != 6) return null
+        val pkg = f[0].takeIf(MethodStatsCodec::isValidPackage) ?: return null
+        val at = f[1].toLongOrNull()?.takeIf { it >= 0L } ?: return null
+        val phase = f[2].singleOrNull()?.let(TrialPhase::fromCode) ?: return null
+        val method = f[3].singleOrNull()?.let(StartMethod::fromCode)?.takeIf { it in MethodTrialPolicy.METHODS }
+            ?: return null
+        val outcome = f[4].singleOrNull()?.let(TrialOutcome::fromCode) ?: return null
+        val ms = if (f[5] == "-") null else f[5].toLongOrNull()?.takeIf { it in 0L..MethodTrialPolicy.MAX_WAIT_MS }
+            ?: return null
+        if ((outcome == TrialOutcome.PLAYING) != (ms != null)) return null
+        return Entry(pkg, at, TrialResult(TrialStep(phase, method), outcome, ms))
+    }
+
+    fun write(entries: List<Entry>): String {
+        val sb = StringBuilder(HEADER)
+        for (e in entries) {
+            if (!MethodStatsCodec.isValidPackage(e.pkg)) continue
+            val ms = e.result.firstNoteMs?.takeIf { e.result.outcome == TrialOutcome.PLAYING }
+            if ((e.result.outcome == TrialOutcome.PLAYING) != (ms != null)) continue
+            sb.append('\n').append(e.pkg)
+                .append('|').append(e.atMs.coerceAtLeast(0L))
+                .append('|').append(e.result.step.phase.code)
+                .append('|').append(e.result.step.method.code)
+                .append('|').append(e.result.outcome.code)
+                .append('|').append(ms?.coerceIn(0L, MethodTrialPolicy.MAX_WAIT_MS)?.toString() ?: "-")
+        }
+        return sb.toString()
+    }
+
+    /** Sostituisce i risultati di [pkg] con [results] (in coda), tenendo al massimo [MAX_APPS] app. */
+    fun put(entries: List<Entry>, pkg: String, atMs: Long, results: List<TrialResult>): List<Entry> {
+        val others = entries.filter { it.pkg != pkg }
+        val merged = others + results.map { Entry(pkg, atMs, it) }
+        val apps = merged.map { it.pkg }.distinct()
+        val keep = apps.takeLast(MAX_APPS).toSet()
+        return merged.filter { it.pkg in keep }
+    }
+}
+
+/**
+ * Tabella da esportare per docs/compatibilita.md (Piano N° 21): una riga per app e metodo, con
+ * l'esito con l'app chiusa e con l'app in background. Testi senza parentesi né simboli.
+ */
+object TrialTable {
+    fun outcomeText(r: TrialResult?): String = when (r?.outcome) {
+        null -> "non provato"
+        TrialOutcome.PLAYING -> "partita in ${r.firstNoteMs} ms"
+        TrialOutcome.NO_MUSIC -> "nessuna musica in 15 s"
+        TrialOutcome.UNAVAILABLE -> "non disponibile"
+        TrialOutcome.CANCELLED -> "annullata"
+    }
+
+    fun methodName(m: StartMethod): String = when (m) {
+        StartMethod.SESSION -> "sessione"
+        StartMethod.NOTIFICATION -> "Play dalla notifica"
+        StartMethod.BROWSER -> "ripresa senza aprire l'app"
+        StartMethod.APP_BUTTON -> "tasto all'app"
+        StartMethod.SYSTEM_KEY -> "tasto di sistema"
+        StartMethod.LAUNCH -> "apertura dell'app"
+    }
+
+    /** Righe Markdown `| app | metodo | app chiusa | app in background |`, app nell'ordine dato. */
+    fun markdown(entries: List<TrialResultCodec.Entry>, labelFor: (String) -> String): String {
+        val sb = StringBuilder("| App | Metodo | App chiusa | App in background |\n|---|---|---|---|")
+        for (pkg in entries.map { it.pkg }.distinct()) {
+            val mine = entries.filter { it.pkg == pkg }.map { it.result }
+            for (m in MethodTrialPolicy.METHODS) {
+                val closed = mine.lastOrNull { it.step.method == m && it.step.phase == TrialPhase.CLOSED }
+                val bg = mine.lastOrNull { it.step.method == m && it.step.phase == TrialPhase.BACKGROUND }
+                if (closed == null && bg == null) continue
+                sb.append("\n| ").append(labelFor(pkg)).append(" | ").append(methodName(m))
+                    .append(" | ").append(outcomeText(closed)).append(" | ").append(outcomeText(bg)).append(" |")
+            }
+        }
+        return sb.toString()
+    }
+}
+
+/**
+ * Pausa del servizio di controllo durante la prova (Piano N° 21): la prova la apre e la chiude;
+ * se l'attività muore senza chiuderla, scade da sola dopo [MAX_HOLD_MS]. Solo in memoria (stesso
+ * processo del servizio), tempi in `SystemClock.elapsedRealtime()`.
+ */
+object TrialGate {
+    const val MAX_HOLD_MS = 10 * 60_000L
+
+    @Volatile
+    private var untilMs = 0L
+
+    fun start(nowMs: Long) {
+        untilMs = nowMs + MAX_HOLD_MS
+    }
+
+    fun stop() {
+        untilMs = 0L
+    }
+
+    fun holds(nowMs: Long): Boolean = holds(untilMs, nowMs)
+
+    /** Regola pura: la pausa vale finché non scade. */
+    fun holds(untilMs: Long, nowMs: Long): Boolean = untilMs > 0L && nowMs < untilMs
+}

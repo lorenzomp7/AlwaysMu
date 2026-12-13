@@ -406,6 +406,35 @@
     <string name="device_playlist_hint">Per esempio spotify:playlist:… oppure https://…</string>
     <string name="device_playlist_invalid">Indirizzo non valido: usa un link https o un indirizzo di Spotify, Deezer, Tidal, YouTube, SoundCloud o Qobuz, senza spazi</string>
     <string name="device_playlist_ok">Usa</string>
+    <!-- Piano N° 21, fase B: prova reale dei metodi -->
+    <string name="status_trial_running">Prova dell\'app in corso: il controllo riprende alla fine</string>
+    <string name="trial_open_button">Prova davvero i metodi</string>
+    <string name="trial_title">Prova app</string>
+    <string name="trial_subtitle">AlwaysMu prova uno alla volta i modi per far partire la musica, prima con l\'app chiusa e poi con l\'app in background, e misura quanto ci mette la prima nota. La musica partirà più volte al volume scelto e l\'app verrà chiusa e aperta. Ci vogliono fino a 4 minuti; intanto il controllo automatico resta in pausa.</string>
+    <string name="trial_no_app">Nessuna app da provare: scegline una nella schermata principale</string>
+    <string name="trial_note_youtube_music">Con YouTube Music senza Premium di norma la musica non suona in background: con l\'app in background aspettati nessuna musica.</string>
+    <string name="trial_note_brave">Con Brave il risultato dipende dalla scheda aperta con l\'audio: lascia aperta la scheda da provare.</string>
+    <string name="trial_start">Avvia la prova</string>
+    <string name="trial_cancel">Annulla</string>
+    <string name="trial_export">Esporta i risultati</string>
+    <string name="trial_export_subject">Risultati della prova di AlwaysMu</string>
+    <string name="trial_refused_call">Sei in chiamata: riprova a chiamata finita</string>
+    <string name="trial_step">Passo %1$d di %2$d: %3$s, %4$s</string>
+    <string name="trial_phase_closed">app chiusa</string>
+    <string name="trial_phase_background">app in background</string>
+    <string name="trial_done">Prova finita: i risultati sono salvati nei metodi ricordati</string>
+    <string name="trial_done_none">Prova finita: nessun metodo ha fatto partire la musica. Controlla che nell\'app ci sia qualcosa da riprendere e riprova</string>
+    <string name="trial_cancelled_call">Prova fermata per una chiamata: riprova a chiamata finita</string>
+    <string name="trial_cancelled_output">Prova fermata: l\'uscita audio è cambiata, riprova</string>
+    <string name="trial_cancelled_user">Prova annullata</string>
+    <string name="trial_results_heading">Risultati della prova</string>
+    <string name="trial_results_empty">Nessuna prova ancora per questa app</string>
+    <string name="trial_row">%1$s: con l\'app chiusa %2$s, con l\'app in background %3$s</string>
+    <string name="trial_outcome_playing">musica partita in %1$d ms</string>
+    <string name="trial_outcome_no_music">nessuna musica in 15 secondi</string>
+    <string name="trial_outcome_unavailable">non disponibile</string>
+    <string name="trial_outcome_cancelled">annullata</string>
+    <string name="trial_outcome_not_tried">non provato</string>
     <!-- ===== fine B ===== -->
     <string name="auto_pause_label">Se metti in pausa tu, AlwaysMu aspetta: %1$s</string>
     <string name="auto_pause_off">non aspetta, riavvia al controllo successivo</string>

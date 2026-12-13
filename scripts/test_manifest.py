@@ -63,6 +63,8 @@ class PermessiTest(unittest.TestCase):
             "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
             "android.permission.MODIFY_AUDIO_SETTINGS",
             "android.permission.ACCESS_NETWORK_STATE",
+            # Piano N° 21, fase B: chiusura dell'app provata nella «Prova app».
+            "android.permission.KILL_BACKGROUND_PROCESSES",
             "android.permission.REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE",
             "android.permission."
             "REQUEST_COMPANION_START_FOREGROUND_SERVICES_FROM_BACKGROUND",
@@ -223,7 +225,8 @@ class PaginaSceltaTest(unittest.TestCase):
     def test_manifest_queries_view_https_nessun_permesso_o_componente(self):
         root = ET.parse(MAIN / "AndroidManifest.xml").getroot()
         permessi = {el.get(f"{AND}name") for el in root.iter("uses-permission")}
-        self.assertEqual(11, len(permessi))
+        # 12 con KILL_BACKGROUND_PROCESSES (Piano N° 21, fase B).
+        self.assertEqual(12, len(permessi))
         trovata = False
         for intent in root.find("queries").iter("intent"):
             azioni = {el.get(f"{AND}name") for el in intent.iter("action")}
@@ -364,6 +367,7 @@ class AppComandabiliTest(unittest.TestCase):
                 "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
                 "android.permission.MODIFY_AUDIO_SETTINGS",
                 "android.permission.ACCESS_NETWORK_STATE",
+                "android.permission.KILL_BACKGROUND_PROCESSES",
                 "android.permission.REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE",
                 "android.permission.REQUEST_COMPANION_START_FOREGROUND_SERVICES_FROM_BACKGROUND",
             },
@@ -426,11 +430,17 @@ class CompatibilitaTest(unittest.TestCase):
         self.assertEqual("false", compat.get(f"{AND}exported"))
         self.assertEqual(".MainActivity", compat.get(f"{AND}parentActivityName"))
         self.assertEqual([], list(compat.iter("intent-filter")))
+        # «Prova app» (Piano N° 21, fase B): non esportata, senza filtri, aperta da «Prova questa app».
+        trial = activities[".AppTrialActivity"]
+        self.assertEqual("false", trial.get(f"{AND}exported"))
+        self.assertEqual(".CompatibilityActivity", trial.get(f"{AND}parentActivityName"))
+        self.assertEqual([], list(trial.iter("intent-filter")))
 
     def test_nessun_permesso_o_componente_nuovo_query_solo_view_https(self):
         root = ET.parse(MAIN / "AndroidManifest.xml").getroot()
         permessi = {el.get(f"{AND}name") for el in root.iter("uses-permission")}
-        self.assertEqual(11, len(permessi))
+        # 12 con KILL_BACKGROUND_PROCESSES (Piano N° 21, fase B).
+        self.assertEqual(12, len(permessi))
         queries = root.find("queries")
         azioni = {
             el.get(f"{AND}name")
@@ -455,6 +465,7 @@ class CompatibilitaTest(unittest.TestCase):
         )
         for flavor in ("standard", "completa"):
             self.assertNotIn("com.alwaysmu.app.CompatibilityActivity", componenti[flavor])
+            self.assertNotIn("com.alwaysmu.app.AppTrialActivity", componenti[flavor])
         completa = (ROOT / "app" / "src" / "completa" / "AndroidManifest.xml").read_text(
             encoding="utf-8"
         )

@@ -1,0 +1,142 @@
+package com.alwaysmu.app
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Piano N° 21, fase B: sequenza, tetti, annullamento, esiti e formato dei risultati. */
+class MethodTrialPolicyTest {
+
+    private val spotify = "com.spotify.music"
+
+    @Test
+    fun `sequenza - tutti i metodi con l app chiusa, poi in background`() {
+        val all = MethodTrialPolicy.steps(hasMediaListener = true, sessionAvailable = false)
+        assertEquals(10, all.size)
+        assertEquals(List(5) { TrialPhase.CLOSED } + List(5) { TrialPhase.BACKGROUND }, all.map { it.phase })
+        assertEquals(listOf('S', 'R', 'B', 'K', 'L'), all.take(5).map { it.method.code })
+        // Standard: S solo se una sessione è disponibile.
+        val std = MethodTrialPolicy.steps(hasMediaListener = false, sessionAvailable = false)
+        assertEquals(8, std.size)
+        assertTrue(std.none { it.method == StartMethod.SESSION })
+        assertEquals(10, MethodTrialPolicy.steps(hasMediaListener = false, sessionAvailable = true).size)
+        // Mai il Play dalla notifica.
+        assertTrue(all.none { it.method == StartMethod.NOTIFICATION })
+    }
+
+
+    @Test
+    fun `tetto di 15 s per metodo e prima nota`() {
+        assertEquals(15_000L, MethodTrialPolicy.MAX_WAIT_MS)
+        assertEquals(TrialOutcome.PLAYING, MethodTrialPolicy.outcomeAt(300L, playing = true))
+        assertEquals(TrialOutcome.PLAYING, MethodTrialPolicy.outcomeAt(20_000L, playing = true))
+        assertNull(MethodTrialPolicy.outcomeAt(14_999L, playing = false))
+        assertEquals(TrialOutcome.NO_MUSIC, MethodTrialPolicy.outcomeAt(15_000L, playing = false))
+    }
+
+    @Test
+    fun `comando gia fallito - nessuna musica subito, ma la prima nota vince`() {
+        assertEquals(TrialOutcome.NO_MUSIC, MethodTrialPolicy.outcomeAt(250L, playing = false, failed = true))
+        assertEquals(TrialOutcome.PLAYING, MethodTrialPolicy.outcomeAt(250L, playing = true, failed = true))
+        assertNull(MethodTrialPolicy.outcomeAt(250L, playing = false, failed = false))
+    }
+
+    @Test
+    fun `annullamento - chiamata prima di tutto, poi uscita, poi utente`() {
+        assertEquals(TrialCancel.CALL, MethodTrialPolicy.cancelReason(true, true, true))
+        assertEquals(TrialCancel.OUTPUT_CHANGED, MethodTrialPolicy.cancelReason(false, true, true))
+        assertEquals(TrialCancel.USER, MethodTrialPolicy.cancelReason(false, false, true))
+        assertNull(MethodTrialPolicy.cancelReason(false, false, false))
+        val steps = MethodTrialPolicy.steps(true, true)
+        val rest = MethodTrialPolicy.cancelledRest(steps, 3)
+        assertEquals(7, rest.size)
+        assertTrue(rest.all { it.outcome == TrialOutcome.CANCELLED })
+    }
+
+    @Test
+    fun `verdetti solo per esiti chiari e miglior metodo`() {
+        val r = listOf(
+            TrialResult(TrialStep(TrialPhase.CLOSED, StartMethod.SESSION), TrialOutcome.UNAVAILABLE),
+            TrialResult(TrialStep(TrialPhase.CLOSED, StartMethod.BROWSER), TrialOutcome.NO_MUSIC),
+            TrialResult(TrialStep(TrialPhase.CLOSED, StartMethod.LAUNCH), TrialOutcome.PLAYING, 4_200L),
+            TrialResult(TrialStep(TrialPhase.BACKGROUND, StartMethod.APP_BUTTON), TrialOutcome.PLAYING, 900L),
+            TrialResult(TrialStep(TrialPhase.BACKGROUND, StartMethod.SYSTEM_KEY), TrialOutcome.CANCELLED),
+        )
+        assertEquals(
+            listOf(StartMethod.BROWSER to false, StartMethod.LAUNCH to true, StartMethod.APP_BUTTON to true),
+            MethodTrialPolicy.verdicts(r),
+        )
+        // Con l'app chiusa prima di tutto: L, anche se B in background è più veloce.
+        assertEquals(StartMethod.LAUNCH, MethodTrialPolicy.bestMethod(r))
+        assertNull(MethodTrialPolicy.bestMethod(r.filter { it.outcome != TrialOutcome.PLAYING }))
+        // Statistiche del punto 9: i verdetti entrano con MethodRanker.update.
+        val stats = MethodRanker.update(null, MethodTrialPolicy.verdicts(r))
+        assertEquals(1, stats.counts[StartMethod.LAUNCH]?.ok)
+        assertEquals(1, stats.counts[StartMethod.BROWSER]?.ko)
+        assertEquals(StartMethod.APP_BUTTON, stats.preferred)
+        val book = MethodStatsCodec.put(MethodStatsCodec.parse(null), spotify, stats)
+        assertEquals(stats, MethodStatsCodec.parse(MethodStatsCodec.write(book))[spotify])
+    }
+
+    @Test
+    fun `codec dei risultati - andata e ritorno, sostituzione per app, righe non valide`() {
+        val results = listOf(
+            TrialResult(TrialStep(TrialPhase.CLOSED, StartMethod.SESSION), TrialOutcome.PLAYING, 1_234L),
+            TrialResult(TrialStep(TrialPhase.BACKGROUND, StartMethod.LAUNCH), TrialOutcome.NO_MUSIC),
+            TrialResult(TrialStep(TrialPhase.BACKGROUND, StartMethod.SYSTEM_KEY), TrialOutcome.UNAVAILABLE),
+        )
+        val entries = TrialResultCodec.put(emptyList(), spotify, 1_000L, results)
+        val raw = TrialResultCodec.write(entries)
+        assertTrue(raw.startsWith("AMTRY1\n"))
+        assertEquals("com.spotify.music|1000|C|S|P|1234", raw.split('\n')[1])
+        assertEquals(entries, TrialResultCodec.parse(raw))
+        // Una prova nuova sostituisce quella vecchia della stessa app.
+        val again = TrialResultCodec.put(entries, spotify, 2_000L, results.take(1))
+        assertEquals(1, again.size)
+        // Righe non valide scartate.
+        for (bad in listOf(
+            "x|1|C|S|P|1", "com.a.b|1|Z|S|P|1", "com.a.b|1|C|N|P|1", "com.a.b|1|C|S|P|-",
+            "com.a.b|1|C|S|N|5", "com.a.b|1|C|S|P|99999", "com.a.b|-1|C|S|P|1", "com.a.b|1|C|S|P",
+        )) {
+            assertTrue(bad, TrialResultCodec.parse("AMTRY1\n$bad").isEmpty())
+        }
+        assertTrue(TrialResultCodec.parse("ALTRO\ncom.a.b|1|C|S|P|1").isEmpty())
+        // Al massimo 30 app.
+        var many = emptyList<TrialResultCodec.Entry>()
+        for (i in 0 until 35) many = TrialResultCodec.put(many, "com.app.n$i", i.toLong(), results.take(1))
+        assertEquals(30, many.map { it.pkg }.distinct().size)
+        assertEquals("com.app.n34", many.last().pkg)
+    }
+
+    @Test
+    fun `tabella per la documentazione senza parentesi`() {
+        val entries = TrialResultCodec.put(
+            emptyList(), spotify, 1L,
+            listOf(
+                TrialResult(TrialStep(TrialPhase.CLOSED, StartMethod.LAUNCH), TrialOutcome.PLAYING, 4_200L),
+                TrialResult(TrialStep(TrialPhase.BACKGROUND, StartMethod.LAUNCH), TrialOutcome.NO_MUSIC),
+                TrialResult(TrialStep(TrialPhase.CLOSED, StartMethod.SESSION), TrialOutcome.UNAVAILABLE),
+            ),
+        )
+        val md = TrialTable.markdown(entries) { "Spotify" }
+        val lines = md.split('\n')
+        assertEquals("| App | Metodo | App chiusa | App in background |", lines[0])
+        assertEquals("| Spotify | sessione | non disponibile | non provato |", lines[2])
+        assertEquals("| Spotify | apertura dell'app | partita in 4200 ms | nessuna musica in 15 s |", lines[3])
+        assertFalse(md.contains("("))
+    }
+
+    @Test
+    fun `pausa del servizio durante la prova con scadenza`() {
+        assertFalse(TrialGate.holds(0L, 1_000L))
+        assertTrue(TrialGate.holds(5_000L, 1_000L))
+        assertFalse(TrialGate.holds(5_000L, 5_000L))
+        TrialGate.start(1_000L)
+        assertTrue(TrialGate.holds(1_000L + TrialGate.MAX_HOLD_MS - 1))
+        assertFalse(TrialGate.holds(1_000L + TrialGate.MAX_HOLD_MS))
+        TrialGate.stop()
+        assertFalse(TrialGate.holds(2_000L))
+    }
+}

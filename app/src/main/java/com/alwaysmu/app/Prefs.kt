@@ -495,6 +495,18 @@ class Prefs(context: Context) {
         }
         set(v) = diag.edit().putString(KEY_COMPAT_CHECKS, v).apply()
 
+    /**
+     * Ultimi risultati della prova reale dei metodi (Piano N° 21, fase B), formato di
+     * [TrialResultCodec]: solo pacchetti, orari, codici e ms, nel file [diag].
+     */
+    var trialResultsRaw: String?
+        get() = try {
+            diag.getString(KEY_TRIAL_RESULTS, null)
+        } catch (_: ClassCastException) {
+            null
+        }
+        set(v) = diag.edit().putString(KEY_TRIAL_RESULTS, v).apply()
+
     /** Generazione della diagnostica, incrementata da [clearDiagnostics] ([DiagGeneration]). */
     val diagGeneration: Int
         get() = diag.getInt(KEY_DIAG_GENERATION, 0)
@@ -558,7 +570,7 @@ class Prefs(context: Context) {
 
     /**
      * «Azzera metodi ricordati, registro e controlli di compatibilità»: registro con la sola
-     * riga dell'azzeramento, statistiche e tabella dei controlli tolte e generazione nuova
+     * riga dell'azzeramento, statistiche, tabella dei controlli e risultati della prova tolti e generazione nuova
      * (il servizio scarta gli eventi in memoria e non apprende dal tentativo in corso).
      * Le pagine scelte (Piano N° 33) non si toccano: sono impostazioni, non diagnostica.
      */
@@ -566,6 +578,7 @@ class Prefs(context: Context) {
         .putString(KEY_EVENT_LOG, EventLog.write(listOf(LogEvent(nowWallMs, LogType.CLEARED))))
         .remove(KEY_METHOD_STATS)
         .remove(KEY_COMPAT_CHECKS)
+        .remove(KEY_TRIAL_RESULTS)
         .putInt(KEY_DIAG_GENERATION, diagGeneration + 1)
         .apply()
 
@@ -631,6 +644,7 @@ class Prefs(context: Context) {
         const val KEY_EVENT_LOG = "event_log"
         const val KEY_METHOD_STATS = "method_stats"
         const val KEY_COMPAT_CHECKS = "compat_checks"
+        const val KEY_TRIAL_RESULTS = "trial_results"
         const val KEY_METHOD_MEMORY = "method_memory"
         const val KEY_DIAG_GENERATION = "diag_generation"
         const val KEY_PERM_ASKED = "perm_asked"

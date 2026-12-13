@@ -25,7 +25,7 @@ import java.util.concurrent.Executors
  * persistenza e mai la chiave speciale in tabella). Il controllo
  * ([MusicController.compatibilityProbe]) gira fuori dal thread
  * dell'interfaccia, col pulsante disabilitato durante, e il risultato si
- * scarta se la schermata è stata chiusa nel frattempo. Mai prova attiva:
+ * scarta se la schermata è stata chiusa nel frattempo. Mai prova attiva da qui (la prova reale è in [AppTrialActivity], dal pulsante «Prova davvero i metodi»):
  * nessun comando, nessuna apertura, nessun permesso chiesto da qui, app
  * selezionata e opt-in mai cambiati, `method_stats` mai toccato.
  */
@@ -34,6 +34,7 @@ class CompatibilityActivity : AppCompatActivity() {
     private lateinit var prefs: Prefs
     private lateinit var music: MusicController
     private lateinit var checkButton: Button
+    private lateinit var trialButton: Button
     private lateinit var synthesisHeading: TextView
     private lateinit var synthesisText: TextView
     private lateinit var methodsHeading: TextView
@@ -80,6 +81,13 @@ class CompatibilityActivity : AppCompatActivity() {
         freezeTarget(savedInstanceState)
         renderTarget()
         checkButton.setOnClickListener { runCheck() }
+        // Prova reale dei metodi (Piano N° 21, fase B): schermata a parte, stesso bersaglio congelato.
+        trialButton = findViewById(R.id.compatTrialButton)
+        trialButton.setOnClickListener {
+            val pkg = targetPackage ?: return@setOnClickListener
+            startActivity(AppTrialActivity.intent(this, pkg, targetLabel))
+        }
+        trialButton.isEnabled = targetPackage != null
         loadTable()
     }
 
