@@ -4,8 +4,9 @@ Verifica senza telefono: bersagli tattili di almeno 48dp, etichette collegate ai
 niente troncamenti che rompano il testo grande, intestazioni TalkBack, regioni live,
 annuncio di stato senza doppio annuncio enabled → stato stantio, listener dello
 stato live che a live azzerato non annuncia il generico stantio né cancella
-l'«Attivo/Fermo» in attesa, e header fisso con stato e azione principale sopra
-lo scroll (Piano N° 55).
+l'«Attivo/Fermo» in attesa, header fisso con stato e ultimo/prossimo controllo
+sopra lo scroll e barra fissa in basso con Avvia/Ferma e «Controlla ora»
+(Piano N° 55).
 """
 
 import re
@@ -219,7 +220,8 @@ class IntestazioniERegioniLiveTest(unittest.TestCase):
 
 
 class HeaderFissoTest(unittest.TestCase):
-    """Piano N° 55: titolo, stato e Avvia/Ferma fissi in alto; il resto scorre."""
+    """Piano N° 55: titolo, stato e ultimo/prossimo controllo fissi in alto;
+    Avvia/Ferma e «Controlla ora» nella barra fissa in basso; il resto scorre."""
 
     def setUp(self):
         self.root = layout("activity_main.xml")
@@ -234,24 +236,37 @@ class HeaderFissoTest(unittest.TestCase):
             result.append(el)
         return result
 
-    def test_stato_e_toggle_nell_header_fuori_dallo_scroll(self):
+    def test_stato_nell_header_fuori_dallo_scroll(self):
         header = by_id(self.root, "header")
         scroll = by_id(self.root, "scroll")
-        for view_id in ("statusText", "toggleButton"):
+        for view_id in ("statusText", "statusIcon", "checkTimesText"):
             with self.subTest(id=view_id):
                 ancestors = self.ancestors(by_id(self.root, view_id))
                 self.assertIn(header, ancestors)
                 self.assertNotIn(scroll, ancestors)
 
-    def test_ordine_titolo_stato_toggle_scroll(self):
+    def test_toggle_e_controlla_ora_nella_barra_fissa(self):
+        bar = by_id(self.root, "bottomBar")
+        self.assertIs(list(self.root)[-1], bar, "bottomBar deve essere l'ultimo figlio della radice")
+        for view_id in ("toggleButton", "checkNowButton"):
+            with self.subTest(id=view_id):
+                ancestors = self.ancestors(by_id(self.root, view_id))
+                self.assertIn(bar, ancestors)
+                self.assertNotIn(by_id(self.root, "scroll"), ancestors)
+                self.assertNotIn(by_id(self.root, "header"), ancestors)
+
+    def test_ordine_titolo_stato_scroll_barra(self):
         positions = [
             self.order[id(by_id(self.root, view_id))]
-            for view_id in ("mainTitle", "statusText", "toggleButton", "scroll")
+            for view_id in (
+                "mainTitle", "statusText", "checkTimesText", "scroll",
+                "bottomBar", "toggleButton", "checkNowButton",
+            )
         ]
         self.assertEqual(positions, sorted(positions))
         self.assertEqual(len(set(positions)), len(positions))
 
-    def test_intro_in_cima_allo_scroll_e_controlla_ora_in_servizio(self):
+    def test_intro_in_cima_allo_scroll_e_controlla_ora_fuori_da_servizio(self):
         scroll = by_id(self.root, "scroll")
         intros = [el for el in self.elements if el.get(f"{AND}text") == "@string/intro"]
         self.assertEqual(len(intros), 1)
@@ -262,14 +277,33 @@ class HeaderFissoTest(unittest.TestCase):
             self.order[id(intro)], self.order[id(by_id(self.root, "sectionApp"))]
         )
         check_now = by_id(self.root, "checkNowButton")
-        self.assertIn(scroll, self.ancestors(check_now))
-        self.assertLess(
-            self.order[id(by_id(self.root, "sectionService"))],
-            self.order[id(check_now)],
+        self.assertNotIn(scroll, self.ancestors(check_now))
+
+    def test_insets_sulla_radice_e_scroll_senza_padding(self):
+        code = MAIN_KT.read_text(encoding="utf-8")
+        insets = re.search(r"private fun applyInsets\(\) \{(.*?)\n    \}", code, re.S)
+        self.assertIsNotNone(insets, "applyInsets non trovata")
+        self.assertIn(
+            "v.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))",
+            insets.group(1),
         )
-        self.assertLess(
-            self.order[id(check_now)], self.order[id(by_id(self.root, "sectionDiag"))]
-        )
+        self.assertIn("findViewById<View>(R.id.scroll).setPadding(0, 0, 0, 0)", insets.group(1))
+
+    def test_orari_controllo_ascoltati_solo_in_primo_piano(self):
+        code = MAIN_KT.read_text(encoding="utf-8")
+        on_resume = re.search(r"override fun onResume\(\) \{(.*?)\n    \}", code, re.S)
+        on_pause = re.search(r"override fun onPause\(\) \{(.*?)\n    \}", code, re.S)
+        self.assertIn("CheckSchedule.addListener(checkScheduleListener)", on_resume.group(1))
+        self.assertIn("updateCheckTimesTicker()", on_resume.group(1))
+        self.assertIn("CheckSchedule.removeListener(checkScheduleListener)", on_pause.group(1))
+        self.assertIn("checkTimesText.removeCallbacks(checkTimesTicker)", on_pause.group(1))
+        ticker = re.search(r"private fun updateCheckTimesTicker\(\) \{(.*?)\n    \}", code, re.S)
+        self.assertIsNotNone(ticker, "updateCheckTimesTicker non trovata")
+        self.assertIn("if (foreground && prefs.enabled)", ticker.group(1))
+        self.assertIn("CheckTimesPolicy.describe(", code)
+        times = by_id(self.root, "checkTimesText")
+        self.assertIsNone(times.get(f"{AND}accessibilityLiveRegion"))
+        self.assertEqual(times.get(f"{AND}visibility"), "gone")
 
     def test_id_unici(self):
         ids = [
@@ -280,11 +314,18 @@ class HeaderFissoTest(unittest.TestCase):
         duplicates = sorted({view_id for view_id in ids if ids.count(view_id) > 1})
         self.assertEqual(duplicates, [])
 
-    def test_toggle_piena_larghezza_almeno_48dp(self):
-        toggle = by_id(self.root, "toggleButton")
-        self.assertEqual(toggle.get(f"{AND}layout_width"), "match_parent")
-        self.assertGreaterEqual(dp(toggle.get(f"{AND}minHeight")), 48)
-        self.assertEqual(dp(toggle.get(f"{AND}layout_marginTop")), 8)
+    def test_pulsanti_della_barra_a_peso_uguale_almeno_48dp(self):
+        for view_id in ("toggleButton", "checkNowButton"):
+            with self.subTest(id=view_id):
+                button = by_id(self.root, view_id)
+                self.assertEqual(button.get(f"{AND}layout_width"), "0dp")
+                self.assertEqual(button.get(f"{AND}layout_weight"), "1")
+                self.assertGreaterEqual(dp(button.get(f"{AND}minHeight")), 48)
+        self.assertEqual(
+            by_id(self.root, "checkNowButton").get("style"),
+            "@style/Widget.Material3.Button.OutlinedButton",
+        )
+        self.assertIsNone(by_id(self.root, "toggleButton").get("style"))
 
     def test_status_senza_live_region_ne_troncamento_ne_intestazione(self):
         status = by_id(self.root, "statusText")

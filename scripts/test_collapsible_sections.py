@@ -4,8 +4,8 @@ Verifica senza telefono: tre gruppi collassabili indipendenti (opzioni
 avanzate dentro «Servizio», risveglio companion, diagnostica) con
 contenuti gone di default e id interni invariati, toggle a tutta
 larghezza con chevron e descrizione TalkBack, parti mai collassate fuori
-dai contenitori e «Controlla ora» dopo i preset prima del toggle
-avanzato; precedenza ripristinato > salvato > configurazione attiva >
+dai contenitori, intervallo prima del toggle avanzato e «Controlla ora»
+nella barra fissa in basso (Piano N° 55), fuori da «Servizio»; precedenza ripristinato > salvato > configurazione attiva >
 default nella policy pura; preferenze scritte solo al tocco dell'utente
 (mai setup/init, snapshot prima configurazione N° 57 intatto);
 espansione di navigazione non persistita e scroll che risale i genitori.
@@ -59,7 +59,7 @@ NEVER_COLLAPSED = (
     "sectionApp", "appMenu", "sectionVolume", "volumeBar",
     "devicesSectionTitle", "devicesButton", "permSectionTitle", "permRows",
     "keepAwake", "sectionService", "intervalLabel", "intervalPresets",
-    "intervalStepper", "checkNowButton",
+    "intervalStepper", "bottomBar", "checkNowButton",
 )
 
 
@@ -160,7 +160,7 @@ class LayoutTest(unittest.TestCase):
             self.order[id(self.by_id(view_id))]
             for view_id in (
                 "sectionService", "intervalPresets", "intervalStepper",
-                "checkNowButton", "sectionServiceAdvanced",
+                "sectionServiceAdvanced",
                 "serviceAdvancedContent", "openAppFirst",
                 "shortcutRegenerateButton", "sectionDiag",
             )

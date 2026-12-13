@@ -9,6 +9,12 @@
     <!-- Intervallo (Piano N° 58): chip «Personalizza» e valore del contatore a passi. -->
     <string name="interval_custom">Personalizza</string>
     <string name="interval_value">Ogni %1$s</string>
+    <!-- Ultimo e prossimo controllo sotto lo stato (Piano N° 55). -->
+    <string name="check_times_last">Ultimo controllo %1$s fa</string>
+    <string name="check_times_last_now">Ultimo controllo adesso</string>
+    <string name="check_times_next">prossimo tra %1$s</string>
+    <string name="check_times_next_soon">prossimo a momenti</string>
+    <string name="check_times">%1$s · %2$s</string>
     <!-- ===== fine A ===== -->
 
     <!-- Prima configurazione (Piano N° 57): carta inline in cima allo scroll, tre passi.

@@ -96,6 +96,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var keepAwake: CheckBox
     private lateinit var toggleButton: Button
     private lateinit var statusText: TextView
+    private lateinit var checkTimesText: TextView
     private lateinit var methodSummary: TextView
     private lateinit var permProgress: TextView
     private lateinit var startOutputGroup: RadioGroup
@@ -161,6 +162,19 @@ class MainActivity : AppCompatActivity() {
      * preferenze si scrive solo al tocco dell'utente sul toggle.
      */
     private class SectionViews(val toggle: Button, val content: View, val titleRes: Int)
+
+    /**
+     * Ultimo e prossimo controllo (Piano N° 55): ascoltatore di [CheckSchedule] (chiamato
+     * sul thread del servizio) e aggiornamento ogni secondo, solo con la schermata in
+     * primo piano e il controllo attivo.
+     */
+    private val checkScheduleListener: () -> Unit = { runOnUiThread { refreshCheckTimes() } }
+    private val checkTimesTicker = object : Runnable {
+        override fun run() {
+            refreshCheckTimes()
+            checkTimesText.postDelayed(this, CHECK_TIMES_TICK_MS)
+        }
+    }
 
     /** «Personalizza» scelta nell'intervallo (Piano N° 58), anche su un valore che è una chip. */
     private var intervalCustomMode = false
@@ -233,9 +247,11 @@ class MainActivity : AppCompatActivity() {
             Prefs.KEY_ENABLED -> runOnUiThread {
                 refreshStatus(announceChange = false)
                 scheduleEnabledAnnounce()
+                // Ultimo/prossimo controllo (Piano N° 55): riga e ticker seguono Avvia/Ferma.
+                updateCheckTimesTicker()
                 // Carta della prima configurazione (Piano N° 57): all'ultimo passo
                 // il primario diventa «Fatto» se il controllo è già attivo (es.
-                // avviato dall'header mentre la carta è visibile), senza riscrollare.
+                // avviato dalla barra in basso mentre la carta è visibile), senza riscrollare.
                 renderFirstRun()
             }
             Prefs.KEY_METHOD_STATS -> runOnUiThread { refreshMethodSummary() }
@@ -326,6 +342,7 @@ class MainActivity : AppCompatActivity() {
         keepAwake = findViewById(R.id.keepAwake)
         toggleButton = findViewById(R.id.toggleButton)
         statusText = findViewById(R.id.statusText)
+        checkTimesText = findViewById(R.id.checkTimesText)
         methodSummary = findViewById(R.id.methodSummary)
 
         setupHeadings()
@@ -444,6 +461,7 @@ class MainActivity : AppCompatActivity() {
         prefs.sp.registerOnSharedPreferenceChangeListener(prefListener)
         prefs.diag.registerOnSharedPreferenceChangeListener(prefListener)
         LiveStatus.addListener(liveStatusListener)
+        CheckSchedule.addListener(checkScheduleListener)
         refreshAppList()
         // «Avvia la musica su» cambia anche dall'interruttore dell'altoparlante in «Dispositivi».
         refreshStartOutput()
@@ -457,6 +475,7 @@ class MainActivity : AppCompatActivity() {
         renderFirstRun()
         // All'apertura niente annuncio: lo stato si legge navigando (Piano N° 62).
         refreshStatus(announceChange = false)
+        updateCheckTimesTicker()
         refreshMethodSummary()
     }
 
@@ -470,6 +489,8 @@ class MainActivity : AppCompatActivity() {
         prefs.sp.unregisterOnSharedPreferenceChangeListener(prefListener)
         prefs.diag.unregisterOnSharedPreferenceChangeListener(prefListener)
         LiveStatus.removeListener(liveStatusListener)
+        CheckSchedule.removeListener(checkScheduleListener)
+        checkTimesText.removeCallbacks(checkTimesTicker)
         // Schermata non più in primo piano: niente annuncio ritardato (Piano N° 62).
         cancelPendingEnabledAnnounce()
         // Niente evidenziazione a metà quando si torna (Piano N° 67).
@@ -1262,8 +1283,10 @@ class MainActivity : AppCompatActivity() {
             // Tastiera aperta (Piano N° 66): il fondo scorrevole sale sopra la tastiera,
             // non solo sopra la barra di navigazione.
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
-            v.setPadding(bars.left, bars.top, bars.right, 0)
-            findViewById<View>(R.id.scroll).setPadding(0, 0, 0, maxOf(bars.bottom, ime.bottom))
+            // Barra fissa in basso (Piano N° 55): il fondo della radice, così la barra sta
+            // sopra la barra di navigazione (o la tastiera) e lo scroll finisce sopra la barra.
+            v.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
+            findViewById<View>(R.id.scroll).setPadding(0, 0, 0, 0)
             insets
         }
     }
@@ -2085,7 +2108,7 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * Avvio del controllo dall'interfaccia, condiviso tra il pulsante
-     * Avvia/Ferma dell'header e «Avvia controllo e finisci» della prima
+     * Avvia/Ferma della barra in basso e «Avvia controllo e finisci» della prima
      * configurazione (Piano N° 57): richiesta delle notifiche se manca,
      * pause temporanee tolte (si riparte senza pause) e avvio del servizio.
      */
@@ -2126,6 +2149,45 @@ class MainActivity : AppCompatActivity() {
             statusText.announceForAccessibility(cleaned)
         }
         lastShownStatus = cleaned
+    }
+
+    /**
+     * Riga «Ultimo controllo … fa · prossimo tra …» sotto lo stato (Piano N° 55), da
+     * [CheckSchedule] con [CheckTimesPolicy]; nascosta a controllo fermo o senza orari,
+     * e senza «prossimo» se il servizio è a riposo in attesa di un evento.
+     */
+    private fun refreshCheckTimes() {
+        val times = CheckTimesPolicy.describe(
+            SystemClock.elapsedRealtime(), CheckSchedule.lastCheckAtMs, CheckSchedule.nextCheckAtMs,
+        )
+        if (!prefs.enabled || CheckTimesPolicy.isEmpty(times)) {
+            checkTimesText.visibility = View.GONE
+            return
+        }
+        val last = times.lastAgoS?.let { ago ->
+            if (ago <= CheckTimesPolicy.JUST_NOW_S) getString(R.string.check_times_last_now)
+            else getString(R.string.check_times_last, Prefs.formatInterval(CheckTimesPolicy.rounded(ago)))
+        }
+        val next = times.nextInS?.let { inS ->
+            if (inS == 0L) getString(R.string.check_times_next_soon)
+            else getString(R.string.check_times_next, Prefs.formatInterval(CheckTimesPolicy.rounded(inS)))
+        }
+        val text = when {
+            last != null && next != null -> getString(R.string.check_times, last, next)
+            last != null -> last
+            else -> next.orEmpty().replaceFirstChar { it.titlecase() }
+        }
+        if (checkTimesText.text.toString() != text) checkTimesText.text = text
+        checkTimesText.visibility = View.VISIBLE
+    }
+
+    /** Ticker di un secondo solo in primo piano e a controllo attivo (Piano N° 55). */
+    private fun updateCheckTimesTicker() {
+        checkTimesText.removeCallbacks(checkTimesTicker)
+        refreshCheckTimes()
+        if (foreground && prefs.enabled) {
+            checkTimesText.postDelayed(checkTimesTicker, CHECK_TIMES_TICK_MS)
+        }
     }
 
     /**
@@ -2278,6 +2340,9 @@ class MainActivity : AppCompatActivity() {
 
         /** Opacità massima dell'evidenziazione: 14% di 255. */
         const val SUCCESS_HIGHLIGHT_ALPHA = 36
+
+        /** Aggiornamento della riga ultimo/prossimo controllo (Piano N° 55). */
+        const val CHECK_TIMES_TICK_MS = 1_000L
 
         /** «Personalizza» dell'intervallo in savedInstanceState (Piano N° 58). */
         const val KEY_INTERVAL_CUSTOM = "interval_custom"

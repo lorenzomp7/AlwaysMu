@@ -8,7 +8,8 @@
     android:layout_height="match_parent"
     android:orientation="vertical">
 
-    <!-- Titolo, stato e azione principale (Piano N° 55), sempre in alto sotto la barra di stato -->
+    <!-- Titolo e stato (Piano N° 55), sempre in alto sotto la barra di stato:
+         icona (per il N° 67, gone), «Attivo · …» e riga ultimo/prossimo controllo. -->
     <LinearLayout
         android:id="@+id/header"
         android:layout_width="match_parent"
@@ -27,20 +28,37 @@
             android:textSize="@dimen/page_title_text_size"
             android:textStyle="bold" />
 
-        <TextView
-            android:id="@+id/statusText"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:textSize="14sp" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-        <Button
-            android:id="@+id/toggleButton"
+            <ImageView
+                android:id="@+id/statusIcon"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_marginTop="8dp"
+                android:layout_marginEnd="8dp"
+                android:importantForAccessibility="no"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/statusText"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:layout_weight="1"
+                android:textSize="14sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/checkTimesText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:minHeight="48dp"
-            android:textSize="17sp" />
+            android:layout_marginTop="2dp"
+            android:textSize="14sp"
+            android:visibility="gone" />
     </LinearLayout>
 
     <ScrollView
@@ -529,16 +547,7 @@
                 android:text="@string/interval_plus" />
         </LinearLayout>
 
-        <Button
-            android:id="@+id/checkNowButton"
-            style="@style/Widget.Material3.Button.OutlinedButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:minHeight="48dp"
-            android:text="@string/check_now" />
-
-        <!-- Opzioni avanzate del servizio collassabili (Piano N° 59), dentro «Servizio» dopo intervallo e «Controlla ora» -->
+        <!-- Opzioni avanzate del servizio collassabili (Piano N° 59), dentro «Servizio» dopo l'intervallo -->
         <Button
             android:id="@+id/sectionServiceAdvanced"
             style="@style/Widget.Material3.Button.TextButton"
@@ -845,4 +854,36 @@
         </LinearLayout>
     </LinearLayout>
     </ScrollView>
+
+    <!-- Barra fissa in basso (Piano N° 55), fuori dallo scroll: azione principale
+         Avvia/Ferma e «Controlla ora»; le snackbar (N° 60) si ancorano sopra. -->
+    <LinearLayout
+        android:id="@+id/bottomBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="?attr/colorSurfaceContainer"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="@dimen/page_padding"
+        android:paddingVertical="8dp">
+
+        <Button
+            android:id="@+id/toggleButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:minHeight="48dp"
+            android:textSize="17sp" />
+
+        <Button
+            android:id="@+id/checkNowButton"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:minHeight="48dp"
+            android:text="@string/check_now"
+            android:textSize="17sp" />
+    </LinearLayout>
 </LinearLayout>
