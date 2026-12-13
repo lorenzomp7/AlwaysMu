@@ -57,9 +57,10 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   (una snackbar vecchia in uscita non tocca quella nuova). Nell'attesa la schermata mostra già
   lo stato finale (riepilogo dei metodi e registro vuoti; nessuna associazione e risveglio
   spento), «Annulla» la riporta com'era; un errore dell'azione compiuta in `onPause` si mostra
-  alla riapertura (`reportError`, `deferredErrorRes`); un errore nato mentre l'azione si
+  alla riapertura (`reportError`, `deferredError`); un errore nato mentre l'azione si
   compie con la schermata aperta va in coda (`PendingCommit.deferNotice`) e si mostra subito
-  dopo la snackbar nuova, invece di essere chiuso da lei. `AttemptNotice.kt` (in memoria) porta all'interfaccia gli esiti dei
+  dopo la snackbar nuova, invece di essere chiuso da lei; se si esce prima, `onPause()` di
+  `UiNotices` lo restituisce e `MainActivity` lo mostra alla riapertura. `AttemptNotice.kt` (in memoria) porta all'interfaccia gli esiti dei
   tentativi del servizio («%1$s non risponde» con «Riprova»; istantanea atomica
   `AttemptNotice.failure` con numero e nome dell'app).
 - `TilePolicy.kt` (pura e testata), `AlwaysMuTileService.kt`: riquadro delle impostazioni

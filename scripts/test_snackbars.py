@@ -377,10 +377,22 @@ class OreSilenzioTest(unittest.TestCase):
         )
         # Un errore con la schermata fuori dal primo piano si mostra alla riapertura.
         errore = corpo(self.code, "private fun reportError(messageRes: Int)")
-        self.assertIn("if (foreground) showInfo(messageRes) else deferredErrorRes = messageRes", errore)
+        self.assertIn("if (foreground) showInfo(messageRes) else deferredError = getString(messageRes)", errore)
         self.assertIn("reportError(R.string.companion_error)", corpo(self.code, "private fun showCompanionError()"))
         resume = corpo(self.code, "override fun onResume()")
-        self.assertIn("deferredErrorRes?.let {", resume)
+        self.assertIn("deferredError?.let {", resume)
+        self.assertIn("notices.showInfo(it)", resume[resume.index("deferredError?.let {"):])
+        # L'avviso in attesa (errore di un flush con la schermata davanti) non resta in
+        # UiNotices dopo onPause: passa a MainActivity e si mostra alla riapertura.
+        pausa_notices = corpo(sorgente("UiNotices.kt"), "fun onPause(): CharSequence?")
+        ordine = [
+            pausa_notices.index("flushPending()"),
+            pausa_notices.index("val left = waitingNotice"),
+            pausa_notices.index("waitingNotice = null"),
+            pausa_notices.index("return left"),
+        ]
+        self.assertEqual(ordine, sorted(ordine))
+        self.assertIn("notices.onPause()?.let { deferredError = it }", corpo(self.code, "override fun onPause()"))
         # Il «fatto» lo dice la snackbar: nessun secondo avviso alla rimozione.
         self.assertNotIn("companion_removed", corpo(self.code, "private fun removeCompanionAssociations()"))
 

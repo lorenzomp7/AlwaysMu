@@ -117,11 +117,19 @@ class UiNotices(private val root: View, private val anchorId: Int? = null) {
         snackbar.show()
     }
 
-    /** Fuori dalla schermata nessun avviso resta appeso; l'azione rinviata si compie ora. */
-    fun onPause() {
+    /**
+     * Fuori dalla schermata nessun avviso resta appeso; l'azione rinviata si compie ora.
+     * Restituisce l'avviso ancora in attesa (per esempio l'errore di un flush fatto con la
+     * schermata davanti, la cui snackbar nuova si chiude qui con DISMISS_EVENT_MANUAL): non
+     * resta in [waitingNotice] per ore, lo tiene chi chiama e lo mostra alla riapertura.
+     */
+    fun onPause(): CharSequence? {
         flushPending()
+        val left = waitingNotice
+        waitingNotice = null
         active?.dismiss()
         active = null
         activeHasAction = false
+        return left
     }
 }

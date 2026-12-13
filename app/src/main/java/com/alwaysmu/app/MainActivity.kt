@@ -516,9 +516,9 @@ class MainActivity : AppCompatActivity() {
         // All'apertura niente annuncio: lo stato si legge navigando (Piano N° 62).
         refreshStatus()
         // Errore di un'azione rinviata compiuta uscendo dalla schermata: si mostra ora.
-        deferredErrorRes?.let {
-            deferredErrorRes = null
-            showInfo(it)
+        deferredError?.let {
+            deferredError = null
+            notices.showInfo(it)
         }
         refreshMethodSummary()
     }
@@ -536,8 +536,8 @@ class MainActivity : AppCompatActivity() {
         // riapertura ([reportError]), non mostrato su una schermata che se ne va.
         foreground = false
         // Snackbar (Piano N° 60): fuori dalla schermata non resta appesa; l'azione rinviata
-        // si compie ora.
-        notices.onPause()
+        // si compie ora. Un errore ancora in attesa di mostrarsi passa alla riapertura.
+        notices.onPause()?.let { deferredError = it }
         AttemptNotice.removeListener(attemptNoticeListener)
         prefs.sp.unregisterOnSharedPreferenceChangeListener(prefListener)
         prefs.diag.unregisterOnSharedPreferenceChangeListener(prefListener)
@@ -1738,7 +1738,7 @@ class MainActivity : AppCompatActivity() {
      * sparisce con la schermata.
      */
     private fun reportError(messageRes: Int) {
-        if (foreground) showInfo(messageRes) else deferredErrorRes = messageRes
+        if (foreground) showInfo(messageRes) else deferredError = getString(messageRes)
     }
 
     /**
@@ -2318,7 +2318,7 @@ class MainActivity : AppCompatActivity() {
          * Errore di un'azione rinviata compiuta senza schermata in primo piano ([reportError]),
          * mostrato alla riapertura: vive con il processo, anche se l'attività viene distrutta.
          */
-        var deferredErrorRes: Int? = null
+        var deferredError: CharSequence? = null
 
         /** Passo della prima configurazione in savedInstanceState (Piano N° 57): nome dell'enum. */
         const val KEY_FIRST_RUN_STEP = "first_run_step"
