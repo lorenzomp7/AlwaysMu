@@ -39,4 +39,14 @@ class AttemptNoticeTest {
         assertTrue(AttemptNotice.isNew(3L, 2L))
         assertFalse(AttemptNotice.isNew(2L, 3L))
     }
+
+    @Test
+    fun `si segnala solo un esito chiaro dopo almeno un comando`() {
+        assertTrue(AttemptNotice.reports(AttemptResult.NO_MUSIC, commanded = true))
+        assertTrue(AttemptNotice.reports(AttemptResult.PLAYING, commanded = true))
+        assertFalse(AttemptNotice.reports(AttemptResult.NO_MUSIC, commanded = false))
+        assertFalse(AttemptNotice.reports(AttemptResult.PLAYING, commanded = false))
+        assertFalse(AttemptNotice.reports(AttemptResult.STILL_STARTING, commanded = true))
+        assertFalse(AttemptNotice.reports(AttemptResult.CANCELLED, commanded = true))
+    }
 }
