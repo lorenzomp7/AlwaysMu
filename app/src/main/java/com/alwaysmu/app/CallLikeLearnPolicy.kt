@@ -45,12 +45,19 @@ object CallLikeLearnPolicy {
     fun showsLearnedStatus(attemptSeqThen: Long, attemptSeqNow: Long, statusSeqThen: Long, statusSeqNow: Long): Boolean =
         attemptSeqThen == attemptSeqNow && statusSeqThen == statusSeqNow
 
-    /** Seconda lettura dopo [CONFIRM_DELAY_MS]: si impara solo se vale ancora tutto. */
+    /**
+     * Seconda lettura dopo [CONFIRM_DELAY_MS]: si impara solo se vale ancora tutto, compresa la
+     * finestra di [AFTER_CALL_EXCLUDE_MS] dopo una chiamata finita nel frattempo
+     * ([callEndedAtMs] 0 = nessuna chiamata finita vista).
+     */
     fun confirm(
         callLikeAudio: Boolean,
         inCall: Boolean,
         sameKey: Boolean,
         musicPlaying: Boolean,
         profileOpenFirst: Boolean?,
-    ): Boolean = callLikeAudio && !inCall && sameKey && musicPlaying && profileOpenFirst == null
+        nowMs: Long = 0L,
+        callEndedAtMs: Long = 0L,
+    ): Boolean = callLikeAudio && !inCall && sameKey && musicPlaying && profileOpenFirst == null &&
+        !(callEndedAtMs > 0L && nowMs - callEndedAtMs < AFTER_CALL_EXCLUDE_MS)
 }

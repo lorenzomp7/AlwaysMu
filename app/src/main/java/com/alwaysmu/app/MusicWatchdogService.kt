@@ -5318,6 +5318,8 @@ class MusicWatchdogService : Service() {
                 sameKey = fresh == key || matchesKey(fresh, key),
                 musicPlaying = music.isAnyMusicPlaying(),
                 profileOpenFirst = existing?.openAppFirst,
+                nowMs = SystemClock.elapsedRealtime(),
+                callEndedAtMs = callEndedAt,
             )
         ) return
         prefs.deviceProfilesRaw = DeviceProfileCodec.write(

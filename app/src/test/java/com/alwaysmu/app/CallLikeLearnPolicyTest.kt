@@ -74,4 +74,11 @@ class CallLikeLearnPolicyTest {
         assertFalse(CallLikeLearnPolicy.showsLearnedStatus(3L, 4L, 10L, 10L))
         assertFalse(CallLikeLearnPolicy.showsLearnedStatus(3L, 3L, 10L, 11L))
     }
+
+    @Test
+    fun `seconda lettura - chiamata finita nel frattempo esclude ancora 30 s`() {
+        assertFalse(CallLikeLearnPolicy.confirm(true, false, true, true, null, nowMs = now, callEndedAtMs = now - 100L))
+        assertTrue(CallLikeLearnPolicy.confirm(true, false, true, true, null, nowMs = now, callEndedAtMs = now - 30_000L))
+        assertTrue(CallLikeLearnPolicy.confirm(true, false, true, true, null))
+    }
 }
