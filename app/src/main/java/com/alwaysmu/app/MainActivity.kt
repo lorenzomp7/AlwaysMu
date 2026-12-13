@@ -318,7 +318,7 @@ class MainActivity : AppCompatActivity() {
         prefs = Prefs(this)
         // Prima configurazione (Piano N° 57): snapshot della decisione subito,
         // prima di setContentView, dei setup e di ShortcutPublisher.publish,
-        // che scrivono preferenze (perm_asked, token, companion) e farebbero
+        // che scrivono preferenze (perm_asked, companion) e farebbero
         // sembrare «vecchia» anche una prima installazione. Chi la vede per la
         // prima volta la segna in corso (false); l'utente di una versione
         // precedente con preferenze salvate la segna completata in silenzio.
