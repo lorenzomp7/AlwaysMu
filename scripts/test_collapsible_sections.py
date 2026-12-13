@@ -29,8 +29,8 @@ GROUPS = {
         "serviceAdvancedContent",
         "@string/section_service_advanced",
         (
-            "openAppFirst", "networkAwareRetry", "successFeedback",
-            "successFeedbackNote", "gradualVolume", "gradualVolumeNote",
+            "openAppFirst", "networkAwareRetry",
+            "gradualVolume", "gradualVolumeNote",
             "quietHours", "quietHoursSummary",
             "quietHoursButton", "startOutputLabel", "startOutputGroup",
             "startOutputExternal", "startOutputAny", "autoPauseLabel",
@@ -303,7 +303,6 @@ class MainActivityTest(unittest.TestCase):
         for atteso in (
             "prefs.openAppFirst",
             "prefs.networkAwareRetry",
-            "prefs.successFeedbackEnabled",
             "prefs.quietHours.enabled",
             "prefs.startOutput != OutputSetting.EXTERNAL_ONLY",
             "CollapsibleSection.COMPANION -> prefs.companionWakeEnabled",

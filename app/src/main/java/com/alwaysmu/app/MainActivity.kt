@@ -1,9 +1,6 @@
 package com.alwaysmu.app
 
 import android.Manifest
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
-import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ActivityNotFoundException
@@ -15,8 +12,7 @@ import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Typeface
-import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.Drawable
+import android.graphics.drawable.Animatable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -42,7 +38,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import android.view.ContextThemeWrapper
 import android.view.HapticFeedbackConstants
 import android.view.View
-import android.view.animation.LinearInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import androidx.appcompat.app.AlertDialog
@@ -129,19 +124,14 @@ class MainActivity : AppCompatActivity() {
     private var enabledChangeFromToggle: Long? = null
 
     /**
-     * Feedback di successo (Piano N° 67, [FeedbackPolicy]): ultima sequenza vista
-     * (baseline a ogni [onResume], così i successi in secondo piano non si
-     * rigiocano), istante dell'ultima vibrazione (solo in memoria, per il
-     * cooldown), animazione in corso e sfondo originale dello stato da
-     * ripristinare a fine animazione.
+     * Spunta di successo (Piano N° 67): ultimo [AttemptNotice.successSeq] visto (base a
+     * ogni [onResume], così i successi in secondo piano non si rigiocano) e icona.
      */
     private var lastSeenSuccessSeq = 0L
-    private var lastHapticElapsed: Long? = null
-    private var successAnimator: ValueAnimator? = null
-    private var statusOriginalBackground: Drawable? = null
-    private var statusBackgroundSaved = false
+    private lateinit var statusIcon: ImageView
+    private val hideSuccessCheck = Runnable { statusIcon.visibility = View.GONE }
 
-    /** true tra [onResume] e [onPause]: il feedback si presenta solo in primo piano. */
+    /** true tra [onResume] e [onPause]: la spunta e il ticker solo in primo piano. */
     private var foreground = false
 
     /**
@@ -211,7 +201,10 @@ class MainActivity : AppCompatActivity() {
     /** Fallimento d'avvio dal servizio (chiamato sul suo thread): «%1$s non risponde · Riprova». */
     private val attemptNoticeListener: () -> Unit = {
         // In coda, come checkScheduleListener: niente eccezioni dell'interfaccia nel servizio.
-        statusText.post { onAttemptNotice() }
+        statusText.post {
+            onAttemptNotice()
+            onAttemptSuccess()
+        }
     }
 
     private var sectionViews: Map<CollapsibleSection, SectionViews> = emptyMap()
@@ -290,9 +283,6 @@ class MainActivity : AppCompatActivity() {
                 renderFirstRun()
             }
             Prefs.KEY_METHOD_STATS -> runOnUiThread { refreshMethodSummary() }
-            // Successo (Piano N° 67): presentato solo se nuovo e in primo piano;
-            // nessun annuncio TalkBack extra, lo stato è già annunciato da KEY_STATUS.
-            Prefs.KEY_SUCCESS_SEQ -> runOnUiThread { onSuccessSeq() }
         }
     }
 
@@ -379,6 +369,7 @@ class MainActivity : AppCompatActivity() {
         toggleButton = findViewById(R.id.toggleButton)
         statusText = findViewById(R.id.statusText)
         checkTimesText = findViewById(R.id.checkTimesText)
+        statusIcon = findViewById(R.id.statusIcon)
         methodSummary = findViewById(R.id.methodSummary)
 
         setupHeadings()
@@ -400,11 +391,6 @@ class MainActivity : AppCompatActivity() {
         findViewById<CheckBox>(R.id.networkAwareRetry).apply {
             isChecked = prefs.networkAwareRetry
             setOnCheckedChangeListener { _, checked -> prefs.networkAwareRetry = checked }
-        }
-
-        findViewById<CheckBox>(R.id.successFeedback).apply {
-            isChecked = prefs.successFeedbackEnabled
-            setOnCheckedChangeListener { _, checked -> prefs.successFeedbackEnabled = checked }
         }
 
         findViewById<CheckBox>(R.id.gradualVolume).apply {
@@ -436,6 +422,14 @@ class MainActivity : AppCompatActivity() {
 
         toggleButton.setOnClickListener {
             enabledChangeFromToggle = SystemClock.elapsedRealtime()
+            // Conferma al tocco (Piano N° 67): impostazioni aptiche di sistema rispettate.
+            toggleButton.performHapticFeedback(
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    HapticFeedbackConstants.CONFIRM
+                } else {
+                    HapticFeedbackConstants.VIRTUAL_KEY
+                },
+            )
             if (prefs.enabled) {
                 // «Ferma» toglie la pausa: la si fotografa prima, per «Annulla».
                 val snooze = SnoozeSnapshot(
@@ -511,7 +505,7 @@ class MainActivity : AppCompatActivity() {
         foreground = true
         // Baseline del feedback di successo (Piano N° 67) prima del listener:
         // i successi arrivati in secondo piano non si rigiocano alla riapertura.
-        lastSeenSuccessSeq = prefs.successSeq
+        lastSeenSuccessSeq = AttemptNotice.successSeq
         prefs.sp.registerOnSharedPreferenceChangeListener(prefListener)
         prefs.diag.registerOnSharedPreferenceChangeListener(prefListener)
         LiveStatus.addListener(liveStatusListener)
@@ -559,8 +553,9 @@ class MainActivity : AppCompatActivity() {
         checkTimesText.removeCallbacks(checkTimesTicker)
         // Schermata non più in primo piano: niente annuncio ritardato (Piano N° 62).
         cancelPendingEnabledAnnounce()
-        // Niente evidenziazione a metà quando si torna (Piano N° 67).
-        cancelSuccessAnimation()
+        // Niente spunta rimasta a metà quando si torna (Piano N° 67).
+        statusIcon.removeCallbacks(hideSuccessCheck)
+        statusIcon.visibility = View.GONE
         super.onPause()
     }
 
@@ -644,13 +639,13 @@ class MainActivity : AppCompatActivity() {
     /**
      * Configurazione attiva dentro una sezione: espande di default solo
      * senza stato salvato. Avanzate del servizio: apri prima, attesa rete,
-     * feedback, avviso di ripartenza, ritorno alla Home, ore di silenzio o uscita diversa da
+     * avviso di ripartenza, ritorno alla Home, ore di silenzio o uscita diversa da
      * solo esterni.
      * Companion: risveglio attivo. Diagnostica: mai attiva.
      */
     private fun hasActiveSectionConfig(section: CollapsibleSection): Boolean = when (section) {
         CollapsibleSection.SERVICE_ADVANCED ->
-            prefs.openAppFirst || prefs.networkAwareRetry || prefs.successFeedbackEnabled ||
+            prefs.openAppFirst || prefs.networkAwareRetry ||
                 prefs.launchFallbackNotificationEnabled || prefs.homeReturnEnabled ||
                 prefs.quietHours.enabled || prefs.startOutput != OutputSetting.EXTERNAL_ONLY
         CollapsibleSection.COMPANION -> prefs.companionWakeEnabled
@@ -2314,108 +2309,35 @@ class MainActivity : AppCompatActivity() {
         return true
     }
 
-    // ---------- Feedback di successo (Piano N° 67) ----------
+    // ---------- Spunta di successo (Piano N° 67) ----------
 
     /**
-     * Presenta un segnale di successo nuovo ([Prefs.KEY_SUCCESS_SEQ] nel listener):
-     * la sequenza si consuma comunque, anche se [FeedbackPolicy.present] decide di
-     * non mostrare niente (chiamata o ore di silenzio ricontrollate fresche qui,
-     * opt-in spento nel frattempo), così non si rigioca. Solo evidenziazione dello
-     * stato e breve vibrazione: nessun annuncio TalkBack extra (lo stato nuovo è
-     * già annunciato da `KEY_STATUS`) e nessuno spostamento del layout.
+     * Musica ripartita dopo un tentativo ([AttemptNotice.successSeq] nuovo, in primo
+     * piano): spunta animata accanto allo stato, poi nascosta. Con le animazioni di
+     * sistema spente (ANIMATOR_DURATION_SCALE 0) la spunta compare ferma. Nessun
+     * annuncio TalkBack extra: lo stato nuovo è già annunciato da `KEY_STATUS`.
      */
-    private fun onSuccessSeq() {
-        val seq = prefs.successSeq
-        if (seq <= lastSeenSuccessSeq) return
-        val lastSeen = lastSeenSuccessSeq
+    private fun onAttemptSuccess() {
+        val seq = AttemptNotice.successSeq
+        if (!AttemptNotice.isNew(seq, lastSeenSuccessSeq)) return
         lastSeenSuccessSeq = seq
-        val now = SystemClock.elapsedRealtime()
-        val presentation = FeedbackPolicy.present(
-            seq = seq,
-            lastSeen = lastSeen,
-            foreground = foreground,
-            optIn = prefs.successFeedbackEnabled,
-            inCall = music.isInCall(),
-            quiet = QuietHoursPolicy.isQuiet(
-                prefs.quietHours, System.currentTimeMillis(), ZoneId.systemDefault()
-            ),
-            animatorScale = animatorDurationScale(),
-            hapticSystemEnabled = hapticFeedbackEnabled(),
-            nowElapsed = now,
-            lastHapticElapsed = lastHapticElapsed,
-        )
-        if (presentation.haptic) {
-            // Flags 0: valgono le impostazioni di sistema, nessuna forzatura.
-            val constant = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                HapticFeedbackConstants.CONFIRM
-            } else {
-                HapticFeedbackConstants.KEYBOARD_TAP
-            }
-            statusText.performHapticFeedback(constant, 0)
-            lastHapticElapsed = now
-        }
-        if (presentation.animate) animateSuccess()
+        if (!foreground) return
+        val check = ContextCompat.getDrawable(this, R.drawable.avd_check) ?: return
+        statusIcon.setImageDrawable(check)
+        statusIcon.contentDescription = getString(R.string.success_check_cd)
+        statusIcon.visibility = View.VISIBLE
+        if (animatorDurationScale() > 0f) (check as? Animatable)?.start()
+        statusIcon.removeCallbacks(hideSuccessCheck)
+        statusIcon.postDelayed(hideSuccessCheck, SUCCESS_CHECK_VISIBLE_MS)
     }
 
-    /** Scala delle animazioni di sistema (0 = animazioni spente, niente evidenziazione). */
+    /** Scala delle animazioni di sistema (0 = animazioni spente, spunta ferma). */
     private fun animatorDurationScale(): Float = try {
         Settings.Global.getFloat(
             contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f
         )
     } catch (_: Settings.SettingNotFoundException) {
         1f
-    }
-
-    /** Vibrazione al tocco di sistema accesa: spenta, resta solo l'evidenziazione. */
-    private fun hapticFeedbackEnabled(): Boolean =
-        Settings.System.getInt(contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) != 0
-
-    /**
-     * Evidenziazione dello stato: sfondo verde brand trasparente che sale al 14%
-     * e torna a zero in 600 ms. Solo lo sfondo cambia (nessuno spostamento del
-     * layout) e a fine o annullamento si ripristina lo sfondo originale.
-     */
-    private fun animateSuccess() {
-        cancelSuccessAnimation()
-        statusOriginalBackground = statusText.background
-        statusBackgroundSaved = true
-        val highlight = ColorDrawable(ContextCompat.getColor(this, R.color.brand))
-        highlight.alpha = 0
-        statusText.background = highlight
-        val animator = ValueAnimator.ofInt(0, SUCCESS_HIGHLIGHT_ALPHA, 0).apply {
-            duration = SUCCESS_ANIMATION_MS
-            interpolator = LinearInterpolator()
-            addUpdateListener { highlight.alpha = it.animatedValue as Int }
-        }
-        successAnimator = animator
-        animator.addListener(object : AnimatorListenerAdapter() {
-            // Solo l'animazione corrente ripristina: una vecchia annullata non
-            // deve cancellare l'evidenziazione di quella nuova.
-            override fun onAnimationEnd(animation: Animator) {
-                if (successAnimator === animator) restoreStatusBackground()
-            }
-
-            override fun onAnimationCancel(animation: Animator) {
-                if (successAnimator === animator) restoreStatusBackground()
-            }
-        })
-        animator.start()
-    }
-
-    /** Ferma l'evidenziazione in corso e ripristina lo sfondo dello stato. */
-    private fun cancelSuccessAnimation() {
-        val animator = successAnimator ?: return
-        successAnimator = null
-        animator.cancel()
-        restoreStatusBackground()
-    }
-
-    private fun restoreStatusBackground() {
-        successAnimator = null
-        if (!statusBackgroundSaved) return
-        statusBackgroundSaved = false
-        statusText.background = statusOriginalBackground
-        statusOriginalBackground = null
     }
 
     private companion object {
@@ -2429,11 +2351,8 @@ class MainActivity : AppCompatActivity() {
         const val KEY_BROWSER_URL_DRAFT_KEY = "browser_url_draft_key"
         const val KEY_BROWSER_URL_DRAFT_TEXT = "browser_url_draft_text"
 
-        /** Durata dell'evidenziazione di successo (Piano N° 67). */
-        const val SUCCESS_ANIMATION_MS = 600L
-
-        /** Opacità massima dell'evidenziazione: 14% di 255. */
-        const val SUCCESS_HIGHLIGHT_ALPHA = 36
+        /** Per quanto resta la spunta di successo accanto allo stato (Piano N° 67). */
+        const val SUCCESS_CHECK_VISIBLE_MS = 4_000L
 
         /** Finestra in cui un cambio di enabled si attribuisce al tocco di Avvia/Ferma. */
         const val TOGGLE_ENABLED_WINDOW_MS = 5_000L

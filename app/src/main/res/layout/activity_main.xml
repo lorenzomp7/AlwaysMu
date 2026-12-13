@@ -40,7 +40,6 @@
                 android:layout_height="24dp"
                 android:layout_marginTop="8dp"
                 android:layout_marginEnd="8dp"
-                android:importantForAccessibility="no"
                 android:visibility="gone" />
 
             <TextView
@@ -568,7 +567,7 @@
             android:textSize="18sp"
             android:textStyle="bold" />
 
-        <!-- Contenuto avanzato: apri prima, rete, feedback, silenzio, uscita, pause, attesa, scorciatoie -->
+        <!-- Contenuto avanzato: apri prima, rete, silenzio, uscita, pause, attesa, scorciatoie -->
         <LinearLayout
             android:id="@+id/serviceAdvancedContent"
             android:layout_width="match_parent"
@@ -587,20 +586,6 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/network_aware_retry" />
-
-            <!-- Feedback di successo (Piano N° 67): solo con l'app aperta -->
-            <CheckBox
-                android:id="@+id/successFeedback"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/success_feedback" />
-
-            <TextView
-                android:id="@+id/successFeedbackNote"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/success_feedback_note"
-                android:textSize="12sp" />
 
             <!-- Volume graduale (Piano N° 28): opt-in, spento di default -->
             <CheckBox

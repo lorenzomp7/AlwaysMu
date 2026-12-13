@@ -19,6 +19,8 @@
     <string name="snackbar_volume_changed">Volume al %1$d%%</string>
     <string name="snackbar_service_stopped">Controllo fermato</string>
     <string name="snackbar_app_not_responding">%1$s non risponde</string>
+    <!-- Spunta animata accanto allo stato quando la musica riparte (Piano N° 67). -->
+    <string name="success_check_cd">Musica ripartita</string>
     <!-- ===== fine A ===== -->
 
     <!-- Prima configurazione (Piano N° 57): carta inline in cima allo scroll, tre passi.
