@@ -183,11 +183,9 @@ class InterfacciaTest(unittest.TestCase):
         ids = [el.get(f"{AND}id") or "" for el in layout.iter()]
         self.assertIn("@+id/gradualVolume", ids)
         self.assertIn("@+id/gradualVolumeNote", ids)
-        # Dentro le opzioni avanzate del servizio, dopo il feedback N° 67 e
-        # prima delle ore di silenzio (contenuto collassabile N° 59).
+        # Dentro le opzioni avanzate del servizio, prima delle ore di silenzio
+        # (contenuto collassabile N° 59; la casella del feedback N° 67 non c'è più).
         self.assertLess(ids.index("@+id/serviceAdvancedContent"),
-                        ids.index("@+id/gradualVolume"))
-        self.assertLess(ids.index("@+id/successFeedbackNote"),
                         ids.index("@+id/gradualVolume"))
         self.assertLess(ids.index("@+id/gradualVolumeNote"),
                         ids.index("@+id/quietHours"))

@@ -34,6 +34,15 @@ data class SnackbarPlan(
 )
 
 /**
+ * Serie di tentativi falliti vista dall'interfaccia (Piano N° 60): ultimi contatori di
+ * [AttemptNotice] visti e se la serie ha già mostrato il suo «non risponde · Riprova».
+ */
+data class FailureSeries(val failureSeq: Long, val successSeq: Long, val shown: Boolean = false)
+
+/** Esito di [SnackbarPolicy.onAttemptSeqs]: mostrare l'avviso e la serie aggiornata. */
+data class FailureNotice(val show: Boolean, val series: FailureSeries)
+
+/**
  * Logica pura delle snackbar con annullamento/riprova (Piano N° 60),
  * senza dipendenze Android (così si testa sulla JVM): quale azione offrire
  * per ogni caso, ripristino del profilo dimenticato senza sovrascrivere
@@ -44,6 +53,33 @@ object SnackbarPolicy {
 
     /** Durata degli avvisi informativi senza azione (al posto dei Toast). */
     const val INFO_DURATION_MS = 4_000
+
+    /**
+     * «%1$s non risponde · Riprova» solo al primo fallimento di una serie: un tentativo
+     * fallito dopo l'altro non ripete l'avviso. La serie si chiude con un successo nuovo
+     * ([successSeq] cresciuto) o con un tocco su «Riprova» ([onRetry]); il fallimento
+     * successivo ne apre una nuova e si mostra di nuovo.
+     */
+    fun onAttemptSeqs(series: FailureSeries, failureSeq: Long, successSeq: Long): FailureNotice {
+        val closedBySuccess = successSeq > series.successSeq
+        val shownBefore = series.shown && !closedBySuccess
+        val newFailure = failureSeq > series.failureSeq
+        val show = newFailure && !shownBefore
+        return FailureNotice(
+            show = show,
+            series = FailureSeries(
+                failureSeq = maxOf(failureSeq, series.failureSeq),
+                successSeq = maxOf(successSeq, series.successSeq),
+                shown = shownBefore || show,
+            ),
+        )
+    }
+
+    /** Tocco su «Riprova»: la serie si chiude, il prossimo fallimento si mostra. */
+    fun onRetry(series: FailureSeries): FailureSeries = series.copy(shown = false)
+
+    /** L'avviso non è comparso (snackbar con azione ancora visibile): resta da mostrare. */
+    fun notDisplayed(series: FailureSeries): FailureSeries = series.copy(shown = false)
 
     /**
      * Piano per [case], oppure null se [changed] è false: senza un cambio

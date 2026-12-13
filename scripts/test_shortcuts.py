@@ -81,7 +81,7 @@ class SenzaTokenTest(unittest.TestCase):
                 self.assertNotIn("shortcutTokens", testo)
                 self.assertNotIn("storeShortcutTokens", testo)
         publisher = sorgente("ShortcutPublisher.kt")
-        self.assertIn("fun publish(context: Context, regenerate: Boolean = false): Boolean", publisher)
+        self.assertIn("fun publish(context: Context): Boolean", publisher)
         self.assertIn('deleteSharedPreferences(LEGACY_TOKENS_FILE)', publisher)
         self.assertIn('LEGACY_TOKENS_FILE = "alwaysmu_shortcuts"', publisher)
         # Le ritirate si tolgono e, se salvate sulla Home, si disattivano.

@@ -67,6 +67,46 @@ class SnackbarPolicyTest {
     }
 
     @Test
+    fun `non risponde solo al primo fallimento di una serie`() {
+        var series = FailureSeries(failureSeq = 0L, successSeq = 0L)
+        val shows = mutableListOf<Boolean>()
+        for (f in 1L..3L) {
+            val n = SnackbarPolicy.onAttemptSeqs(series, failureSeq = f, successSeq = 0L)
+            shows += n.show
+            series = n.series
+        }
+        assertEquals(listOf(true, false, false), shows)
+        // Stessi contatori: niente di nuovo.
+        assertFalse(SnackbarPolicy.onAttemptSeqs(series, 3L, 0L).show)
+    }
+
+    @Test
+    fun `successo chiude la serie, il fallimento dopo si mostra`() {
+        var series = SnackbarPolicy.onAttemptSeqs(FailureSeries(0L, 0L), 1L, 0L).series
+        series = SnackbarPolicy.onAttemptSeqs(series, 1L, 1L).series
+        assertFalse(series.shown)
+        assertTrue(SnackbarPolicy.onAttemptSeqs(series, 2L, 1L).show)
+        // Successo e fallimento nuovi insieme: serie nuova, si mostra.
+        val shown = SnackbarPolicy.onAttemptSeqs(FailureSeries(1L, 0L, shown = true), 2L, 1L)
+        assertTrue(shown.show)
+    }
+
+    @Test
+    fun `riprova chiude la serie e un avviso non comparso resta da mostrare`() {
+        val shown = SnackbarPolicy.onAttemptSeqs(FailureSeries(0L, 0L), 1L, 0L).series
+        assertTrue(shown.shown)
+        assertTrue(SnackbarPolicy.onAttemptSeqs(SnackbarPolicy.onRetry(shown), 2L, 0L).show)
+        assertTrue(SnackbarPolicy.onAttemptSeqs(SnackbarPolicy.notDisplayed(shown), 2L, 0L).show)
+    }
+
+    @Test
+    fun `solo successi non mostrano nulla`() {
+        val n = SnackbarPolicy.onAttemptSeqs(FailureSeries(0L, 0L), 0L, 5L)
+        assertFalse(n.show)
+        assertEquals(FailureSeries(0L, 5L, shown = false), n.series)
+    }
+
+    @Test
     fun `fallimento nuovo solo se successivo all'ultimo visto`() {
         assertTrue(AttemptNotice.isNew(seq = 3L, lastSeen = 2L))
         assertFalse(AttemptNotice.isNew(seq = 2L, lastSeen = 2L))

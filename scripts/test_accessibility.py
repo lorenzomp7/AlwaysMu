@@ -120,12 +120,14 @@ class IntervalloTest(unittest.TestCase):
 
     def setUp(self):
         self.main = layout("activity_main.xml")
-        self.code = MAIN_KT.read_text(encoding="utf-8")
-        setup = re.search(
-            r"private fun setupInterval\(.*?\n    \}\n", self.code, re.S
-        )
-        self.assertIsNotNone(setup, "setupInterval non trovata")
-        self.setup = setup.group(0)
+        # Sezione spostata in IntervalSection.kt (MainActivity la crea e la chiama).
+        self.code = (MAIN_KT.parent / "IntervalSection.kt").read_text(encoding="utf-8")
+        self.setup = self.code
+        main = MAIN_KT.read_text(encoding="utf-8")
+        self.assertIn("interval = IntervalSection(this, prefs) { restartIfRunning() }", main)
+        self.assertIn("interval.setup(savedInstanceState)", main)
+        self.assertIn("interval.flushRestart()", re.search(
+            r"override fun onPause\(\) \{(.*?)\n    \}", main, re.S).group(1))
 
     def test_niente_campo_ne_imposta(self):
         for view_id in ("intervalInput", "intervalButton"):
@@ -156,8 +158,44 @@ class IntervalloTest(unittest.TestCase):
         self.assertIn("R.string.interval_custom", self.setup)
         self.assertIn("IntervalSteps.prev(", self.setup)
         self.assertIn("IntervalSteps.next(", self.setup)
-        self.assertIn("scheduleIntervalRestart()", self.setup)
+        self.assertIn("scheduleRestart()", self.setup)
         self.assertIn("INTERVAL_RESTART_DELAY_MS = 700L", self.code)
+
+
+class ColonnaTest(unittest.TestCase):
+    """Piano N° 66: colonna del contenuto, piena in verticale, 600dp centrata in
+    orizzontale, su scroll, intestazione e barra di entrambe le schermate."""
+
+    def stile(self, cartella: str) -> dict:
+        root = ET.parse(RES / cartella / "themes.xml").getroot()
+        style = next(s for s in root.iter("style") if s.get("name") == "ContentColumn")
+        return {i.get("name"): i.text for i in style.iter("item")}
+
+    def test_larghezze_per_orientamento(self):
+        self.assertEqual(self.stile("values")["android:layout_width"], "match_parent")
+        self.assertEqual(self.stile("values-land")["android:layout_width"], "600dp")
+        for cartella in ("values", "values-land"):
+            with self.subTest(cartella=cartella):
+                self.assertEqual(
+                    self.stile(cartella)["android:layout_gravity"], "center_horizontal"
+                )
+
+    def test_applicata_senza_larghezza_propria(self):
+        main = layout("activity_main.xml")
+        scroll_content = list(by_id(main, "scroll"))[0]
+        devices = layout("activity_devices.xml")
+        dev_header = list(devices)[0]
+        dev_content = list(by_id(devices, "devicesScroll"))[0]
+        for nome, el in (
+            ("header", by_id(main, "header")),
+            ("scroll", scroll_content),
+            ("bottomBar", by_id(main, "bottomBar")),
+            ("devicesHeader", dev_header),
+            ("devicesScroll", dev_content),
+        ):
+            with self.subTest(view=nome):
+                self.assertEqual(el.get("style"), "@style/ContentColumn")
+                self.assertIsNone(el.get(f"{AND}layout_width"))
 
 
 class TestoGrandeTest(unittest.TestCase):
@@ -279,6 +317,14 @@ class HeaderFissoTest(unittest.TestCase):
         check_now = by_id(self.root, "checkNowButton")
         self.assertNotIn(scroll, self.ancestors(check_now))
 
+    def test_controlla_ora_non_riaccende_il_servizio(self):
+        code = MAIN_KT.read_text(encoding="utf-8")
+        self.assertIn(
+            "findViewById<Button>(R.id.checkNowButton).setOnClickListener { restartIfRunning() }", code
+        )
+        refresh = re.search(r"private fun refreshStatus\(.*?\n    \}", code, re.S)
+        self.assertIn("findViewById<Button>(R.id.checkNowButton).isEnabled = prefs.enabled", refresh.group(0))
+
     def test_insets_sulla_radice_e_scroll_senza_padding(self):
         code = MAIN_KT.read_text(encoding="utf-8")
         insets = re.search(r"private fun applyInsets\(\) \{(.*?)\n    \}", code, re.S)
@@ -290,16 +336,30 @@ class HeaderFissoTest(unittest.TestCase):
         self.assertIn("findViewById<View>(R.id.scroll).setPadding(0, 0, 0, 0)", insets.group(1))
 
     def test_orari_controllo_ascoltati_solo_in_primo_piano(self):
-        code = MAIN_KT.read_text(encoding="utf-8")
-        on_resume = re.search(r"override fun onResume\(\) \{(.*?)\n    \}", code, re.S)
-        on_pause = re.search(r"override fun onPause\(\) \{(.*?)\n    \}", code, re.S)
-        self.assertIn("CheckSchedule.addListener(checkScheduleListener)", on_resume.group(1))
-        self.assertIn("updateCheckTimesTicker()", on_resume.group(1))
-        self.assertIn("CheckSchedule.removeListener(checkScheduleListener)", on_pause.group(1))
-        self.assertIn("checkTimesText.removeCallbacks(checkTimesTicker)", on_pause.group(1))
-        ticker = re.search(r"private fun updateCheckTimesTicker\(\) \{(.*?)\n    \}", code, re.S)
+        main = MAIN_KT.read_text(encoding="utf-8")
+        on_resume = re.search(r"override fun onResume\(\) \{(.*?)\n    \}", main, re.S)
+        on_pause = re.search(r"override fun onPause\(\) \{(.*?)\n    \}", main, re.S)
+        self.assertIn("statusPanel.onResume()", on_resume.group(1))
+        self.assertIn("statusPanel.onPause()", on_pause.group(1))
+        # Riga ultimo/prossimo controllo spostata in StatusPanel.kt.
+        code = (MAIN_KT.parent / "StatusPanel.kt").read_text(encoding="utf-8")
+        resume = re.search(r"fun onResume\(\) \{(.*?)\n    \}", code, re.S)
+        pause = re.search(r"fun onPause\(\) \{(.*?)\n    \}", code, re.S)
+        self.assertIn("CheckSchedule.addListener(checkScheduleListener)", resume.group(1))
+        self.assertIn("updateCheckTimesTicker()", resume.group(1))
+        self.assertIn("CheckSchedule.removeListener(checkScheduleListener)", pause.group(1))
+        self.assertIn("checkTimesText.removeCallbacks(checkTimesTicker)", pause.group(1))
+        ticker = re.search(r"fun updateCheckTimesTicker\(\) \{(.*?)\n    \}", code, re.S)
         self.assertIsNotNone(ticker, "updateCheckTimesTicker non trovata")
-        self.assertIn("if (foreground && prefs.enabled)", ticker.group(1))
+        self.assertIn("if (isForeground() && prefs.enabled)", ticker.group(1))
+        # Ascoltatori chiamati dal servizio: sempre view.post, mai runOnUiThread
+        # (che sul thread principale esegue subito, dentro la chiamata del servizio).
+        for nome, sorgente in (("checkScheduleListener", code), ("attemptNoticeListener", main)):
+            with self.subTest(listener=nome):
+                corpo = re.search(rf"private val {nome}.*?\n    \}}\n", sorgente, re.S)
+                self.assertIsNotNone(corpo, nome)
+                self.assertIn(".post {", corpo.group(0))
+                self.assertNotIn("runOnUiThread", corpo.group(0))
         self.assertIn("CheckTimesPolicy.describe(", code)
         times = by_id(self.root, "checkTimesText")
         self.assertIsNone(times.get(f"{AND}accessibilityLiveRegion"))
@@ -364,6 +424,17 @@ class AnnuncioStatoTest(unittest.TestCase):
         self.assertIn("refreshStatus(announceChange = false)", enabled.group(1))
         self.assertIn("scheduleEnabledAnnounce()", enabled.group(1))
         self.assertNotIn("announceChange = true", enabled.group(1))
+        # Tocco di Avvia/Ferma da qui: niente «Attivo/Fermo» ritardato (TalkBack legge
+        # già lo stato del pulsante e la snackbar), flag consumato al primo KEY_ENABLED.
+        corpo = enabled.group(1)
+        self.assertLess(
+            corpo.index("enabledChangeFromToggle = null"), corpo.index("scheduleEnabledAnnounce()")
+        )
+        self.assertIn("TOGGLE_ENABLED_WINDOW_MS", corpo)
+        toggle = self.code[self.code.index("toggleButton.setOnClickListener {"):]
+        self.assertTrue(
+            toggle.split("\n", 2)[1].strip().startswith("enabledChangeFromToggle = SystemClock.elapsedRealtime()")
+        )
 
     def test_annuncio_enabled_solo_titolo_dopo_breve_attesa(self):
         schedule = re.search(
@@ -373,8 +444,10 @@ class AnnuncioStatoTest(unittest.TestCase):
         self.assertIn("StatusAnnounce.heading(", schedule.group(1))
         # Piano N° 61: stato su una riga «Attivo · …»; il titolo si taglia al
         # separatore, che deve seguire subito «Attivo»/«Fermo» nelle stringhe.
-        self.assertIn("substringBefore(STATUS_DETAIL_SEPARATOR)", schedule.group(1))
-        self.assertIn('STATUS_DETAIL_SEPARATOR = " · "', self.code)
+        self.assertIn("StatusAnnounce.heading(lastShownStatus.orEmpty())", schedule.group(1))
+        announce = ANNOUNCE_KT.read_text(encoding="utf-8")
+        self.assertIn('const val SEPARATOR = " · "', announce)
+        self.assertIn("cleaned(text).substringBefore(SEPARATOR)", announce)
         strings = ET.parse(RES / "values" / "strings.xml").getroot()
         values = {s.get("name"): s.text for s in strings.iter("string")}
         self.assertEqual(values["status_running"], "Attivo · %1$s")

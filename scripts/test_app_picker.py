@@ -252,8 +252,30 @@ class PuntiDUsoTest(unittest.TestCase):
         )
         # Annotazione comandabili all'apertura (Piano N° 42).
         self.assertIn("music.commandableEntries(", pick)
-        self.assertIn("key == selected.key", pick)
-        self.assertIn("MusicApp.findKnown(key)?.key == selected.key", pick)
+        self.assertIn("key == sel.key", pick)
+        self.assertIn("MusicApp.findKnown(key)?.key == sel.key", pick)
+        # Piano N° 63: overload con caricamento in background; tutte le query e le
+        # letture delle preferenze dentro loadEntries, nessun elenco pronto.
+        self.assertNotIn("checkedIndex", pick)
+        self.assertNotIn("entries = entries", pick)
+        load = pick[pick.index("loadEntries = {"):pick.index("isChecked = {")]
+        for query in (
+            "prefs.selectedApp",
+            "queryIntentActivities(",
+            "loadLabel(packageManager)",
+            "music.defaultMusicAppResolution()",
+            "music.commandableEntries(",
+            "prefs.playFromSearch(",
+        ):
+            self.assertIn(query, load)
+        prima = pick[:pick.index("showAppPicker(")]
+        for query in ("queryIntentActivities", "commandableEntries", "prefs."):
+            self.assertNotIn(query, prima)
+        # Pannello registrato e chiuso in onDestroy.
+        self.assertIn("openDialogs += dialog", pick)
+        self.assertIn("dialog.setOnDismissListener { openDialogs.remove(it) }", pick)
+        destroy = corpo(main, "override fun onDestroy()")
+        self.assertIn("openDialogs.toList().forEach { it.dismiss() }", destroy)
         self.assertIn("titleRes = R.string.other_app_title", pick)
         self.assertIn("MusicApp.findKnown(pkg) ?: MusicApp(entry.label, listOf(pkg))", pick)
         self.assertIn("DefaultMusicAppPolicy.isDefaultKey(pkg)", pick)

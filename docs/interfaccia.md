@@ -3,6 +3,17 @@
 Dettagli spostati così come sono da `AGENTS.md` (sezione «Struttura», 13/12/2026): schermata principale, riquadro, scorciatoie, permessi, accessibilità, prima configurazione, sezioni, avvisi, scelta app, compatibilità e Baseline Profile.
 Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione diversa.
 
+- Casella per app «Ha contenuti scaricati» (Piano N° 26, ondata 2 del 13/12/2026): in «App
+  musicale» subito dopo «Play dalla notifica», chiave per app (`appOptionKey`, disattivata con la
+  predefinita non risolta), `prefs.setHasOfflineContent(key, …)` e riavvio del controllo se attivo;
+  tolta la casella globale `networkAwareRetry` dalle opzioni avanzate e dalla regola delle sezioni
+  attive. Logica nel servizio in docs/avvio-e-comandi.md.
+- `IntervalSection.kt` (Piano N° 58, ondata 2 del 13/12/2026): la sezione «Intervallo» spostata
+  da `MainActivity` senza cambiare comportamento (chip, «Personalizza», contatore, salvataggio
+  immediato e riavvio ritardato).
+- `StatusPanel.kt` (Piani N° 55 e 67, ondata 2 del 13/12/2026): riga «Ultimo controllo … fa ·
+  prossimo tra …» e spunta di successo accanto allo stato, spostate da `MainActivity`; testo di
+  stato, annunci TalkBack e Avvia/Ferma restano in `MainActivity`.
 - `IntervalSteps.kt` (Piano N° 58, dal 13/12/2026 al posto di `IntervalPolicy.kt`): 5 chip
   `PRESETS_SECONDS` = 30 s, 1 min, 5 min, 15 min, 1 h più il chip «Personalizza»; contatore −/+
   (`intervalMinus`, `intervalValue` in regione live polite, `intervalPlus`) visibile con
@@ -55,8 +66,8 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   Home ricevono l'intent nuovo con `updateShortcuts`, poi `setDynamicShortcuts` (guardie manager
   assente/limite di frequenza/massimo del launcher, eccezioni silenziose); pubblicazione a ogni
   `MainActivity.onCreate` e dopo un aggiornamento dell'app (`BootReceiver`). Il pulsante «Rigenera
-  le scorciatoie» non esiste più (tolto con la #60); `publish(context, regenerate = false)`: il
-  parametro è ignorato e sparirà dopo l'unione. Trampolino `ShortcutActivity` non esportato, traslucido,
+  le scorciatoie» non esiste più (tolto con la #60); `publish(context)` (il parametro `regenerate`,
+  ignorato, è stato tolto nella pulizia dopo l'ondata 2). Trampolino `ShortcutActivity` non esportato, traslucido,
   fuori dai recenti, `noHistory`, chiuso subito, non `directBootAware`, dispatch solo con
   `savedInstanceState == null` (e `onNewIntent` stesso handler), extra rimossi subito (anche il
   vecchio token, mai letto). `ShortcutPolicy.decide(actionId, enabled)`: azione sconosciuta =
@@ -84,6 +95,16 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   e si programma il solo «Attivo/Fermo» dopo 700 ms (`ENABLED_ANNOUNCE_DELAY_MS`),
   cancellato dallo stato nuovo se arriva in tempo e in `onPause`. Apertura e tocco
   Avvia/Ferma non annunciano direttamente, ma l'annuncio dal listener può seguire il tocco.
+- Conferma di successo (Piano N° 67), dal 13/12/2026 (ondata 2): sempre attiva, senza opzione.
+  A un `AttemptNotice.successSeq` nuovo (base letta in `onResume` prima del listener, solo in
+  primo piano) `StatusPanel` mostra accanto allo stato la spunta animata `res/drawable/avd_check.xml`
+  (trimPathEnd 0 → 1 in 400 ms, `?attr/colorPrimary`, contentDescription «Musica ripartita»),
+  animata solo se `ANIMATOR_DURATION_SCALE` > 0, nascosta dopo 4 s o in `onPause`, nessun annuncio
+  TalkBack in più. Vibrazione al tocco di Avvia/Ferma con `performHapticFeedback` (CONFIRM da
+  API 30, VIRTUAL_KEY prima, nessun permesso VIBRATE). Tolti la casella «Feedback quando la musica
+  parte», la sua nota e l'evidenziazione dello sfondo; la chiave `success_feedback_enabled` resta
+  in `Prefs` e `FeedbackPolicy` resta solo per l'emissione nel servizio (`incrementSuccessSeq`), da
+  togliere con B. Descrizione storica della versione con opzione:
 - `FeedbackPolicy.kt`: feedback di successo (Piano N° 67), opt-in
   `success_feedback_enabled` spento di default (casella «Feedback quando la musica parte» in
   «Servizio», con nota «solo con l'app aperta»), solo in primo piano: emissione solo da

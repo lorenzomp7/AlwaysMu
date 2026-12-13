@@ -1,9 +1,6 @@
 package com.alwaysmu.app
 
 import android.Manifest
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
-import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ActivityNotFoundException
@@ -15,8 +12,6 @@ import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Typeface
-import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -39,18 +34,14 @@ import android.widget.TextView
 import android.widget.TimePicker
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import android.view.ContextThemeWrapper
 import android.view.HapticFeedbackConstants
 import android.view.View
-import android.view.animation.LinearInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import androidx.appcompat.app.AlertDialog
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import com.google.android.material.chip.Chip
-import com.google.android.material.chip.ChipGroup
 import com.google.android.material.textfield.MaterialAutoCompleteTextView
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
@@ -68,6 +59,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var playPauseFallback: CheckBox
     private lateinit var playFromSearch: CheckBox
     private lateinit var notificationPlay: CheckBox
+    private lateinit var offlineContent: CheckBox
     private lateinit var browserUrlLayout: TextInputLayout
     private lateinit var browserUrlInput: TextInputEditText
     private lateinit var browserUrlSave: Button
@@ -94,7 +86,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var keepAwake: CheckBox
     private lateinit var toggleButton: Button
     private lateinit var statusText: TextView
-    private lateinit var checkTimesText: TextView
+    /** Riga ultimo/prossimo controllo e spunta di successo (Piano N° 55 e 67, [StatusPanel]). */
+    private lateinit var statusPanel: StatusPanel
     private lateinit var methodSummary: TextView
     private lateinit var permProgress: TextView
     private lateinit var startOutputGroup: RadioGroup
@@ -120,19 +113,15 @@ class MainActivity : AppCompatActivity() {
     private var pendingEnabledAnnounce: Runnable? = null
 
     /**
-     * Feedback di successo (Piano N° 67, [FeedbackPolicy]): ultima sequenza vista
-     * (baseline a ogni [onResume], così i successi in secondo piano non si
-     * rigiocano), istante dell'ultima vibrazione (solo in memoria, per il
-     * cooldown), animazione in corso e sfondo originale dello stato da
-     * ripristinare a fine animazione.
+     * Avvia/Ferma toccato da qui (elapsedRealtime del tocco, null = no): il cambio di
+     * `enabled` che segue non programma l'«Attivo/Fermo» ritardato, perché TalkBack legge
+     * già lo stato nuovo del pulsante (stateDescription) e la snackbar di Ferma: sarebbe
+     * un doppio annuncio. Consumato al primo KEY_ENABLED, valido al massimo
+     * [TOGGLE_ENABLED_WINDOW_MS] (avvio negato: non resta appeso).
      */
-    private var lastSeenSuccessSeq = 0L
-    private var lastHapticElapsed: Long? = null
-    private var successAnimator: ValueAnimator? = null
-    private var statusOriginalBackground: Drawable? = null
-    private var statusBackgroundSaved = false
+    private var enabledChangeFromToggle: Long? = null
 
-    /** true tra [onResume] e [onPause]: il feedback si presenta solo in primo piano. */
+    /** true tra [onResume] e [onPause]: la spunta e il ticker solo in primo piano. */
     private var foreground = false
 
     /**
@@ -161,24 +150,8 @@ class MainActivity : AppCompatActivity() {
      */
     private class SectionViews(val toggle: Button, val content: View, val titleRes: Int)
 
-    /**
-     * Ultimo e prossimo controllo (Piano N° 55): ascoltatore di [CheckSchedule] (chiamato
-     * sul thread del servizio) e aggiornamento ogni secondo, solo con la schermata in
-     * primo piano e il controllo attivo.
-     */
-    private val checkScheduleListener: () -> Unit = { runOnUiThread { refreshCheckTimes() } }
-    private val checkTimesTicker = object : Runnable {
-        override fun run() {
-            refreshCheckTimes()
-            checkTimesText.postDelayed(this, CHECK_TIMES_TICK_MS)
-        }
-    }
-
-    /** «Personalizza» scelta nell'intervallo (Piano N° 58), anche su un valore che è una chip. */
-    private var intervalCustomMode = false
-
-    /** Riavvio del controllo in attesa dopo un cambio d'intervallo (Piano N° 58). */
-    private var pendingIntervalRestart: Runnable? = null
+    /** Sezione «Intervallo» (Piano N° 58, [IntervalSection]). */
+    private lateinit var interval: IntervalSection
 
     /**
      * Avvisi brevi (Piano N° 60): snackbar ancorate sopra la barra fissa, una alla volta,
@@ -186,14 +159,23 @@ class MainActivity : AppCompatActivity() {
      */
     private lateinit var notices: UiNotices
 
-    /** Ultimo fallimento d'avvio già visto ([AttemptNotice.failureSeq], base letta in onResume). */
-    private var lastSeenFailureSeq = 0L
+    /** Pannelli aperti (scelta app, Piano N° 63): chiusi in [onDestroy]. */
+    private val openDialogs = mutableListOf<DialogInterface>()
+
+    /** Serie di fallimenti d'avvio vista dall'interfaccia (base letta in onResume, Piano N° 60). */
+    private var failureSeries = FailureSeries(0L, 0L)
 
     /** Volume salvato prima del trascinamento dello slider, per «Annulla» (Piano N° 60). */
     private var volumeBeforeTouch: Int? = null
 
     /** Fallimento d'avvio dal servizio (chiamato sul suo thread): «%1$s non risponde · Riprova». */
-    private val attemptNoticeListener: () -> Unit = { runOnUiThread { onAttemptNotice() } }
+    private val attemptNoticeListener: () -> Unit = {
+        // In coda, come l'ascoltatore di CheckSchedule in StatusPanel: niente eccezioni dell'interfaccia nel servizio.
+        statusText.post {
+            onAttemptNotice()
+            statusPanel.onAttemptSuccess()
+        }
+    }
 
     private var sectionViews: Map<CollapsibleSection, SectionViews> = emptyMap()
     private val expandedSections = mutableSetOf<CollapsibleSection>()
@@ -256,18 +238,21 @@ class MainActivity : AppCompatActivity() {
             }
             Prefs.KEY_ENABLED -> runOnUiThread {
                 refreshStatus(announceChange = false)
-                scheduleEnabledAnnounce()
+                val fromToggle = enabledChangeFromToggle
+                enabledChangeFromToggle = null
+                if (fromToggle == null ||
+                    SystemClock.elapsedRealtime() - fromToggle > TOGGLE_ENABLED_WINDOW_MS
+                ) {
+                    scheduleEnabledAnnounce()
+                }
                 // Ultimo/prossimo controllo (Piano N° 55): riga e ticker seguono Avvia/Ferma.
-                updateCheckTimesTicker()
+                statusPanel.updateCheckTimesTicker()
                 // Carta della prima configurazione (Piano N° 57): all'ultimo passo
                 // il primario diventa «Fatto» se il controllo è già attivo (es.
                 // avviato dalla barra in basso mentre la carta è visibile), senza riscrollare.
                 renderFirstRun()
             }
             Prefs.KEY_METHOD_STATS -> runOnUiThread { refreshMethodSummary() }
-            // Successo (Piano N° 67): presentato solo se nuovo e in primo piano;
-            // nessun annuncio TalkBack extra, lo stato è già annunciato da KEY_STATUS.
-            Prefs.KEY_SUCCESS_SEQ -> runOnUiThread { onSuccessSeq() }
         }
     }
 
@@ -302,7 +287,7 @@ class MainActivity : AppCompatActivity() {
         prefs = Prefs(this)
         // Prima configurazione (Piano N° 57): snapshot della decisione subito,
         // prima di setContentView, dei setup e di ShortcutPublisher.publish,
-        // che scrivono preferenze (perm_asked, token, companion) e farebbero
+        // che scrivono preferenze (perm_asked, companion) e farebbero
         // sembrare «vecchia» anche una prima installazione. Chi la vede per la
         // prima volta la segna in corso (false); l'utente di una versione
         // precedente con preferenze salvate la segna completata in silenzio.
@@ -328,6 +313,7 @@ class MainActivity : AppCompatActivity() {
         playPauseFallback = findViewById(R.id.playPauseFallback)
         playFromSearch = findViewById(R.id.playFromSearch)
         notificationPlay = findViewById(R.id.notificationPlay)
+        offlineContent = findViewById(R.id.offlineContent)
         // Play dalla notifica (Piano N° 12): solo versione completa, nascosto nella standard.
         notificationPlay.visibility = if (BuildConfig.HAS_MEDIA_LISTENER) View.VISIBLE else View.GONE
         // Pagina scelta da aprire al posto dell'app (Piano N° 33): campo,
@@ -353,7 +339,7 @@ class MainActivity : AppCompatActivity() {
         keepAwake = findViewById(R.id.keepAwake)
         toggleButton = findViewById(R.id.toggleButton)
         statusText = findViewById(R.id.statusText)
-        checkTimesText = findViewById(R.id.checkTimesText)
+        statusPanel = StatusPanel(this, prefs) { foreground }
         methodSummary = findViewById(R.id.methodSummary)
 
         setupHeadings()
@@ -362,7 +348,8 @@ class MainActivity : AppCompatActivity() {
         setupAppChoice()
         setupVolume()
 
-        setupInterval(savedInstanceState)
+        interval = IntervalSection(this, prefs) { restartIfRunning() }
+        interval.setup(savedInstanceState)
         setupStartOutput()
         setupAutoPause()
         setupGrace()
@@ -370,16 +357,6 @@ class MainActivity : AppCompatActivity() {
         findViewById<CheckBox>(R.id.openAppFirst).apply {
             isChecked = prefs.openAppFirst
             setOnCheckedChangeListener { _, checked -> prefs.openAppFirst = checked }
-        }
-
-        findViewById<CheckBox>(R.id.networkAwareRetry).apply {
-            isChecked = prefs.networkAwareRetry
-            setOnCheckedChangeListener { _, checked -> prefs.networkAwareRetry = checked }
-        }
-
-        findViewById<CheckBox>(R.id.successFeedback).apply {
-            isChecked = prefs.successFeedbackEnabled
-            setOnCheckedChangeListener { _, checked -> prefs.successFeedbackEnabled = checked }
         }
 
         findViewById<CheckBox>(R.id.gradualVolume).apply {
@@ -410,13 +387,37 @@ class MainActivity : AppCompatActivity() {
         keepAwake.setOnCheckedChangeListener { _, checked -> prefs.keepAwake = checked }
 
         toggleButton.setOnClickListener {
+            enabledChangeFromToggle = SystemClock.elapsedRealtime()
+            // Conferma al tocco (Piano N° 67): impostazioni aptiche di sistema rispettate.
+            toggleButton.performHapticFeedback(
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    HapticFeedbackConstants.CONFIRM
+                } else {
+                    HapticFeedbackConstants.VIRTUAL_KEY
+                },
+            )
             if (prefs.enabled) {
+                // «Ferma» toglie la pausa: la si fotografa prima, per «Annulla».
+                val snooze = SnoozeSnapshot(
+                    prefs.snoozeUntil, prefs.snoozeUntilReconnect, prefs.snoozeIsAuto, prefs.snoozeBoot,
+                )
                 MusicWatchdogService.stop(this)
-                // «Controllo fermato · Annulla» (Piano N° 60): riavvia senza togliere
-                // pause (Ferma le ha già tolte) e senza chiedere permessi.
+                // «Controllo fermato · Annulla» (Piano N° 60): rimette la pausa di prima se
+                // vale ancora (SnoozePolicy.restoreAfterUndo) e riavvia, senza chiedere permessi.
                 SnackbarPolicy.decide(SnackbarCase.SERVICE_STOP, changed = true)?.let { plan ->
                     showActionSnackbar(plan, R.string.snackbar_service_stopped) {
-                        if (!prefs.enabled) MusicWatchdogService.start(this)
+                        if (!prefs.enabled) {
+                            SnoozePolicy.restoreAfterUndo(
+                                snooze, SystemClock.elapsedRealtime(), bootCount(),
+                            )?.let { restored ->
+                                if (restored.untilReconnect) {
+                                    prefs.setReconnectSnooze(restored.boot)
+                                } else {
+                                    prefs.setTimedSnooze(restored.untilElapsedMs, restored.isAuto, restored.boot)
+                                }
+                            }
+                            MusicWatchdogService.start(this)
+                        }
                     }
                 }
             } else {
@@ -427,13 +428,13 @@ class MainActivity : AppCompatActivity() {
             // col solo «Attivo/Fermo» dopo la breve attesa.
             refreshStatus(announceChange = false)
         }
-        findViewById<Button>(R.id.checkNowButton).setOnClickListener {
-            MusicWatchdogService.start(this, MusicWatchdogService.ACTION_CHECK_NOW)
-        }
+        // «Controlla ora» non riaccende un servizio fermo: disattivato a controllo fermo
+        // (refreshStatus) e, per sicurezza, controllo immediato solo se attivo.
+        findViewById<Button>(R.id.checkNowButton).setOnClickListener { restartIfRunning() }
 
         // Scorciatoie dinamiche del launcher (Piano N° 64): pubblicate a ogni
         // apertura. Il pulsante «Rigenera» non c'è più (Piano N° 60/64).
-        ShortcutPublisher.publish(this, regenerate = false)
+        ShortcutPublisher.publish(this)
 
         setupDevices()
         setupCompanionWake()
@@ -448,7 +449,7 @@ class MainActivity : AppCompatActivity() {
         // rotazione e ricreazione riprendono dallo stesso passo.
         if (firstRunVisible) outState.putString(KEY_FIRST_RUN_STEP, firstRunStep.name)
         // «Personalizza» scelta (Piano N° 58): a rotazione il contatore resta aperto.
-        outState.putBoolean(KEY_INTERVAL_CUSTOM, intervalCustomMode)
+        interval.onSaveInstanceState(outState)
         // Sezioni espanse (Piano N° 59): id stabili, ripristino con
         // precedenza su stato salvato e configurazione attiva.
         outState.putStringArray(
@@ -470,14 +471,14 @@ class MainActivity : AppCompatActivity() {
         foreground = true
         // Baseline del feedback di successo (Piano N° 67) prima del listener:
         // i successi arrivati in secondo piano non si rigiocano alla riapertura.
-        lastSeenSuccessSeq = prefs.successSeq
+        statusPanel.resetSuccessBaseline()
         prefs.sp.registerOnSharedPreferenceChangeListener(prefListener)
         prefs.diag.registerOnSharedPreferenceChangeListener(prefListener)
         LiveStatus.addListener(liveStatusListener)
-        CheckSchedule.addListener(checkScheduleListener)
+        statusPanel.onResume()
         // Fallimenti d'avvio (Piano N° 60): base prima del listener, così quelli avvenuti in
         // secondo piano non compaiono alla riapertura.
-        lastSeenFailureSeq = AttemptNotice.failureSeq
+        failureSeries = FailureSeries(AttemptNotice.failureSeq, AttemptNotice.successSeq)
         AttemptNotice.addListener(attemptNoticeListener)
         refreshAppList()
         // «Avvia la musica su» cambia anche dall'interruttore dell'altoparlante in «Dispositivi».
@@ -492,13 +493,20 @@ class MainActivity : AppCompatActivity() {
         renderFirstRun()
         // All'apertura niente annuncio: lo stato si legge navigando (Piano N° 62).
         refreshStatus(announceChange = false)
-        updateCheckTimesTicker()
         refreshMethodSummary()
+    }
+
+    override fun onDestroy() {
+        // Pannello di scelta app (Piano N° 63): niente finestra appesa all'attività chiusa;
+        // un caricamento ancora in corso non lo riapre (controlla isShowing).
+        openDialogs.toList().forEach { it.dismiss() }
+        openDialogs.clear()
+        super.onDestroy()
     }
 
     override fun onPause() {
         // Intervallo cambiato da poco (Piano N° 58): il servizio lo usa comunque.
-        flushIntervalRestart()
+        interval.flushRestart()
         // Snackbar (Piano N° 60): fuori dalla schermata non resta appesa.
         notices.onPause()
         AttemptNotice.removeListener(attemptNoticeListener)
@@ -506,12 +514,9 @@ class MainActivity : AppCompatActivity() {
         prefs.sp.unregisterOnSharedPreferenceChangeListener(prefListener)
         prefs.diag.unregisterOnSharedPreferenceChangeListener(prefListener)
         LiveStatus.removeListener(liveStatusListener)
-        CheckSchedule.removeListener(checkScheduleListener)
-        checkTimesText.removeCallbacks(checkTimesTicker)
+        statusPanel.onPause()
         // Schermata non più in primo piano: niente annuncio ritardato (Piano N° 62).
         cancelPendingEnabledAnnounce()
-        // Niente evidenziazione a metà quando si torna (Piano N° 67).
-        cancelSuccessAnimation()
         super.onPause()
     }
 
@@ -594,14 +599,14 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * Configurazione attiva dentro una sezione: espande di default solo
-     * senza stato salvato. Avanzate del servizio: apri prima, attesa rete,
-     * feedback, avviso di ripartenza, ritorno alla Home, ore di silenzio o uscita diversa da
+     * senza stato salvato. Avanzate del servizio: apri prima,
+     * avviso di ripartenza, ritorno alla Home, ore di silenzio o uscita diversa da
      * solo esterni.
      * Companion: risveglio attivo. Diagnostica: mai attiva.
      */
     private fun hasActiveSectionConfig(section: CollapsibleSection): Boolean = when (section) {
         CollapsibleSection.SERVICE_ADVANCED ->
-            prefs.openAppFirst || prefs.networkAwareRetry || prefs.successFeedbackEnabled ||
+            prefs.openAppFirst ||
                 prefs.launchFallbackNotificationEnabled || prefs.homeReturnEnabled ||
                 prefs.quietHours.enabled || prefs.startOutput != OutputSetting.EXTERNAL_ONLY
         CollapsibleSection.COMPANION -> prefs.companionWakeEnabled
@@ -1041,12 +1046,15 @@ class MainActivity : AppCompatActivity() {
         playPauseFallback.setOnCheckedChangeListener(null)
         playFromSearch.setOnCheckedChangeListener(null)
         notificationPlay.setOnCheckedChangeListener(null)
+        offlineContent.setOnCheckedChangeListener(null)
         playPauseFallback.isEnabled = key != null
         playFromSearch.isEnabled = key != null && canOpen
         notificationPlay.isEnabled = key != null
+        offlineContent.isEnabled = key != null
         playPauseFallback.isChecked = key != null && prefs.playPauseFallback(key)
         playFromSearch.isChecked = key != null && prefs.playFromSearch(key)
         notificationPlay.isChecked = key != null && prefs.notificationPlay(key)
+        offlineContent.isChecked = key != null && prefs.hasOfflineContent(key)
         if (key != null) {
             playPauseFallback.setOnCheckedChangeListener { _, checked ->
                 prefs.setPlayPauseFallback(key, checked)
@@ -1056,6 +1064,11 @@ class MainActivity : AppCompatActivity() {
             }
             notificationPlay.setOnCheckedChangeListener { _, checked ->
                 prefs.setNotificationPlay(key, checked)
+            }
+            // «Ha contenuti scaricati» (Piano N° 26): il servizio lo rilegge a ogni tentativo.
+            offlineContent.setOnCheckedChangeListener { _, checked ->
+                prefs.setHasOfflineContent(key, checked)
+                restartIfRunning()
             }
         }
         // Pagina scelta (Piano N° 33) della stessa chiave: predefinita non
@@ -1240,43 +1253,54 @@ class MainActivity : AppCompatActivity() {
      * con etichetta risolta se nota e capacità del pacchetto risolto.
      * Sola annotazione: l'app scelta cambia solo al tocco dell'utente.
      */
+    /**
+     * «Altra app…» (Piano N° 63): pannello dal basso aperto subito con le sagome; tutte
+     * le query (PackageManager, etichette, capacità comandabili, app predefinita) e le
+     * letture delle preferenze girano in [loadEntries] sull'executor del pannello, mai
+     * sul thread principale. Pannello registrato e chiuso in [onDestroy].
+     */
     private fun pickOtherApp() {
-        val known = MusicApp.KNOWN.mapNotNull { app ->
-            app.installedPackage(packageManager)?.let { pkg ->
-                AppPickerEntry(pkg, app.label, emptySearchOptIn = prefs.playFromSearch(app.key))
-            }
-        }
-        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val installed = packageManager.queryIntentActivities(launcher, 0)
-            .map {
-                val pkg = it.activityInfo.packageName
-                AppPickerEntry(
-                    pkg,
-                    it.loadLabel(packageManager).toString(),
-                    emptySearchOptIn = prefs.playFromSearch(pkg),
-                )
-            }
-        val resolution = music.defaultMusicAppResolution()
-        val defaultEntry = defaultMusicAppEntry(
-            this,
-            resolution,
-            emptySearchOptIn = resolution.decision.packageName
-                ?.let { prefs.playFromSearch(MusicApp.findKnown(it)?.key ?: it) } ?: false,
-        )
-        val entries = music.commandableEntries(
-            listOf(defaultEntry) +
-                AppSearchPolicy.mergeKnownAndInstalled(known, installed, packageName),
-        )
-        val selected = prefs.selectedApp
-        val checkedIndex = entries.indexOfFirst { entry ->
-            val key = entry.key
-            key != null && (key == selected.key || MusicApp.findKnown(key)?.key == selected.key)
-        }
-        showAppPicker(
+        // Scritta dentro loadEntries; letta in isChecked dopo che il risultato è tornato
+        // sul thread principale (passaggio per la coda dei messaggi).
+        var selected: MusicApp? = null
+        val dialog = showAppPicker(
             context = this,
             titleRes = R.string.other_app_title,
-            entries = entries,
-            checkedIndex = checkedIndex,
+            loadEntries = {
+                selected = prefs.selectedApp
+                val known = MusicApp.KNOWN.mapNotNull { app ->
+                    app.installedPackage(packageManager)?.let { pkg ->
+                        AppPickerEntry(pkg, app.label, emptySearchOptIn = prefs.playFromSearch(app.key))
+                    }
+                }
+                val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                val installed = packageManager.queryIntentActivities(launcher, 0)
+                    .map {
+                        val pkg = it.activityInfo.packageName
+                        AppPickerEntry(
+                            pkg,
+                            it.loadLabel(packageManager).toString(),
+                            emptySearchOptIn = prefs.playFromSearch(pkg),
+                        )
+                    }
+                val resolution = music.defaultMusicAppResolution()
+                val defaultEntry = defaultMusicAppEntry(
+                    this,
+                    resolution,
+                    emptySearchOptIn = resolution.decision.packageName
+                        ?.let { prefs.playFromSearch(MusicApp.findKnown(it)?.key ?: it) } ?: false,
+                )
+                music.commandableEntries(
+                    listOf(defaultEntry) +
+                        AppSearchPolicy.mergeKnownAndInstalled(known, installed, packageName),
+                )
+            },
+            isChecked = { entry ->
+                val key = entry.key
+                val sel = selected
+                key != null && sel != null &&
+                    (key == sel.key || MusicApp.findKnown(key)?.key == sel.key)
+            },
             onPick = { entry ->
                 val pkg = entry.key ?: return@showAppPicker
                 prefs.selectedApp = if (DefaultMusicAppPolicy.isDefaultKey(pkg)) {
@@ -1290,6 +1314,8 @@ class MainActivity : AppCompatActivity() {
             },
             onCancel = { refreshAppList() },
         )
+        openDialogs += dialog
+        dialog.setOnDismissListener { openDialogs.remove(it) }
     }
 
     /** Android 15 disegna l'app sotto barra di stato e di navigazione: lasciamo lo spazio giusto. */
@@ -1306,106 +1332,6 @@ class MainActivity : AppCompatActivity() {
             findViewById<View>(R.id.scroll).setPadding(0, 0, 0, 0)
             insets
         }
-    }
-
-    // ---------- Intervallo ----------
-
-    private fun setupInterval(savedInstanceState: Bundle?) {
-        val label = findViewById<TextView>(R.id.intervalLabel)
-        val minus = findViewById<Button>(R.id.intervalMinus)
-        val plus = findViewById<Button>(R.id.intervalPlus)
-        val value = findViewById<TextView>(R.id.intervalValue)
-        val stepper = findViewById<View>(R.id.intervalStepper)
-        val presets = findViewById<ChipGroup>(R.id.intervalPresets)
-        // Chip dalle scelte pronte di IntervalSteps (valore nel tag) più «Personalizza»
-        // (tag nullo). Overlay con chipStyle Filter: lo stato selezionato si vede.
-        val chipContext = ContextThemeWrapper(this, R.style.ThemeOverlay_AlwaysMu_IntervalChip)
-        for (preset in IntervalSteps.PRESETS_SECONDS) {
-            presets.addView(Chip(chipContext).apply {
-                id = View.generateViewId()
-                text = Prefs.formatInterval(preset)
-                contentDescription =
-                    getString(R.string.interval_preset_cd, Prefs.formatInterval(preset))
-                tag = preset
-                isCheckable = true
-            })
-        }
-        val customChip = Chip(chipContext).apply {
-            id = View.generateViewId()
-            text = getString(R.string.interval_custom)
-            isCheckable = true
-        }
-        presets.addView(customChip)
-        // «Personalizza» resta scelta mentre si usano −/+, anche se il valore passa
-        // per una chip (es. 60 s): il contatore non sparisce sotto il dito.
-        intervalCustomMode = savedInstanceState?.getBoolean(KEY_INTERVAL_CUSTOM)
-            ?: !IntervalSteps.isPreset(prefs.intervalSeconds)
-        // Assegnato sotto: show() lo stacca e riattacca a ogni sincronizzazione.
-        var chipListener: ChipGroup.OnCheckedStateChangeListener? = null
-        fun show() {
-            val current = prefs.intervalSeconds
-            label.text = getString(R.string.interval_label, Prefs.formatInterval(current))
-            val custom = intervalCustomMode || !IntervalSteps.isPreset(current)
-            presets.setOnCheckedStateChangeListener(null)
-            val selected = if (custom) customChip else (0 until presets.childCount)
-                .map { presets.getChildAt(it) as Chip }
-                .first { it.tag == current }
-            presets.check(selected.id)
-            presets.setOnCheckedStateChangeListener(chipListener)
-            stepper.visibility = if (custom) View.VISIBLE else View.GONE
-            val text = getString(R.string.interval_value, Prefs.formatInterval(current))
-            if (value.text.toString() != text) value.text = text
-            minus.isEnabled = current > Prefs.MIN_INTERVAL_S
-            plus.isEnabled = current < Prefs.MAX_INTERVAL_S
-        }
-        /** Unico percorso di salvataggio per chip e contatore: subito, senza messaggi. */
-        fun save(v: Int) {
-            val changed = v != prefs.intervalSeconds
-            prefs.intervalSeconds = v
-            show()
-            if (changed) scheduleIntervalRestart()
-        }
-        chipListener = ChipGroup.OnCheckedStateChangeListener { group, checkedIds ->
-            val chip = checkedIds.firstOrNull()?.let { group.findViewById<Chip>(it) }
-            when {
-                // Deselezione della chip già scelta: si risincronizza e basta.
-                chip == null -> show()
-                chip === customChip -> {
-                    intervalCustomMode = true
-                    show()
-                }
-                else -> {
-                    intervalCustomMode = false
-                    val v = chip.tag as Int
-                    if (v == prefs.intervalSeconds) show() else save(v)
-                }
-            }
-        }
-        show()
-        minus.setOnClickListener { save(IntervalSteps.prev(prefs.intervalSeconds)) }
-        plus.setOnClickListener { save(IntervalSteps.next(prefs.intervalSeconds)) }
-    }
-
-    /**
-     * Riavvio del controllo dopo un cambio d'intervallo (Piano N° 58), ritardato di
-     * [INTERVAL_RESTART_DELAY_MS]: una raffica di −/+ dà un solo controllo, col valore
-     * finale. Chi lascia la schermata prima lo fa partire subito ([flushIntervalRestart]).
-     */
-    private fun scheduleIntervalRestart() {
-        val root = findViewById<View>(R.id.root)
-        pendingIntervalRestart?.let { root.removeCallbacks(it) }
-        val restart = Runnable {
-            pendingIntervalRestart = null
-            restartIfRunning()
-        }
-        pendingIntervalRestart = restart
-        root.postDelayed(restart, INTERVAL_RESTART_DELAY_MS)
-    }
-
-    private fun flushIntervalRestart() {
-        val pending = pendingIntervalRestart ?: return
-        findViewById<View>(R.id.root).removeCallbacks(pending)
-        pending.run()
     }
 
     // ---------- Uscita audio ----------
@@ -2101,27 +2027,43 @@ class MainActivity : AppCompatActivity() {
      * Snackbar con azione (Piano N° 60) ancorata sopra la barra fissa ([UiNotices]):
      * una alla volta, chiusa in [onPause], nessun annuncio TalkBack aggiuntivo.
      */
-    private fun showActionSnackbar(plan: SnackbarPlan, messageRes: Int, onAction: () -> Unit) =
-        notices.showAction(plan, getString(messageRes), onAction)
+    private fun showActionSnackbar(plan: SnackbarPlan, messageRes: Int, onAction: () -> Unit) {
+        notices.showAction(plan, getString(messageRes), onAction = onAction)
+    }
 
     /** Avviso informativo (Piano N° 60) al posto di un Toast. */
     private fun showInfo(messageRes: Int) = notices.showInfo(getString(messageRes))
 
     /**
-     * Fallimento d'avvio nuovo ([AttemptNotice.isNew]) con la schermata in primo piano:
-     * «Spotify non risponde · Riprova», che esegue «Controlla ora» come il pulsante.
+     * Fallimento d'avvio con la schermata in primo piano: «Spotify non risponde · Riprova»,
+     * solo al primo fallimento di una serie ([SnackbarPolicy.onAttemptSeqs]: la chiude un
+     * successo o «Riprova») e senza togliere una snackbar con azione ancora visibile.
      */
     private fun onAttemptNotice() {
-        val seq = AttemptNotice.failureSeq
-        if (!AttemptNotice.isNew(seq, lastSeenFailureSeq)) return
-        lastSeenFailureSeq = seq
-        val label = AttemptNotice.failureAppLabel ?: return
-        if (!prefs.enabled) return
-        val plan = SnackbarPolicy.decide(SnackbarCase.APP_NOT_RESPONDING, changed = true) ?: return
-        notices.showAction(plan, getString(R.string.snackbar_app_not_responding, label)) {
-            MusicWatchdogService.start(this, MusicWatchdogService.ACTION_CHECK_NOW)
+        val notice = SnackbarPolicy.onAttemptSeqs(
+            failureSeries, AttemptNotice.failureSeq, AttemptNotice.successSeq,
+        )
+        failureSeries = notice.series
+        if (!notice.show) return
+        val label = AttemptNotice.failureAppLabel
+        val plan = SnackbarPolicy.decide(SnackbarCase.APP_NOT_RESPONDING, changed = true)
+        if (label == null || plan == null || !prefs.enabled) {
+            failureSeries = SnackbarPolicy.notDisplayed(failureSeries)
+            return
         }
+        val shown = notices.showAction(
+            plan, getString(R.string.snackbar_app_not_responding, label), fromService = true,
+        ) {
+            failureSeries = SnackbarPolicy.onRetry(failureSeries)
+            // Mai riaccendere un servizio fermato nel frattempo.
+            restartIfRunning()
+        }
+        if (!shown) failureSeries = SnackbarPolicy.notDisplayed(failureSeries)
     }
+
+    /** Numero di boot del telefono (-1 = sconosciuto), come nel servizio. */
+    private fun bootCount(): Int =
+        Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, -1)
 
     private fun restartIfRunning() {
         if (prefs.enabled) MusicWatchdogService.start(this, MusicWatchdogService.ACTION_CHECK_NOW)
@@ -2154,6 +2096,7 @@ class MainActivity : AppCompatActivity() {
      */
     private fun refreshStatus(announceChange: Boolean, transitionPending: Boolean = false) {
         toggleButton.text = getString(if (prefs.enabled) R.string.stop_service else R.string.start_service)
+        findViewById<Button>(R.id.checkNowButton).isEnabled = prefs.enabled
         // Stato del pulsante principale per TalkBack (Piano N° 62): «Ferma controllo, attivo».
         ViewCompat.setStateDescription(
             toggleButton,
@@ -2173,45 +2116,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Riga «Ultimo controllo … fa · prossimo tra …» sotto lo stato (Piano N° 55), da
-     * [CheckSchedule] con [CheckTimesPolicy]; nascosta a controllo fermo o senza orari,
-     * e senza «prossimo» se il servizio è a riposo in attesa di un evento.
-     */
-    private fun refreshCheckTimes() {
-        val times = CheckTimesPolicy.describe(
-            SystemClock.elapsedRealtime(), CheckSchedule.lastCheckAtMs, CheckSchedule.nextCheckAtMs,
-        )
-        if (!prefs.enabled || CheckTimesPolicy.isEmpty(times)) {
-            checkTimesText.visibility = View.GONE
-            return
-        }
-        val last = times.lastAgoS?.let { ago ->
-            if (ago <= CheckTimesPolicy.JUST_NOW_S) getString(R.string.check_times_last_now)
-            else getString(R.string.check_times_last, Prefs.formatInterval(CheckTimesPolicy.rounded(ago)))
-        }
-        val next = times.nextInS?.let { inS ->
-            if (inS == 0L) getString(R.string.check_times_next_soon)
-            else getString(R.string.check_times_next, Prefs.formatInterval(CheckTimesPolicy.rounded(inS)))
-        }
-        val text = when {
-            last != null && next != null -> getString(R.string.check_times, last, next)
-            last != null -> last
-            else -> next.orEmpty().replaceFirstChar { it.titlecase() }
-        }
-        if (checkTimesText.text.toString() != text) checkTimesText.text = text
-        checkTimesText.visibility = View.VISIBLE
-    }
-
-    /** Ticker di un secondo solo in primo piano e a controllo attivo (Piano N° 55). */
-    private fun updateCheckTimesTicker() {
-        checkTimesText.removeCallbacks(checkTimesTicker)
-        refreshCheckTimes()
-        if (foreground && prefs.enabled) {
-            checkTimesText.postDelayed(checkTimesTicker, CHECK_TIMES_TICK_MS)
-        }
-    }
-
-    /**
      * Programma l'annuncio del solo «Attivo/Fermo» dopo [StatusAnnounce.ENABLED_ANNOUNCE_DELAY_MS]
      * (Piano N° 62): copre le transizioni senza uno stato nuovo («Ferma» da app o tile).
      * Se uno stato nuovo arriva prima, il listener lo annuncia per intero e cancella
@@ -2219,12 +2123,9 @@ class MainActivity : AppCompatActivity() {
      */
     private fun scheduleEnabledAnnounce() {
         cancelPendingEnabledAnnounce()
-        // Solo «Attivo»/«Fermo» dello stato appena mostrato: il dettaglio può essere stantio.
-        // Da Piano N° 61 stato e dettaglio stanno su una riga («Attivo · …»): si taglia al
-        // primo separatore, che in status_running/status_stopped segue sempre il titolo.
-        val heading = StatusAnnounce.heading(
-            lastShownStatus.orEmpty().substringBefore(STATUS_DETAIL_SEPARATOR)
-        )
+        // Solo «Attivo»/«Fermo» dello stato appena mostrato: il dettaglio può essere stantio
+        // (heading taglia al separatore « · », Piano N° 61).
+        val heading = StatusAnnounce.heading(lastShownStatus.orEmpty())
         val announce = Runnable {
             pendingEnabledAnnounce = null
             statusText.announceForAccessibility(heading)
@@ -2241,110 +2142,6 @@ class MainActivity : AppCompatActivity() {
         return true
     }
 
-    // ---------- Feedback di successo (Piano N° 67) ----------
-
-    /**
-     * Presenta un segnale di successo nuovo ([Prefs.KEY_SUCCESS_SEQ] nel listener):
-     * la sequenza si consuma comunque, anche se [FeedbackPolicy.present] decide di
-     * non mostrare niente (chiamata o ore di silenzio ricontrollate fresche qui,
-     * opt-in spento nel frattempo), così non si rigioca. Solo evidenziazione dello
-     * stato e breve vibrazione: nessun annuncio TalkBack extra (lo stato nuovo è
-     * già annunciato da `KEY_STATUS`) e nessuno spostamento del layout.
-     */
-    private fun onSuccessSeq() {
-        val seq = prefs.successSeq
-        if (seq <= lastSeenSuccessSeq) return
-        val lastSeen = lastSeenSuccessSeq
-        lastSeenSuccessSeq = seq
-        val now = SystemClock.elapsedRealtime()
-        val presentation = FeedbackPolicy.present(
-            seq = seq,
-            lastSeen = lastSeen,
-            foreground = foreground,
-            optIn = prefs.successFeedbackEnabled,
-            inCall = music.isInCall(),
-            quiet = QuietHoursPolicy.isQuiet(
-                prefs.quietHours, System.currentTimeMillis(), ZoneId.systemDefault()
-            ),
-            animatorScale = animatorDurationScale(),
-            hapticSystemEnabled = hapticFeedbackEnabled(),
-            nowElapsed = now,
-            lastHapticElapsed = lastHapticElapsed,
-        )
-        if (presentation.haptic) {
-            // Flags 0: valgono le impostazioni di sistema, nessuna forzatura.
-            val constant = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                HapticFeedbackConstants.CONFIRM
-            } else {
-                HapticFeedbackConstants.KEYBOARD_TAP
-            }
-            statusText.performHapticFeedback(constant, 0)
-            lastHapticElapsed = now
-        }
-        if (presentation.animate) animateSuccess()
-    }
-
-    /** Scala delle animazioni di sistema (0 = animazioni spente, niente evidenziazione). */
-    private fun animatorDurationScale(): Float = try {
-        Settings.Global.getFloat(
-            contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f
-        )
-    } catch (_: Settings.SettingNotFoundException) {
-        1f
-    }
-
-    /** Vibrazione al tocco di sistema accesa: spenta, resta solo l'evidenziazione. */
-    private fun hapticFeedbackEnabled(): Boolean =
-        Settings.System.getInt(contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) != 0
-
-    /**
-     * Evidenziazione dello stato: sfondo verde brand trasparente che sale al 14%
-     * e torna a zero in 600 ms. Solo lo sfondo cambia (nessuno spostamento del
-     * layout) e a fine o annullamento si ripristina lo sfondo originale.
-     */
-    private fun animateSuccess() {
-        cancelSuccessAnimation()
-        statusOriginalBackground = statusText.background
-        statusBackgroundSaved = true
-        val highlight = ColorDrawable(ContextCompat.getColor(this, R.color.brand))
-        highlight.alpha = 0
-        statusText.background = highlight
-        val animator = ValueAnimator.ofInt(0, SUCCESS_HIGHLIGHT_ALPHA, 0).apply {
-            duration = SUCCESS_ANIMATION_MS
-            interpolator = LinearInterpolator()
-            addUpdateListener { highlight.alpha = it.animatedValue as Int }
-        }
-        successAnimator = animator
-        animator.addListener(object : AnimatorListenerAdapter() {
-            // Solo l'animazione corrente ripristina: una vecchia annullata non
-            // deve cancellare l'evidenziazione di quella nuova.
-            override fun onAnimationEnd(animation: Animator) {
-                if (successAnimator === animator) restoreStatusBackground()
-            }
-
-            override fun onAnimationCancel(animation: Animator) {
-                if (successAnimator === animator) restoreStatusBackground()
-            }
-        })
-        animator.start()
-    }
-
-    /** Ferma l'evidenziazione in corso e ripristina lo sfondo dello stato. */
-    private fun cancelSuccessAnimation() {
-        val animator = successAnimator ?: return
-        successAnimator = null
-        animator.cancel()
-        restoreStatusBackground()
-    }
-
-    private fun restoreStatusBackground() {
-        successAnimator = null
-        if (!statusBackgroundSaved) return
-        statusBackgroundSaved = false
-        statusText.background = statusOriginalBackground
-        statusOriginalBackground = null
-    }
-
     private companion object {
         /** Passo della prima configurazione in savedInstanceState (Piano N° 57): nome dell'enum. */
         const val KEY_FIRST_RUN_STEP = "first_run_step"
@@ -2356,22 +2153,7 @@ class MainActivity : AppCompatActivity() {
         const val KEY_BROWSER_URL_DRAFT_KEY = "browser_url_draft_key"
         const val KEY_BROWSER_URL_DRAFT_TEXT = "browser_url_draft_text"
 
-        /** Durata dell'evidenziazione di successo (Piano N° 67). */
-        const val SUCCESS_ANIMATION_MS = 600L
-
-        /** Opacità massima dell'evidenziazione: 14% di 255. */
-        const val SUCCESS_HIGHLIGHT_ALPHA = 36
-
-        /** Aggiornamento della riga ultimo/prossimo controllo (Piano N° 55). */
-        const val CHECK_TIMES_TICK_MS = 1_000L
-
-        /** «Personalizza» dell'intervallo in savedInstanceState (Piano N° 58). */
-        const val KEY_INTERVAL_CUSTOM = "interval_custom"
-
-        /** Attesa tra l'ultimo cambio d'intervallo e il controllo che lo applica (Piano N° 58). */
-        const val INTERVAL_RESTART_DELAY_MS = 700L
-
-        /** Separatore tra «Attivo/Fermo» e dettaglio in status_running/status_stopped (Piano N° 61). */
-        const val STATUS_DETAIL_SEPARATOR = " · "
+        /** Finestra in cui un cambio di enabled si attribuisce al tocco di Avvia/Ferma. */
+        const val TOGGLE_ENABLED_WINDOW_MS = 5_000L
     }
 }

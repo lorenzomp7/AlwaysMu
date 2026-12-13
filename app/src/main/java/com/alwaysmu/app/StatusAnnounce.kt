@@ -40,8 +40,16 @@ object StatusAnnounce {
         .replace(SPACE_AFTER_NEWLINE, "\n")
         .trim()
 
-    /** Solo la prima riga pulita («Attivo»/«Fermo»), senza il dettaglio che può essere stantio. */
-    fun heading(text: String): String = cleaned(text).substringBefore('\n')
+    /** Separatore tra «Attivo/Fermo» e dettaglio in status_running/status_stopped (Piano N° 61). */
+    const val SEPARATOR = " · "
+
+    /**
+     * Solo «Attivo»/«Fermo», senza il dettaglio che può essere stantio: lo stato è su una
+     * riga («Attivo · Spotify in riproduzione», Piano N° 61) e si taglia al primo
+     * [SEPARATOR], che nelle stringhe segue sempre il titolo. Senza separatore resta
+     * tutto il testo pulito.
+     */
+    fun heading(text: String): String = cleaned(text).substringBefore(SEPARATOR)
 
     /**
      * true se un nuovo stato va annunciato: testo pulito diverso dall'ultimo mostrato,
