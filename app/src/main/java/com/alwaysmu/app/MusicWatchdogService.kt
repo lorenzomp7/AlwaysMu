@@ -4300,6 +4300,7 @@ class MusicWatchdogService : Service() {
                         sameScope = matchesKey(volumeOverride.outputKey, activeKey) &&
                             volumeOverride.connectionId == volumeConnectionId,
                         msSinceAttemptEnd = attemptEndedAtMs.takeIf { it > 0L }?.let { now - it },
+                        otherAppPlaying = VolumeRampPolicy.otherAppPlaying(music.playingPackage(), selectedPackage),
                     )
                 ) {
                     applyVolumeWithOverride(attemptVolume, enforce = false)

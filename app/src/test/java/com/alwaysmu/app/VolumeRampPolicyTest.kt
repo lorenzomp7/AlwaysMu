@@ -314,4 +314,16 @@ class VolumeRampPolicyTest {
         assertFalse(VolumeOverridePolicy.onApplied(pending).rampPending)
         assertFalse(VolumeOverridePolicy.onRampRetryableStop(pending).rampPending)
     }
+
+    @Test
+    fun `la salita in attesa non riprende se suona un altra app`() {
+        assertFalse(VolumeRampPolicy.resumesPendingRamp(true, true, false, true, 1_000L, otherAppPlaying = true))
+        assertTrue(VolumeRampPolicy.resumesPendingRamp(true, true, false, true, 1_000L, otherAppPlaying = false))
+        // Permissiva: pacchetto ignoto (standard) non blocca; noto e diverso sì.
+        assertFalse(VolumeRampPolicy.otherAppPlaying(null, "com.spotify.music"))
+        assertFalse(VolumeRampPolicy.otherAppPlaying("", "com.spotify.music"))
+        assertFalse(VolumeRampPolicy.otherAppPlaying("com.spotify.music", "com.spotify.music"))
+        assertTrue(VolumeRampPolicy.otherAppPlaying("com.whatsapp", "com.spotify.music"))
+        assertTrue(VolumeRampPolicy.otherAppPlaying("com.whatsapp", null))
+    }
 }

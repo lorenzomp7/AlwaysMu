@@ -84,6 +84,7 @@ object VolumeRampPolicy {
      * punto di partenza ([rampPending]). Il controllo che la vede suonare riprende la salita se
      * nessun tentativo è in corso, nello stesso ambito di uscita e connessione ([sameScope]) ed
      * entro [PENDING_RAMP_WINDOW_MS] dalla fine del tentativo ([msSinceAttemptEnd] null = mai).
+     * Non riprende se suona un'altra app ([otherAppPlaying], per esempio un vocale o un video).
      */
     fun resumesPendingRamp(
         rampPending: Boolean,
@@ -91,8 +92,17 @@ object VolumeRampPolicy {
         attemptInProgress: Boolean,
         sameScope: Boolean,
         msSinceAttemptEnd: Long?,
-    ): Boolean = rampPending && playing && !attemptInProgress && sameScope &&
+        otherAppPlaying: Boolean = false,
+    ): Boolean = rampPending && playing && !attemptInProgress && sameScope && !otherAppPlaying &&
         msSinceAttemptEnd != null && msSinceAttemptEnd in 0L..PENDING_RAMP_WINDOW_MS
+
+    /**
+     * Suona di sicuro un'app diversa da quella scelta: solo con un pacchetto noto e diverso.
+     * Versione permissiva (al contrario di [RelaunchBackoff.resetsOnMusicSeen]): nella standard,
+     * senza pacchetto noto, vale false e la salita riprende come prima.
+     */
+    fun otherAppPlaying(playingPackage: String?, selectedPackage: String?): Boolean =
+        !playingPackage.isNullOrBlank() && playingPackage != selectedPackage
 
     /** true se la salita da [fromIndex] a [toIndex] va fatta a passi (più di un indice). */
     fun isGradual(fromIndex: Int, toIndex: Int, maxIndex: Int): Boolean =
