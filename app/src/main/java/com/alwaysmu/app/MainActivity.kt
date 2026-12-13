@@ -2091,8 +2091,12 @@ class MainActivity : AppCompatActivity() {
      */
     private fun scheduleEnabledAnnounce() {
         cancelPendingEnabledAnnounce()
-        // Solo la prima riga dello stato appena mostrato: il dettaglio può essere stantio.
-        val heading = StatusAnnounce.heading(lastShownStatus.orEmpty())
+        // Solo «Attivo»/«Fermo» dello stato appena mostrato: il dettaglio può essere stantio.
+        // Da Piano N° 61 stato e dettaglio stanno su una riga («Attivo · …»): si taglia al
+        // primo separatore, che in status_running/status_stopped segue sempre il titolo.
+        val heading = StatusAnnounce.heading(
+            lastShownStatus.orEmpty().substringBefore(STATUS_DETAIL_SEPARATOR)
+        )
         val announce = Runnable {
             pendingEnabledAnnounce = null
             statusText.announceForAccessibility(heading)
@@ -2229,5 +2233,8 @@ class MainActivity : AppCompatActivity() {
 
         /** Opacità massima dell'evidenziazione: 14% di 255. */
         const val SUCCESS_HIGHLIGHT_ALPHA = 36
+
+        /** Separatore tra «Attivo/Fermo» e dettaglio in status_running/status_stopped (Piano N° 61). */
+        const val STATUS_DETAIL_SEPARATOR = " · "
     }
 }

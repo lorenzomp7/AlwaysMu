@@ -405,8 +405,8 @@
     <string name="snackbar_undo_conflict">Impossibile annullare: le impostazioni sono cambiate nel frattempo</string>
     <string name="shortcut_stopped">AlwaysMu è fermo</string>
     <string name="shortcut_pause_failed">Impossibile mettere in pausa AlwaysMu. Riprova dall\'app.</string>
-    <string name="status_running">● Attivo\n%1$s</string>
-    <string name="status_stopped">○ Fermo\n%1$s</string>
+    <string name="status_running">Attivo · %1$s</string>
+    <string name="status_stopped">Fermo · %1$s</string>
     <string name="no_status">Nessun controllo ancora eseguito</string>
 
     <string name="channel_name">Controllo musica</string>
