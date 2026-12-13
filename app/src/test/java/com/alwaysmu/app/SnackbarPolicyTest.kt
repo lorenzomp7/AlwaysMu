@@ -100,6 +100,18 @@ class SnackbarPolicyTest {
     }
 
     @Test
+    fun `fallimento visto in secondo piano non consuma la serie`() {
+        // Primo fallimento arrivato dopo onPause: contatori aggiornati, avviso non mostrato.
+        val background = SnackbarPolicy.onAttemptSeqs(FailureSeries(0L, 0L), 1L, 0L)
+        assertTrue(background.show)
+        val series = SnackbarPolicy.notDisplayed(background.series)
+        assertEquals(1L, series.failureSeq)
+        // Stessi contatori al ritorno: niente avviso vecchio; il fallimento dopo si mostra.
+        assertFalse(SnackbarPolicy.onAttemptSeqs(series, 1L, 0L).show)
+        assertTrue(SnackbarPolicy.onAttemptSeqs(series, 2L, 0L).show)
+    }
+
+    @Test
     fun `solo successi non mostrano nulla`() {
         val n = SnackbarPolicy.onAttemptSeqs(FailureSeries(0L, 0L), 0L, 5L)
         assertFalse(n.show)

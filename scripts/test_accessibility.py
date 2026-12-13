@@ -164,7 +164,7 @@ class IntervalloTest(unittest.TestCase):
 
 class ColonnaTest(unittest.TestCase):
     """Piano N° 66: colonna del contenuto, piena in verticale, 600dp centrata in
-    orizzontale, su scroll, intestazione e barra di entrambe le schermate."""
+    orizzontale da 720dp di finestra, su scroll, intestazione e barra di entrambe le schermate."""
 
     def stile(self, cartella: str) -> dict:
         root = ET.parse(RES / cartella / "themes.xml").getroot()
@@ -173,8 +173,11 @@ class ColonnaTest(unittest.TestCase):
 
     def test_larghezze_per_orientamento(self):
         self.assertEqual(self.stile("values")["android:layout_width"], "match_parent")
-        self.assertEqual(self.stile("values-land")["android:layout_width"], "600dp")
-        for cartella in ("values", "values-land"):
+        self.assertEqual(self.stile("values-w720dp-land")["android:layout_width"], "600dp")
+        # Non values-land: schermo diviso (~420dp) e telefoni compatti in orizzontale
+        # restano a tutta larghezza, la colonna da 600dp non esce dalla finestra.
+        self.assertFalse((RES / "values-land" / "themes.xml").exists())
+        for cartella in ("values", "values-w720dp-land"):
             with self.subTest(cartella=cartella):
                 self.assertEqual(
                     self.stile(cartella)["android:layout_gravity"], "center_horizontal"
@@ -430,7 +433,13 @@ class AnnuncioStatoTest(unittest.TestCase):
         self.assertLess(
             corpo.index("enabledChangeFromToggle = null"), corpo.index("scheduleEnabledAnnounce()")
         )
-        self.assertIn("TOGGLE_ENABLED_WINDOW_MS", corpo)
+        self.assertIn(
+            "StatusAnnounce.announceAfterEnabledChange(fromToggle, SystemClock.elapsedRealtime())", corpo
+        )
+        self.assertIn(
+            "fun announceAfterEnabledChange(toggleAtMs: Long?, nowMs: Long): Boolean",
+            ANNOUNCE_KT.read_text(encoding="utf-8"),
+        )
         toggle = self.code[self.code.index("toggleButton.setOnClickListener {"):]
         self.assertTrue(
             toggle.split("\n", 2)[1].strip().startswith("enabledChangeFromToggle = SystemClock.elapsedRealtime()")

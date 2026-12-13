@@ -25,7 +25,12 @@ class StatusPanel(
 
     /** Ultimo [AttemptNotice.successSeq] visto ([resetSuccessBaseline] a ogni onResume). */
     private var lastSeenSuccessSeq = 0L
-    private val hideSuccessCheck = Runnable { statusIcon.visibility = View.GONE }
+    /**
+     * Spunta nascosta con INVISIBLE, mai GONE: lo spazio resta riservato, così «Attivo · …»
+     * non si sposta e il focus di TalkBack non salta. L'icona è fuori dall'albero
+     * accessibile (importantForAccessibility="no"): lo stato nuovo è già annunciato.
+     */
+    private val hideSuccessCheck = Runnable { statusIcon.visibility = View.INVISIBLE }
 
     /**
      * Ascoltatore di [CheckSchedule] (chiamato sul thread del servizio): sempre in coda al
@@ -57,7 +62,7 @@ class StatusPanel(
         checkTimesText.removeCallbacks(checkTimesTicker)
         // Niente spunta rimasta a metà quando si torna (Piano N° 67).
         statusIcon.removeCallbacks(hideSuccessCheck)
-        statusIcon.visibility = View.GONE
+        statusIcon.visibility = View.INVISIBLE
     }
 
     /**
@@ -122,7 +127,6 @@ class StatusPanel(
         if (!isForeground()) return
         val check = ContextCompat.getDrawable(activity, R.drawable.avd_check) ?: return
         statusIcon.setImageDrawable(check)
-        statusIcon.contentDescription = activity.getString(R.string.success_check_cd)
         statusIcon.visibility = View.VISIBLE
         if (animatorDurationScale() > 0f) (check as? Animatable)?.start()
         statusIcon.removeCallbacks(hideSuccessCheck)

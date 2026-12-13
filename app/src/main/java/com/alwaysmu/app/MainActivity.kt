@@ -117,7 +117,8 @@ class MainActivity : AppCompatActivity() {
      * `enabled` che segue non programma l'«Attivo/Fermo» ritardato, perché TalkBack legge
      * già lo stato nuovo del pulsante (stateDescription) e la snackbar di Ferma: sarebbe
      * un doppio annuncio. Consumato al primo KEY_ENABLED, valido al massimo
-     * [TOGGLE_ENABLED_WINDOW_MS] (avvio negato: non resta appeso).
+     * [StatusAnnounce.TOGGLE_ENABLED_WINDOW_MS] (avvio negato: non resta appeso); la regola
+     * è [StatusAnnounce.announceAfterEnabledChange].
      */
     private var enabledChangeFromToggle: Long? = null
 
@@ -240,9 +241,7 @@ class MainActivity : AppCompatActivity() {
                 refreshStatus(announceChange = false)
                 val fromToggle = enabledChangeFromToggle
                 enabledChangeFromToggle = null
-                if (fromToggle == null ||
-                    SystemClock.elapsedRealtime() - fromToggle > TOGGLE_ENABLED_WINDOW_MS
-                ) {
+                if (StatusAnnounce.announceAfterEnabledChange(fromToggle, SystemClock.elapsedRealtime())) {
                     scheduleEnabledAnnounce()
                 }
                 // Ultimo/prossimo controllo (Piano N° 55): riga e ticker seguono Avvia/Ferma.
@@ -423,9 +422,10 @@ class MainActivity : AppCompatActivity() {
             } else {
                 startServiceFromUi()
             }
-            // Il tocco non annuncia direttamente (Piano N° 62): l'annuncio arriva dal
-            // listener delle preferenze, con lo stato nuovo o, se non ne arriva uno,
-            // col solo «Attivo/Fermo» dopo la breve attesa.
+            // Il tocco non annuncia direttamente (Piano N° 62): TalkBack legge lo stato nuovo
+            // del pulsante (stateDescription) e la snackbar di Ferma; il cambio di enabled che
+            // segue non programma l'«Attivo/Fermo» ritardato
+            // (StatusAnnounce.announceAfterEnabledChange), lo stato nuovo da KEY_STATUS sì.
             refreshStatus(announceChange = false)
         }
         // «Controlla ora» non riaccende un servizio fermo: disattivato a controllo fermo
@@ -2044,6 +2044,12 @@ class MainActivity : AppCompatActivity() {
             failureSeries, AttemptNotice.failureSeq, AttemptNotice.successSeq,
         )
         failureSeries = notice.series
+        // Contatori aggiornati sempre; fuori dal primo piano (il post può arrivare dopo
+        // onPause) l'avviso non compare e resta da mostrare al prossimo fallimento.
+        if (!foreground) {
+            if (notice.show) failureSeries = SnackbarPolicy.notDisplayed(failureSeries)
+            return
+        }
         if (!notice.show) return
         val label = AttemptNotice.failureAppLabel
         val plan = SnackbarPolicy.decide(SnackbarCase.APP_NOT_RESPONDING, changed = true)
@@ -2153,7 +2159,5 @@ class MainActivity : AppCompatActivity() {
         const val KEY_BROWSER_URL_DRAFT_KEY = "browser_url_draft_key"
         const val KEY_BROWSER_URL_DRAFT_TEXT = "browser_url_draft_text"
 
-        /** Finestra in cui un cambio di enabled si attribuisce al tocco di Avvia/Ferma. */
-        const val TOGGLE_ENABLED_WINDOW_MS = 5_000L
     }
 }

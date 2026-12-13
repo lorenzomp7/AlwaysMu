@@ -221,6 +221,9 @@ class TreCasiExcelTest(unittest.TestCase):
         )
         avviso = corpo(self.code, "private fun onAttemptNotice()")
         self.assertIn("SnackbarPolicy.onAttemptSeqs(", avviso)
+        # Fuori dal primo piano: contatori aggiornati, avviso segnato non mostrato.
+        self.assertLess(avviso.index("failureSeries = notice.series"), avviso.index("if (!foreground) {"))
+        self.assertLess(avviso.index("if (!foreground) {"), avviso.index("notices.showAction("))
         self.assertIn("SnackbarCase.APP_NOT_RESPONDING", avviso)
         self.assertIn("R.string.snackbar_app_not_responding, label), fromService = true", avviso)
         self.assertIn("SnackbarPolicy.onRetry(failureSeries)", avviso)

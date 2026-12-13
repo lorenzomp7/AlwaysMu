@@ -24,6 +24,23 @@ object StatusAnnounce {
     /** Attesa prima di annunciare il solo [heading] di una transizione `enabled` senza stato nuovo. */
     const val ENABLED_ANNOUNCE_DELAY_MS = 700L
 
+    /** Finestra in cui un cambio di `enabled` si attribuisce al tocco di Avvia/Ferma. */
+    const val TOGGLE_ENABLED_WINDOW_MS = 5_000L
+
+    /**
+     * true se a un cambio di `enabled` va programmato l'«Attivo/Fermo» ritardato. No se il
+     * cambio segue il tocco di Avvia/Ferma in questa schermata ([toggleAtMs], elapsedRealtime
+     * del tocco) entro [TOGGLE_ENABLED_WINDOW_MS]: TalkBack legge già lo stato nuovo del
+     * pulsante (stateDescription) e la snackbar di Ferma, sarebbe un doppio annuncio. Senza
+     * tocco ([toggleAtMs] null), con un tocco più vecchio (avvio negato, cambio arrivato da
+     * notifica o tile) o con un istante nel futuro (orologio incoerente) si annuncia.
+     */
+    fun announceAfterEnabledChange(toggleAtMs: Long?, nowMs: Long): Boolean {
+        if (toggleAtMs == null) return true
+        val elapsed = nowMs - toggleAtMs
+        return elapsed !in 0L..TOGGLE_ENABLED_WINDOW_MS
+    }
+
     private val TIMESTAMP = Regex("""\[\d{2}:\d{2}:\d{2}]""")
     private val LEADING_MARK = Regex("""^[●○]\s*""")
     private val SPACES = Regex("""[ \t]{2,}""")

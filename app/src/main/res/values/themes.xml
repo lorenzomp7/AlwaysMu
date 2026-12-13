@@ -21,7 +21,7 @@
     </style>
 
     <!-- Colonna del contenuto (Piano N° 66): a tutta larghezza in verticale, 600dp centrata
-         in orizzontale (values-land), per non avere righe lunghe da un bordo all'altro.
+         in orizzontale con almeno 720dp di finestra (values-w720dp-land), per non avere righe lunghe da un bordo all'altro.
          Su contenuto dello scroll, intestazione e barra in basso; layout_width solo qui. -->
     <style name="ContentColumn">
         <item name="android:layout_width">match_parent</item>
