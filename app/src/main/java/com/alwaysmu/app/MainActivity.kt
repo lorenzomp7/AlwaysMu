@@ -1503,6 +1503,10 @@ class MainActivity : AppCompatActivity() {
         startPicker.setOnTimeChangedListener { _, _, _ -> validate() }
         endPicker.setOnTimeChangedListener { _, _, _ -> validate() }
         dayChecks.forEach { it.setOnCheckedChangeListener { _, _ -> validate() } }
+        // Registrato come il pannello di scelta app: chiuso in onDestroy, così ruotando lo
+        // schermo la finestra non resta appesa all'attività distrutta.
+        openDialogs += dialog
+        dialog.setOnDismissListener { openDialogs.remove(it) }
         dialog.show()
         validate()
     }

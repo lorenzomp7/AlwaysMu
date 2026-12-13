@@ -138,6 +138,10 @@ class FasceSilenzioTest(unittest.TestCase):
         self.assertIn("getString(R.string.quiet_window_edit_cd, summary)", code)
         self.assertIn("getString(R.string.quiet_window_delete_cd, summary)", code)
         self.assertIn("schedule.windows.size < QuietHoursPolicy.MAX_WINDOWS", code)
+        dialogo = re.search(r"private fun showQuietHoursDialog\(index: Int\?\) \{(.*?)\n    \}", code, re.S)
+        self.assertIsNotNone(dialogo, "showQuietHoursDialog non trovata")
+        self.assertLess(dialogo.group(1).index("openDialogs += dialog"), dialogo.group(1).index("dialog.show()"))
+        self.assertIn("dialog.setOnDismissListener { openDialogs.remove(it) }", dialogo.group(1))
 
 
 class IntervalloTest(unittest.TestCase):
