@@ -159,7 +159,106 @@ schermata: è un browser, un'eventuale sessione riguarda solo la scheda con l'au
 pagina scelta impostata per Brave (punto 33) AlwaysMu la apre al posto dell'app quando gli
 altri comandi non bastano, senza pagina apre Brave come sempre. Le celle «provato» di Brave
 restano – finché non c'è una prova reale sul Pixel.
-La prova attiva è la Fase B, da decidere con Lorenzo e da fare sul Pixel.
+La prova attiva è la Fase B qui sotto.
+
+## Prova reale in app (#21, fase B)
+
+Dalla schermata «Prova questa app», il pulsante «Prova davvero i metodi» apre la schermata
+«Prova app» (non esportata). «Avvia la prova» prova uno alla volta i metodi del punto 9 —
+S sessione (nella standard solo se la sessione dell'app è visibile), R ripresa senza aprire
+l'app, B tasto all'app, K tasto di sistema, L apertura dell'app — prima tutti con l'**app
+chiusa**, poi tutti con l'**app in background**. Il Play dalla notifica no: è un'opzione per
+app, non un metodo dell'ordine.
+
+Per ogni passo: pausa e attesa che la musica si fermi (al massimo 5 s); con l'app chiusa
+`ActivityManager.killBackgroundProcesses` (permesso normale `KILL_BACKGROUND_PROCESSES`;
+un'app in primo piano o con un servizio in primo piano resta viva, quindi «chiusa» vuol dire
+«chiusa se Android la lascia chiudere»); 1,5 s di attesa; volume al valore scelto per
+l'uscita attiva; comando; lettura ogni 250 ms fino alla prima nota, con un tetto di 15 s.
+L'apertura dell'app è solo apertura, senza Play dopo: misura le app che ripartono da sole.
+Dopo L la prova riporta davanti la sua schermata (stesso invio dell'apertura); se Android non
+lo permette, le prove «in background» successive trovano l'app davanti.
+
+Esiti: «musica partita in N ms», «nessuna musica in 15 secondi» (anche subito se la ripresa
+è rifiutata o scade o se Android respinge l'apertura), «non disponibile» (nessuna sessione,
+nessun servizio di ripresa, nessun ricevitore, nessuna icona), «annullata». La prova non
+parte in chiamata e si ferma subito con chiamata o suoneria (musica in pausa), al cambio
+d'uscita audio e con «Annulla». Durante la prova il controllo automatico resta in pausa
+(massimo 10 minuti) e alla fine riparte con un controllo subito.
+
+I verdetti (solo partita o nessuna musica) entrano nelle statistiche del punto 9
+(`method_stats`, formato invariato); i risultati in `trial_results` (`AMTRY1`, solo pacchetti,
+orari, codici e ms, al massimo 30 app) e si azzerano con la diagnostica. «Esporta i risultati»
+condivide la tabella Markdown con le prime quattro colonne qui sotto: si incolla al posto delle righe
+corrispondenti.
+
+| App | Metodo | App chiusa | App in background | Note |
+|---|---|---|---|---|
+| Spotify | sessione | da provare | da provare |  |
+| Spotify | ripresa senza aprire l'app | da provare | da provare |  |
+| Spotify | tasto all'app | da provare | da provare |  |
+| Spotify | tasto di sistema | da provare | da provare |  |
+| Spotify | apertura dell'app | da provare | da provare |  |
+| Amazon Music | sessione | da provare | da provare |  |
+| Amazon Music | ripresa senza aprire l'app | da provare | da provare |  |
+| Amazon Music | tasto all'app | da provare | da provare |  |
+| Amazon Music | tasto di sistema | da provare | da provare |  |
+| Amazon Music | apertura dell'app | da provare | da provare |  |
+| Deezer | sessione | da provare | da provare |  |
+| Deezer | ripresa senza aprire l'app | da provare | da provare |  |
+| Deezer | tasto all'app | da provare | da provare |  |
+| Deezer | tasto di sistema | da provare | da provare |  |
+| Deezer | apertura dell'app | da provare | da provare |  |
+| Tidal | sessione | da provare | da provare |  |
+| Tidal | ripresa senza aprire l'app | da provare | da provare |  |
+| Tidal | tasto all'app | da provare | da provare |  |
+| Tidal | tasto di sistema | da provare | da provare |  |
+| Tidal | apertura dell'app | da provare | da provare |  |
+| Apple Music | sessione | da provare | da provare |  |
+| Apple Music | ripresa senza aprire l'app | da provare | da provare |  |
+| Apple Music | tasto all'app | da provare | da provare |  |
+| Apple Music | tasto di sistema | da provare | da provare |  |
+| Apple Music | apertura dell'app | da provare | da provare |  |
+| YouTube Music | sessione | da provare | da provare | Senza Premium di norma non suona in background |
+| YouTube Music | ripresa senza aprire l'app | da provare | da provare | Senza Premium di norma non suona in background |
+| YouTube Music | tasto all'app | da provare | da provare | Senza Premium di norma non suona in background |
+| YouTube Music | tasto di sistema | da provare | da provare | Senza Premium di norma non suona in background |
+| YouTube Music | apertura dell'app | da provare | da provare |  |
+| SoundCloud | sessione | da provare | da provare |  |
+| SoundCloud | ripresa senza aprire l'app | da provare | da provare |  |
+| SoundCloud | tasto all'app | da provare | da provare |  |
+| SoundCloud | tasto di sistema | da provare | da provare |  |
+| SoundCloud | apertura dell'app | da provare | da provare |  |
+| Qobuz | sessione | da provare | da provare |  |
+| Qobuz | ripresa senza aprire l'app | da provare | da provare |  |
+| Qobuz | tasto all'app | da provare | da provare |  |
+| Qobuz | tasto di sistema | da provare | da provare |  |
+| Qobuz | apertura dell'app | da provare | da provare |  |
+| Idagio | sessione | da provare | da provare |  |
+| Idagio | ripresa senza aprire l'app | da provare | da provare |  |
+| Idagio | tasto all'app | da provare | da provare |  |
+| Idagio | tasto di sistema | da provare | da provare |  |
+| Idagio | apertura dell'app | da provare | da provare |  |
+| Mixcloud | sessione | da provare | da provare |  |
+| Mixcloud | ripresa senza aprire l'app | da provare | da provare |  |
+| Mixcloud | tasto all'app | da provare | da provare |  |
+| Mixcloud | tasto di sistema | da provare | da provare |  |
+| Mixcloud | apertura dell'app | da provare | da provare |  |
+| Audiomack | sessione | da provare | da provare |  |
+| Audiomack | ripresa senza aprire l'app | da provare | da provare |  |
+| Audiomack | tasto all'app | da provare | da provare |  |
+| Audiomack | tasto di sistema | da provare | da provare |  |
+| Audiomack | apertura dell'app | da provare | da provare |  |
+| Bandcamp | sessione | da provare | da provare |  |
+| Bandcamp | ripresa senza aprire l'app | da provare | da provare |  |
+| Bandcamp | tasto all'app | da provare | da provare |  |
+| Bandcamp | tasto di sistema | da provare | da provare |  |
+| Bandcamp | apertura dell'app | da provare | da provare |  |
+| Brave Browser | sessione | da provare | da provare | Dipende dalla scheda aperta con l'audio (punto 33) |
+| Brave Browser | ripresa senza aprire l'app | da provare | da provare | Dipende dalla scheda aperta con l'audio (punto 33) |
+| Brave Browser | tasto all'app | da provare | da provare | Dipende dalla scheda aperta con l'audio (punto 33) |
+| Brave Browser | tasto di sistema | da provare | da provare | Dipende dalla scheda aperta con l'audio (punto 33) |
+| Brave Browser | apertura dell'app | da provare | da provare | Dipende dalla scheda aperta con l'audio (punto 33) |
 
 ## Ripresa automatica alla connessione (punto 47)
 
