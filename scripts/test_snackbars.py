@@ -137,7 +137,7 @@ class PresentazioneTest(unittest.TestCase):
         self.assertIn("AttemptNotice.removeListener(attemptNoticeListener)", on_pause)
         pausa = corpo(self.notices, "fun onPause()")
         # L'azione rinviata si compie subito, prima di chiudere: non dipende dall'animazione.
-        self.assertLess(pausa.index("pending.flush()"), pausa.index("active?.dismiss()"))
+        self.assertLess(pausa.index("flushPending()"), pausa.index("active?.dismiss()"))
         # Prima delle snackbar la schermata non è più in primo piano: un errore dell'azione
         # rinviata compiuta qui resta per la riapertura.
         self.assertLess(on_pause.index("foreground = false"), on_pause.index("notices.onPause()"))
@@ -159,7 +159,9 @@ class PresentazioneTest(unittest.TestCase):
         self.assertIn("private val pending = PendingCommit()", self.notices)
         for firma in ("fun showAction(", "fun showInfo(message: CharSequence)"):
             helper = corpo(self.notices, firma)
-            self.assertLess(helper.index("pending.flush()"), helper.index("active?.dismiss()"))
+            self.assertLess(helper.index("flushPending()"), helper.index("active?.dismiss()"))
+            # L'avviso in attesa passa alla snackbar nuova.
+            self.assertIn("carryWaitingNotice(snackbar)", helper)
         azione = corpo(self.notices, "fun showAction(")
         # «Annulla» vale solo se l'azione è ancora quella di questa snackbar.
         self.assertIn("val token = ++lastToken", azione)
@@ -167,6 +169,23 @@ class PresentazioneTest(unittest.TestCase):
         self.assertIn("pending.arm(token, onDismissWithoutAction)", azione)
         self.assertIn("pending.onDismissed(token, byAction = event == DISMISS_EVENT_ACTION)", azione)
         self.assertNotIn("pendingCommit = null", self.notices)
+
+    def test_errore_durante_il_flush_non_sparisce(self):
+        # Durante il flush l'avviso va in coda (PendingCommit.deferNotice, test JVM) e si
+        # mostra dopo la snackbar nuova o, se il flush nasce dalla chiusura, subito.
+        info = corpo(self.notices, "fun showInfo(message: CharSequence)")
+        self.assertLess(info.index("if (pending.deferNotice(message)) return"), info.index("flushPending()"))
+        flush = corpo(self.notices, "private fun flushPending()")
+        self.assertLess(flush.index("pending.flush()"), flush.index("pending.takeQueuedNotice()?.let { waitingNotice = it }"))
+        porta = corpo(self.notices, "private fun carryWaitingNotice(snackbar: Snackbar)")
+        self.assertIn("event == DISMISS_EVENT_MANUAL || event == DISMISS_EVENT_CONSECUTIVE", porta)
+        self.assertIn("showInfo(notice)", porta)
+        azione = corpo(self.notices, "fun showAction(")
+        self.assertIn("pending.takeQueuedNotice()?.let { showInfo(it) }", azione)
+        pending = sorgente("PendingCommit.kt")
+        flush_puro = corpo(pending, "fun flush(): Boolean")
+        self.assertLess(flush_puro.index("isCommitting = true"), flush_puro.index("pending()"))
+        self.assertIn("finally {", flush_puro)
 
     def test_annulla_nei_casi_dell_excel_e_nelle_azioni_distruttive(self):
         self.assertIn("SnackbarCase.DEVICE_FORGET", self.devices)

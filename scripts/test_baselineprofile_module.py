@@ -93,7 +93,8 @@ class ModuloTest(unittest.TestCase):
         self.assertIn("startActivityAndWait()", gen)
         self.assertIn("percorsoPrincipale()", gen)
         percorso = testo(SORGENTI / "PercorsoPrincipale.kt")
-        self.assertIn('internal const val TARGET_PACKAGE = "com.alwaysmu.app"', percorso)
+        # Copia a parte: mai il pacchetto dell'app installata.
+        self.assertIn('internal const val TARGET_PACKAGE = "com.alwaysmu.app.benchmark"', percorso)
         # Id reali dei layout: scorrimento della principale e apertura di «Dispositivi».
         for id_, layout in (
             ("statusText", "activity_main.xml"),
@@ -139,6 +140,20 @@ class AppTest(unittest.TestCase):
         release = release[:release.index("        }")]
         self.assertIn('signingConfig = signingConfigs.getByName("debug")', release)
         self.assertIn("isMinifyEnabled = false", release)
+
+    def test_varianti_del_plugin_come_app_a_parte(self):
+        # Sopra l'APK pubblicato (stesso pacchetto, versionCode più alto) l'installazione
+        # fallirebbe con INSTALL_FAILED_VERSION_DOWNGRADE; disinstallare cancellerebbe le
+        # impostazioni. Le varianti del plugin hanno quindi un pacchetto loro.
+        blocco = self.build[self.build.index("androidComponents {"):]
+        blocco = blocco[:blocco.index("\ndependencies {")]
+        self.assertIn('listOf("benchmarkRelease", "nonMinifiedRelease")', blocco)
+        self.assertIn("onVariants(selector().withBuildType(tipo))", blocco)
+        self.assertIn('variant.applicationId.set("com.alwaysmu.app.benchmark")', blocco)
+        self.assertIn('applicationId = "com.alwaysmu.app"', self.build)
+        readme = testo(MODULO / "README.md")
+        self.assertIn("com.alwaysmu.app.benchmark", readme)
+        self.assertIn("adb uninstall com.alwaysmu.app.benchmark", readme)
 
     def test_profilo_a_mano_resta(self):
         self.assertTrue((ROOT / "app" / "src" / "main" / "baseline-prof.txt").is_file())

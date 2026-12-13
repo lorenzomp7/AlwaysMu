@@ -5,8 +5,12 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.Until
 
-/** Pacchetto dell'app misurata: uguale nei due flavor (nessun suffisso). */
-internal const val TARGET_PACKAGE = "com.alwaysmu.app"
+/**
+ * Pacchetto dell'app misurata: la copia a parte delle varianti benchmarkRelease e
+ * nonMinifiedRelease (app/build.gradle.kts), uguale nei due flavor. L'app installata
+ * (com.alwaysmu.app) e le sue impostazioni non vengono toccate.
+ */
+internal const val TARGET_PACKAGE = "com.alwaysmu.app.benchmark"
 
 private const val ATTESA_MS = 5_000L
 private const val SCORRIMENTI_MASSIMI = 12

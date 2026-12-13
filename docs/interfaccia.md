@@ -57,7 +57,9 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   (una snackbar vecchia in uscita non tocca quella nuova). Nell'attesa la schermata mostra già
   lo stato finale (riepilogo dei metodi e registro vuoti; nessuna associazione e risveglio
   spento), «Annulla» la riporta com'era; un errore dell'azione compiuta in `onPause` si mostra
-  alla riapertura (`reportError`, `deferredErrorRes`). `AttemptNotice.kt` (in memoria) porta all'interfaccia gli esiti dei
+  alla riapertura (`reportError`, `deferredErrorRes`); un errore nato mentre l'azione si
+  compie con la schermata aperta va in coda (`PendingCommit.deferNotice`) e si mostra subito
+  dopo la snackbar nuova, invece di essere chiuso da lei. `AttemptNotice.kt` (in memoria) porta all'interfaccia gli esiti dei
   tentativi del servizio («%1$s non risponde» con «Riprova»; istantanea atomica
   `AttemptNotice.failure` con numero e nome dell'app).
 - `TilePolicy.kt` (pura e testata), `AlwaysMuTileService.kt`: riquadro delle impostazioni
@@ -377,5 +379,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   profilo generato va in `app/src/<flavor>Release/generated/baselineProfiles/` e si somma a
   `src/main/baseline-prof.txt`, che resta finché non c'è un profilo generato. Il tipo release
   è firmato con la chiave fissa `debug.keystore`, così `benchmarkRelease` e
-  `nonMinifiedRelease` si installano. Comandi sul telefono (prima, generazione, dopo) in
+  `nonMinifiedRelease` si installano, come app a parte `com.alwaysmu.app.benchmark`
+  (`androidComponents.onVariants`, `TARGET_PACKAGE` nel modulo): niente
+  INSTALL_FAILED_VERSION_DOWNGRADE sopra l'APK pubblicato e l'app vera non si tocca. Comandi sul telefono (prima, generazione, dopo) in
   `baselineprofile/README.md`; guardie in `scripts/test_baselineprofile_module.py`.

@@ -82,6 +82,42 @@ class PendingCommitTest {
     }
 
     @Test
+    fun `avviso chiesto durante il flush va in coda e si prende una volta sola`() {
+        val p = PendingCommit()
+        var accettato = false
+        p.arm(1) {
+            assertTrue(p.isCommitting)
+            accettato = p.deferNotice("errore")
+        }
+        assertFalse(p.isCommitting)
+        assertFalse(p.deferNotice("fuori dal flush"))
+        assertTrue(p.flush())
+        assertTrue(accettato)
+        assertFalse(p.isCommitting)
+        assertEquals("errore", p.takeQueuedNotice())
+        assertEquals(null, p.takeQueuedNotice())
+    }
+
+    @Test
+    fun `fuori dal flush nessuna coda`() {
+        val p = PendingCommit()
+        assertFalse(p.deferNotice("subito"))
+        assertEquals(null, p.takeQueuedNotice())
+    }
+
+    @Test
+    fun `isCommitting torna falso anche se l'azione fallisce`() {
+        val p = PendingCommit()
+        p.arm(1) { throw IllegalStateException("x") }
+        try {
+            p.flush()
+        } catch (_: IllegalStateException) {
+        }
+        assertFalse(p.isCommitting)
+        assertFalse(p.isArmed)
+    }
+
+    @Test
     fun `niente armato niente da fare`() {
         val p = PendingCommit()
         assertFalse(p.flush())

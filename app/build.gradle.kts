@@ -52,8 +52,9 @@ android {
     buildTypes {
         release {
             // Piano N° 65: i tipi nonMinifiedRelease e benchmarkRelease che il plugin Baseline
-            // Profile copia da release devono potersi installare sul telefono, quindi release
-            // usa la stessa chiave fissa delle debug (gli APK pubblicati restano le debug).
+            // Profile copia da release devono potersi installare sul telefono (come app a
+            // parte, vedi androidComponents sotto), quindi release usa la stessa chiave fissa
+            // delle debug (gli APK pubblicati restano le debug).
             signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -86,6 +87,18 @@ baselineProfile {
         create("completa") {
             automaticGenerationDuringBuild = false
             saveInSrc = true
+        }
+    }
+}
+
+// Piano N° 65: le varianti benchmarkRelease e nonMinifiedRelease create dal plugin si
+// installano come app a parte (com.alwaysmu.app.benchmark), accanto a quella vera: niente
+// INSTALL_FAILED_VERSION_DOWNGRADE sopra l'APK pubblicato e nessuna disinstallazione che
+// cancellerebbe impostazioni e profili dei dispositivi (esclusi dal backup).
+androidComponents {
+    for (tipo in listOf("benchmarkRelease", "nonMinifiedRelease")) {
+        onVariants(selector().withBuildType(tipo)) { variant ->
+            variant.applicationId.set("com.alwaysmu.app.benchmark")
         }
     }
 }

@@ -31,6 +31,33 @@ class UiNotices(private val root: View, private val anchorId: Int? = null) {
     private var lastToken = 0L
 
     /**
+     * Avviso (per esempio un errore) nato durante il flush di un'azione rinviata: si mostra
+     * subito dopo la snackbar nuova che il flush ha preceduto, quando si chiude da sola, per
+     * scorrimento o per la sua azione. Se un altro avviso la sostituisce, passa a quello.
+     */
+    private var waitingNotice: CharSequence? = null
+
+    /** Compie l'azione rinviata; un avviso nato nel frattempo aspetta la snackbar nuova. */
+    private fun flushPending() {
+        pending.flush()
+        pending.takeQueuedNotice()?.let { waitingNotice = it }
+    }
+
+    /** La snackbar nuova porta con sé l'avviso in attesa e lo mostra quando si chiude. */
+    private fun carryWaitingNotice(snackbar: Snackbar) {
+        if (waitingNotice == null) return
+        snackbar.addCallback(object : Snackbar.Callback() {
+            override fun onDismissed(transientBottomBar: Snackbar?, event: Int) {
+                // Sostituita (MANUAL, CONSECUTIVE): l'avviso resta per la prossima.
+                if (event == DISMISS_EVENT_MANUAL || event == DISMISS_EVENT_CONSECUTIVE) return
+                val notice = waitingNotice ?: return
+                waitingNotice = null
+                showInfo(notice)
+            }
+        })
+    }
+
+    /**
      * Snackbar con l'azione del [plan]; [onAction] solo al tocco dell'utente. Un avviso che
      * arriva dal servizio ([fromService]) non sostituisce una snackbar con azione ancora
      * visibile (l'utente potrebbe star per toccare «Annulla»): false = non mostrato.
@@ -43,7 +70,7 @@ class UiNotices(private val root: View, private val anchorId: Int? = null) {
         onAction: () -> Unit,
     ): Boolean {
         if (fromService && activeHasAction && active?.isShownOrQueued == true) return false
-        pending.flush()
+        flushPending()
         active?.dismiss()
         val token = ++lastToken
         val deferred = onDismissWithoutAction != null
@@ -64,9 +91,12 @@ class UiNotices(private val root: View, private val anchorId: Int? = null) {
             snackbar.addCallback(object : Snackbar.Callback() {
                 override fun onDismissed(transientBottomBar: Snackbar?, event: Int) {
                     pending.onDismissed(token, byAction = event == DISMISS_EVENT_ACTION)
+                    // Errore nato compiendo l'azione alla chiusura: si mostra ora.
+                    pending.takeQueuedNotice()?.let { showInfo(it) }
                 }
             })
         }
+        carryWaitingNotice(snackbar)
         active = snackbar
         activeHasAction = true
         snackbar.show()
@@ -75,10 +105,13 @@ class UiNotices(private val root: View, private val anchorId: Int? = null) {
 
     /** Avviso informativo senza azione, al posto di un Toast. */
     fun showInfo(message: CharSequence) {
-        pending.flush()
+        // Chiesto mentre l'azione rinviata si compie: in coda, non chiuso dall'avviso nuovo.
+        if (pending.deferNotice(message)) return
+        flushPending()
         active?.dismiss()
         val snackbar = Snackbar.make(root, message, SnackbarPolicy.INFO_DURATION_MS)
             .apply { anchorId?.let { setAnchorView(it) } }
+        carryWaitingNotice(snackbar)
         active = snackbar
         activeHasAction = false
         snackbar.show()
@@ -86,7 +119,7 @@ class UiNotices(private val root: View, private val anchorId: Int? = null) {
 
     /** Fuori dalla schermata nessun avviso resta appeso; l'azione rinviata si compie ora. */
     fun onPause() {
-        pending.flush()
+        flushPending()
         active?.dismiss()
         active = null
         activeHasAction = false
