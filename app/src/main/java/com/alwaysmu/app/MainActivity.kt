@@ -160,10 +160,7 @@ class MainActivity : AppCompatActivity() {
     /** Fallimento d'avvio dal servizio (chiamato sul suo thread): «%1$s non risponde · Riprova». */
     private val attemptNoticeListener: () -> Unit = {
         // In coda, come l'ascoltatore di CheckSchedule in StatusPanel: niente eccezioni dell'interfaccia nel servizio.
-        statusText.post {
-            onAttemptNotice()
-            statusPanel.onAttemptSuccess()
-        }
+        statusText.post { onAttemptNotice() }
     }
 
     private var sectionViews: Map<CollapsibleSection, SectionViews> = emptyMap()
@@ -437,7 +434,6 @@ class MainActivity : AppCompatActivity() {
         foreground = true
         // Baseline del feedback di successo (Piano N° 67) prima del listener:
         // i successi arrivati in secondo piano non si rigiocano alla riapertura.
-        statusPanel.resetSuccessBaseline()
         prefs.sp.registerOnSharedPreferenceChangeListener(prefListener)
         prefs.diag.registerOnSharedPreferenceChangeListener(prefListener)
         LiveStatus.addListener(liveStatusListener)
