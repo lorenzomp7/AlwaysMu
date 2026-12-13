@@ -147,6 +147,14 @@ object DeviceRows {
     }
 
     /**
+     * Valore da salvare per una scelta della finestra: quella dell'utente solo se l'ha cambiata
+     * rispetto a [start] (valore all'apertura), altrimenti quella di [base] riletta dal file al
+     * salvataggio, così non si annulla un cambio fatto nel frattempo dal servizio (per esempio
+     * «apri prima l'app» imparato, Piano N° 24).
+     */
+    fun <T> keptChoice(start: T, chosen: T, base: T): T = if (chosen != start) chosen else base
+
+    /**
      * Profilo dopo «Salva»: [enabled] e chiave invariati; «mantieni» solo con il volume proprio;
      * l'altoparlante non ha attesa propria, ma ha «apri l'app prima» come gli altri; «chiedi alla
      * connessione» (Piano N° 25) per l'altoparlante è forzato spento. Il tetto al volume
@@ -157,14 +165,6 @@ object DeviceRows {
      * N° 43, [volumeNudge]) è indipendente dal volume proprio e vale solo
      * Bluetooth: per gli altri tipi è forzato spento. [enforce] è la scelta «solo all'avvio / sempre» (false/true).
      */
-    /**
-     * Valore da salvare per una scelta della finestra: quella dell'utente solo se l'ha cambiata
-     * rispetto a [start] (valore all'apertura), altrimenti quella di [base] riletta dal file al
-     * salvataggio, così non si annulla un cambio fatto nel frattempo dal servizio (per esempio
-     * «apri prima l'app» imparato, Piano N° 24).
-     */
-    fun <T> keptChoice(start: T, chosen: T, base: T): T = if (chosen != start) chosen else base
-
     fun edited(
         p: DeviceProfile, appKey: String?, volumeOwn: Boolean, volume: Int, enforce: Boolean, grace: Int?,
         openAppFirst: Boolean?, askOnConnect: Boolean = false, maxVolumePercent: Int? = null,
