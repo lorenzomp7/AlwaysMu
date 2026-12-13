@@ -124,8 +124,8 @@ class MethodTrialPolicyTest {
         val entries = TrialResultCodec.put(emptyList(), spotify, 5L, r)
         assertEquals(entries, TrialResultCodec.parse(TrialResultCodec.write(entries)))
         val md = TrialTable.markdown(entries, sessionsVisible = false) { "Spotify" }
-        assertTrue(md.contains("| Spotify | tasto di sistema | partita in 700 ms | non provato | va all'ultima app"))
-        assertTrue(md.contains("| Spotify | tasto all'app | non attribuibile | non provato |  |"))
+        assertTrue(md.contains("| Spotify | tasto di sistema | partita in 700 ms | non chiusa | non provato | va all'ultima app"))
+        assertTrue(md.contains("| Spotify | tasto all'app | non attribuibile | non chiusa | non provato |  |"))
     }
 
     @Test
@@ -160,24 +160,25 @@ class MethodTrialPolicyTest {
     @Test
     fun `codec dei risultati - andata e ritorno, sostituzione per app, righe non valide`() {
         val results = listOf(
-            TrialResult(TrialStep(TrialPhase.CLOSED, StartMethod.SESSION), TrialOutcome.PLAYING, 1_234L),
+            TrialResult(TrialStep(TrialPhase.CLOSED, StartMethod.SESSION), TrialOutcome.PLAYING, 1_234L, TrialClose.MANUAL),
             TrialResult(TrialStep(TrialPhase.BACKGROUND, StartMethod.LAUNCH), TrialOutcome.NO_MUSIC),
             TrialResult(TrialStep(TrialPhase.BACKGROUND, StartMethod.SYSTEM_KEY), TrialOutcome.UNAVAILABLE),
         )
         val entries = TrialResultCodec.put(emptyList(), spotify, 1_000L, results)
         val raw = TrialResultCodec.write(entries)
-        assertTrue(raw.startsWith("AMTRY1\n"))
-        assertEquals("com.spotify.music|1000|C|S|P|1234", raw.split('\n')[1])
+        assertTrue(raw.startsWith("AMTRY2\n"))
+        assertEquals("com.spotify.music|1000|C|S|P|1234|F", raw.split('\n')[1])
         assertEquals(entries, TrialResultCodec.parse(raw))
         // Una prova nuova sostituisce quella vecchia della stessa app.
         val again = TrialResultCodec.put(entries, spotify, 2_000L, results.take(1))
         assertEquals(1, again.size)
         // Righe non valide scartate.
         for (bad in listOf(
-            "x|1|C|S|P|1", "com.a.b|1|Z|S|P|1", "com.a.b|1|C|N|P|1", "com.a.b|1|C|S|P|-",
-            "com.a.b|1|C|S|N|5", "com.a.b|1|C|S|P|99999", "com.a.b|-1|C|S|P|1", "com.a.b|1|C|S|P",
+            "x|1|C|S|P|1|K", "com.a.b|1|Z|S|P|1|K", "com.a.b|1|C|N|P|1|K", "com.a.b|1|C|S|P|-|K",
+            "com.a.b|1|C|S|N|5|K", "com.a.b|1|C|S|P|99999|K", "com.a.b|-1|C|S|P|1|K", "com.a.b|1|C|S|P|1",
+            "com.a.b|1|C|S|P|1|Z", "com.a.b|1|G|S|P|1|K",
         )) {
-            assertTrue(bad, TrialResultCodec.parse("AMTRY1\n$bad").isEmpty())
+            assertTrue(bad, TrialResultCodec.parse("AMTRY2\n$bad").isEmpty())
         }
         assertTrue(TrialResultCodec.parse("ALTRO\ncom.a.b|1|C|S|P|1").isEmpty())
         // Al massimo 30 app.
@@ -209,6 +210,26 @@ class MethodTrialPolicyTest {
     }
 
     @Test
+    fun `da Android 14 l app si chiude a mano e la tabella lo dice`() {
+        assertEquals(TrialClose.AUTO, MethodTrialPolicy.closeMode(33))
+        assertEquals(TrialClose.MANUAL, MethodTrialPolicy.closeMode(34))
+        assertEquals(TrialClose.MANUAL, MethodTrialPolicy.closeMode(35))
+        val r = listOf(
+            TrialResult(TrialStep(TrialPhase.CLOSED, StartMethod.SESSION), TrialOutcome.PLAYING, 900L, TrialClose.MANUAL),
+            TrialResult(TrialStep(TrialPhase.CLOSED, StartMethod.BROWSER), TrialOutcome.NO_MUSIC, null, TrialClose.AUTO),
+            TrialResult(TrialStep(TrialPhase.BACKGROUND, StartMethod.SESSION), TrialOutcome.PLAYING, 300L),
+        )
+        val entries = TrialResultCodec.put(emptyList(), spotify, 1L, r)
+        assertEquals(entries, TrialResultCodec.parse(TrialResultCodec.write(entries)))
+        val md = TrialTable.markdown(entries) { "Spotify" }
+        assertTrue(md.contains("| Spotify | sessione | partita in 900 ms | a mano con Forza interruzione | partita in 300 ms |  |"))
+        assertTrue(md.contains("| Spotify | ripresa senza aprire l'app | nessuna musica in 15 s | in automatico | non provato |  |"))
+        // I risultati della prima versione si leggono ancora: app chiusa in automatico.
+        val v1 = TrialResultCodec.parse("AMTRY1\ncom.spotify.music|1|C|S|P|900\ncom.spotify.music|1|G|L|N|-")
+        assertEquals(listOf(TrialClose.AUTO, TrialClose.NONE), v1.map { it.result.close })
+    }
+
+    @Test
     fun `tabella per la documentazione senza parentesi`() {
         val entries = TrialResultCodec.put(
             emptyList(), spotify, 1L,
@@ -220,9 +241,9 @@ class MethodTrialPolicyTest {
         )
         val md = TrialTable.markdown(entries) { "Spotify" }
         val lines = md.split('\n')
-        assertEquals("| App | Metodo | App chiusa | App in background | Note |", lines[0])
-        assertEquals("| Spotify | sessione | non disponibile | non provato |  |", lines[2])
-        assertEquals("| Spotify | apertura dell'app | partita in 4200 ms | nessuna musica in 15 s |  |", lines[3])
+        assertEquals("| App | Metodo | App chiusa | Chiusura | App in background | Note |", lines[0])
+        assertEquals("| Spotify | sessione | non disponibile | non chiusa | non provato |  |", lines[2])
+        assertEquals("| Spotify | apertura dell'app | partita in 4200 ms | non chiusa | nessuna musica in 15 s |  |", lines[3])
         assertFalse(md.contains("("))
     }
 

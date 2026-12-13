@@ -83,6 +83,32 @@
                 android:minHeight="48dp"
                 android:text="@string/trial_cancel" />
 
+            <!-- Da Android 14: chiusura a mano dell'app prima dei passi «app chiusa». -->
+            <LinearLayout
+                android:id="@+id/trialClosePanel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <Button
+                    android:id="@+id/trialCloseSettingsButton"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:minHeight="48dp"
+                    android:text="@string/trial_close_settings" />
+
+                <Button
+                    android:id="@+id/trialCloseDoneButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:minHeight="48dp"
+                    android:text="@string/trial_close_done" />
+            </LinearLayout>
+
             <TextView
                 android:id="@+id/trialStatus"
                 android:layout_width="match_parent"

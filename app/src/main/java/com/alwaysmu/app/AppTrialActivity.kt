@@ -2,10 +2,13 @@ package com.alwaysmu.app
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
@@ -37,6 +40,7 @@ class AppTrialActivity : AppCompatActivity() {
     private lateinit var exportButton: Button
     private lateinit var status: TextView
     private lateinit var rows: LinearLayout
+    private lateinit var closePanel: View
 
     private val handler = Handler(Looper.getMainLooper())
 
@@ -55,6 +59,18 @@ class AppTrialActivity : AppCompatActivity() {
     /** Ripresa rifiutata o apertura respinta in questo passo: nessuna musica, senza aspettare il tetto. */
     private var stepFailed = false
 
+    /** Passo «app chiusa» in attesa che l'utente chiuda l'app a mano (da Android 14), -1 = nessuno. */
+    private var waitingCloseIndex = -1
+
+    /** Durante l'attesa della chiusura a mano: annullamento e pausa del servizio restano controllati. */
+    private val closeWatch = object : Runnable {
+        override fun run() {
+            if (!running || checkCancel()) return
+            TrialGate.start(SystemClock.elapsedRealtime())
+            handler.postDelayed(this, MethodTrialPolicy.POLL_MS)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_app_trial)
@@ -66,6 +82,9 @@ class AppTrialActivity : AppCompatActivity() {
         exportButton = findViewById(R.id.trialExportButton)
         status = findViewById(R.id.trialStatus)
         rows = findViewById(R.id.trialResultRows)
+        closePanel = findViewById(R.id.trialClosePanel)
+        findViewById<Button>(R.id.trialCloseSettingsButton).setOnClickListener { openAppSettings() }
+        findViewById<Button>(R.id.trialCloseDoneButton).setOnClickListener { closeDone() }
         applyInsets()
         ViewCompat.setAccessibilityHeading(findViewById(R.id.trialTitle), true)
         ViewCompat.setAccessibilityHeading(findViewById(R.id.trialResultsHeading), true)
@@ -163,6 +182,8 @@ class AppTrialActivity : AppCompatActivity() {
             return
         }
         val step = steps[index]
+        // Una prova con chiusure a mano può durare più di 10 minuti: la pausa del servizio si rinnova.
+        TrialGate.start(SystemClock.elapsedRealtime())
         status.text = getString(
             R.string.trial_step, index + 1, steps.size, getString(methodRes(step.method)), getString(phaseRes(step.phase)),
         )
@@ -185,13 +206,56 @@ class AppTrialActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Chiusura prima di un passo «app chiusa»: fino ad Android 13 in automatico, da Android 14
+     * ([MethodTrialPolicy.closeMode]) la prova si ferma e chiede di chiuderla a mano.
+     */
     private fun prepare(index: Int) {
         val p = pkg ?: return
-        if (steps[index].phase == TrialPhase.CLOSED) music.killBackgroundProcesses(p)
-        handler.postDelayed({ send(index) }, MethodTrialPolicy.SETTLE_MS)
+        if (steps[index].phase != TrialPhase.CLOSED) {
+            handler.postDelayed({ send(index, TrialClose.NONE) }, MethodTrialPolicy.SETTLE_MS)
+            return
+        }
+        when (MethodTrialPolicy.closeMode(Build.VERSION.SDK_INT)) {
+            TrialClose.MANUAL -> askClose(index)
+            else -> {
+                music.killBackgroundProcesses(p)
+                handler.postDelayed({ send(index, TrialClose.AUTO) }, MethodTrialPolicy.SETTLE_MS)
+            }
+        }
     }
 
-    private fun send(index: Int) {
+    private fun askClose(index: Int) {
+        waitingCloseIndex = index
+        status.text = getString(R.string.trial_close_prompt)
+        closePanel.visibility = View.VISIBLE
+        handler.post(closeWatch)
+    }
+
+    private fun openAppSettings() {
+        val p = pkg ?: return
+        try {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", p, null)))
+        } catch (_: Exception) {
+            // Impostazioni non disponibili: l'utente può chiudere l'app da sé e toccare «Fatto».
+        }
+    }
+
+    /** «Fatto»: l'utente dice di aver chiuso l'app; la prova prosegue col passo in attesa. */
+    private fun closeDone() {
+        val index = waitingCloseIndex
+        hideClosePanel()
+        if (index < 0 || !running || checkCancel()) return
+        handler.postDelayed({ send(index, TrialClose.MANUAL) }, MethodTrialPolicy.SETTLE_MS)
+    }
+
+    private fun hideClosePanel() {
+        waitingCloseIndex = -1
+        handler.removeCallbacks(closeWatch)
+        closePanel.visibility = View.GONE
+    }
+
+    private fun send(index: Int, close: TrialClose) {
         val p = pkg ?: return
         // Chiamata o suoneria controllate qui, nello stesso giro del comando: mai musica in chiamata.
         if (!running || checkCancel()) return
@@ -199,10 +263,10 @@ class AppTrialActivity : AppCompatActivity() {
         stepFailed = false
         val sent = dispatch(p, step.method)
         if (!sent) {
-            record(index, TrialResult(step, TrialOutcome.UNAVAILABLE))
+            record(index, TrialResult(step, TrialOutcome.UNAVAILABLE, close = close))
             return
         }
-        poll(index, SystemClock.elapsedRealtime())
+        poll(index, SystemClock.elapsedRealtime(), close)
     }
 
     /** Volume scelto e comando del metodo; false se il metodo non c'è per questa app ora. */
@@ -248,7 +312,7 @@ class AppTrialActivity : AppCompatActivity() {
         }
     }
 
-    private fun poll(index: Int, sentAt: Long) {
+    private fun poll(index: Int, sentAt: Long, close: TrialClose) {
         if (!running || checkCancel()) return
         val elapsed = SystemClock.elapsedRealtime() - sentAt
         val outcome = MethodTrialPolicy.observe(
@@ -260,11 +324,11 @@ class AppTrialActivity : AppCompatActivity() {
             failed = stepFailed,
         )
         if (outcome == null) {
-            handler.postDelayed({ poll(index, sentAt) }, MethodTrialPolicy.POLL_MS)
+            handler.postDelayed({ poll(index, sentAt, close) }, MethodTrialPolicy.POLL_MS)
             return
         }
         val ms = if (outcome == TrialOutcome.PLAYING) elapsed.coerceIn(0L, MethodTrialPolicy.MAX_WAIT_MS) else null
-        record(index, TrialResult(steps[index], outcome, ms))
+        record(index, TrialResult(steps[index], outcome, ms, close))
     }
 
     private fun record(index: Int, result: TrialResult) {
@@ -298,6 +362,7 @@ class AppTrialActivity : AppCompatActivity() {
     private fun finishTrial(reason: TrialCancel?) {
         if (!running) return
         running = false
+        hideClosePanel()
         handler.removeCallbacksAndMessages(null)
         music.closeBrowser()
         music.pausePlayback(pkg)
@@ -385,7 +450,11 @@ class AppTrialActivity : AppCompatActivity() {
             val bg = list.lastOrNull { it.step.method == m && it.step.phase == TrialPhase.BACKGROUND }
             if (closed == null && bg == null) continue
             rows.addView(
-                rowView(getString(R.string.trial_row, getString(methodRes(m)), outcomeText(closed), outcomeText(bg))),
+                rowView(
+                    getString(
+                        R.string.trial_row, getString(methodRes(m)), closeText(closed), outcomeText(closed), outcomeText(bg),
+                    ),
+                ),
             )
             // Nella standard il tasto di sistema va all'ultima app che ha suonato: si mostra, non conta.
             if (m == StartMethod.SYSTEM_KEY && !visible) rows.addView(rowView(getString(R.string.trial_note_system_key)))
@@ -399,6 +468,14 @@ class AppTrialActivity : AppCompatActivity() {
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun closeText(r: TrialResult?): String = getString(
+        when (r?.close) {
+            TrialClose.AUTO -> R.string.trial_close_auto
+            TrialClose.MANUAL -> R.string.trial_close_manual
+            TrialClose.NONE, null -> R.string.trial_close_none
+        },
+    )
 
     private fun outcomeText(r: TrialResult?): String = when (r?.outcome) {
         null -> getString(R.string.trial_outcome_not_tried)

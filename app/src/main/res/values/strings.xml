@@ -429,7 +429,13 @@
     <string name="trial_cancelled_user">Prova annullata</string>
     <string name="trial_results_heading">Risultati della prova</string>
     <string name="trial_results_empty">Nessuna prova ancora per questa app</string>
-    <string name="trial_row">%1$s: con l\'app chiusa %2$s, con l\'app in background %3$s</string>
+    <string name="trial_row">%1$s: con l\'app %2$s %3$s, con l\'app in background %4$s</string>
+    <string name="trial_close_auto">chiusa in automatico</string>
+    <string name="trial_close_manual">chiusa a mano</string>
+    <string name="trial_close_none">non chiusa</string>
+    <string name="trial_close_prompt">Chiudi l\'app: tocca Forza interruzione, poi torna qui</string>
+    <string name="trial_close_settings">Apri impostazioni dell\'app</string>
+    <string name="trial_close_done">Fatto</string>
     <string name="trial_outcome_playing">musica partita in %1$d ms</string>
     <string name="trial_outcome_no_music">nessuna musica in 15 secondi</string>
     <string name="trial_outcome_unavailable">non disponibile</string>

@@ -32,7 +32,25 @@ enum class TrialOutcome(val code: Char) {
 
 data class TrialStep(val phase: TrialPhase, val method: StartMethod)
 
-data class TrialResult(val step: TrialStep, val outcome: TrialOutcome, val firstNoteMs: Long? = null)
+/**
+ * Come è stata chiusa l'app prima di un passo «app chiusa»: in automatico
+ * (`killBackgroundProcesses`, fino ad Android 13), a mano dall'utente con «Forza interruzione»
+ * (da Android 14), oppure non chiusa (passi in background, o passo fermato prima della chiusura).
+ */
+enum class TrialClose(val code: Char) {
+    AUTO('K'), MANUAL('F'), NONE('-');
+
+    companion object {
+        fun fromCode(c: Char): TrialClose? = entries.firstOrNull { it.code == c }
+    }
+}
+
+data class TrialResult(
+    val step: TrialStep,
+    val outcome: TrialOutcome,
+    val firstNoteMs: Long? = null,
+    val close: TrialClose = TrialClose.NONE,
+)
 
 /** Perché la prova si ferma prima della fine. */
 enum class TrialCancel { CALL, OUTPUT_CHANGED, USER }
@@ -57,6 +75,16 @@ object MethodTrialPolicy {
 
     /** Dopo la chiusura dell'app o il ritorno in primo piano, prima del comando. */
     const val SETTLE_MS = 1_500L
+
+    /**
+     * Da Android 14 `killBackgroundProcesses` non chiude più le altre app: la prova chiede di
+     * chiuderla a mano con «Forza interruzione».
+     */
+    const val MANUAL_CLOSE_FROM_SDK = 34
+
+    /** Come chiudere l'app prima di un passo «app chiusa» su [sdkInt]. */
+    fun closeMode(sdkInt: Int): TrialClose =
+        if (sdkInt >= MANUAL_CLOSE_FROM_SDK) TrialClose.MANUAL else TrialClose.AUTO
 
     /** Metodi del punto 9 nell'ordine della prova. */
     val METHODS = listOf(
@@ -201,12 +229,15 @@ object MethodTrialPolicy {
 
 /**
  * Ultimi risultati della prova reale per app (Piano N° 21), a righe nel file diag:
- * `AMTRY1`, poi `pacchetto|oraReale|fase|metodo|esito|ms` (ms `-` senza musica). Una prova
+ * `AMTRY2`, poi `pacchetto|oraReale|fase|metodo|esito|ms|chiusura` (ms `-` senza musica, chiusura
+ * [TrialClose], sempre `-` in background); `AMTRY1` senza chiusura si legge ancora. Una prova
  * nuova sostituisce le righe della stessa app; al massimo [MAX_APPS] app (le ultime provate).
  * Righe non valide si scartano. Mai titoli, nomi di dispositivi o altro testo libero.
  */
 object TrialResultCodec {
-    const val HEADER = "AMTRY1"
+    const val HEADER = "AMTRY2"
+    /** Formato della prima versione, senza chiusura: si legge ancora (chiusura automatica). */
+    const val HEADER_V1 = "AMTRY1"
     const val MAX_APPS = 30
     const val MAX_RAW_CHARS = 16_000
 
@@ -215,13 +246,17 @@ object TrialResultCodec {
     fun parse(raw: String?): List<Entry> {
         if (raw.isNullOrEmpty() || raw.length > MAX_RAW_CHARS) return emptyList()
         val lines = raw.split('\n')
-        if (lines.first() != HEADER) return emptyList()
-        return lines.drop(1).mapNotNull(::parseLine)
+        val v1 = when (lines.first()) {
+            HEADER -> false
+            HEADER_V1 -> true
+            else -> return emptyList()
+        }
+        return lines.drop(1).mapNotNull { parseLine(it, v1) }
     }
 
-    private fun parseLine(line: String): Entry? {
+    private fun parseLine(line: String, v1: Boolean): Entry? {
         val f = line.split('|')
-        if (f.size != 6) return null
+        if (f.size != if (v1) 6 else 7) return null
         val pkg = f[0].takeIf(MethodStatsCodec::isValidPackage) ?: return null
         val at = f[1].toLongOrNull()?.takeIf { it >= 0L } ?: return null
         val phase = f[2].singleOrNull()?.let(TrialPhase::fromCode) ?: return null
@@ -231,7 +266,14 @@ object TrialResultCodec {
         val ms = if (f[5] == "-") null else f[5].toLongOrNull()?.takeIf { it in 0L..MethodTrialPolicy.MAX_WAIT_MS }
             ?: return null
         if ((outcome == TrialOutcome.PLAYING) != (ms != null)) return null
-        return Entry(pkg, at, TrialResult(TrialStep(phase, method), outcome, ms))
+        val close = if (v1) {
+            if (phase == TrialPhase.CLOSED && outcome != TrialOutcome.CANCELLED) TrialClose.AUTO else TrialClose.NONE
+        } else {
+            f[6].singleOrNull()?.let(TrialClose::fromCode) ?: return null
+        }
+        // In background l'app non si chiude.
+        if (phase == TrialPhase.BACKGROUND && close != TrialClose.NONE) return null
+        return Entry(pkg, at, TrialResult(TrialStep(phase, method), outcome, ms, close))
     }
 
     /**
@@ -256,12 +298,14 @@ object TrialResultCodec {
             if (!MethodStatsCodec.isValidPackage(e.pkg)) continue
             val ms = e.result.firstNoteMs?.takeIf { e.result.outcome == TrialOutcome.PLAYING }
             if ((e.result.outcome == TrialOutcome.PLAYING) != (ms != null)) continue
+            if (e.result.step.phase == TrialPhase.BACKGROUND && e.result.close != TrialClose.NONE) continue
             sb.append('\n').append(e.pkg)
                 .append('|').append(e.atMs.coerceAtLeast(0L))
                 .append('|').append(e.result.step.phase.code)
                 .append('|').append(e.result.step.method.code)
                 .append('|').append(e.result.outcome.code)
                 .append('|').append(ms?.coerceIn(0L, MethodTrialPolicy.MAX_WAIT_MS)?.toString() ?: "-")
+                .append('|').append(e.result.close.code)
         }
         return sb.toString()
     }
@@ -290,6 +334,13 @@ object TrialTable {
         TrialOutcome.NOT_ATTRIBUTABLE -> "non attribuibile"
     }
 
+    /** Come è stata chiusa l'app per il passo «app chiusa». */
+    fun closeText(r: TrialResult?): String = when (r?.close) {
+        TrialClose.AUTO -> "in automatico"
+        TrialClose.MANUAL -> "a mano con Forza interruzione"
+        TrialClose.NONE, null -> "non chiusa"
+    }
+
     /** Nota della riga: nella standard il tasto di sistema si mostra ma non conta. */
     fun note(m: StartMethod, sessionsVisible: Boolean): String =
         if (m == StartMethod.SYSTEM_KEY && !sessionsVisible) {
@@ -308,7 +359,7 @@ object TrialTable {
     }
 
     /**
-     * Righe Markdown `| app | metodo | app chiusa | app in background | note |`, app nell'ordine
+     * Righe Markdown `| app | metodo | app chiusa | chiusura | app in background | note |`, app nell'ordine
      * dato; [sessionsVisible] = attribuzione per sessione sul telefono che esporta.
      */
     fun markdown(
@@ -316,7 +367,9 @@ object TrialTable {
         sessionsVisible: Boolean = true,
         labelFor: (String) -> String,
     ): String {
-        val sb = StringBuilder("| App | Metodo | App chiusa | App in background | Note |\n|---|---|---|---|---|")
+        val sb = StringBuilder(
+            "| App | Metodo | App chiusa | Chiusura | App in background | Note |\n|---|---|---|---|---|---|",
+        )
         for (pkg in entries.map { it.pkg }.distinct()) {
             val mine = entries.filter { it.pkg == pkg }.map { it.result }
             for (m in MethodTrialPolicy.METHODS) {
@@ -324,7 +377,8 @@ object TrialTable {
                 val bg = mine.lastOrNull { it.step.method == m && it.step.phase == TrialPhase.BACKGROUND }
                 if (closed == null && bg == null) continue
                 sb.append("\n| ").append(labelFor(pkg)).append(" | ").append(methodName(m))
-                    .append(" | ").append(outcomeText(closed)).append(" | ").append(outcomeText(bg))
+                    .append(" | ").append(outcomeText(closed)).append(" | ").append(closeText(closed))
+                    .append(" | ").append(outcomeText(bg))
                     .append(" | ").append(note(m, sessionsVisible)).append(" |")
             }
         }
