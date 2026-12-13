@@ -280,4 +280,24 @@ class VolumeRampPolicyTest {
         assertTrue(VolumeRampPolicy.resumesPendingRamp(state.rampPending, true, false, true, 9_000L))
         assertTrue(VolumeOverridePolicy.plan(state, output, 1L, 10, 8).shouldApply)
     }
+
+    @Test
+    fun `punto di partenza riportato a pre piu o meno 1 dal Bluetooth - la salita parte comunque`() {
+        val output = DeviceKey(DeviceKind.BLUETOOTH, "Cuffie", "AA:BB")
+        val first = VolumeOverridePolicy.plan(VolumeOverrideState(), output, 1L, 10, 2)
+        val state = VolumeOverridePolicy.onRampPreStart(first.state, 8)
+        for (reported in listOf(7, 8, 9)) {
+            val p = VolumeOverridePolicy.plan(state, output, 1L, 10, reported)
+            assertTrue("letto $reported", p.shouldApply)
+            assertFalse(p.state.userOverride)
+        }
+        // Oltre la tolleranza, o già al target o sopra: non si sale.
+        assertFalse(VolumeOverridePolicy.plan(state, output, 1L, 10, 6).shouldApply)
+        assertTrue(VolumeOverridePolicy.plan(state, output, 1L, 10, 6).state.userOverride)
+        val nearTarget = VolumeOverridePolicy.onRampPreStart(first.state, 9)
+        val atTarget = VolumeOverridePolicy.plan(nearTarget, output, 1L, 10, 10)
+        assertFalse(atTarget.shouldApply)
+        assertFalse(atTarget.state.userOverride)
+        assertEquals(10, atTarget.state.expectedIndex)
+    }
 }

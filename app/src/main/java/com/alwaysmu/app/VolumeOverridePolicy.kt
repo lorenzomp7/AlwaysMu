@@ -62,7 +62,17 @@ object VolumeOverridePolicy {
             // Dopo il punto di partenza della rampa (Piano N° 28): se il volume è ancora lì la
             // salita va fatta; se è cambiato è un cambio a mano e si rispetta.
             val cleared = state.copy(rampPending = false)
-            return if (expected == currentIndex) {
+            // «Ancora lì» anche entro la tolleranza del Bluetooth che riporta pre ± 1, purché
+            // sotto il target: non è un cambio a mano.
+            val stillThere = expected == currentIndex || (
+                expected != null && kotlin.math.abs(currentIndex - expected) <= VolumeRampPolicy.TOLERANCE &&
+                    currentIndex < targetIndex
+                )
+            // Già al target (il Bluetooth ci è arrivato da solo): salita fatta, nessun cambio a mano.
+            if (currentIndex == targetIndex) {
+                return VolumeOverridePlan(cleared.copy(expectedIndex = targetIndex), shouldApply = false)
+            }
+            return if (stillThere) {
                 VolumeOverridePlan(cleared, shouldApply = currentIndex != targetIndex)
             } else {
                 VolumeOverridePlan(cleared.copy(userOverride = true), shouldApply = false)
