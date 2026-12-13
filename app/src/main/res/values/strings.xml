@@ -366,6 +366,15 @@
     <string name="device_home_note">Solo con schermo acceso e telefono sbloccato. Non posso tornare all\'app di prima, per esempio il navigatore.</string>
     <!-- Piano N° 25: terza azione della notifica «chiedi alla connessione» -->
     <string name="ask_open">Apri app</string>
+    <!-- Riassunto della riga in «Dispositivi» (Piano N° 13, 16, 28, 40) -->
+    <string name="device_summary_gradual">volume graduale</string>
+    <string name="device_summary_no_gradual">volume subito</string>
+    <string name="device_summary_home">torna alla Home</string>
+    <string name="device_summary_no_home">resta nell\'app</string>
+    <string name="device_summary_ignore_quiet">anche nelle ore di silenzio</string>
+    <string name="device_summary_empty_nothing">senza niente da riprendere: niente</string>
+    <string name="device_summary_empty_search">senza niente da riprendere: riproduci qualcosa</string>
+    <string name="device_summary_empty_playlist">senza niente da riprendere: playlist</string>
     <!-- ===== fine B ===== -->
     <string name="auto_pause_label">Se metti in pausa tu, AlwaysMu aspetta: %1$s</string>
     <string name="auto_pause_off">non aspetta (riavvia al controllo successivo)</string>

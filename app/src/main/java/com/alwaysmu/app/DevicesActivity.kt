@@ -247,6 +247,19 @@ class DevicesActivity : AppCompatActivity() {
                 DisconnectVolumeMode.LEARN -> getString(R.string.device_summary_disconnect_learn)
             },
             if (s.volumeNudge) getString(R.string.device_summary_volume_nudge) else null,
+            s.gradualVolume?.let {
+                getString(if (it) R.string.device_summary_gradual else R.string.device_summary_no_gradual)
+            },
+            s.homeReturn?.let {
+                getString(if (it) R.string.device_summary_home else R.string.device_summary_no_home)
+            },
+            if (s.ignoreQuietHours) getString(R.string.device_summary_ignore_quiet) else null,
+            when (s.emptyAction) {
+                null -> null
+                EmptyAction.NOTHING -> getString(R.string.device_summary_empty_nothing)
+                EmptyAction.PLAY_SOMETHING -> getString(R.string.device_summary_empty_search)
+                EmptyAction.PLAYLIST -> getString(R.string.device_summary_empty_playlist)
+            },
         ).joinToString(" · ")
     }
 

@@ -552,4 +552,20 @@ class DeviceRowsTest {
         assertNull(DeviceRows.keptChoice<Boolean?>(true, null, true))
         assertEquals(true, DeviceRows.keptChoice<Boolean?>(false, true, false))
     }
+
+    @Test
+    fun `summary - rampa, Home, ore di silenzio e azione sono scelte proprie`() {
+        val key = DeviceKey(DeviceKind.BLUETOOTH, "Cuffie", "12:34")
+        fun row(p: DeviceProfile) = DeviceRow(key, p, DeviceLabel.NAME, "Cuffie", showAddr = false, connected = false, enabled = true)
+        assertTrue(DeviceRows.summary(row(DeviceProfile(key))).isGlobal)
+        val s = DeviceRows.summary(row(DeviceProfile(key, gradualVolume = false, homeReturn = true,
+            ignoreQuietHours = true, emptyAction = EmptyAction.PLAY_SOMETHING)))
+        assertFalse(s.isGlobal)
+        assertEquals(false, s.gradualVolume)
+        assertEquals(true, s.homeReturn)
+        assertTrue(s.ignoreQuietHours)
+        assertEquals(EmptyAction.PLAY_SOMETHING, s.emptyAction)
+        assertNull(DeviceRows.summary(row(DeviceProfile(key, emptyAction = EmptyAction.PLAYLIST))).emptyAction)
+        assertFalse(DeviceRows.summary(row(DeviceProfile(key, gradualVolume = true))).isGlobal)
+    }
 }

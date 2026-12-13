@@ -41,11 +41,20 @@ data class RowSummary(
     val disconnectVolumeMode: DisconnectVolumeMode = DisconnectVolumeMode.LEAVE,
     /** «Ri-sincronizza il volume alla connessione» (Piano N° 43); solo Bluetooth, altrimenti sempre false. */
     val volumeNudge: Boolean = false,
+    /** «Alza il volume gradualmente» (Piano N° 28); null = come le generali. */
+    val gradualVolume: Boolean? = null,
+    /** «Torna alla Home dopo l'avvio» (Piano N° 40); null = come le generali. */
+    val homeReturn: Boolean? = null,
+    /** «Ignora le ore di silenzio» (Piano N° 16). */
+    val ignoreQuietHours: Boolean = false,
+    /** Azione senza niente da riprendere (Piano N° 13); null = come le generali. */
+    val emptyAction: EmptyAction? = null,
 ) {
     val isGlobal: Boolean
         get() = !off && appKey == null && volumePercent == null && graceSec == null &&
             openAppFirst == null && !askOnConnect && maxVolumePercent == null && !saveManualVolume &&
-            disconnectVolumeMode == DisconnectVolumeMode.LEAVE && !volumeNudge
+            disconnectVolumeMode == DisconnectVolumeMode.LEAVE && !volumeNudge &&
+            gradualVolume == null && homeReturn == null && !ignoreQuietHours && emptyAction == null
 }
 
 /**
@@ -203,6 +212,11 @@ object DeviceRows {
                 p?.disconnectVolumeMode ?: DisconnectVolumeMode.LEAVE
             },
             volumeNudge = row.key.kind == DeviceKind.BLUETOOTH && p?.volumeNudge == true,
+            gradualVolume = p?.gradualVolume,
+            homeReturn = p?.homeReturn,
+            ignoreQuietHours = p?.ignoreQuietHours == true,
+            // Una playlist senza URI non vale (come in resolve): non si mostra.
+            emptyAction = p?.emptyAction?.takeIf { it != EmptyAction.PLAYLIST || p.playlistUri != null },
         )
     }
 }
