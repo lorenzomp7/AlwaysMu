@@ -1692,7 +1692,7 @@ class MusicWatchdogService : Service() {
         homeReturn = prefs.homeReturnEnabled,
     )
 
-    /** Regola «per dispositivo, altrimenti globale» per [key]; rubrica riletta dal file (≤ 4 KB). */
+    /** Regola «per dispositivo, altrimenti globale» per [key]; rubrica riletta dal file (≤ 16 KB). */
     private fun effectiveFor(key: DeviceKey?): EffectiveSettings = DeviceProfiles.resolve(
         DeviceProfiles.find(DeviceProfileCodec.parse(prefs.deviceProfilesRaw), key), key, globalSettings(),
     ) { pkg -> (MusicApp.findKnown(pkg) ?: MusicApp(pkg, listOf(pkg))).installedPackage(packageManager) != null }
@@ -3843,6 +3843,12 @@ class MusicWatchdogService : Service() {
     }
 
     /**
+     * «Torna alla Home dopo l'avvio» per il dispositivo del tentativo (Piano N° 40, AMDEV8):
+     * per dispositivo, altrimenti generale; riletto fresco ad armamento, programmazione e fuoco.
+     */
+    private fun homeReturnEnabledForAttempt(): Boolean = effectiveFor(attemptKey).homeReturn
+
+    /**
      * Armamento a un'apertura riuscita (L/TAP/U con dispatch diverso da
      * FAILED in [openAndPlay], Q con invio riuscito in [sendSearch]):
      * [HomeReturnPolicy.arm] decide con opt-in, schermo interattivo
@@ -3851,12 +3857,6 @@ class MusicWatchdogService : Service() {
      * sono cadute. Mai per comandi senza apertura, backoff, candidato
      * dell'avviso senza tocco, SELF o STILL_STARTING.
      */
-    /**
-     * «Torna alla Home dopo l'avvio» per il dispositivo del tentativo (Piano N° 40, AMDEV8):
-     * per dispositivo, altrimenti generale; riletto fresco ad armamento, programmazione e fuoco.
-     */
-    private fun homeReturnEnabledForAttempt(): Boolean = effectiveFor(attemptKey).homeReturn
-
     private fun armHomeReturn(source: HomeReturnPolicy.Source, pkg: String) {
         homeReturnCandidate = HomeReturnPolicy.arm(
             attemptSeq = attemptSeq,
