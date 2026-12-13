@@ -4462,6 +4462,9 @@ class MusicWatchdogService : Service() {
         attemptBrowserUrl = prefs.browserUrl(attemptAppKey)
         attemptInProgress = true
         attemptPlayingSeen = false
+        // La finestra della ripresa (Piano N° 28) la apre solo finishAttempt di questo tentativo:
+        // un tentativo annullato (cancelAttempt) la lascia chiusa.
+        attemptEndedAtMs = 0L
         attemptKey = activeKey
         attemptEff = eff
         attemptVolume = eff.volumePercent
