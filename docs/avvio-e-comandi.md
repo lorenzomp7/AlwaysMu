@@ -133,6 +133,14 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   `startup_update_until_elapsed` e `startup_update_boot`, `restoreUpdate`), cancello d'avvio dopo la
   finestra di tolleranza (`StartGate`, `StartBlock`) e ricontrollo alla fine dell'attesa (almeno 1 s);
   pura e testata.
+- Aggiornamento del 13/12/2026 (Piano N° 26, ondata 2 di A): nell'interfaccia la casella globale
+  «Aspetta la connessione» è tolta; al suo posto la casella per app «Ha contenuti scaricati»
+  (`offlineContent` in «App musicale», subito dopo «Play dalla notifica», chiave per app con
+  `Prefs.hasOfflineContent`/`setHasOfflineContent`, `offline_content_pkgs`). Il servizio nel
+  main_muse di oggi legge ancora `prefs.networkAwareRetry` (chiave `network_aware_retry`, ormai
+  senza casella): il passaggio a «aspetta la rete per tutte le app tranne quelle con contenuti
+  scaricati» è nel lavoro di B (default cambiato per tutti, deviazione dichiarata). Stringa
+  `network_aware_retry` tolta perché non più usata. Descrizione di partenza:
 - `NetworkPolicy.kt`: retry consapevole della rete (Piano N° 26), opt-in `network_aware_retry` spento
   di default: blocca l'avvio solo con la rete certamente assente (OFFLINE, nessuna rete attiva o senza
   capacità INTERNET), UNKNOWN fail-open (captive portal, INTERNET non validata, capacità non leggibili),

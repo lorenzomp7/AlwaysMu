@@ -242,7 +242,7 @@ class TreCasiExcelTest(unittest.TestCase):
     def test_rigenerazione_scorciatoie_tolta(self):
         self.assertNotIn("regenerateShortcuts", self.code)
         self.assertNotIn("regenerate = true", self.code)
-        self.assertIn("ShortcutPublisher.publish(this, regenerate = false)", self.code)
+        self.assertIn("ShortcutPublisher.publish(this)", self.code)
         self.assertNotIn("shortcutRegenerateButton", (RES / "layout" / "activity_main.xml").read_text(
             encoding="utf-8"))
 

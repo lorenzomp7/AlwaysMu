@@ -200,7 +200,7 @@ class DecisioneSnapshotTest(unittest.TestCase):
                 "FirstRunPolicy.decide(setupDone, prefs.hasAnySavedPreference())",
                 "setContentView(R.layout.activity_main)",
                 "setupHeadings()",
-                "ShortcutPublisher.publish(this, regenerate = false)",
+                "ShortcutPublisher.publish(this)",
             )
         }
         ordine = [
@@ -209,7 +209,7 @@ class DecisioneSnapshotTest(unittest.TestCase):
             "FirstRunPolicy.decide(setupDone, prefs.hasAnySavedPreference())",
             "setContentView(R.layout.activity_main)",
             "setupHeadings()",
-            "ShortcutPublisher.publish(this, regenerate = false)",
+            "ShortcutPublisher.publish(this)",
         ]
         valori = [posizioni[nome] for nome in ordine]
         self.assertEqual(valori, sorted(valori), posizioni)

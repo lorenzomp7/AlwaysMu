@@ -255,9 +255,6 @@
     <string name="interval_increase_cd">Aumenta l\'intervallo di controllo</string>
     <string name="interval_preset_cd">Controllo ogni %1$s</string>
     <string name="open_app_first">Apri l\'app musicale prima di premere play (porta l\'app in primo piano, ma evita l\'audio «chiuso» da chiamata)</string>
-    <string name="network_aware_retry">Aspetta la connessione per avviare la musica</string>
-    <string name="success_feedback">Feedback quando la musica parte</string>
-    <string name="success_feedback_note">Solo con l\'app aperta: una breve vibrazione e un\'evidenziazione dello stato quando AlwaysMu fa partire la musica.</string>
     <string name="gradual_volume">Alza il volume gradualmente</string>
     <string name="launch_fallback_notification">Avvisami se non posso aprire l\'app musicale</string>
     <string name="launch_fallback_notification_note">Se l\'apertura in background è bloccata, mostro una notifica: toccandola riprovo subito. In pausa, in chiamata o nelle ore di silenzio il tocco non avvia la musica.</string>

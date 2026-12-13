@@ -43,9 +43,11 @@ Regole e pause → [docs/regole-e-pause.md](docs/regole-e-pause.md)
 Interfaccia → [docs/interfaccia.md](docs/interfaccia.md) (scrittura dei testi: [docs/scrittura-ui.md](docs/scrittura-ui.md))
 - `MainActivity.kt`, `Prefs.kt`, `MusicApp.kt`: interfaccia, permessi, impostazioni e catalogo app;
   `BootReceiver.kt` (riavvio dopo boot o aggiornamento) è descritto con `MainActivity`.
-- `IntervalSteps.kt`, `SectionCollapsePolicy.kt`, `FirstRunPolicy.kt`: intervallo, sezioni, prima configurazione.
-- `CheckTimesPolicy.kt`, `UiNotices.kt`: ultimo e prossimo controllo sotto lo stato, snackbar sopra la barra fissa.
-- `PermissionRows.kt`, `StatusAnnounce.kt`, `FeedbackPolicy.kt`, `SnackbarPolicy.kt`: permessi, stato, avvisi.
+- `IntervalSteps.kt`, `IntervalSection.kt`, `SectionCollapsePolicy.kt`, `FirstRunPolicy.kt`: intervallo, sezioni, prima configurazione.
+- `StatusPanel.kt`, `CheckTimesPolicy.kt`: riga ultimo/prossimo controllo e spunta di successo accanto allo stato.
+- `UiNotices.kt`, `SnackbarPolicy.kt`: snackbar sopra la barra fissa; «Annulla» di «Ferma» con `SnoozePolicy.restoreAfterUndo`.
+- `PermissionRows.kt`, `StatusAnnounce.kt`: righe dei permessi e testo di stato per TalkBack.
+- `FeedbackPolicy.kt`: resta solo per l'emissione nel servizio (da togliere con B); l'interfaccia non la usa più.
 - `AppSearchPolicy.kt`, `AppPickerDialog.kt`: scelta dell'app con ricerca.
 - `TilePolicy.kt`, `AlwaysMuTileService.kt`, `ShortcutPolicy.kt`, `ShortcutPublisher.kt`, `ShortcutActivity.kt`.
 - `CompatibilityPolicy.kt`, `CompatibilityActivity.kt`: controllo di compatibilità.
