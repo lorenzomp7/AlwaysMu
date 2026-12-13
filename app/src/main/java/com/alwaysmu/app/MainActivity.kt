@@ -1716,12 +1716,17 @@ class MainActivity : AppCompatActivity() {
 
     /** Metodo ricordato per l'app scelta, se installata. */
     private fun refreshMethodSummary() {
-        if (!prefs.methodMemory) {
-            methodSummary.text = getString(R.string.method_summary_off)
-            return
-        }
         val app = prefs.selectedApp
         val pkg = if (app.isDefaultChoice) appOptionKey(app) else app.installedPackage(packageManager)
+        // Riprese diverse osservate (Piano N° 22, solo completa con accesso): riga in più se ce
+        // ne sono, anche con «Ricorda il metodo» spento ([AppStatsText]).
+        val warnings = AppStatsText.warningsLine(pkg?.let { TrackWarningsStore.count(this, it) } ?: 0) {
+            getString(R.string.track_warnings_summary, it)
+        }
+        if (!prefs.methodMemory) {
+            methodSummary.text = AppStatsText.compose(getString(R.string.method_summary_off), warnings)
+            return
+        }
         val summary = pkg?.let {
             MethodRanker.summary(
                 MethodStatsCodec.parse(prefs.methodStatsRaw)[it],
@@ -1735,9 +1740,7 @@ class MainActivity : AppCompatActivity() {
         }
         val text = if (summary == null) getString(R.string.method_summary_none, label)
         else getString(R.string.method_summary, label, methodName(summary.method), summary.ok, summary.total)
-        // Riprese diverse osservate (Piano N° 22, solo completa con accesso): riga in più se ce ne sono.
-        val warnings = pkg?.let { TrackWarningsStore.count(this, it) } ?: 0
-        methodSummary.text = if (warnings > 0) text + "\n" + getString(R.string.track_warnings_summary, warnings) else text
+        methodSummary.text = AppStatsText.compose(text, warnings)
     }
 
     private fun methodName(m: StartMethod): String = getString(

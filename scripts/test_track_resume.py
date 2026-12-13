@@ -181,5 +181,20 @@ class RegistroTest(unittest.TestCase):
             self.assertNotIn(vietato, controllo, vietato)
 
 
+class StatisticheAppTest(unittest.TestCase):
+    """Piano N° 22: «Ripresa diversa: N volte» anche con «Ricorda il metodo» spento,
+    in una frase senza simboli (le voci 61 e 62 vincono sulla 22)."""
+
+    def test_riga_prima_del_ritorno_a_memoria_spenta(self):
+        main = (ROOT / "app" / "src" / "main" / "java" / "com" / "alwaysmu" / "app" / "MainActivity.kt").read_text(encoding="utf-8")
+        corpo = main[main.index("private fun refreshMethodSummary()"):]
+        corpo = corpo[:corpo.index("\n    }\n")]
+        self.assertLess(corpo.index("AppStatsText.warningsLine("), corpo.index("if (!prefs.methodMemory) {"))
+        spento = corpo[corpo.index("if (!prefs.methodMemory) {"):corpo.index("return")]
+        self.assertIn("AppStatsText.compose(getString(R.string.method_summary_off), warnings)", spento)
+        stringhe = (ROOT / "app" / "src" / "main" / "res" / "values" / "strings.xml").read_text(encoding="utf-8")
+        self.assertIn('<string name="track_warnings_summary">Ripresa diversa: %1$d volte</string>', stringhe)
+
+
 if __name__ == "__main__":
     unittest.main()
