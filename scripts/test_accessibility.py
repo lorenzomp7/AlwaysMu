@@ -155,8 +155,7 @@ class IntervalloTest(unittest.TestCase):
         main = MAIN_KT.read_text(encoding="utf-8")
         self.assertIn("interval = IntervalSection(this, prefs) { restartIfRunning() }", main)
         self.assertIn("interval.setup(savedInstanceState)", main)
-        self.assertIn("interval.flushRestart()", re.search(
-            r"override fun onPause\(\) \{(.*?)\n    \}", main, re.S).group(1))
+        self.assertNotIn("flushRestart", main)
 
     def test_niente_campo_ne_imposta(self):
         for view_id in ("intervalInput", "intervalButton"):
@@ -187,8 +186,13 @@ class IntervalloTest(unittest.TestCase):
         self.assertIn("R.string.interval_custom", self.setup)
         self.assertIn("IntervalSteps.prev(", self.setup)
         self.assertIn("IntervalSteps.next(", self.setup)
-        self.assertIn("scheduleRestart()", self.setup)
-        self.assertIn("INTERVAL_RESTART_DELAY_MS = 700L", self.code)
+        # Excel: «Salvataggio immediato»: niente riavvio ritardato.
+        self.assertIn("if (changed) restartIfRunning()", self.setup)
+        for vecchio in ("scheduleRestart", "INTERVAL_RESTART_DELAY_MS", "postDelayed"):
+            self.assertNotIn(vecchio, self.code)
+        # Excel: «30 s · 1 min · 5 min · 15 min · 1 h».
+        steps = (MAIN_KT.parent / "IntervalSteps.kt").read_text(encoding="utf-8")
+        self.assertIn("val PRESETS_SECONDS = listOf(30, 60, 300, 900, 3600)", steps)
 
 
 class ColonnaTest(unittest.TestCase):

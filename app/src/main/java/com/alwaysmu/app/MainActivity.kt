@@ -467,8 +467,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        // Intervallo cambiato da poco (Piano N° 58): il servizio lo usa comunque.
-        interval.flushRestart()
         // Snackbar (Piano N° 60): fuori dalla schermata non resta appesa.
         notices.onPause()
         AttemptNotice.removeListener(attemptNoticeListener)
