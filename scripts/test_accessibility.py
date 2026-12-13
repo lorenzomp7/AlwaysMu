@@ -69,7 +69,6 @@ class BersagliTattiliTest(unittest.TestCase):
     def test_campi_numerici_alti_48dp_e_larghi_abbastanza(self):
         main = layout("activity_main.xml")
         for view_id, min_width in (
-            ("intervalInput", 64),
             ("autoPauseInput", 56),
             ("graceInput", 56),
         ):
@@ -85,7 +84,6 @@ class EtichetteTest(unittest.TestCase):
     def test_label_for_dei_campi_numerici(self):
         main = layout("activity_main.xml")
         for label, field in (
-            ("intervalLabel", "intervalInput"),
             ("autoPauseLabel", "autoPauseInput"),
             ("graceLabel", "graceInput"),
         ):
@@ -113,6 +111,52 @@ class EtichetteTest(unittest.TestCase):
                     self.assertEqual(
                         by_id(root, child).get(f"{AND}importantForAccessibility"), "no"
                     )
+
+
+class IntervalloTest(unittest.TestCase):
+    """Piano N° 58: 5 chip più «Personalizza», contatore −/+ a passi, niente
+    campo numerico, niente «Imposta» e niente Toast di conferma o d'errore."""
+
+    def setUp(self):
+        self.main = layout("activity_main.xml")
+        self.code = MAIN_KT.read_text(encoding="utf-8")
+        setup = re.search(
+            r"private fun setupInterval\(.*?\n    \}\n", self.code, re.S
+        )
+        self.assertIsNotNone(setup, "setupInterval non trovata")
+        self.setup = setup.group(0)
+
+    def test_niente_campo_ne_imposta(self):
+        for view_id in ("intervalInput", "intervalButton"):
+            with self.subTest(id=view_id):
+                with self.assertRaises(AssertionError):
+                    by_id(self.main, view_id)
+        self.assertIsNone(by_id(self.main, "intervalLabel").get(f"{AND}labelFor"))
+        for vietato in ("Toast", "interval_saved", "interval_invalid", "R.id.intervalInput"):
+            with self.subTest(vietato=vietato):
+                self.assertNotIn(vietato, self.setup)
+
+    def test_contatore_con_valore_in_regione_live(self):
+        stepper = by_id(self.main, "intervalStepper")
+        self.assertEqual(stepper.get(f"{AND}visibility"), "gone")
+        figli = [el.get(f"{AND}id") for el in stepper]
+        self.assertEqual(
+            figli, ["@+id/intervalMinus", "@+id/intervalValue", "@+id/intervalPlus"]
+        )
+        valore = by_id(self.main, "intervalValue")
+        self.assertEqual(valore.get(f"{AND}accessibilityLiveRegion"), "polite")
+        self.assertGreaterEqual(dp(valore.get(f"{AND}minHeight")), 48)
+        for view_id in ("intervalMinus", "intervalPlus"):
+            with self.subTest(id=view_id):
+                self.assertGreaterEqual(dp(by_id(self.main, view_id).get(f"{AND}minWidth")), 48)
+
+    def test_chip_da_interval_steps_e_passi(self):
+        self.assertIn("IntervalSteps.PRESETS_SECONDS", self.setup)
+        self.assertIn("R.string.interval_custom", self.setup)
+        self.assertIn("IntervalSteps.prev(", self.setup)
+        self.assertIn("IntervalSteps.next(", self.setup)
+        self.assertIn("scheduleIntervalRestart()", self.setup)
+        self.assertIn("INTERVAL_RESTART_DELAY_MS = 700L", self.code)
 
 
 class TestoGrandeTest(unittest.TestCase):

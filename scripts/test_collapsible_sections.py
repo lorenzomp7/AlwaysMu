@@ -58,8 +58,8 @@ NEVER_COLLAPSED = (
     "header", "mainTitle", "statusText", "toggleButton", "firstRunCard",
     "sectionApp", "appMenu", "sectionVolume", "volumeBar",
     "devicesSectionTitle", "devicesButton", "permSectionTitle", "permRows",
-    "keepAwake", "sectionService", "intervalLabel", "intervalInput",
-    "intervalPresets", "checkNowButton",
+    "keepAwake", "sectionService", "intervalLabel", "intervalPresets",
+    "intervalStepper", "checkNowButton",
 )
 
 
@@ -159,7 +159,7 @@ class LayoutTest(unittest.TestCase):
         posizioni = [
             self.order[id(self.by_id(view_id))]
             for view_id in (
-                "sectionService", "intervalInput", "intervalPresets",
+                "sectionService", "intervalPresets", "intervalStepper",
                 "checkNowButton", "sectionServiceAdvanced",
                 "serviceAdvancedContent", "openAppFirst",
                 "shortcutRegenerateButton", "sectionDiag",

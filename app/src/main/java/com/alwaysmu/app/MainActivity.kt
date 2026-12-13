@@ -162,6 +162,12 @@ class MainActivity : AppCompatActivity() {
      */
     private class SectionViews(val toggle: Button, val content: View, val titleRes: Int)
 
+    /** «Personalizza» scelta nell'intervallo (Piano N° 58), anche su un valore che è una chip. */
+    private var intervalCustomMode = false
+
+    /** Riavvio del controllo in attesa dopo un cambio d'intervallo (Piano N° 58). */
+    private var pendingIntervalRestart: Runnable? = null
+
     /** Snackbar con annullamento/riprova in corso (Piano N° 60): una alla volta, chiusa in [onPause]. */
     private var activeSnackbar: Snackbar? = null
 
@@ -328,7 +334,7 @@ class MainActivity : AppCompatActivity() {
         setupAppChoice()
         setupVolume()
 
-        setupInterval()
+        setupInterval(savedInstanceState)
         setupStartOutput()
         setupAutoPause()
         setupGrace()
@@ -411,6 +417,8 @@ class MainActivity : AppCompatActivity() {
         // Passo della prima configurazione (Piano N° 57): nome dell'enum, così
         // rotazione e ricreazione riprendono dallo stesso passo.
         if (firstRunVisible) outState.putString(KEY_FIRST_RUN_STEP, firstRunStep.name)
+        // «Personalizza» scelta (Piano N° 58): a rotazione il contatore resta aperto.
+        outState.putBoolean(KEY_INTERVAL_CUSTOM, intervalCustomMode)
         // Sezioni espanse (Piano N° 59): id stabili, ripristino con
         // precedenza su stato salvato e configurazione attiva.
         outState.putStringArray(
@@ -453,6 +461,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        // Intervallo cambiato da poco (Piano N° 58): il servizio lo usa comunque.
+        flushIntervalRestart()
         // Snackbar (Piano N° 60): fuori dalla schermata non resta appesa.
         activeSnackbar?.dismiss()
         activeSnackbar = null
@@ -1260,16 +1270,17 @@ class MainActivity : AppCompatActivity() {
 
     // ---------- Intervallo ----------
 
-    private fun setupInterval() {
+    private fun setupInterval(savedInstanceState: Bundle?) {
         val label = findViewById<TextView>(R.id.intervalLabel)
-        val input = findViewById<EditText>(R.id.intervalInput)
         val minus = findViewById<Button>(R.id.intervalMinus)
         val plus = findViewById<Button>(R.id.intervalPlus)
+        val value = findViewById<TextView>(R.id.intervalValue)
+        val stepper = findViewById<View>(R.id.intervalStepper)
         val presets = findViewById<ChipGroup>(R.id.intervalPresets)
-        // Chip dai preset di IntervalPolicy (valore nel tag): niente valori duplicati nel layout.
-        // Overlay con chipStyle Filter: lo stato selezionato si vede (l'Assist predefinito no).
+        // Chip dalle scelte pronte di IntervalSteps (valore nel tag) più «Personalizza»
+        // (tag nullo). Overlay con chipStyle Filter: lo stato selezionato si vede.
         val chipContext = ContextThemeWrapper(this, R.style.ThemeOverlay_AlwaysMu_IntervalChip)
-        for (preset in IntervalPolicy.PRESETS_SECONDS) {
+        for (preset in IntervalSteps.PRESETS_SECONDS) {
             presets.addView(Chip(chipContext).apply {
                 id = View.generateViewId()
                 text = Prefs.formatInterval(preset)
@@ -1279,55 +1290,82 @@ class MainActivity : AppCompatActivity() {
                 isCheckable = true
             })
         }
-        // Assegnato sotto, dopo save(): show() lo riattacca dopo ogni sincronizzazione.
+        val customChip = Chip(chipContext).apply {
+            id = View.generateViewId()
+            text = getString(R.string.interval_custom)
+            isCheckable = true
+        }
+        presets.addView(customChip)
+        // «Personalizza» resta scelta mentre si usano −/+, anche se il valore passa
+        // per una chip (es. 60 s): il contatore non sparisce sotto il dito.
+        intervalCustomMode = savedInstanceState?.getBoolean(KEY_INTERVAL_CUSTOM)
+            ?: !IntervalSteps.isPreset(prefs.intervalSeconds)
+        // Assegnato sotto: show() lo stacca e riattacca a ogni sincronizzazione.
         var chipListener: ChipGroup.OnCheckedStateChangeListener? = null
         fun show() {
             val current = prefs.intervalSeconds
             label.text = getString(R.string.interval_label, Prefs.formatInterval(current))
-            input.setText(current.toString())
-            // Sincronizza la chip senza listener, così non si richiama save() in un giro.
-            // Nessuna chip selezionata se il valore salvato è personalizzato.
+            val custom = intervalCustomMode || !IntervalSteps.isPreset(current)
             presets.setOnCheckedStateChangeListener(null)
-            val selected = (0 until presets.childCount)
+            val selected = if (custom) customChip else (0 until presets.childCount)
                 .map { presets.getChildAt(it) as Chip }
-                .firstOrNull { it.tag == current }
-            if (selected != null) presets.check(selected.id) else presets.clearCheck()
+                .first { it.tag == current }
+            presets.check(selected.id)
             presets.setOnCheckedStateChangeListener(chipListener)
+            stepper.visibility = if (custom) View.VISIBLE else View.GONE
+            val text = getString(R.string.interval_value, Prefs.formatInterval(current))
+            if (value.text.toString() != text) value.text = text
             minus.isEnabled = current > Prefs.MIN_INTERVAL_S
             plus.isEnabled = current < Prefs.MAX_INTERVAL_S
         }
-        /** Unico percorso di salvataggio per pulsante Imposta, chip e stepper. */
+        /** Unico percorso di salvataggio per chip e contatore: subito, senza messaggi. */
         fun save(v: Int) {
             val changed = v != prefs.intervalSeconds
             prefs.intervalSeconds = v
             show()
-            Toast.makeText(this, getString(R.string.interval_saved, Prefs.formatInterval(v)), Toast.LENGTH_SHORT).show()
-            if (changed) restartIfRunning()
+            if (changed) scheduleIntervalRestart()
         }
         chipListener = ChipGroup.OnCheckedStateChangeListener { group, checkedIds ->
             val chip = checkedIds.firstOrNull()?.let { group.findViewById<Chip>(it) }
-            val v = chip?.tag as? Int
-            // Deselezione della chip già attiva o valore già salvato: si risincronizza e basta.
-            if (v == null || v == prefs.intervalSeconds) show() else save(v)
+            when {
+                // Deselezione della chip già scelta: si risincronizza e basta.
+                chip == null -> show()
+                chip === customChip -> {
+                    intervalCustomMode = true
+                    show()
+                }
+                else -> {
+                    intervalCustomMode = false
+                    val v = chip.tag as Int
+                    if (v == prefs.intervalSeconds) show() else save(v)
+                }
+            }
         }
         show()
-        minus.setOnClickListener { save(IntervalPolicy.stepped(prefs.intervalSeconds, up = false)) }
-        plus.setOnClickListener { save(IntervalPolicy.stepped(prefs.intervalSeconds, up = true)) }
-        val button = findViewById<Button>(R.id.intervalButton)
-        input.setOnEditorActionListener { _, _, _ ->
-            button.performClick()
-            true
+        minus.setOnClickListener { save(IntervalSteps.prev(prefs.intervalSeconds)) }
+        plus.setOnClickListener { save(IntervalSteps.next(prefs.intervalSeconds)) }
+    }
+
+    /**
+     * Riavvio del controllo dopo un cambio d'intervallo (Piano N° 58), ritardato di
+     * [INTERVAL_RESTART_DELAY_MS]: una raffica di −/+ dà un solo controllo, col valore
+     * finale. Chi lascia la schermata prima lo fa partire subito ([flushIntervalRestart]).
+     */
+    private fun scheduleIntervalRestart() {
+        val root = findViewById<View>(R.id.root)
+        pendingIntervalRestart?.let { root.removeCallbacks(it) }
+        val restart = Runnable {
+            pendingIntervalRestart = null
+            restartIfRunning()
         }
-        button.setOnClickListener {
-            val v = input.text.toString().trim().toIntOrNull()
-            if (v == null || v < Prefs.MIN_INTERVAL_S || v > Prefs.MAX_INTERVAL_S) {
-                Toast.makeText(this, R.string.interval_invalid, Toast.LENGTH_LONG).show()
-                show()
-                return@setOnClickListener
-            }
-            hideKeyboard(input, button)
-            save(v)
-        }
+        pendingIntervalRestart = restart
+        root.postDelayed(restart, INTERVAL_RESTART_DELAY_MS)
+    }
+
+    private fun flushIntervalRestart() {
+        val pending = pendingIntervalRestart ?: return
+        findViewById<View>(R.id.root).removeCallbacks(pending)
+        pending.run()
     }
 
     // ---------- Uscita audio ----------
@@ -2240,6 +2278,12 @@ class MainActivity : AppCompatActivity() {
 
         /** Opacità massima dell'evidenziazione: 14% di 255. */
         const val SUCCESS_HIGHLIGHT_ALPHA = 36
+
+        /** «Personalizza» dell'intervallo in savedInstanceState (Piano N° 58). */
+        const val KEY_INTERVAL_CUSTOM = "interval_custom"
+
+        /** Attesa tra l'ultimo cambio d'intervallo e il controllo che lo applica (Piano N° 58). */
+        const val INTERVAL_RESTART_DELAY_MS = 700L
 
         /** Separatore tra «Attivo/Fermo» e dettaglio in status_running/status_stopped (Piano N° 61). */
         const val STATUS_DETAIL_SEPARATOR = " · "

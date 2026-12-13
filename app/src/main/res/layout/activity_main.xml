@@ -473,16 +473,30 @@
 
         <TextView
             android:id="@+id/intervalLabel"
-            android:labelFor="@+id/intervalInput"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:textSize="16sp" />
 
+        <!-- Intervallo (Piano N° 58): 5 chip pronte più «Personalizza», create da
+             MainActivity da IntervalSteps; salvataggio immediato, niente campo né
+             «Imposta». Le chip vanno a capo, così stanno anche col testo grande. -->
+        <com.google.android.material.chip.ChipGroup
+            android:id="@+id/intervalPresets"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:saveEnabled="false"
+            app:selectionRequired="false"
+            app:singleSelection="true" />
+
+        <!-- Contatore di «Personalizza»: passi di 10 s fino a 1 min, poi di 1 min.
+             Visibile con «Personalizza» scelta o con un valore che non è una chip. -->
         <LinearLayout
+            android:id="@+id/intervalStepper"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:visibility="gone">
 
             <Button
                 android:id="@+id/intervalMinus"
@@ -494,18 +508,15 @@
                 android:minHeight="48dp"
                 android:text="@string/interval_minus" />
 
-            <EditText
-                android:id="@+id/intervalInput"
+            <TextView
+                android:id="@+id/intervalValue"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:minWidth="64dp"
+                android:accessibilityLiveRegion="polite"
+                android:gravity="center"
                 android:minHeight="48dp"
-                android:hint="@string/interval_hint"
-                android:importantForAutofill="no"
-                android:imeOptions="actionDone"
-                android:inputType="number"
-                android:maxLength="4" />
+                android:textSize="16sp" />
 
             <Button
                 android:id="@+id/intervalPlus"
@@ -516,32 +527,7 @@
                 android:minWidth="48dp"
                 android:minHeight="48dp"
                 android:text="@string/interval_plus" />
-
-            <Button
-                android:id="@+id/intervalButton"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:minHeight="48dp"
-                android:text="@string/interval_set" />
         </LinearLayout>
-
-        <!-- Preset dell'intervallo (chip create da MainActivity da IntervalPolicy): scorrono
-             in orizzontale, così stanno anche sugli schermi piccoli. -->
-        <HorizontalScrollView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:scrollbars="none">
-
-            <com.google.android.material.chip.ChipGroup
-                xmlns:app="http://schemas.android.com/apk/res-auto"
-                android:id="@+id/intervalPresets"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:saveEnabled="false"
-                app:selectionRequired="false"
-                app:singleSelection="true" />
-        </HorizontalScrollView>
 
         <Button
             android:id="@+id/checkNowButton"
