@@ -80,6 +80,29 @@ object QuietHoursPolicy {
         windows = listOf(QuietWindow(q.startMinute, q.endMinute, q.daysMask)),
     )
 
+    /**
+     * Fascia «mai» per le chiavi della fascia singola quando l'elenco è vuoto: nessun giorno,
+     * quindi invalida. Una versione precedente la legge fail-open (nessun silenzio) e non
+     * riattiva la fascia cancellata.
+     */
+    val LEGACY_NEVER = QuietWindow(DEFAULT_START_MINUTE, DEFAULT_END_MINUTE, 0)
+
+    /** Cosa scrivere nelle chiavi della fascia singola per [windows]: la prima, o [LEGACY_NEVER]. */
+    fun legacyFor(windows: List<QuietWindow>): QuietWindow = windows.firstOrNull() ?: LEGACY_NEVER
+
+    /**
+     * Elenco da usare dati l'elenco salvato e le chiavi della fascia singola ([legacy], null
+     * se mancano). Se le chiavi vecchie sono valide e diverse da quanto l'elenco vi avrebbe
+     * scritto ([legacyFor]), le ha cambiate una versione precedente dopo l'ultimo salvataggio
+     * dell'elenco: quella fascia diventa la prima (sostituisce la prima, o è l'unica se
+     * l'elenco era vuoto). Chiavi assenti, invalide (anche [LEGACY_NEVER]) o coerenti:
+     * l'elenco com'è.
+     */
+    fun reconcile(legacy: QuietWindow?, windows: List<QuietWindow>): List<QuietWindow> {
+        if (legacy == null || !isValid(legacy) || legacy == legacyFor(windows)) return windows
+        return listOf(legacy) + windows.drop(1)
+    }
+
     /** true se [nowMs] cade in almeno una fascia dell'elenco acceso e valido. */
     fun isQuiet(s: QuietSchedule, nowMs: Long, zone: ZoneId): Boolean =
         s.enabled && isValid(s) && s.windows.any { isQuiet(asHours(it), nowMs, zone) }

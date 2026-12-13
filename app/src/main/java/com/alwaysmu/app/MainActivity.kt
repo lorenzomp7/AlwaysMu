@@ -608,7 +608,7 @@ class MainActivity : AppCompatActivity() {
         CollapsibleSection.SERVICE_ADVANCED ->
             prefs.openAppFirst ||
                 prefs.launchFallbackNotificationEnabled || prefs.homeReturnEnabled ||
-                prefs.quietHours.enabled || prefs.startOutput != OutputSetting.EXTERNAL_ONLY
+                prefs.quietSchedule.enabled || prefs.startOutput != OutputSetting.EXTERNAL_ONLY
         CollapsibleSection.COMPANION -> prefs.companionWakeEnabled
         CollapsibleSection.DIAGNOSTICS -> false
     }
@@ -1406,6 +1406,7 @@ class MainActivity : AppCompatActivity() {
                     if (index < current.windows.size) {
                         saveQuietSchedule(
                             current.copy(windows = current.windows.filterIndexed { i, _ -> i != index }),
+                            R.string.quiet_window_deleted,
                         )
                     }
                 }
@@ -1422,16 +1423,23 @@ class MainActivity : AppCompatActivity() {
      * l'elenco è cambiato davvero; l'annullamento rimette lo snapshot solo se il salvato
      * nuovo è ancora quello corrente.
      */
-    private fun saveQuietSchedule(newValue: QuietSchedule) {
+    private fun saveQuietSchedule(
+        newValue: QuietSchedule,
+        messageRes: Int = R.string.quiet_hours_saved,
+    ) {
         // Snapshot subito prima della scrittura: è il valore che «Annulla» ripristina.
         val snapshot = prefs.quietSchedule
-        prefs.setQuietSchedule(newValue)
+        // Elenco non salvato (invalido): nessuna conferma e nessun «Annulla».
+        if (!prefs.setQuietSchedule(newValue)) {
+            refreshQuietHours()
+            return
+        }
         refreshQuietHours()
         restartIfRunning()
         val plan = SnackbarPolicy.decide(
             SnackbarCase.QUIET_HOURS_SAVE, changed = snapshot != newValue,
         ) ?: return
-        showActionSnackbar(plan, R.string.quiet_hours_saved) {
+        showActionSnackbar(plan, messageRes) {
             if (!SnackbarPolicy.canUndoQuietSchedule(prefs.quietSchedule, newValue)) {
                 showInfo(R.string.snackbar_undo_conflict)
             } else {
@@ -1503,6 +1511,10 @@ class MainActivity : AppCompatActivity() {
         startPicker.setOnTimeChangedListener { _, _, _ -> validate() }
         endPicker.setOnTimeChangedListener { _, _, _ -> validate() }
         dayChecks.forEach { it.setOnCheckedChangeListener { _, _ -> validate() } }
+        // Registrato come il pannello di scelta app: chiuso in onDestroy, così ruotando lo
+        // schermo la finestra non resta appesa all'attività distrutta.
+        openDialogs += dialog
+        dialog.setOnDismissListener { openDialogs.remove(it) }
         dialog.show()
         validate()
     }

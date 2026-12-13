@@ -30,6 +30,7 @@
     <string name="quiet_windows_count">Fasce: %1$d di %2$d</string>
     <string name="quiet_windows_none">Nessuna fascia: aggiungine una per usare le ore di silenzio.</string>
     <string name="quiet_window_title">Fascia di silenzio</string>
+    <string name="quiet_window_deleted">Fascia eliminata</string>
     <string name="quiet_day_short_mon">Lu</string>
     <string name="quiet_day_short_tue">Ma</string>
     <string name="quiet_day_short_wed">Me</string>
@@ -276,9 +277,6 @@
     <string name="home_return_note">Solo se AlwaysMu ha aperto l\'app musicale con schermo acceso e telefono sbloccato e la musica è partita: dopo circa un secondo e mezzo mostro la schermata Home. Non posso tornare all\'app di prima (per esempio il navigatore) né accorgermi se nel frattempo hai cambiato app o stai usando il telefono: in quel caso lascia spenta questa opzione.</string>
     <string name="gradual_volume_note">Parte 2 passi sotto il volume scelto e sale di un passo ogni mezzo secondo. Si ferma se tocchi il volume.</string>
     <string name="quiet_hours">Ore di silenzio: nella fascia AlwaysMu non avvia la musica (quella già in riproduzione continua)</string>
-    <string name="quiet_hours_summary">Fascia: %1$s</string>
-    <string name="quiet_choose">Scegli orari e giorni</string>
-    <string name="quiet_dialog_title">Ore di silenzio</string>
     <string name="quiet_start_label">Inizio</string>
     <string name="quiet_end_label">Fine</string>
     <string name="quiet_days_label">Giorni</string>

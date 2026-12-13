@@ -233,7 +233,9 @@ class Prefs(context: Context) {
      * Ore di silenzio come elenco di fasce (Piano N° 16). Interruttore nella chiave di sempre;
      * fasce nella chiave [KEY_QUIET_HOURS_WINDOWS] (AMQH1). Se quella chiave manca o non si
      * legge, la fascia singola delle versioni precedenti ([quietHours]) diventa la prima e
-     * unica fascia ([QuietHoursPolicy.fromLegacy]); le chiavi vecchie non si cancellano.
+     * unica fascia ([QuietHoursPolicy.fromLegacy]); le chiavi vecchie non si cancellano. Se
+     * una versione precedente le ha cambiate dopo, la sua fascia diventa la prima
+     * ([QuietHoursPolicy.reconcile]).
      */
     val quietSchedule: QuietSchedule
         get() {
@@ -244,25 +246,52 @@ class Prefs(context: Context) {
                 null
             }
             val windows = QuietScheduleCodec.read(raw) ?: return QuietHoursPolicy.fromLegacy(legacy)
-            return QuietSchedule(enabled = legacy.enabled, windows = windows)
+            // Interruttore letto così com'è: con l'elenco vuoto le chiavi vecchie contengono
+            // la fascia «mai», invalida, e [quietHours] tornerebbe la predefinita spenta.
+            val enabled = try {
+                sp.getBoolean(KEY_QUIET_HOURS_ENABLED, false)
+            } catch (_: ClassCastException) {
+                false
+            }
+            return QuietSchedule(enabled, QuietHoursPolicy.reconcile(legacyWindowRaw(), windows))
         }
+
+    /** Chiavi della fascia singola così come sono, senza validare; null se ne manca una. */
+    private fun legacyWindowRaw(): QuietWindow? = try {
+        if (!sp.contains(KEY_QUIET_HOURS_START) || !sp.contains(KEY_QUIET_HOURS_END) ||
+            !sp.contains(KEY_QUIET_HOURS_DAYS)
+        ) {
+            null
+        } else {
+            QuietWindow(
+                sp.getInt(KEY_QUIET_HOURS_START, 0),
+                sp.getInt(KEY_QUIET_HOURS_END, 0),
+                sp.getInt(KEY_QUIET_HOURS_DAYS, 0),
+            )
+        }
+    } catch (_: ClassCastException) {
+        null
+    }
 
     /**
      * Scrittura atomica dell'elenco: interruttore, fasce e, per chi torna a una versione
      * precedente, la prima fascia anche nelle chiavi della fascia singola. Elenco invalido
-     * (oltre [QuietHoursPolicy.MAX_WINDOWS] fasce o una fascia invalida) non si salva.
+     * (oltre [QuietHoursPolicy.MAX_WINDOWS] fasce o una fascia invalida) non si salva:
+     * false, e chi chiama non conferma nulla.
      */
-    fun setQuietSchedule(s: QuietSchedule) {
-        if (!QuietHoursPolicy.isValid(s)) return
+    fun setQuietSchedule(s: QuietSchedule): Boolean {
+        if (!QuietHoursPolicy.isValid(s)) return false
         val edit = sp.edit()
             .putBoolean(KEY_QUIET_HOURS_ENABLED, s.enabled)
             .putString(KEY_QUIET_HOURS_WINDOWS, QuietScheduleCodec.write(s.windows))
-        s.windows.firstOrNull()?.let {
-            edit.putInt(KEY_QUIET_HOURS_START, it.startMinute)
-                .putInt(KEY_QUIET_HOURS_END, it.endMinute)
-                .putInt(KEY_QUIET_HOURS_DAYS, it.daysMask)
-        }
+        // Prima fascia, o la fascia «mai» con l'elenco vuoto: una versione precedente non
+        // riattiva una fascia cancellata ([QuietHoursPolicy.legacyFor]).
+        val legacy = QuietHoursPolicy.legacyFor(s.windows)
+        edit.putInt(KEY_QUIET_HOURS_START, legacy.startMinute)
+            .putInt(KEY_QUIET_HOURS_END, legacy.endMinute)
+            .putInt(KEY_QUIET_HOURS_DAYS, legacy.daysMask)
         edit.apply()
+        return true
     }
 
     /** Dove la musica può partire: solo Bluetooth e cuffie (predefinito) o anche l'altoparlante. */
