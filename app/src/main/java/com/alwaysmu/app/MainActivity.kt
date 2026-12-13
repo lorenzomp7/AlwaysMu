@@ -1814,8 +1814,11 @@ class MainActivity : AppCompatActivity() {
         } else {
             app.label
         }
-        methodSummary.text = if (summary == null) getString(R.string.method_summary_none, label)
+        val text = if (summary == null) getString(R.string.method_summary_none, label)
         else getString(R.string.method_summary, label, methodName(summary.method), summary.ok, summary.total)
+        // Riprese diverse osservate (Piano N° 22, solo completa con accesso): riga in più se ce ne sono.
+        val warnings = pkg?.let { TrackWarningsStore.count(this, it) } ?: 0
+        methodSummary.text = if (warnings > 0) text + "\n" + getString(R.string.track_warnings_summary, warnings) else text
     }
 
     private fun methodName(m: StartMethod): String = getString(

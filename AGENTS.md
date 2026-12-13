@@ -56,7 +56,7 @@ Profili per dispositivo → [docs/profili-dispositivo.md](docs/profili-dispositi
 
 Registro e privacy → [docs/registro-e-privacy.md](docs/registro-e-privacy.md)
 - `FreeTextPolicy.kt`, `LiveStatus.kt`: testo libero da altre app, solo nello stato live.
-- `EventLog.kt`, `TrackResumePolicy.kt`: registro «Ultimi comandi» e diagnostica `TRK`.
+- `EventLog.kt`, `TrackCheck.kt`, `TrackWarnings.kt`: registro «Ultimi comandi», ripresa del brano `TRK` e contatore.
 
 Due flavor: `standard` (senza accesso alle notifiche) e `completa`
 (`HAS_MEDIA_LISTENER`, manifest in `app/src/completa/`).

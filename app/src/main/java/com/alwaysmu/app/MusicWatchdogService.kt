@@ -5314,7 +5314,7 @@ class MusicWatchdogService : Service() {
         trackObservation = observation
         HandlerCompat.postDelayed(
             handler, { checkTrackObservation(observation, finalStage = false) },
-            TRACK_TOKEN, TrackResumePolicy.STAGE1_MS,
+            TRACK_TOKEN, TrackCheck.STAGE1_MS,
         )
     }
 
@@ -5343,19 +5343,16 @@ class MusicWatchdogService : Service() {
         }
         val after = music.trackSnapshot(observation.pkg)
         val playingPkg = music.playingPackage()
-        val windowMs = ((after?.capturedAtElapsedMs ?: now) - observation.attemptStartedAtMs)
-            .coerceAtLeast(0L)
-        val verdict = TrackResumePolicy.evaluate(
+        val verdict = TrackCheck.evaluate(
             baseline = observation.baseline,
             after = after,
             otherAppPlaying = playingPkg != null && playingPkg != observation.pkg,
-            windowMs = windowMs,
             finalStage = finalStage,
         )
         if (!verdict.conclusive && !finalStage) {
             HandlerCompat.postDelayed(
                 handler, { checkTrackObservation(observation, finalStage = true) },
-                TRACK_TOKEN, TrackResumePolicy.STAGE2_MS - TrackResumePolicy.STAGE1_MS,
+                TRACK_TOKEN, TrackCheck.STAGE2_MS - TrackCheck.STAGE1_MS,
             )
             return
         }
@@ -5363,6 +5360,7 @@ class MusicWatchdogService : Service() {
         handler.removeCallbacksAndMessages(TRACK_TOKEN)
         log(LogType.TRACK, observation.pkg, verdict.detail, verdict.bucket)
         flushLog()
+        if (verdict.warning) TrackWarningsStore.increment(this, observation.pkg)
     }
 
     /** [appLabel]: nome dell'app del tentativo, per «%1$s non risponde» (Piano N° 60); mai un dispositivo. */

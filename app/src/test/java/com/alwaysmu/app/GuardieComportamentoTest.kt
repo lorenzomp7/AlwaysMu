@@ -103,30 +103,27 @@ class GuardieComportamentoTest {
 
     @Test
     fun `dettagli TRK validi nel registro e testi mai accusatori`() {
-        for (detail in TrackResumePolicy.DETAILS) {
+        for (detail in TrackCheck.DETAILS) {
             assertTrue(detail, EventLog.isValidDetail(detail))
             assertTrue(detail, detail.length <= 16)
             val line = text(LogType.TRACK, spotify, detail, 1L)
+            assertTrue(detail, line.contains(": "))
             for (accusa in listOf("ha riavviato", "ha saltato", "colpa")) {
                 assertFalse("$detail: $accusa", line.contains(accusa))
-            }
-        }
-        // Ogni esito della policy ha un testo proprio con entrambi i prefissi.
-        for (outcome in TrackResumePolicy.OUTCOMES.filter { it != "UNK_NOBASE" }) {
-            for (prefix in listOf("P", "L")) {
-                assertTrue(outcome, (prefix + outcome) in TrackResumePolicy.DETAILS)
-                assertTrue(outcome, text(LogType.TRACK, spotify, prefix + outcome).contains(": "))
             }
         }
     }
 
     @Test
-    fun `istantanea del brano solo con hash mai titolo artista o mediaId`() {
-        val campi = TrackSnapshot::class.java.declaredFields.map { it.name }.toSet()
-        assertTrue(campi.containsAll(setOf("mediaIdHash", "textHash")))
-        for (vietato in listOf("title", "artist", "mediaId", "album", "displayTitle")) {
-            assertFalse(vietato, vietato in campi)
+    fun `titolo del brano mai nella riga TRK salvata`() {
+        val prima = TrackBaseline('P', TrackInfo("Bohemian Rhapsody", "Queen", 600_000L, 3_600_000L))
+        val dopo = TrackInfo("Another One", "Queen", 1_000L, 3_600_000L)
+        val verdict = TrackCheck.evaluate(prima, dopo, otherAppPlaying = false, finalStage = true)
+        val raw = EventLog.write(listOf(LogEvent(1L, LogType.TRACK, spotify, verdict.detail, verdict.bucket)))
+        for (testo in listOf("Bohemian", "bohemian", "Queen", "queen", "Another")) {
+            assertFalse(testo, raw.contains(testo))
         }
+        assertEquals("PDIFF_TX", EventLog.parse(raw).single().detail)
     }
 
     // ---------- pagina scelta (Piano N° 33): codici U ----------
