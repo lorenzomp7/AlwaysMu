@@ -4,8 +4,9 @@ Verifica senza telefono: bersagli tattili di almeno 48dp, etichette collegate ai
 niente troncamenti che rompano il testo grande, intestazioni TalkBack, regioni live,
 annuncio di stato senza doppio annuncio enabled → stato stantio, listener dello
 stato live che a live azzerato non annuncia il generico stantio né cancella
-l'«Attivo/Fermo» in attesa, e header fisso con stato e azione principale sopra
-lo scroll (Piano N° 55).
+l'«Attivo/Fermo» in attesa, header fisso con stato e ultimo/prossimo controllo
+sopra lo scroll e barra fissa in basso con Avvia/Ferma e «Controlla ora»
+(Piano N° 55).
 """
 
 import re
@@ -69,7 +70,6 @@ class BersagliTattiliTest(unittest.TestCase):
     def test_campi_numerici_alti_48dp_e_larghi_abbastanza(self):
         main = layout("activity_main.xml")
         for view_id, min_width in (
-            ("intervalInput", 64),
             ("autoPauseInput", 56),
             ("graceInput", 56),
         ):
@@ -85,7 +85,6 @@ class EtichetteTest(unittest.TestCase):
     def test_label_for_dei_campi_numerici(self):
         main = layout("activity_main.xml")
         for label, field in (
-            ("intervalLabel", "intervalInput"),
             ("autoPauseLabel", "autoPauseInput"),
             ("graceLabel", "graceInput"),
         ):
@@ -113,6 +112,52 @@ class EtichetteTest(unittest.TestCase):
                     self.assertEqual(
                         by_id(root, child).get(f"{AND}importantForAccessibility"), "no"
                     )
+
+
+class IntervalloTest(unittest.TestCase):
+    """Piano N° 58: 5 chip più «Personalizza», contatore −/+ a passi, niente
+    campo numerico, niente «Imposta» e niente Toast di conferma o d'errore."""
+
+    def setUp(self):
+        self.main = layout("activity_main.xml")
+        self.code = MAIN_KT.read_text(encoding="utf-8")
+        setup = re.search(
+            r"private fun setupInterval\(.*?\n    \}\n", self.code, re.S
+        )
+        self.assertIsNotNone(setup, "setupInterval non trovata")
+        self.setup = setup.group(0)
+
+    def test_niente_campo_ne_imposta(self):
+        for view_id in ("intervalInput", "intervalButton"):
+            with self.subTest(id=view_id):
+                with self.assertRaises(AssertionError):
+                    by_id(self.main, view_id)
+        self.assertIsNone(by_id(self.main, "intervalLabel").get(f"{AND}labelFor"))
+        for vietato in ("Toast", "interval_saved", "interval_invalid", "R.id.intervalInput"):
+            with self.subTest(vietato=vietato):
+                self.assertNotIn(vietato, self.setup)
+
+    def test_contatore_con_valore_in_regione_live(self):
+        stepper = by_id(self.main, "intervalStepper")
+        self.assertEqual(stepper.get(f"{AND}visibility"), "gone")
+        figli = [el.get(f"{AND}id") for el in stepper]
+        self.assertEqual(
+            figli, ["@+id/intervalMinus", "@+id/intervalValue", "@+id/intervalPlus"]
+        )
+        valore = by_id(self.main, "intervalValue")
+        self.assertEqual(valore.get(f"{AND}accessibilityLiveRegion"), "polite")
+        self.assertGreaterEqual(dp(valore.get(f"{AND}minHeight")), 48)
+        for view_id in ("intervalMinus", "intervalPlus"):
+            with self.subTest(id=view_id):
+                self.assertGreaterEqual(dp(by_id(self.main, view_id).get(f"{AND}minWidth")), 48)
+
+    def test_chip_da_interval_steps_e_passi(self):
+        self.assertIn("IntervalSteps.PRESETS_SECONDS", self.setup)
+        self.assertIn("R.string.interval_custom", self.setup)
+        self.assertIn("IntervalSteps.prev(", self.setup)
+        self.assertIn("IntervalSteps.next(", self.setup)
+        self.assertIn("scheduleIntervalRestart()", self.setup)
+        self.assertIn("INTERVAL_RESTART_DELAY_MS = 700L", self.code)
 
 
 class TestoGrandeTest(unittest.TestCase):
@@ -175,7 +220,8 @@ class IntestazioniERegioniLiveTest(unittest.TestCase):
 
 
 class HeaderFissoTest(unittest.TestCase):
-    """Piano N° 55: titolo, stato e Avvia/Ferma fissi in alto; il resto scorre."""
+    """Piano N° 55: titolo, stato e ultimo/prossimo controllo fissi in alto;
+    Avvia/Ferma e «Controlla ora» nella barra fissa in basso; il resto scorre."""
 
     def setUp(self):
         self.root = layout("activity_main.xml")
@@ -190,24 +236,37 @@ class HeaderFissoTest(unittest.TestCase):
             result.append(el)
         return result
 
-    def test_stato_e_toggle_nell_header_fuori_dallo_scroll(self):
+    def test_stato_nell_header_fuori_dallo_scroll(self):
         header = by_id(self.root, "header")
         scroll = by_id(self.root, "scroll")
-        for view_id in ("statusText", "toggleButton"):
+        for view_id in ("statusText", "statusIcon", "checkTimesText"):
             with self.subTest(id=view_id):
                 ancestors = self.ancestors(by_id(self.root, view_id))
                 self.assertIn(header, ancestors)
                 self.assertNotIn(scroll, ancestors)
 
-    def test_ordine_titolo_stato_toggle_scroll(self):
+    def test_toggle_e_controlla_ora_nella_barra_fissa(self):
+        bar = by_id(self.root, "bottomBar")
+        self.assertIs(list(self.root)[-1], bar, "bottomBar deve essere l'ultimo figlio della radice")
+        for view_id in ("toggleButton", "checkNowButton"):
+            with self.subTest(id=view_id):
+                ancestors = self.ancestors(by_id(self.root, view_id))
+                self.assertIn(bar, ancestors)
+                self.assertNotIn(by_id(self.root, "scroll"), ancestors)
+                self.assertNotIn(by_id(self.root, "header"), ancestors)
+
+    def test_ordine_titolo_stato_scroll_barra(self):
         positions = [
             self.order[id(by_id(self.root, view_id))]
-            for view_id in ("mainTitle", "statusText", "toggleButton", "scroll")
+            for view_id in (
+                "mainTitle", "statusText", "checkTimesText", "scroll",
+                "bottomBar", "toggleButton", "checkNowButton",
+            )
         ]
         self.assertEqual(positions, sorted(positions))
         self.assertEqual(len(set(positions)), len(positions))
 
-    def test_intro_in_cima_allo_scroll_e_controlla_ora_in_servizio(self):
+    def test_intro_in_cima_allo_scroll_e_controlla_ora_fuori_da_servizio(self):
         scroll = by_id(self.root, "scroll")
         intros = [el for el in self.elements if el.get(f"{AND}text") == "@string/intro"]
         self.assertEqual(len(intros), 1)
@@ -218,14 +277,33 @@ class HeaderFissoTest(unittest.TestCase):
             self.order[id(intro)], self.order[id(by_id(self.root, "sectionApp"))]
         )
         check_now = by_id(self.root, "checkNowButton")
-        self.assertIn(scroll, self.ancestors(check_now))
-        self.assertLess(
-            self.order[id(by_id(self.root, "sectionService"))],
-            self.order[id(check_now)],
+        self.assertNotIn(scroll, self.ancestors(check_now))
+
+    def test_insets_sulla_radice_e_scroll_senza_padding(self):
+        code = MAIN_KT.read_text(encoding="utf-8")
+        insets = re.search(r"private fun applyInsets\(\) \{(.*?)\n    \}", code, re.S)
+        self.assertIsNotNone(insets, "applyInsets non trovata")
+        self.assertIn(
+            "v.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))",
+            insets.group(1),
         )
-        self.assertLess(
-            self.order[id(check_now)], self.order[id(by_id(self.root, "sectionDiag"))]
-        )
+        self.assertIn("findViewById<View>(R.id.scroll).setPadding(0, 0, 0, 0)", insets.group(1))
+
+    def test_orari_controllo_ascoltati_solo_in_primo_piano(self):
+        code = MAIN_KT.read_text(encoding="utf-8")
+        on_resume = re.search(r"override fun onResume\(\) \{(.*?)\n    \}", code, re.S)
+        on_pause = re.search(r"override fun onPause\(\) \{(.*?)\n    \}", code, re.S)
+        self.assertIn("CheckSchedule.addListener(checkScheduleListener)", on_resume.group(1))
+        self.assertIn("updateCheckTimesTicker()", on_resume.group(1))
+        self.assertIn("CheckSchedule.removeListener(checkScheduleListener)", on_pause.group(1))
+        self.assertIn("checkTimesText.removeCallbacks(checkTimesTicker)", on_pause.group(1))
+        ticker = re.search(r"private fun updateCheckTimesTicker\(\) \{(.*?)\n    \}", code, re.S)
+        self.assertIsNotNone(ticker, "updateCheckTimesTicker non trovata")
+        self.assertIn("if (foreground && prefs.enabled)", ticker.group(1))
+        self.assertIn("CheckTimesPolicy.describe(", code)
+        times = by_id(self.root, "checkTimesText")
+        self.assertIsNone(times.get(f"{AND}accessibilityLiveRegion"))
+        self.assertEqual(times.get(f"{AND}visibility"), "gone")
 
     def test_id_unici(self):
         ids = [
@@ -236,11 +314,18 @@ class HeaderFissoTest(unittest.TestCase):
         duplicates = sorted({view_id for view_id in ids if ids.count(view_id) > 1})
         self.assertEqual(duplicates, [])
 
-    def test_toggle_piena_larghezza_almeno_48dp(self):
-        toggle = by_id(self.root, "toggleButton")
-        self.assertEqual(toggle.get(f"{AND}layout_width"), "match_parent")
-        self.assertGreaterEqual(dp(toggle.get(f"{AND}minHeight")), 48)
-        self.assertEqual(dp(toggle.get(f"{AND}layout_marginTop")), 8)
+    def test_pulsanti_della_barra_a_peso_uguale_almeno_48dp(self):
+        for view_id in ("toggleButton", "checkNowButton"):
+            with self.subTest(id=view_id):
+                button = by_id(self.root, view_id)
+                self.assertEqual(button.get(f"{AND}layout_width"), "0dp")
+                self.assertEqual(button.get(f"{AND}layout_weight"), "1")
+                self.assertGreaterEqual(dp(button.get(f"{AND}minHeight")), 48)
+        self.assertEqual(
+            by_id(self.root, "checkNowButton").get("style"),
+            "@style/Widget.Material3.Button.OutlinedButton",
+        )
+        self.assertIsNone(by_id(self.root, "toggleButton").get("style"))
 
     def test_status_senza_live_region_ne_troncamento_ne_intestazione(self):
         status = by_id(self.root, "statusText")
@@ -286,6 +371,14 @@ class AnnuncioStatoTest(unittest.TestCase):
         )
         self.assertIsNotNone(schedule, "scheduleEnabledAnnounce non trovata")
         self.assertIn("StatusAnnounce.heading(", schedule.group(1))
+        # Piano N° 61: stato su una riga «Attivo · …»; il titolo si taglia al
+        # separatore, che deve seguire subito «Attivo»/«Fermo» nelle stringhe.
+        self.assertIn("substringBefore(STATUS_DETAIL_SEPARATOR)", schedule.group(1))
+        self.assertIn('STATUS_DETAIL_SEPARATOR = " · "', self.code)
+        strings = ET.parse(RES / "values" / "strings.xml").getroot()
+        values = {s.get("name"): s.text for s in strings.iter("string")}
+        self.assertEqual(values["status_running"], "Attivo · %1$s")
+        self.assertEqual(values["status_stopped"], "Fermo · %1$s")
         self.assertIn(
             "postDelayed(announce, StatusAnnounce.ENABLED_ANNOUNCE_DELAY_MS)", schedule.group(1)
         )
@@ -318,6 +411,22 @@ class AnnuncioStatoTest(unittest.TestCase):
             "fun shouldAnnounceLiveChange(live: String?): Boolean = live != null",
             announce,
         )
+
+    def test_state_description_sul_pulsante_principale(self):
+        # Piano N° 62: «attivo»/«fermo» come stato del pulsante, aggiornato
+        # insieme al testo in refreshStatus.
+        refresh = re.search(
+            r"private fun refreshStatus\(.*?\n    \}", self.code, re.S
+        )
+        self.assertIsNotNone(refresh, "refreshStatus non trovata")
+        self.assertIn("ViewCompat.setStateDescription(", refresh.group(0))
+        self.assertIn("toggleButton", refresh.group(0))
+        self.assertIn("R.string.state_active", refresh.group(0))
+        self.assertIn("R.string.state_stopped", refresh.group(0))
+        strings = ET.parse(RES / "values" / "strings.xml").getroot()
+        values = {s.get("name"): s.text for s in strings.iter("string")}
+        self.assertEqual(values["state_active"], "attivo")
+        self.assertEqual(values["state_stopped"], "fermo")
 
     def test_annuncio_ritardato_cancellato_in_on_pause(self):
         on_pause = re.search(r"override fun onPause\(\) \{(.*?)\n    \}", self.code, re.S)

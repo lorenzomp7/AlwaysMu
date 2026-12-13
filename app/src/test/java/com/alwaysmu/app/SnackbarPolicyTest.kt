@@ -14,13 +14,15 @@ class SnackbarPolicyTest {
     // ---------- decide: matrice caso × cambiato ----------
 
     @Test
-    fun `quattro casi in ordine`() {
+    fun `casi in ordine con i tre dell'Excel e senza la rigenerazione`() {
         assertEquals(
             listOf(
                 SnackbarCase.DEVICE_FORGET,
                 SnackbarCase.QUIET_HOURS_SAVE,
                 SnackbarCase.FIRST_RUN_SKIP,
-                SnackbarCase.SHORTCUT_REGENERATE_FAILED,
+                SnackbarCase.VOLUME_CHANGE,
+                SnackbarCase.SERVICE_STOP,
+                SnackbarCase.APP_NOT_RESPONDING,
             ),
             SnackbarCase.entries,
         )
@@ -38,16 +40,37 @@ class SnackbarPolicyTest {
     }
 
     @Test
-    fun `cambiato annulla per tre casi e riprova per le scorciatoie`() {
+    fun `volume rilasciato sullo stesso valore nessuna snackbar`() {
+        assertNull(SnackbarPolicy.decide(SnackbarCase.VOLUME_CHANGE, changed = false))
+    }
+
+    @Test
+    fun `cambiato annulla ovunque tranne riprova per l'app che non risponde`() {
         val attese = mapOf(
             SnackbarCase.DEVICE_FORGET to SnackbarActionKind.UNDO,
             SnackbarCase.QUIET_HOURS_SAVE to SnackbarActionKind.UNDO,
             SnackbarCase.FIRST_RUN_SKIP to SnackbarActionKind.UNDO,
-            SnackbarCase.SHORTCUT_REGENERATE_FAILED to SnackbarActionKind.RETRY,
+            SnackbarCase.VOLUME_CHANGE to SnackbarActionKind.UNDO,
+            SnackbarCase.SERVICE_STOP to SnackbarActionKind.UNDO,
+            SnackbarCase.APP_NOT_RESPONDING to SnackbarActionKind.RETRY,
         )
+        assertEquals(SnackbarCase.entries.toSet(), attese.keys)
         for ((case, action) in attese) {
             assertEquals("$case", SnackbarPlan(case, action, 12_000), SnackbarPolicy.decide(case, true))
         }
+    }
+
+    @Test
+    fun `avvisi informativi quattro secondi, piu brevi di quelli con azione`() {
+        assertEquals(4_000, SnackbarPolicy.INFO_DURATION_MS)
+        assertTrue(SnackbarPolicy.INFO_DURATION_MS < SnackbarPlan(SnackbarCase.VOLUME_CHANGE, SnackbarActionKind.UNDO).durationMs)
+    }
+
+    @Test
+    fun `fallimento nuovo solo se successivo all'ultimo visto`() {
+        assertTrue(AttemptNotice.isNew(seq = 3L, lastSeen = 2L))
+        assertFalse(AttemptNotice.isNew(seq = 2L, lastSeen = 2L))
+        assertFalse(AttemptNotice.isNew(seq = 0L, lastSeen = 0L))
     }
 
     @Test

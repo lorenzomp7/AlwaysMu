@@ -37,7 +37,6 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.TimePicker
-import android.widget.Toast
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import android.view.ContextThemeWrapper
@@ -52,7 +51,6 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
-import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.textfield.MaterialAutoCompleteTextView
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
@@ -96,6 +94,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var keepAwake: CheckBox
     private lateinit var toggleButton: Button
     private lateinit var statusText: TextView
+    private lateinit var checkTimesText: TextView
     private lateinit var methodSummary: TextView
     private lateinit var permProgress: TextView
     private lateinit var startOutputGroup: RadioGroup
@@ -162,8 +161,39 @@ class MainActivity : AppCompatActivity() {
      */
     private class SectionViews(val toggle: Button, val content: View, val titleRes: Int)
 
-    /** Snackbar con annullamento/riprova in corso (Piano N° 60): una alla volta, chiusa in [onPause]. */
-    private var activeSnackbar: Snackbar? = null
+    /**
+     * Ultimo e prossimo controllo (Piano N° 55): ascoltatore di [CheckSchedule] (chiamato
+     * sul thread del servizio) e aggiornamento ogni secondo, solo con la schermata in
+     * primo piano e il controllo attivo.
+     */
+    private val checkScheduleListener: () -> Unit = { runOnUiThread { refreshCheckTimes() } }
+    private val checkTimesTicker = object : Runnable {
+        override fun run() {
+            refreshCheckTimes()
+            checkTimesText.postDelayed(this, CHECK_TIMES_TICK_MS)
+        }
+    }
+
+    /** «Personalizza» scelta nell'intervallo (Piano N° 58), anche su un valore che è una chip. */
+    private var intervalCustomMode = false
+
+    /** Riavvio del controllo in attesa dopo un cambio d'intervallo (Piano N° 58). */
+    private var pendingIntervalRestart: Runnable? = null
+
+    /**
+     * Avvisi brevi (Piano N° 60): snackbar ancorate sopra la barra fissa, una alla volta,
+     * chiuse in [onPause]; al posto dei Toast.
+     */
+    private lateinit var notices: UiNotices
+
+    /** Ultimo fallimento d'avvio già visto ([AttemptNotice.failureSeq], base letta in onResume). */
+    private var lastSeenFailureSeq = 0L
+
+    /** Volume salvato prima del trascinamento dello slider, per «Annulla» (Piano N° 60). */
+    private var volumeBeforeTouch: Int? = null
+
+    /** Fallimento d'avvio dal servizio (chiamato sul suo thread): «%1$s non risponde · Riprova». */
+    private val attemptNoticeListener: () -> Unit = { runOnUiThread { onAttemptNotice() } }
 
     private var sectionViews: Map<CollapsibleSection, SectionViews> = emptyMap()
     private val expandedSections = mutableSetOf<CollapsibleSection>()
@@ -227,9 +257,11 @@ class MainActivity : AppCompatActivity() {
             Prefs.KEY_ENABLED -> runOnUiThread {
                 refreshStatus(announceChange = false)
                 scheduleEnabledAnnounce()
+                // Ultimo/prossimo controllo (Piano N° 55): riga e ticker seguono Avvia/Ferma.
+                updateCheckTimesTicker()
                 // Carta della prima configurazione (Piano N° 57): all'ultimo passo
                 // il primario diventa «Fatto» se il controllo è già attivo (es.
-                // avviato dall'header mentre la carta è visibile), senza riscrollare.
+                // avviato dalla barra in basso mentre la carta è visibile), senza riscrollare.
                 renderFirstRun()
             }
             Prefs.KEY_METHOD_STATS -> runOnUiThread { refreshMethodSummary() }
@@ -284,6 +316,7 @@ class MainActivity : AppCompatActivity() {
         }
         firstRunStep = FirstRunPolicy.restore(savedInstanceState?.getString(KEY_FIRST_RUN_STEP))
         setContentView(R.layout.activity_main)
+        notices = UiNotices(findViewById(R.id.root), R.id.bottomBar)
         music = MusicController(this)
 
         appMenu = findViewById(R.id.appMenu)
@@ -320,6 +353,7 @@ class MainActivity : AppCompatActivity() {
         keepAwake = findViewById(R.id.keepAwake)
         toggleButton = findViewById(R.id.toggleButton)
         statusText = findViewById(R.id.statusText)
+        checkTimesText = findViewById(R.id.checkTimesText)
         methodSummary = findViewById(R.id.methodSummary)
 
         setupHeadings()
@@ -328,7 +362,7 @@ class MainActivity : AppCompatActivity() {
         setupAppChoice()
         setupVolume()
 
-        setupInterval()
+        setupInterval(savedInstanceState)
         setupStartOutput()
         setupAutoPause()
         setupGrace()
@@ -378,6 +412,13 @@ class MainActivity : AppCompatActivity() {
         toggleButton.setOnClickListener {
             if (prefs.enabled) {
                 MusicWatchdogService.stop(this)
+                // «Controllo fermato · Annulla» (Piano N° 60): riavvia senza togliere
+                // pause (Ferma le ha già tolte) e senza chiedere permessi.
+                SnackbarPolicy.decide(SnackbarCase.SERVICE_STOP, changed = true)?.let { plan ->
+                    showActionSnackbar(plan, R.string.snackbar_service_stopped) {
+                        if (!prefs.enabled) MusicWatchdogService.start(this)
+                    }
+                }
             } else {
                 startServiceFromUi()
             }
@@ -391,13 +432,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         // Scorciatoie dinamiche del launcher (Piano N° 64): pubblicate a ogni
-        // apertura con i token salvati (rotazione solo se mancano o sono
-        // corrotti, in silenzio); il pulsante le rigenera a mano e ne dice
-        // l'esito. I token non compaiono mai nell'interfaccia.
+        // apertura. Il pulsante «Rigenera» non c'è più (Piano N° 60/64).
         ShortcutPublisher.publish(this, regenerate = false)
-        findViewById<Button>(R.id.shortcutRegenerateButton).setOnClickListener {
-            regenerateShortcuts()
-        }
 
         setupDevices()
         setupCompanionWake()
@@ -411,6 +447,8 @@ class MainActivity : AppCompatActivity() {
         // Passo della prima configurazione (Piano N° 57): nome dell'enum, così
         // rotazione e ricreazione riprendono dallo stesso passo.
         if (firstRunVisible) outState.putString(KEY_FIRST_RUN_STEP, firstRunStep.name)
+        // «Personalizza» scelta (Piano N° 58): a rotazione il contatore resta aperto.
+        outState.putBoolean(KEY_INTERVAL_CUSTOM, intervalCustomMode)
         // Sezioni espanse (Piano N° 59): id stabili, ripristino con
         // precedenza su stato salvato e configurazione attiva.
         outState.putStringArray(
@@ -436,6 +474,11 @@ class MainActivity : AppCompatActivity() {
         prefs.sp.registerOnSharedPreferenceChangeListener(prefListener)
         prefs.diag.registerOnSharedPreferenceChangeListener(prefListener)
         LiveStatus.addListener(liveStatusListener)
+        CheckSchedule.addListener(checkScheduleListener)
+        // Fallimenti d'avvio (Piano N° 60): base prima del listener, così quelli avvenuti in
+        // secondo piano non compaiono alla riapertura.
+        lastSeenFailureSeq = AttemptNotice.failureSeq
+        AttemptNotice.addListener(attemptNoticeListener)
         refreshAppList()
         // «Avvia la musica su» cambia anche dall'interruttore dell'altoparlante in «Dispositivi».
         refreshStartOutput()
@@ -449,17 +492,22 @@ class MainActivity : AppCompatActivity() {
         renderFirstRun()
         // All'apertura niente annuncio: lo stato si legge navigando (Piano N° 62).
         refreshStatus(announceChange = false)
+        updateCheckTimesTicker()
         refreshMethodSummary()
     }
 
     override fun onPause() {
+        // Intervallo cambiato da poco (Piano N° 58): il servizio lo usa comunque.
+        flushIntervalRestart()
         // Snackbar (Piano N° 60): fuori dalla schermata non resta appesa.
-        activeSnackbar?.dismiss()
-        activeSnackbar = null
+        notices.onPause()
+        AttemptNotice.removeListener(attemptNoticeListener)
         foreground = false
         prefs.sp.unregisterOnSharedPreferenceChangeListener(prefListener)
         prefs.diag.unregisterOnSharedPreferenceChangeListener(prefListener)
         LiveStatus.removeListener(liveStatusListener)
+        CheckSchedule.removeListener(checkScheduleListener)
+        checkTimesText.removeCallbacks(checkTimesTicker)
         // Schermata non più in primo piano: niente annuncio ritardato (Piano N° 62).
         cancelPendingEnabledAnnounce()
         // Niente evidenziazione a metà quando si torna (Piano N° 67).
@@ -859,7 +907,7 @@ class MainActivity : AppCompatActivity() {
         val plan = SnackbarPolicy.decide(SnackbarCase.FIRST_RUN_SKIP, changed = true) ?: return
         showActionSnackbar(plan, R.string.first_run_skipped_announce) {
             if (prefs.firstRunSetupDone != true || firstRunVisible) {
-                Toast.makeText(this, R.string.snackbar_undo_conflict, Toast.LENGTH_LONG).show()
+                showInfo(R.string.snackbar_undo_conflict)
                 return@showActionSnackbar
             }
             prefs.firstRunSetupDone = false
@@ -869,7 +917,7 @@ class MainActivity : AppCompatActivity() {
             scrollToChild(firstRunCard)
             firstRunStepTitle.isFocusable = true
             firstRunStepTitle.post { firstRunStepTitle.requestFocus() }
-            Toast.makeText(this, R.string.first_run_restored, Toast.LENGTH_SHORT).show()
+            showInfo(R.string.first_run_restored)
         }
     }
 
@@ -1252,24 +1300,27 @@ class MainActivity : AppCompatActivity() {
             // Tastiera aperta (Piano N° 66): il fondo scorrevole sale sopra la tastiera,
             // non solo sopra la barra di navigazione.
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
-            v.setPadding(bars.left, bars.top, bars.right, 0)
-            findViewById<View>(R.id.scroll).setPadding(0, 0, 0, maxOf(bars.bottom, ime.bottom))
+            // Barra fissa in basso (Piano N° 55): il fondo della radice, così la barra sta
+            // sopra la barra di navigazione (o la tastiera) e lo scroll finisce sopra la barra.
+            v.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
+            findViewById<View>(R.id.scroll).setPadding(0, 0, 0, 0)
             insets
         }
     }
 
     // ---------- Intervallo ----------
 
-    private fun setupInterval() {
+    private fun setupInterval(savedInstanceState: Bundle?) {
         val label = findViewById<TextView>(R.id.intervalLabel)
-        val input = findViewById<EditText>(R.id.intervalInput)
         val minus = findViewById<Button>(R.id.intervalMinus)
         val plus = findViewById<Button>(R.id.intervalPlus)
+        val value = findViewById<TextView>(R.id.intervalValue)
+        val stepper = findViewById<View>(R.id.intervalStepper)
         val presets = findViewById<ChipGroup>(R.id.intervalPresets)
-        // Chip dai preset di IntervalPolicy (valore nel tag): niente valori duplicati nel layout.
-        // Overlay con chipStyle Filter: lo stato selezionato si vede (l'Assist predefinito no).
+        // Chip dalle scelte pronte di IntervalSteps (valore nel tag) più «Personalizza»
+        // (tag nullo). Overlay con chipStyle Filter: lo stato selezionato si vede.
         val chipContext = ContextThemeWrapper(this, R.style.ThemeOverlay_AlwaysMu_IntervalChip)
-        for (preset in IntervalPolicy.PRESETS_SECONDS) {
+        for (preset in IntervalSteps.PRESETS_SECONDS) {
             presets.addView(Chip(chipContext).apply {
                 id = View.generateViewId()
                 text = Prefs.formatInterval(preset)
@@ -1279,55 +1330,82 @@ class MainActivity : AppCompatActivity() {
                 isCheckable = true
             })
         }
-        // Assegnato sotto, dopo save(): show() lo riattacca dopo ogni sincronizzazione.
+        val customChip = Chip(chipContext).apply {
+            id = View.generateViewId()
+            text = getString(R.string.interval_custom)
+            isCheckable = true
+        }
+        presets.addView(customChip)
+        // «Personalizza» resta scelta mentre si usano −/+, anche se il valore passa
+        // per una chip (es. 60 s): il contatore non sparisce sotto il dito.
+        intervalCustomMode = savedInstanceState?.getBoolean(KEY_INTERVAL_CUSTOM)
+            ?: !IntervalSteps.isPreset(prefs.intervalSeconds)
+        // Assegnato sotto: show() lo stacca e riattacca a ogni sincronizzazione.
         var chipListener: ChipGroup.OnCheckedStateChangeListener? = null
         fun show() {
             val current = prefs.intervalSeconds
             label.text = getString(R.string.interval_label, Prefs.formatInterval(current))
-            input.setText(current.toString())
-            // Sincronizza la chip senza listener, così non si richiama save() in un giro.
-            // Nessuna chip selezionata se il valore salvato è personalizzato.
+            val custom = intervalCustomMode || !IntervalSteps.isPreset(current)
             presets.setOnCheckedStateChangeListener(null)
-            val selected = (0 until presets.childCount)
+            val selected = if (custom) customChip else (0 until presets.childCount)
                 .map { presets.getChildAt(it) as Chip }
-                .firstOrNull { it.tag == current }
-            if (selected != null) presets.check(selected.id) else presets.clearCheck()
+                .first { it.tag == current }
+            presets.check(selected.id)
             presets.setOnCheckedStateChangeListener(chipListener)
+            stepper.visibility = if (custom) View.VISIBLE else View.GONE
+            val text = getString(R.string.interval_value, Prefs.formatInterval(current))
+            if (value.text.toString() != text) value.text = text
             minus.isEnabled = current > Prefs.MIN_INTERVAL_S
             plus.isEnabled = current < Prefs.MAX_INTERVAL_S
         }
-        /** Unico percorso di salvataggio per pulsante Imposta, chip e stepper. */
+        /** Unico percorso di salvataggio per chip e contatore: subito, senza messaggi. */
         fun save(v: Int) {
             val changed = v != prefs.intervalSeconds
             prefs.intervalSeconds = v
             show()
-            Toast.makeText(this, getString(R.string.interval_saved, Prefs.formatInterval(v)), Toast.LENGTH_SHORT).show()
-            if (changed) restartIfRunning()
+            if (changed) scheduleIntervalRestart()
         }
         chipListener = ChipGroup.OnCheckedStateChangeListener { group, checkedIds ->
             val chip = checkedIds.firstOrNull()?.let { group.findViewById<Chip>(it) }
-            val v = chip?.tag as? Int
-            // Deselezione della chip già attiva o valore già salvato: si risincronizza e basta.
-            if (v == null || v == prefs.intervalSeconds) show() else save(v)
+            when {
+                // Deselezione della chip già scelta: si risincronizza e basta.
+                chip == null -> show()
+                chip === customChip -> {
+                    intervalCustomMode = true
+                    show()
+                }
+                else -> {
+                    intervalCustomMode = false
+                    val v = chip.tag as Int
+                    if (v == prefs.intervalSeconds) show() else save(v)
+                }
+            }
         }
         show()
-        minus.setOnClickListener { save(IntervalPolicy.stepped(prefs.intervalSeconds, up = false)) }
-        plus.setOnClickListener { save(IntervalPolicy.stepped(prefs.intervalSeconds, up = true)) }
-        val button = findViewById<Button>(R.id.intervalButton)
-        input.setOnEditorActionListener { _, _, _ ->
-            button.performClick()
-            true
+        minus.setOnClickListener { save(IntervalSteps.prev(prefs.intervalSeconds)) }
+        plus.setOnClickListener { save(IntervalSteps.next(prefs.intervalSeconds)) }
+    }
+
+    /**
+     * Riavvio del controllo dopo un cambio d'intervallo (Piano N° 58), ritardato di
+     * [INTERVAL_RESTART_DELAY_MS]: una raffica di −/+ dà un solo controllo, col valore
+     * finale. Chi lascia la schermata prima lo fa partire subito ([flushIntervalRestart]).
+     */
+    private fun scheduleIntervalRestart() {
+        val root = findViewById<View>(R.id.root)
+        pendingIntervalRestart?.let { root.removeCallbacks(it) }
+        val restart = Runnable {
+            pendingIntervalRestart = null
+            restartIfRunning()
         }
-        button.setOnClickListener {
-            val v = input.text.toString().trim().toIntOrNull()
-            if (v == null || v < Prefs.MIN_INTERVAL_S || v > Prefs.MAX_INTERVAL_S) {
-                Toast.makeText(this, R.string.interval_invalid, Toast.LENGTH_LONG).show()
-                show()
-                return@setOnClickListener
-            }
-            hideKeyboard(input, button)
-            save(v)
-        }
+        pendingIntervalRestart = restart
+        root.postDelayed(restart, INTERVAL_RESTART_DELAY_MS)
+    }
+
+    private fun flushIntervalRestart() {
+        val pending = pendingIntervalRestart ?: return
+        findViewById<View>(R.id.root).removeCallbacks(pending)
+        pending.run()
     }
 
     // ---------- Uscita audio ----------
@@ -1431,16 +1509,12 @@ class MainActivity : AppCompatActivity() {
                 if (plan != null) {
                     showActionSnackbar(plan, R.string.quiet_hours_saved) {
                         if (!SnackbarPolicy.canUndoQuietHours(prefs.quietHours, newValue)) {
-                            Toast.makeText(
-                                this, R.string.snackbar_undo_conflict, Toast.LENGTH_LONG,
-                            ).show()
+                            showInfo(R.string.snackbar_undo_conflict)
                         } else {
                             prefs.setQuietHours(snapshot)
                             refreshQuietHours()
                             restartIfRunning()
-                            Toast.makeText(
-                                this, R.string.quiet_hours_restored, Toast.LENGTH_SHORT,
-                            ).show()
+                            showInfo(R.string.quiet_hours_restored)
                         }
                     }
                 }
@@ -1510,7 +1584,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun onCompanionAssociationAdded() {
-        Toast.makeText(this, R.string.companion_added, Toast.LENGTH_SHORT).show()
+        showInfo(R.string.companion_added)
         refreshCompanionWake()
         if (prefs.companionWakeEnabled) restoreCompanionObservation(force = true)
     }
@@ -1551,7 +1625,7 @@ class MainActivity : AppCompatActivity() {
         try {
             CompanionWakeManager.removeAll(this)
             restoredCompanionObservation = false
-            Toast.makeText(this, R.string.companion_removed, Toast.LENGTH_SHORT).show()
+            showInfo(R.string.companion_removed)
         } catch (_: SecurityException) {
             showCompanionError()
         } catch (_: IllegalArgumentException) {
@@ -1607,7 +1681,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showCompanionError() {
-        Toast.makeText(this, R.string.companion_error, Toast.LENGTH_LONG).show()
+        showInfo(R.string.companion_error)
     }
 
     // ---------- Pausa dell'utente ----------
@@ -1630,14 +1704,14 @@ class MainActivity : AppCompatActivity() {
         button.setOnClickListener {
             val v = input.text.toString().trim().toIntOrNull()
             if (v == null || v < 0 || v > SnoozePolicy.AUTO_MAX_MIN) {
-                Toast.makeText(this, R.string.auto_pause_invalid, Toast.LENGTH_LONG).show()
+                showInfo(R.string.auto_pause_invalid)
                 show()
                 return@setOnClickListener
             }
             prefs.autoPauseMinutes = v
             show()
             hideKeyboard(input, button)
-            Toast.makeText(this, getString(R.string.auto_pause_saved, describe(v)), Toast.LENGTH_SHORT).show()
+            notices.showInfo(getString(R.string.auto_pause_saved, describe(v)))
         }
     }
 
@@ -1658,14 +1732,14 @@ class MainActivity : AppCompatActivity() {
         button.setOnClickListener {
             val v = input.text.toString().trim().toIntOrNull()
             if (v == null || v < 0 || v > ConnectGrace.MAX_GRACE_S) {
-                Toast.makeText(this, R.string.grace_invalid, Toast.LENGTH_LONG).show()
+                showInfo(R.string.grace_invalid)
                 show()
                 return@setOnClickListener
             }
             prefs.connectGraceSeconds = v
             show()
             hideKeyboard(input, button)
-            Toast.makeText(this, getString(R.string.grace_saved, describeGrace()), Toast.LENGTH_SHORT).show()
+            notices.showInfo(getString(R.string.grace_saved, describeGrace()))
         }
     }
 
@@ -1713,7 +1787,7 @@ class MainActivity : AppCompatActivity() {
                 .setMessage(R.string.diag_reset_confirm)
                 .setPositiveButton(R.string.diag_reset_ok) { _, _ ->
                     prefs.clearDiagnostics(System.currentTimeMillis())
-                    Toast.makeText(this, R.string.diag_reset_done, Toast.LENGTH_SHORT).show()
+                    showInfo(R.string.diag_reset_done)
                     refreshMethodSummary()
                 }
                 .setNegativeButton(R.string.diag_reset_cancel, null)
@@ -1780,7 +1854,7 @@ class MainActivity : AppCompatActivity() {
                     ?.setPrimaryClip(ClipData.newPlainText(getString(R.string.log_title), full))
                 // Da Android 13 la conferma della copia la mostra già il sistema.
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-                    Toast.makeText(this, R.string.log_copied, Toast.LENGTH_SHORT).show()
+                    showInfo(R.string.log_copied)
                 }
             }
             dialog.setNeutralButton(getString(R.string.log_share)) { _, _ ->
@@ -1802,10 +1876,24 @@ class MainActivity : AppCompatActivity() {
             override fun onProgressChanged(sb: SeekBar, progress: Int, fromUser: Boolean) {
                 updateVolumeLabel(progress)
             }
-            override fun onStartTrackingTouch(sb: SeekBar) {}
+            override fun onStartTrackingTouch(sb: SeekBar) {
+                volumeBeforeTouch = prefs.volumePercent
+            }
             override fun onStopTrackingTouch(sb: SeekBar) {
-                prefs.volumePercent = sb.progress
+                val before = volumeBeforeTouch ?: prefs.volumePercent
+                volumeBeforeTouch = null
+                val chosen = sb.progress
+                prefs.volumePercent = chosen
                 restartIfRunning()
+                // «Volume al 60% · Annulla» (Piano N° 60): rimette il valore di prima.
+                val plan = SnackbarPolicy.decide(SnackbarCase.VOLUME_CHANGE, changed = chosen != before)
+                    ?: return
+                notices.showAction(plan, getString(R.string.snackbar_volume_changed, chosen)) {
+                    prefs.volumePercent = before
+                    volumeBar.progress = before
+                    updateVolumeLabel(before)
+                    restartIfRunning()
+                }
             }
         })
 
@@ -1820,7 +1908,7 @@ class MainActivity : AppCompatActivity() {
             val ok = music.applyVolume(volumeBar.progress)
             val msg = if (ok) getString(R.string.volume_applied, music.currentVolumePercent())
             else getString(R.string.volume_failed)
-            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            notices.showInfo(msg)
         }
     }
 
@@ -1916,7 +2004,9 @@ class MainActivity : AppCompatActivity() {
             val title = getString(titleRes(row.kind))
             val stateLabel = getString(stateRes(row.state))
             v.icon.setImageResource(iconRes(row.state))
-            // Titolo, stato, perché: lo stato solo qui (niente stateDescription, TalkBack lo leggerebbe due volte).
+            // Titolo, stato, perché: lo stato solo nella descrizione della riga. Qui niente
+            // stateDescription (TalkBack lo leggerebbe due volte); lo usa solo il pulsante
+            // principale Avvia/Ferma, che non ha lo stato nel testo (refreshStatus, Piano N° 62).
             v.text.contentDescription = getString(R.string.perm_row_cd, title, stateLabel, getString(whyRes(row.kind)))
             v.grant.visibility = if (row.showGrant) View.VISIBLE else View.GONE
             v.grant.contentDescription = getString(R.string.perm_grant_cd, title)
@@ -2005,38 +2095,29 @@ class MainActivity : AppCompatActivity() {
     // ---------- Stato servizio ----------
 
     /**
-     * Rigenerazione manuale delle scorciatoie (Piano N° 64): successo col
-     * Toast di sempre; fallimento con snackbar «Riprova» (Piano N° 60) che
-     * ripete la pubblicazione solo al tocco, mai da sola.
+     * Snackbar con azione (Piano N° 60) ancorata sopra la barra fissa ([UiNotices]):
+     * una alla volta, chiusa in [onPause], nessun annuncio TalkBack aggiuntivo.
      */
-    private fun regenerateShortcuts() {
-        if (ShortcutPublisher.publish(this, regenerate = true)) {
-            Toast.makeText(this, R.string.shortcut_regenerated, Toast.LENGTH_SHORT).show()
-            return
-        }
-        val plan = SnackbarPolicy.decide(
-            SnackbarCase.SHORTCUT_REGENERATE_FAILED, changed = true,
-        ) ?: return
-        showActionSnackbar(plan, R.string.shortcut_regenerate_failed) { regenerateShortcuts() }
-    }
+    private fun showActionSnackbar(plan: SnackbarPlan, messageRes: Int, onAction: () -> Unit) =
+        notices.showAction(plan, getString(messageRes), onAction)
+
+    /** Avviso informativo (Piano N° 60) al posto di un Toast. */
+    private fun showInfo(messageRes: Int) = notices.showInfo(getString(messageRes))
 
     /**
-     * Snackbar con azione (Piano N° 60) sulla radice della schermata, senza
-     * CoordinatorLayout e con i colori Material di default: una alla volta
-     * (la precedente si chiude), nessun annuncio TalkBack aggiuntivo oltre
-     * alla snackbar stessa, chiusa in [onPause].
+     * Fallimento d'avvio nuovo ([AttemptNotice.isNew]) con la schermata in primo piano:
+     * «Spotify non risponde · Riprova», che esegue «Controlla ora» come il pulsante.
      */
-    private fun showActionSnackbar(plan: SnackbarPlan, messageRes: Int, onAction: () -> Unit) {
-        activeSnackbar?.dismiss()
-        val snackbar = Snackbar.make(findViewById(R.id.root), messageRes, plan.durationMs)
-            .setAction(
-                when (plan.action) {
-                    SnackbarActionKind.UNDO -> R.string.snackbar_undo
-                    SnackbarActionKind.RETRY -> R.string.snackbar_retry
-                },
-            ) { onAction() }
-        activeSnackbar = snackbar
-        snackbar.show()
+    private fun onAttemptNotice() {
+        val seq = AttemptNotice.failureSeq
+        if (!AttemptNotice.isNew(seq, lastSeenFailureSeq)) return
+        lastSeenFailureSeq = seq
+        val label = AttemptNotice.failureAppLabel ?: return
+        if (!prefs.enabled) return
+        val plan = SnackbarPolicy.decide(SnackbarCase.APP_NOT_RESPONDING, changed = true) ?: return
+        notices.showAction(plan, getString(R.string.snackbar_app_not_responding, label)) {
+            MusicWatchdogService.start(this, MusicWatchdogService.ACTION_CHECK_NOW)
+        }
     }
 
     private fun restartIfRunning() {
@@ -2045,7 +2126,7 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * Avvio del controllo dall'interfaccia, condiviso tra il pulsante
-     * Avvia/Ferma dell'header e «Avvia controllo e finisci» della prima
+     * Avvia/Ferma della barra in basso e «Avvia controllo e finisci» della prima
      * configurazione (Piano N° 57): richiesta delle notifiche se manca,
      * pause temporanee tolte (si riparte senza pause) e avvio del servizio.
      */
@@ -2070,6 +2151,11 @@ class MainActivity : AppCompatActivity() {
      */
     private fun refreshStatus(announceChange: Boolean, transitionPending: Boolean = false) {
         toggleButton.text = getString(if (prefs.enabled) R.string.stop_service else R.string.start_service)
+        // Stato del pulsante principale per TalkBack (Piano N° 62): «Ferma controllo, attivo».
+        ViewCompat.setStateDescription(
+            toggleButton,
+            getString(if (prefs.enabled) R.string.state_active else R.string.state_stopped),
+        )
         val status = LiveStatus.display(prefs.enabled, prefs.lastStatus)
             .ifBlank { getString(R.string.no_status) }
         val full = getString(
@@ -2084,6 +2170,45 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
+     * Riga «Ultimo controllo … fa · prossimo tra …» sotto lo stato (Piano N° 55), da
+     * [CheckSchedule] con [CheckTimesPolicy]; nascosta a controllo fermo o senza orari,
+     * e senza «prossimo» se il servizio è a riposo in attesa di un evento.
+     */
+    private fun refreshCheckTimes() {
+        val times = CheckTimesPolicy.describe(
+            SystemClock.elapsedRealtime(), CheckSchedule.lastCheckAtMs, CheckSchedule.nextCheckAtMs,
+        )
+        if (!prefs.enabled || CheckTimesPolicy.isEmpty(times)) {
+            checkTimesText.visibility = View.GONE
+            return
+        }
+        val last = times.lastAgoS?.let { ago ->
+            if (ago <= CheckTimesPolicy.JUST_NOW_S) getString(R.string.check_times_last_now)
+            else getString(R.string.check_times_last, Prefs.formatInterval(CheckTimesPolicy.rounded(ago)))
+        }
+        val next = times.nextInS?.let { inS ->
+            if (inS == 0L) getString(R.string.check_times_next_soon)
+            else getString(R.string.check_times_next, Prefs.formatInterval(CheckTimesPolicy.rounded(inS)))
+        }
+        val text = when {
+            last != null && next != null -> getString(R.string.check_times, last, next)
+            last != null -> last
+            else -> next.orEmpty().replaceFirstChar { it.titlecase() }
+        }
+        if (checkTimesText.text.toString() != text) checkTimesText.text = text
+        checkTimesText.visibility = View.VISIBLE
+    }
+
+    /** Ticker di un secondo solo in primo piano e a controllo attivo (Piano N° 55). */
+    private fun updateCheckTimesTicker() {
+        checkTimesText.removeCallbacks(checkTimesTicker)
+        refreshCheckTimes()
+        if (foreground && prefs.enabled) {
+            checkTimesText.postDelayed(checkTimesTicker, CHECK_TIMES_TICK_MS)
+        }
+    }
+
+    /**
      * Programma l'annuncio del solo «Attivo/Fermo» dopo [StatusAnnounce.ENABLED_ANNOUNCE_DELAY_MS]
      * (Piano N° 62): copre le transizioni senza uno stato nuovo («Ferma» da app o tile).
      * Se uno stato nuovo arriva prima, il listener lo annuncia per intero e cancella
@@ -2091,8 +2216,12 @@ class MainActivity : AppCompatActivity() {
      */
     private fun scheduleEnabledAnnounce() {
         cancelPendingEnabledAnnounce()
-        // Solo la prima riga dello stato appena mostrato: il dettaglio può essere stantio.
-        val heading = StatusAnnounce.heading(lastShownStatus.orEmpty())
+        // Solo «Attivo»/«Fermo» dello stato appena mostrato: il dettaglio può essere stantio.
+        // Da Piano N° 61 stato e dettaglio stanno su una riga («Attivo · …»): si taglia al
+        // primo separatore, che in status_running/status_stopped segue sempre il titolo.
+        val heading = StatusAnnounce.heading(
+            lastShownStatus.orEmpty().substringBefore(STATUS_DETAIL_SEPARATOR)
+        )
         val announce = Runnable {
             pendingEnabledAnnounce = null
             statusText.announceForAccessibility(heading)
@@ -2229,5 +2358,17 @@ class MainActivity : AppCompatActivity() {
 
         /** Opacità massima dell'evidenziazione: 14% di 255. */
         const val SUCCESS_HIGHLIGHT_ALPHA = 36
+
+        /** Aggiornamento della riga ultimo/prossimo controllo (Piano N° 55). */
+        const val CHECK_TIMES_TICK_MS = 1_000L
+
+        /** «Personalizza» dell'intervallo in savedInstanceState (Piano N° 58). */
+        const val KEY_INTERVAL_CUSTOM = "interval_custom"
+
+        /** Attesa tra l'ultimo cambio d'intervallo e il controllo che lo applica (Piano N° 58). */
+        const val INTERVAL_RESTART_DELAY_MS = 700L
+
+        /** Separatore tra «Attivo/Fermo» e dettaglio in status_running/status_stopped (Piano N° 61). */
+        const val STATUS_DETAIL_SEPARATOR = " · "
     }
 }
