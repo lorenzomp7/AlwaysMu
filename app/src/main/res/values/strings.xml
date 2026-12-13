@@ -30,6 +30,7 @@
     <string name="quiet_windows_count">Fasce: %1$d di %2$d</string>
     <string name="quiet_windows_none">Nessuna fascia: aggiungine una per usare le ore di silenzio.</string>
     <string name="quiet_window_title">Fascia di silenzio</string>
+    <string name="quiet_window_deleted">Fascia eliminata</string>
     <string name="quiet_day_short_mon">Lu</string>
     <string name="quiet_day_short_tue">Ma</string>
     <string name="quiet_day_short_wed">Me</string>

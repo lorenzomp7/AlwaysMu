@@ -276,10 +276,11 @@ class Prefs(context: Context) {
     /**
      * Scrittura atomica dell'elenco: interruttore, fasce e, per chi torna a una versione
      * precedente, la prima fascia anche nelle chiavi della fascia singola. Elenco invalido
-     * (oltre [QuietHoursPolicy.MAX_WINDOWS] fasce o una fascia invalida) non si salva.
+     * (oltre [QuietHoursPolicy.MAX_WINDOWS] fasce o una fascia invalida) non si salva:
+     * false, e chi chiama non conferma nulla.
      */
-    fun setQuietSchedule(s: QuietSchedule) {
-        if (!QuietHoursPolicy.isValid(s)) return
+    fun setQuietSchedule(s: QuietSchedule): Boolean {
+        if (!QuietHoursPolicy.isValid(s)) return false
         val edit = sp.edit()
             .putBoolean(KEY_QUIET_HOURS_ENABLED, s.enabled)
             .putString(KEY_QUIET_HOURS_WINDOWS, QuietScheduleCodec.write(s.windows))
@@ -290,6 +291,7 @@ class Prefs(context: Context) {
             .putInt(KEY_QUIET_HOURS_END, legacy.endMinute)
             .putInt(KEY_QUIET_HOURS_DAYS, legacy.daysMask)
         edit.apply()
+        return true
     }
 
     /** Dove la musica può partire: solo Bluetooth e cuffie (predefinito) o anche l'altoparlante. */

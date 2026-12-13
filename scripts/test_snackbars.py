@@ -297,18 +297,25 @@ class OreSilenzioTest(unittest.TestCase):
 
     def setUp(self):
         self.code = sorgente("MainActivity.kt")
-        self.salva = corpo(self.code, "private fun saveQuietSchedule(newValue: QuietSchedule)")
+        self.salva = corpo(self.code, "private fun saveQuietSchedule(")
         self.dialogo = corpo(self.code, "private fun showQuietHoursDialog(index: Int?)")
 
     def test_snapshot_subito_prima_del_salvataggio_solo_se_cambiato(self):
         ordine = [
             self.salva.index("val snapshot = prefs.quietSchedule"),
-            self.salva.index("prefs.setQuietSchedule(newValue)"),
+            self.salva.index("if (!prefs.setQuietSchedule(newValue)) {"),
             self.salva.index("changed = snapshot != newValue"),
         ]
         self.assertEqual(ordine, sorted(ordine))
         self.assertIn("SnackbarCase.QUIET_HOURS_SAVE", self.salva)
-        self.assertIn("R.string.quiet_hours_saved", self.salva)
+        self.assertIn("messageRes: Int = R.string.quiet_hours_saved", self.code)
+        self.assertIn("showActionSnackbar(plan, messageRes)", self.salva)
+        # Solo se salvato davvero; l'eliminazione ha il suo testo.
+        self.assertLess(
+            self.salva.index("if (!prefs.setQuietSchedule(newValue)) {"),
+            self.salva.index("SnackbarPolicy.decide("),
+        )
+        self.assertIn("R.string.quiet_window_deleted", corpo(self.code, "private fun refreshQuietHours()"))
         self.assertIn("saveQuietSchedule(now.copy(windows = windows))", self.dialogo)
         refresh = corpo(self.code, "private fun refreshQuietHours()")
         self.assertIn("saveQuietSchedule(", refresh)
