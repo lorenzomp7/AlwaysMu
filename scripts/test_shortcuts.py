@@ -1,10 +1,10 @@
 """Guardie sulle scorciatoie del launcher (Piano N° 64): python3 -m unittest discover -s scripts
 
-Verifica senza telefono: solo scorciatoie dinamiche (niente statiche né
-meta-data nel manifest), trampolino non esportato e fuori dai recenti, file
-dei token escluso da backup e trasferimento, token mai registrati o mostrati.
-La logica (parse, codec, legame token-azione, decide) è nei test JVM
-ShortcutPolicyTest.
+Verifica senza telefono di manifest e risorse: solo scorciatoie dinamiche
+(niente statiche né meta-data nel manifest), trampolino non esportato,
+traslucido e fuori dai recenti, testi «Controlla ora · Pausa 1 ora ·
+Ferma», niente più token, trampolino che si chiude sempre. La logica
+(azioni, ritirate, decide, troncamento) è nei test JVM ShortcutPolicyTest.
 """
 
 import unittest
@@ -51,38 +51,44 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(list(activity(".MainActivity").iter("meta-data")), [])
 
 
-class BackupTest(unittest.TestCase):
-    def test_token_fuori_da_backup_e_trasferimento(self):
-        regole = ET.parse(MAIN / "res" / "xml" / "backup_rules.xml").getroot()
-        esclusi = {el.get("path") for el in regole.iter("exclude")}
-        self.assertIn("alwaysmu_shortcuts.xml", esclusi)
-
-        estrazione = ET.parse(MAIN / "res" / "xml" / "data_extraction_rules.xml").getroot()
-        for sezione in ("cloud-backup", "device-transfer"):
-            with self.subTest(sezione=sezione):
-                nodo = estrazione.find(sezione)
-                self.assertIsNotNone(nodo)
-                esclusi = {el.get("path") for el in nodo.iter("exclude")}
-                self.assertIn("alwaysmu_shortcuts.xml", esclusi)
+def stringhe() -> dict:
+    root = ET.parse(MAIN / "res" / "values" / "strings.xml").getroot()
+    return {el.get("name"): (el.text or "") for el in root.iter("string")}
 
 
-class TokenTest(unittest.TestCase):
-    def test_file_dedicato_privato_e_commit_sincrono(self):
-        prefs = sorgente("Prefs.kt")
-        self.assertIn('SHORTCUTS_NAME = "alwaysmu_shortcuts"', prefs)
-        self.assertIn("getSharedPreferences(SHORTCUTS_NAME, Context.MODE_PRIVATE)", prefs)
-        self.assertIn("editor.commit()", prefs)
+class TestiTest(unittest.TestCase):
+    def test_controlla_ora_pausa_1_ora_ferma(self):
+        testi = stringhe()
+        self.assertEqual("Controlla ora", testi["shortcut_controlla_ora"])
+        self.assertEqual("Pausa 1 ora", testi["shortcut_pausa_1h"])
+        self.assertEqual("Pausa di 1 ora", testi["shortcut_pausa_1h_long"])
+        self.assertEqual("Ferma", testi["shortcut_ferma"])
+        self.assertEqual("Scorciatoia non più disponibile", testi["shortcut_disabled"])
+        self.assertEqual("AlwaysMu è fermo", testi["shortcut_stopped"])
+        nota = testi["shortcut_note"]
+        self.assertIn("Controlla ora, Pausa 1 ora e Ferma", nota)
+        self.assertNotIn("codice", nota)
 
-    def test_token_mai_registrato_ne_mostrato(self):
+
+class SenzaTokenTest(unittest.TestCase):
+    def test_nessun_token_e_nessun_registro(self):
         for name in ("ShortcutPolicy.kt", "ShortcutActivity.kt", "ShortcutPublisher.kt"):
             with self.subTest(file=name):
                 testo = sorgente(name)
                 self.assertNotIn("Log.", testo)
                 self.assertNotIn("println", testo)
-        # L'extra del token si rimuove appena letto e non si inoltra a MainActivity.
-        activity_kt = sorgente("ShortcutActivity.kt")
-        self.assertIn("removeExtra(EXTRA_TOKEN)", activity_kt)
-        self.assertIn("savedInstanceState == null", activity_kt)
+                self.assertNotIn("SecureRandom", testo)
+                self.assertNotIn("shortcutTokens", testo)
+                self.assertNotIn("storeShortcutTokens", testo)
+        publisher = sorgente("ShortcutPublisher.kt")
+        self.assertIn("fun publish(context: Context, regenerate: Boolean = false): Boolean", publisher)
+        self.assertIn('deleteSharedPreferences(LEGACY_TOKENS_FILE)', publisher)
+        self.assertIn('LEGACY_TOKENS_FILE = "alwaysmu_shortcuts"', publisher)
+        # Le ritirate si tolgono e, se salvate sulla Home, si disattivano.
+        self.assertIn("removeDynamicShortcuts(ShortcutPolicy.RETIRED_IDS)", publisher)
+        self.assertIn("disableShortcuts(", publisher)
+        self.assertIn("R.string.shortcut_disabled", publisher)
+        self.assertIn("ACTION_SNOOZE_60", sorgente("ShortcutActivity.kt"))
 
     def test_trampolino_silenzioso_e_chiuso_sempre(self):
         # handle() è avvolta in try/catch (silenzio) a copertura di lettura
@@ -95,23 +101,22 @@ class TokenTest(unittest.TestCase):
         self.assertLess(handle.index("try {"), handle.index("getStringExtra"))
         self.assertIn("catch (_: Exception)", handle)
         self.assertGreater(
-            handle.index("catch (_: Exception)"), handle.index("dispatch(prefs")
+            handle.index("catch (_: Exception)"), handle.index("dispatch(decision.effect)")
         )
+        self.assertIn("savedInstanceState == null", activity_kt)
         self.assertEqual(activity_kt.count("} finally {\n            finish()"), 2)
 
     def test_pubblicazione_dinamica_con_guardie(self):
         publisher = sorgente("ShortcutPublisher.kt")
         for atteso in (
-            "SecureRandom",
-            "ShortcutPolicy.TOKEN_BYTES",
             "isRateLimitingActive",
             "maxShortcutCountPerActivity",
             "updateShortcuts",
             "setDynamicShortcuts",
             "reportShortcutUsed",
             "MainActivity::class.java",
+            "ShortcutActivity::class.java",
             "R.mipmap.ic_launcher",
-            "storeShortcutTokens",
         ):
             with self.subTest(atteso=atteso):
                 self.assertIn(atteso, publisher)
