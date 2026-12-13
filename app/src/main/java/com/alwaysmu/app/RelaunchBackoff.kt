@@ -52,6 +52,14 @@ object RelaunchBackoff {
     fun onNoticeSent(state: State): State = state.copy(noticeSent = true)
 
     /**
+     * Tentativo fallito senza Internet (Piano N° 26): subito l'attesa lunga, cioè l'ultimo
+     * gradino (30 min) dall'ora [nowMs], senza la notifica dei fallimenti ripetuti (non è un
+     * guasto dell'app). La toglie il ritorno della rete ([NetworkPolicy.clearsOfflineBackoff]).
+     */
+    fun onOfflineFailure(state: State, nowMs: Long): State =
+        state.copy(consecutiveFailures = MAX_FAILURES, lastAttemptAtMs = nowMs)
+
+    /**
      * Musica vista suonare fuori da un tentativo: azzera il backoff solo se suona l'app scelta.
      * Un video, un vocale o un'app sconosciuta (nello standard spesso nessun pacchetto) no.
      */

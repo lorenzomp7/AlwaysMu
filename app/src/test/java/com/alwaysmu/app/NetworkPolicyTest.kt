@@ -117,4 +117,21 @@ class NetworkPolicyTest {
         assertTrue(NetworkPolicy.blocksStart(NetworkPolicy.waitsForNetwork(false), NetworkState.OFFLINE))
         assertFalse(NetworkPolicy.blocksStart(NetworkPolicy.waitsForNetwork(false), NetworkState.UNKNOWN))
     }
+
+    @Test
+    fun `fallimento senza Internet porta all attesa lunga e il ritorno della rete la toglie`() {
+        assertTrue(NetworkPolicy.isOfflineFailure(true, true, NetworkState.OFFLINE))
+        assertFalse(NetworkPolicy.isOfflineFailure(false, true, NetworkState.OFFLINE))
+        assertFalse(NetworkPolicy.isOfflineFailure(true, false, NetworkState.OFFLINE))
+        assertFalse(NetworkPolicy.isOfflineFailure(true, true, NetworkState.UNKNOWN))
+        assertFalse(NetworkPolicy.isOfflineFailure(true, true, null))
+        val long = RelaunchBackoff.onOfflineFailure(RelaunchBackoff.State(), 1_000L)
+        assertEquals(RelaunchBackoff.MAX_FAILURES, long.consecutiveFailures)
+        assertFalse(RelaunchBackoff.canLaunch(long, 1_000L + 29 * 60_000L))
+        assertTrue(RelaunchBackoff.canLaunch(long, 1_000L + 30 * 60_000L))
+        assertFalse(long.noticeSent)
+        assertTrue(NetworkPolicy.clearsOfflineBackoff(true, NetworkState.OFFLINE, NetworkState.ONLINE))
+        assertFalse(NetworkPolicy.clearsOfflineBackoff(false, NetworkState.OFFLINE, NetworkState.ONLINE))
+        assertFalse(NetworkPolicy.clearsOfflineBackoff(true, NetworkState.UNKNOWN, NetworkState.ONLINE))
+    }
 }

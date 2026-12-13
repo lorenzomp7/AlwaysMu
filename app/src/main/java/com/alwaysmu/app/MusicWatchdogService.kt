@@ -117,6 +117,8 @@ class MusicWatchdogService : Service() {
     private var attemptVolume = 50
     /** Musica vista partire nel tentativo in corso: da qui la rampa del volume può salire (Piano N° 28). */
     private var attemptPlayingSeen = false
+    /** Attesa lunga messa da un fallimento senza Internet (Piano N° 26), solo in memoria. */
+    private var offlineBackoffArmed = false
     /** Fine dell'ultimo tentativo (elapsedRealtime), 0 = nessuno: salita in attesa (Piano N° 28). */
     private var attemptEndedAtMs = 0L
     /** Scritture dello stato ([setStatus]), solo in memoria. */
@@ -1443,6 +1445,11 @@ class MusicWatchdogService : Service() {
         val previous = lastNetworkState
         if (previous == state) return
         lastNetworkState = state
+        // Rete tornata (Piano N° 26): via l'attesa lunga messa da un fallimento senza Internet.
+        if (NetworkPolicy.clearsOfflineBackoff(offlineBackoffArmed, previous, state)) {
+            offlineBackoffArmed = false
+            clearRelaunchBackoff()
+        }
         if (NetworkPolicy.waitsForNetwork(prefs.hasOfflineContent(appFor(effective().appKey).key)) &&
             NetworkPolicy.shouldRecheck(previous, state) && prefs.enabled
         ) {
@@ -4354,7 +4361,7 @@ class MusicWatchdogService : Service() {
                                 if (selectedPackage != null && networkState != null &&
                                     NetworkPolicy.blocksStart(networkAware, networkState)
                                 ) {
-                                    setStatus(getString(R.string.status_no_network, selectedApp.label))
+                                    setStatus(getString(R.string.status_no_network))
                                 } else {
                                     // Ultimo cancello (Piano N° 25): qui il controllo avvierebbe,
                                     // dopo finestra, chiamata, pausa, errore di sessione, attesa
@@ -5548,11 +5555,24 @@ class MusicWatchdogService : Service() {
         // Ancora in caricamento dopo la ripresa: il collegamento resta aperto fino al tetto.
         val closedKept = if (BrowserResume.keepsOpenAtEnd(result, budget.steps.lastOrNull()?.cmd)) false else closeBrowser()
         // Fine tentativo: un'apertura U conta come L nel backoff (Piano N° 33).
-        val retry = RelaunchBackoff.onAttemptFinished(
-            relaunchBackoffState(), result, budget.launches + budget.urls,
+        // Senza Internet (Piano N° 26): un fallimento porta subito all'attesa lunga del punto 20,
+        // senza notifica dei fallimenti, e lo stato dice che si riprende al ritorno della rete.
+        val offlineFailure = NetworkPolicy.isOfflineFailure(
+            noMusic = result == AttemptResult.NO_MUSIC,
+            waitsForNetwork = attemptAppKey.isNotEmpty() &&
+                NetworkPolicy.waitsForNetwork(prefs.hasOfflineContent(attemptAppKey)),
+            state = if (result == AttemptResult.NO_MUSIC) music.networkState() else null,
         )
+        val retry = if (offlineFailure) {
+            offlineBackoffArmed = true
+            RelaunchBackoff.Update(RelaunchBackoff.onOfflineFailure(relaunchBackoffState(), System.currentTimeMillis()))
+        } else {
+            RelaunchBackoff.onAttemptFinished(relaunchBackoffState(), result, budget.launches + budget.urls)
+        }
         saveRelaunchBackoff(retry.state)
-        val finalStatus = if (result == AttemptResult.NO_MUSIC &&
+        val finalStatus = if (offlineFailure) {
+            getString(R.string.status_no_network)
+        } else if (result == AttemptResult.NO_MUSIC &&
             retry.state.consecutiveFailures >= RelaunchBackoff.MAX_FAILURES
         ) {
             getString(R.string.status_relaunch_failures, RelaunchBackoff.MAX_FAILURES)

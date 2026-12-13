@@ -22,9 +22,12 @@ class ServizioReteTest(unittest.TestCase):
     def test_servizio_legge_contenuti_scaricati_per_app(self):
         servizio = sorgente("MusicWatchdogService.kt")
         self.assertNotIn("networkAwareRetry", servizio)
-        # I tre punti: ricontrollo al ritorno della rete, cancello d'avvio, pagina scelta.
+        # I tre punti: ricontrollo al ritorno della rete, cancello d'avvio, pagina scelta;
+        # più il fallimento senza Internet in finishAttempt (attesa lunga, Piano N° 26).
         self.assertEqual(
-            servizio.count("NetworkPolicy.waitsForNetwork(prefs.hasOfflineContent("), 3)
+            servizio.count("NetworkPolicy.waitsForNetwork(prefs.hasOfflineContent("), 4)
+        self.assertIn("NetworkPolicy.isOfflineFailure(", servizio)
+        self.assertIn("NetworkPolicy.clearsOfflineBackoff(offlineBackoffArmed, previous, state)", servizio)
 
     def test_prefs_chiave_per_app_e_vecchia_casella_tolta(self):
         prefs = sorgente("Prefs.kt")

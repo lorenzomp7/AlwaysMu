@@ -334,7 +334,7 @@
     <string name="status_session_error_message">%1$s: %2$s (non riavvio per %3$s, poi riprovo)</string>
     <string name="status_snooze_cleared">Cuffie o auto collegate: pausa terminata</string>
     <string name="status_pause_checking">Musica fermata: controllo se è una tua pausa…</string>
-    <string name="status_no_network">Senza connessione: aspetto la rete per avviare %1$s. Se l\'app ha brani scaricati, spunta «Ha contenuti scaricati»</string>
+    <string name="status_no_network">Nessuna rete: riprendo quando torna</string>
     <string name="status_service_stopped">Servizio fermato</string>
     <string name="status_app_not_installed">%1$s non è installata</string>
     <!-- Fallback onesto della predefinita (Piano N° 42): stato chiaro,
