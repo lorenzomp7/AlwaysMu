@@ -234,11 +234,25 @@
             android:layout_height="wrap_content"
             android:text="@string/play_pause_fallback" />
 
+        <TextView
+            android:id="@+id/playPauseFallbackNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/play_pause_fallback_note"
+            android:textSize="12sp" />
+
         <CheckBox
             android:id="@+id/playFromSearch"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/play_from_search" />
+
+        <TextView
+            android:id="@+id/playFromSearchNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/play_from_search_note"
+            android:textSize="12sp" />
 
         <!-- Play dalla notifica (Piano N° 12): solo completa, visibile da MainActivity -->
         <CheckBox
@@ -246,6 +260,14 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/notification_play"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/notificationPlayNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/notification_play_note"
+            android:textSize="12sp"
             android:visibility="gone" />
 
         <!-- Contenuti scaricati (Piano N° 26): per app, spento di default; acceso, senza
@@ -357,6 +379,13 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/enforce_volume" />
+
+        <TextView
+            android:id="@+id/enforceVolumeNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/enforce_volume_note"
+            android:textSize="12sp" />
 
         <Button
             android:id="@+id/applyVolumeButton"
@@ -492,6 +521,13 @@
             android:layout_height="wrap_content"
             android:text="@string/keep_awake" />
 
+        <TextView
+            android:id="@+id/keepAwakeNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/keep_awake_note"
+            android:textSize="12sp" />
+
         <!-- Servizio -->
         <TextView
             android:id="@+id/sectionService"
@@ -591,6 +627,13 @@
                 android:layout_height="wrap_content"
                 android:text="@string/open_app_first" />
 
+            <TextView
+                android:id="@+id/openAppFirstNote"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/open_app_first_note"
+                android:textSize="12sp" />
+
             <!-- Volume graduale (Piano N° 28): opt-in, spento di default -->
             <CheckBox
                 android:id="@+id/gradualVolume"
@@ -633,12 +676,19 @@
                 android:text="@string/home_return_note"
                 android:textSize="12sp" />
 
-            <!-- Ore di silenzio (Piano N° 16): interruttore, riepilogo fascia e scelta orari/giorni -->
+            <!-- Fasce di silenzio (Piano N° 16): interruttore, riepilogo fascia e scelta orari/giorni -->
             <CheckBox
                 android:id="@+id/quietHours"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/quiet_hours" />
+
+            <TextView
+                android:id="@+id/quietHoursNote"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/quiet_hours_note"
+                android:textSize="12sp" />
 
             <TextView
                 android:id="@+id/quietHoursSummary"
@@ -824,6 +874,13 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/method_memory" />
+
+            <TextView
+                android:id="@+id/methodMemoryNote"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/method_memory_note"
+                android:textSize="12sp" />
 
             <Button
                 android:id="@+id/logButton"

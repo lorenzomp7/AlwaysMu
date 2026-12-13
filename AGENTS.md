@@ -41,19 +41,20 @@ Regole e pause → [docs/regole-e-pause.md](docs/regole-e-pause.md)
 - `WakePolicy.kt`, `IdleCheckPolicy.kt`, `AfterCall.kt`: wake lock, controlli a riposo, chiamate.
 - `QuietHoursPolicy.kt` (`QuietWindow`, `QuietSchedule`), `QuietScheduleCodec.kt`: fasce di silenzio (elenco, formato AMQH1), per dispositivo con `appliesTo`.
 
-Interfaccia → [docs/interfaccia.md](docs/interfaccia.md) (scrittura dei testi: [docs/scrittura-ui.md](docs/scrittura-ui.md))
+Interfaccia → [docs/interfaccia.md](docs/interfaccia.md) (le 5 regole dei testi: [docs/testi.md](docs/testi.md))
 - `MainActivity.kt`, `Prefs.kt`, `MusicApp.kt`: interfaccia, permessi, impostazioni e catalogo app;
   `BootReceiver.kt` (riavvio dopo boot o aggiornamento) è descritto con `MainActivity`.
 - `IntervalSteps.kt`, `IntervalSection.kt`, `SectionCollapsePolicy.kt`, `FirstRunPolicy.kt`: intervallo (salvato e applicato subito), sezioni, prima configurazione.
 - `StatusPanel.kt`, `StatusIconPolicy.kt`, `CheckTimesPolicy.kt`: icona di stato sempre presente, spunta quando lo stato passa a «in riproduzione» (nessuna con le animazioni spente), riga ultimo/prossimo controllo.
-- `UiNotices.kt`, `SnackbarPolicy.kt`: snackbar sopra la barra fissa al posto dei Toast; i tre casi dell'Excel (volume, «Ferma» con `SnoozePolicy.restoreAfterUndo`, «non risponde · Riprova») e niente finestre di conferma: ogni azione distruttiva ha «Annulla» (o si compie alla chiusura se non si può disfare).
+- `UiNotices.kt`, `SnackbarPolicy.kt`, `PendingCommit.kt`: snackbar sopra la barra fissa al posto dei Toast; i tre casi dell'Excel (volume, «Ferma» con `SnoozePolicy.restoreAfterUndo`, «non risponde · Riprova») e niente finestre di conferma: ogni azione distruttiva ha «Annulla» (o si compie alla chiusura se non si può disfare).
 - `PermissionRows.kt`, `StatusAnnounce.kt`: righe dei permessi e testo di stato, letto da TalkBack tramite la regione live (nessun annuncio manuale).
 - `AppStatsText.kt`: statistiche dell'app in «Diagnostica» (metodo ricordato, «Ripresa diversa: N volte»).
 - `AppSearchPolicy.kt`, `AppPickerDialog.kt`: scelta dell'app con ricerca.
 - `TilePolicy.kt`, `AlwaysMuTileService.kt`, `ShortcutPolicy.kt`, `LegacyShortcuts.kt`, `res/xml/shortcuts.xml`: riquadro e scorciatoie statiche.
 - `CompatibilityPolicy.kt`, `CompatibilityActivity.kt`: controllo di compatibilità.
 - `MethodTrialPolicy.kt` (`TrialResultCodec`, `TrialTable`, `TrialGate`), `AppTrialActivity.kt`: «Prova app», prova reale dei metodi (#21 fase B, dettagli in `docs/compatibilita.md`).
-- `app/src/main/baseline-prof.txt`: Baseline Profile manuale.
+- `app/src/main/baseline-prof.txt`: Baseline Profile manuale, finché non c'è quello generato dal modulo
+  `:baselineprofile` (generatore e Macrobenchmark dell'avvio, solo con un telefono: [baselineprofile/README.md](baselineprofile/README.md)).
 
 Profili per dispositivo → [docs/profili-dispositivo.md](docs/profili-dispositivo.md)
 - `DeviceProfiles.kt`, `DeviceRows.kt`, `DevicesActivity.kt`: formato AMDEV e schermata «Dispositivi».
@@ -100,7 +101,7 @@ dillo all'utente invece di dichiarare i test passati (come chiede CLAUDE.md).
   conversione delle vecchie chiavi in `MusicApp.normalizeKey`.
 - Il flavor `standard` non deve dichiarare l'accesso alle notifiche (Play Protect).
 - `debug.keystore` è voluto (firma stabile tra build): non cambiarlo.
-- Testi dell'interfaccia in italiano (`res/values/strings.xml`).
+- Testi dell'interfaccia in italiano (`res/values/strings.xml`), con le 5 regole di `docs/testi.md`.
 - Segui il «Cosa fare» della voce del Piano; se te ne scosti, dichiara la deviazione
   in «Realizzazione» (e nel messaggio del commit).
 - Una voce resta «Fatta = No» finché Lorenzo non l'ha provata sul Pixel.
@@ -119,7 +120,7 @@ dillo all'utente invece di dichiarare i test passati (come chiede CLAUDE.md).
 ## Dove sono i dettagli
 
 - `docs/`: un documento per gruppo di file (vedi «Mappa del codice»), più
-  `docs/scrittura-ui.md` (testi) e `docs/compatibilita.md` (audit delle app musicali).
+  `docs/testi.md` (le 5 regole dei testi) e `docs/compatibilita.md` (audit delle app musicali).
 - `docs/piano-divisione-servizio.md`: piano per dividere `MusicWatchdogService` (sessione dedicata).
 - `README.md`: cosa fa l'app per chi la usa.
 - `tasks/todo.md` e `tasks/plan.md`: lavoro in corso.

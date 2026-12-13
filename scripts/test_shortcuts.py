@@ -41,12 +41,12 @@ class MainActivityTest(unittest.TestCase):
 
     def test_azione_in_on_create_e_on_new_intent(self):
         on_create = corpo(self.main, "override fun onCreate(savedInstanceState: Bundle?)")
-        self.assertIn("if (savedInstanceState == null) handleShortcut(intent)", on_create)
-        # Rete di sicurezza del ritiro delle vecchie scorciatoie, prima dell'azione.
-        self.assertLess(
-            on_create.index("LegacyShortcuts.retire(this)"),
-            on_create.index("handleShortcut(intent)"),
-        )
+        # Solo alla prima creazione (non a una rotazione): ritiro delle vecchie scorciatoie,
+        # rete di sicurezza, poi l'azione.
+        prima = on_create[on_create.index("if (savedInstanceState == null) {"):]
+        self.assertLess(prima.index("LegacyShortcuts.retire(this)"), prima.index("handleShortcut(intent)"))
+        self.assertEqual(on_create.count("LegacyShortcuts.retire(this)"), 1)
+        self.assertEqual(on_create.count("handleShortcut(intent)"), 1)
         on_new = corpo(self.main, "override fun onNewIntent(intent: Intent)")
         self.assertIn("setIntent(intent)", on_new)
         self.assertIn("handleShortcut(intent)", on_new)

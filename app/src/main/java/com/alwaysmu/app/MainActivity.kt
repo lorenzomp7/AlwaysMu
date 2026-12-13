@@ -101,6 +101,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var quietHoursCheck: CheckBox
     private lateinit var quietHoursSummary: TextView
     private var updatingCompanionControls = false
+
+    /**
+     * Azioni rinviate in attesa (Piano N° 60): la schermata mostra già lo stato finale
+     * (riepilogo dei metodi e registro vuoti, nessuna associazione) finché la snackbar non si
+     * chiude; con «Annulla» torna tutto come prima.
+     */
+    private var diagResetPending = false
+    private var companionRemovePending = false
     private var restoredCompanionObservation = false
 
     /**
@@ -282,6 +290,7 @@ class MainActivity : AppCompatActivity() {
         offlineContent = findViewById(R.id.offlineContent)
         // Play dalla notifica (Piano N° 12): solo versione completa, nascosto nella standard.
         notificationPlay.visibility = if (BuildConfig.HAS_MEDIA_LISTENER) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.notificationPlayNote).visibility = notificationPlay.visibility
         // Pagina scelta da aprire al posto dell'app (Piano N° 33): campo,
         // salvataggio esplicito con conferma e cancellazione immediata.
         browserUrlLayout = findViewById(R.id.browserUrlLayout)
@@ -402,12 +411,14 @@ class MainActivity : AppCompatActivity() {
         setupDiagnostics()
         // Le notifiche non si chiedono più all'apertura (Piano N° 56): da «Concedi» o da «Avvia».
 
-        // Rete di sicurezza se il broadcast di aggiornamento si è perso (Piano N° 64): ritiro
-        // idempotente delle vecchie scorciatoie dinamiche, come in BootReceiver.
-        LegacyShortcuts.retire(this)
-        // Scorciatoie statiche del launcher (Piano N° 64): solo alla prima creazione, non a una
-        // ricreazione (rotazione) né da un'apertura dai recenti.
-        if (savedInstanceState == null) handleShortcut(intent)
+        // Solo alla prima creazione, non a una ricreazione (rotazione).
+        if (savedInstanceState == null) {
+            // Rete di sicurezza se il broadcast di aggiornamento si è perso (Piano N° 64):
+            // ritiro idempotente delle vecchie scorciatoie dinamiche, come in BootReceiver.
+            LegacyShortcuts.retire(this)
+            // Scorciatoie statiche del launcher (Piano N° 64): né da un'apertura dai recenti.
+            handleShortcut(intent)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -504,6 +515,11 @@ class MainActivity : AppCompatActivity() {
         renderFirstRun()
         // All'apertura niente annuncio: lo stato si legge navigando (Piano N° 62).
         refreshStatus()
+        // Errore di un'azione rinviata compiuta uscendo dalla schermata: si mostra ora.
+        deferredErrorRes?.let {
+            deferredErrorRes = null
+            showInfo(it)
+        }
         refreshMethodSummary()
     }
 
@@ -516,10 +532,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        // Snackbar (Piano N° 60): fuori dalla schermata non resta appesa.
+        // Prima delle snackbar: un errore dell'azione rinviata compiuta qui va tenuto per la
+        // riapertura ([reportError]), non mostrato su una schermata che se ne va.
+        foreground = false
+        // Snackbar (Piano N° 60): fuori dalla schermata non resta appesa; l'azione rinviata
+        // si compie ora.
         notices.onPause()
         AttemptNotice.removeListener(attemptNoticeListener)
-        foreground = false
         prefs.sp.unregisterOnSharedPreferenceChangeListener(prefListener)
         prefs.diag.unregisterOnSharedPreferenceChangeListener(prefListener)
         LiveStatus.removeListener(liveStatusListener)
@@ -1571,11 +1590,22 @@ class MainActivity : AppCompatActivity() {
         companionRemove.setOnClickListener {
             val plan = SnackbarPolicy.decide(SnackbarCase.COMPANION_REMOVE, changed = true)
                 ?: return@setOnClickListener
-            notices.showAction(
+            showDestructive(
                 plan,
-                getString(R.string.companion_removed),
-                onDismissWithoutAction = { removeCompanionAssociations() },
-            ) { refreshCompanionWake() }
+                R.string.companion_removed,
+                preview = {
+                    companionRemovePending = true
+                    refreshCompanionWake()
+                },
+                commit = {
+                    companionRemovePending = false
+                    removeCompanionAssociations()
+                },
+                restore = {
+                    companionRemovePending = false
+                    refreshCompanionWake()
+                },
+            )
         }
         refreshCompanionWake()
     }
@@ -1677,8 +1707,11 @@ class MainActivity : AppCompatActivity() {
         companionUnavailable.visibility = if (supported) View.GONE else View.VISIBLE
         if (!supported) return
 
-        val count = companionAssociationCount() ?: return
-        if (count == 0 && prefs.companionWakeEnabled) prefs.companionWakeEnabled = false
+        // Rimozione in attesa (Piano N° 60): già come senza associazioni, senza scrivere nulla.
+        val count = if (companionRemovePending) 0 else companionAssociationCount() ?: return
+        if (!companionRemovePending && count == 0 && prefs.companionWakeEnabled) {
+            prefs.companionWakeEnabled = false
+        }
         updatingCompanionControls = true
         companionStatus.text = getString(R.string.companion_status, count)
         companionWake.isChecked = count > 0 && prefs.companionWakeEnabled
@@ -1696,7 +1729,38 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showCompanionError() {
-        showInfo(R.string.companion_error)
+        reportError(R.string.companion_error)
+    }
+
+    /**
+     * Errore da mostrare: subito con la schermata in primo piano, altrimenti alla riapertura
+     * (onResume). Serve alle azioni rinviate compiute in onPause (Piano N° 60): l'errore non
+     * sparisce con la schermata.
+     */
+    private fun reportError(messageRes: Int) {
+        if (foreground) showInfo(messageRes) else deferredErrorRes = messageRes
+    }
+
+    /**
+     * Azione distruttiva con «Annulla» (Piano N° 60). Se non si può disfare
+     * ([SnackbarPolicy.commitsOnDismiss]) si compie alla chiusura della snackbar senza
+     * «Annulla»: intanto [preview] mostra già lo stato finale e «Annulla» lo riporta com'era
+     * ([restore]). Altrimenti si compie subito.
+     */
+    private fun showDestructive(
+        plan: SnackbarPlan,
+        messageRes: Int,
+        preview: () -> Unit,
+        commit: () -> Unit,
+        restore: () -> Unit,
+    ) {
+        if (!SnackbarPolicy.commitsOnDismiss(plan.case)) {
+            commit()
+            showInfo(messageRes)
+            return
+        }
+        preview()
+        notices.showAction(plan, getString(messageRes), onDismissWithoutAction = commit) { restore() }
     }
 
     // ---------- Pausa dell'utente ----------
@@ -1803,14 +1867,23 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.diagResetButton).setOnClickListener {
             val plan = SnackbarPolicy.decide(SnackbarCase.DIAG_RESET, changed = true)
                 ?: return@setOnClickListener
-            notices.showAction(
+            showDestructive(
                 plan,
-                getString(R.string.diag_reset_done),
-                onDismissWithoutAction = {
+                R.string.diag_reset_done,
+                preview = {
+                    diagResetPending = true
+                    refreshMethodSummary()
+                },
+                commit = {
+                    diagResetPending = false
                     prefs.clearDiagnostics(System.currentTimeMillis())
                     refreshMethodSummary()
                 },
-            ) {}
+                restore = {
+                    diagResetPending = false
+                    refreshMethodSummary()
+                },
+            )
         }
     }
 
@@ -1829,7 +1902,8 @@ class MainActivity : AppCompatActivity() {
         }
         val summary = pkg?.let {
             MethodRanker.summary(
-                MethodStatsCodec.parse(prefs.methodStatsRaw)[it],
+                // Azzeramento in attesa (Piano N° 60): già senza metodi ricordati.
+                MethodStatsCodec.parse(if (diagResetPending) null else prefs.methodStatsRaw)[it],
                 BuildConfig.HAS_MEDIA_LISTENER,
             )
         }
@@ -1856,7 +1930,8 @@ class MainActivity : AppCompatActivity() {
 
     /** Registro in una finestra scorrevole, con Copia e Condividi (nessun permesso); vuoto: solo Chiudi. */
     private fun showLog() {
-        val events = EventLog.parse(prefs.eventLogRaw)
+        // Azzeramento in attesa (Piano N° 60): registro già vuoto.
+        val events = if (diagResetPending) emptyList() else EventLog.parse(prefs.eventLogRaw)
         val lines = EventLogFormat.lines(events, ZoneId.systemDefault())
         val header = EventLogFormat.header(BuildConfig.VERSION_NAME, BuildConfig.FLAVOR, Build.VERSION.SDK_INT, events.size)
         val full = header + "\n" + lines.joinToString("\n")
@@ -2239,6 +2314,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private companion object {
+        /**
+         * Errore di un'azione rinviata compiuta senza schermata in primo piano ([reportError]),
+         * mostrato alla riapertura: vive con il processo, anche se l'attività viene distrutta.
+         */
+        var deferredErrorRes: Int? = null
+
         /** Passo della prima configurazione in savedInstanceState (Piano N° 57): nome dell'enum. */
         const val KEY_FIRST_RUN_STEP = "first_run_step"
 

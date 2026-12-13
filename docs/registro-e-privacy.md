@@ -27,7 +27,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   nel file di preferenze a parte `alwaysmu_diag` con `method_stats` e `diag_generation`; azzeramento
   per generazione, `DiagGeneration`, non per orario;
   solo tipo di uscita, pacchetti, orari, durate e codici chiusi), buffer in memoria, prima nota dopo
-  la connessione, righe `QUIET` START|END solo ai cambi delle ore di silenzio osservati dal
+  la connessione, righe `QUIET` START|END solo ai cambi delle fasce di silenzio osservati dal
   controllo (Piano N° 16: il primo controllo di un'istanza inizializza lo stato senza riga, niente
   START duplicato al riavvio in fascia né END spurio fuori), righe `VOL` del volume alla
   disconnessione (Piano N° 30) e della ri-sincronizzazione Bluetooth (Piano N° 43,

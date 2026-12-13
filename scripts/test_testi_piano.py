@@ -29,7 +29,8 @@ class TestiPianoTest(unittest.TestCase):
 
     def test_16_nomi_uniformi(self):
         # Sezione al plurale, singola fascia al singolare.
-        self.assertTrue(self.t["quiet_hours"].startswith("Fasce di silenzio: "))
+        # Etichetta corta (Piano N° 61, docs/testi.md regola 1): la spiegazione è nel sottotitolo.
+        self.assertEqual(self.t["quiet_hours"], "Fasce di silenzio")
         self.assertEqual(self.t["quiet_window_title"], "Fascia di silenzio")
         self.assertEqual(self.t["quiet_hours_saved"], "Fascia di silenzio salvata")
         self.assertEqual(self.t["device_ignore_quiet"], "Ignora le fasce di silenzio")

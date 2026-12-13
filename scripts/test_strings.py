@@ -1,10 +1,11 @@
 """Guardie di scrittura UI (Piano N° 61): python3 -m unittest discover -s scripts
 
-Solo regole non ambigue di docs/scrittura-ui.md: niente «...» né virgolette
-dritte nei valori, placeholder posizionali validi, niente spazi iniziali,
-finali, doppi o anomali (tab, NBSP), intervalli con lineetta (–) anche tra
-placeholder e unità spaziate, niente simboli da leggere (● ○ ⚠ ✓, Piano
-N° 61: lo stato va a parole o con un'icona descritta). Tono, genere, terminologia e punto finale
+Regole verificabili di docs/testi.md: pulsanti di al massimo 5 parole
+(regola 1), niente spiegazioni tra parentesi (regola 2, allowlist motivata
+dei formati tecnici), niente simboli da leggere ● ○ ⚠ ✓ ⋮ (regola 5). Più le
+tipografiche: niente «...» né virgolette dritte nei valori, placeholder
+posizionali validi, niente spazi iniziali, finali, doppi o anomali (tab,
+NBSP), intervalli con lineetta (–) anche tra placeholder, unità spaziate. Tono, genere, terminologia e punto finale
 restano decisioni di Lorenzo: qui non si guardano.
 
 L'allowlist dei setStatus hardcoded è decrescente: un nuovo setStatus("...")
@@ -23,16 +24,38 @@ from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
 STRINGS = ROOT / "app" / "src" / "main" / "res" / "values" / "strings.xml"
+LAYOUTS = ROOT / "app" / "src" / "main" / "res" / "layout"
+SHORTCUTS = ROOT / "app" / "src" / "main" / "res" / "xml" / "shortcuts.xml"
+SOURCES = ROOT / "app" / "src" / "main" / "java" / "com" / "alwaysmu" / "app"
 SERVICE_KT = (
     ROOT / "app" / "src" / "main" / "java" / "com" / "alwaysmu" / "app"
     / "MusicWatchdogService.kt"
 )
 
-# Debito noto (docs/scrittura-ui.md): testi di stato ancora hardcoded in
-# MusicWatchdogService, da spostare in strings.xml uno alla volta. Solo
-# decrescente: non aggiungere voci, togliere quelle risolte. Lista, non
-# insieme: le occorrenze duplicate contano.
+# Testi di stato scritti nel Kotlin di MusicWatchdogService (docs/testi.md):
+# tutti spostati in strings.xml, allowlist vuota. Non aggiungere voci. Lista,
+# non insieme: le occorrenze duplicate contano.
 SET_STATUS_HARDCODED = []
+
+# Regola 2 (docs/testi.md): niente spiegazioni tra parentesi. Restano solo
+# formati tecnici composti in codice, dove le parentesi non spiegano nulla:
+# nome del dispositivo con tipo d'uscita e ultimi caratteri dell'indirizzo
+# (Piano N° 10 e 25), letti come etichetta unica nella schermata Dispositivi.
+PARENTESI_AMMESSE = {
+    "device_label_addr",
+    "device_label_kind",
+    "device_label_kind_addr",
+}
+# Regola 1: etichetta di un pulsante, casella, interruttore o scelta.
+PAROLE_MAX_ETICHETTA = 5
+WIDGET_ETICHETTA = {
+    "Button", "MaterialButton", "CheckBox", "MaterialCheckBox", "SwitchMaterial",
+    "MaterialSwitch", "RadioButton", "MaterialRadioButton", "Chip",
+}
+CHIAMATE_PULSANTE = re.compile(
+    r"\b(?:setPositiveButton|setNegativeButton|setNeutralButton|setAction|addAction)\b"
+)
+
 
 PLACEHOLDER = re.compile(r"%(?:%|(\d+)\$([sd]))")
 # Estremo di intervallo: numero, orario HH:mm o placeholder posizionale.
@@ -42,7 +65,7 @@ RIGHT_TOKEN = re.compile(r"(?:%\d+\$[sd]|\d+(?::\d{2})?)")
 ODD_WHITESPACE = re.compile("[\t\u00a0\u2000-\u200a\u202f\u205f\u3000]")
 # Simboli che TalkBack legge male o salta (Piano N° 61): lo stato va a parole
 # («Attivo · …») o con un'icona con contentDescription, mai nel testo.
-SIMBOLI_VIETATI = "●○⚠✓"
+SIMBOLI_VIETATI = "●○⚠✓⋮"
 
 
 def unescape(value: str) -> str:
@@ -146,6 +169,43 @@ def problemi_unita(value: str) -> list[str]:
     return problemi
 
 
+def parentesi(value: str) -> bool:
+    return "(" in value or ")" in value
+
+
+def parole(value: str) -> int:
+    return len(value.split())
+
+
+def etichette_pulsanti() -> set[str]:
+    """Nomi delle stringhe usate come etichetta di un pulsante: testo dei
+    widget nei layout, stringhe passate ai pulsanti di dialoghi, snackbar e
+    notifiche nel Kotlin (stessa riga della chiamata) ed etichette delle
+    scorciatoie. Le etichette composte in codice («App: %1$s») restano fuori."""
+    android = "{http://schemas.android.com/apk/res/android}"
+    nomi = set()
+    for layout in LAYOUTS.glob("*.xml"):
+        for el in ET.parse(layout).iter():
+            if el.tag.split(".")[-1] not in WIDGET_ETICHETTA:
+                continue
+            testo = el.get(android + "text") or ""
+            if testo.startswith("@string/"):
+                nomi.add(testo[len("@string/"):])
+    for sorgente in SOURCES.glob("*.kt"):
+        for riga in senza_commenti(sorgente.read_text(encoding="utf-8")).splitlines():
+            if CHIAMATE_PULSANTE.search(riga):
+                nomi.update(re.findall(r"R\.string\.(\w+)", riga))
+            # Azioni delle snackbar (UiNotices): «SnackbarActionKind.X -> R.string.y».
+            nomi.update(re.findall(r"SnackbarActionKind\.\w+\s*->\s*R\.string\.(\w+)", riga))
+    # Scorciatoie del launcher: etichette brevi e lunghe.
+    for el in ET.parse(SHORTCUTS).iter():
+        for attr in ("shortcutShortLabel", "shortcutLongLabel"):
+            testo = el.get(android + attr) or ""
+            if testo.startswith("@string/"):
+                nomi.add(testo[len("@string/"):])
+    return nomi
+
+
 def senza_commenti(source: str) -> str:
     """Sorgente Kotlin senza commenti // e /* */, stringhe rispettate
     (un // dentro \"...\" resta). I commenti diventano uno spazio, così
@@ -207,6 +267,29 @@ class ValoriTest(unittest.TestCase):
         for name, value in self.values.items():
             with self.subTest(name=name):
                 self.assertEqual(simboli_vietati(value), [])
+
+    def test_niente_spiegazioni_tra_parentesi(self):
+        for name, value in self.values.items():
+            with self.subTest(name=name):
+                if name in PARENTESI_AMMESSE:
+                    continue
+                self.assertFalse(parentesi(value), value)
+
+    def test_allowlist_parentesi_senza_voci_morte(self):
+        for name in PARENTESI_AMMESSE:
+            with self.subTest(name=name):
+                self.assertIn(name, self.values)
+                self.assertTrue(parentesi(self.values[name]))
+
+    def test_pulsanti_al_massimo_cinque_parole(self):
+        nomi = etichette_pulsanti()
+        self.assertIn("check_now", nomi)  # sonda: il layout è letto
+        self.assertIn("snackbar_undo", nomi)  # sonda: il Kotlin è letto
+        self.assertIn("shortcut_controlla_ora_long", nomi)  # sonda: le scorciatoie
+        for name in sorted(nomi):
+            with self.subTest(name=name):
+                self.assertLessEqual(parole(self.values[name]), PAROLE_MAX_ETICHETTA,
+                                     self.values[name])
 
     def test_niente_spazi_iniziali_finali_o_doppi(self):
         for name, value in self.values.items():
@@ -341,6 +424,12 @@ class SondeTest(unittest.TestCase):
         for buono in ("Attivo · %1$s", "Fermo · %1$s", "Piano N° 61", "…"):
             with self.subTest(value=buono):
                 self.assertEqual(simboli_vietati(buono), [])
+
+    def test_parentesi_e_parole(self):
+        self.assertTrue(parentesi("Volume (spento: solo all'avvio)"))
+        self.assertFalse(parentesi("Volume sempre"))
+        self.assertEqual(parole("Apri l'app prima di play"), 5)
+        self.assertEqual(simboli_vietati("tocca ⋮ in alto"), ["⋮"])
 
     def test_unescape_e_nomi_duplicati(self):
         # \\n nel file: backslash + n letterali, non newline.

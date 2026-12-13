@@ -532,8 +532,8 @@ class UiTest(unittest.TestCase):
         self.assertEqual(
             valori["device_volume_nudge_note"],
             "Per cuffie Bluetooth che ignorano il volume impostato: alla "
-            "connessione abbassa di un passo e ripristina subito (si può "
-            "sentire un breve calo). Accendilo solo se questo dispositivo "
+            "connessione abbassa di un passo e ripristina subito, e si può "
+            "sentire un breve calo. Accendilo solo se questo dispositivo "
             "suona a un volume diverso da quello mostrato.",
         )
         self.assertIn("device_summary_volume_nudge", valori)

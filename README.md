@@ -20,7 +20,7 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
 - Volume musica in percentuale (0–100%):
   - viene impostato ogni volta che AlwaysMu fa partire la musica; se lo cambi a mano, AlwaysMu
     rispetta il tuo volume fino alla prossima connessione (o al cambio di uscita o di volume scelto);
-  - con l'opzione *"Mantieni questo volume a ogni controllo"* viene reimpostato a ogni controllo,
+  - con l'opzione *Volume sempre a ogni controllo* viene reimpostato a ogni controllo,
     anche dopo un cambio a mano.
 - Controllo periodico (intervallo impostabile da 10 s a 1 ora) con un servizio in primo piano (notifica fissa con stato e pulsante *Ferma*).
 - Non avvia la musica durante chiamate o con il telefono che squilla.
@@ -28,17 +28,25 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
 - Pulsante *Controlla ora* per un controllo immediato.
 - *Riquadro nelle impostazioni rapide*: puoi aggiungerlo al pannello delle impostazioni
   rapide; un tocco fa da *Avvia*/*Ferma* come nella schermata principale, anche a telefono
-  bloccato senza sbloccarlo (in pausa o nelle ore di silenzio il tocco ferma il servizio,
+  bloccato senza sbloccarlo (in pausa o in una fascia di silenzio il tocco ferma il servizio,
   non riprende né salta la fascia). Il sottotitolo (da Android 10) mostra lo stato:
   *Spento*, *Attivo*, la pausa in corso (fino a che ora o fino alla connessione) o il
-  silenzio con l'ora di fine. Con una pressione lunga si apre l'app.
+  silenzio con l'ora di fine («Fascia di silenzio fino alle HH:MM»). Con una pressione lunga si
+  apre l'app.
 - *Scorciatoie del launcher*: con una pressione lunga sull'icona di AlwaysMu il launcher mostra
-  *Avvia*, *Controlla ora*, *Pausa 15 min* e *Ferma*, che puoi anche salvare sulla schermata Home.
-  *Avvia* riparte senza pause temporanee, *Pausa 15 min* agisce solo a servizio attivo (da fermo
-  avvisa che AlwaysMu è fermo, senza accenderlo), *Ferma* spegne il servizio; chiamate, ore di
-  silenzio e «chiedi alla connessione» valgono come sempre. Ogni scorciatoia è protetta da un
-  codice segreto generato dall'app e mai mostrato, salvato fuori dal backup: in *Servizio*,
-  *Rigenera le scorciatoie* sostituisce tutti i codici.
+  *Controlla ora*, *Pausa 1 ora* e *Ferma*, che puoi anche salvare sulla schermata Home. Sono
+  scorciatoie fisse dell'app, con queste protezioni:
+  - prima di aver finito o saltato la prima configurazione non fanno nulla;
+  - *Controlla ora* a servizio fermo lo avvia come *Avvia controllo*, con la richiesta del
+    permesso delle notifiche se manca;
+  - *Pausa 1 ora* agisce solo a servizio attivo: da fermo non fa nulla e non lo accende;
+  - *Ferma* spegne il servizio;
+  - chiamate, fasce di silenzio e «chiedi alla connessione» valgono come sempre.
+
+  Le azioni arrivano a un'attività esportata, quindi anche un'altra app può mandarle: è una
+  scelta voluta. Le scorciatoie delle versioni precedenti (*Avvia*, *Pausa 15 min* e quelle con
+  il codice segreto) salvate sulla Home vengono disattivate e mostrano «Scorciatoia non più
+  disponibile».
 - *Dispositivi*: profili per dispositivo con app, «apri l'app prima», volume, tetto al volume,
   attesa e attivo sì/no per auto, cuffie, casse e altoparlante (dove non scegli nulla valgono le
   impostazioni generali). Il *tetto al volume* (spento di default, anche per l'altoparlante) fa
@@ -57,12 +65,19 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
   (spento di default): per cuffie che ignorano il volume impostato e suonano a un livello
   diverso da quello mostrato, alla connessione AlwaysMu abbassa il volume di un passo e lo
   ripristina subito (si può sentire un breve calo); accendilo solo se quel dispositivo si
-  comporta così. I nomi dei dispositivi restano sul telefono e non vanno nel backup.
-- *Ore di silenzio* (spente di default, 23:00–07:00 tutti i giorni): nella fascia scelta
-  AlwaysMu non avvia la musica — neppure con *Controlla ora*, *Riprendi* o rispondendo *Avvia*
-  alla domanda alla connessione, che nella fascia non viene presentata — ma non ferma mai quella
-  già in riproduzione. Se la fine è prima dell'inizio la fascia finisce il giorno dopo e i
-  giorni scelti sono quelli dell'inizio. La pausa dopo lo scollegamento di cuffie o auto resta
+  comporta così. Con *Ignora le fasce di silenzio* quel dispositivo avvia la musica anche in una
+  fascia di silenzio. *Dimentica* toglie un dispositivo e *Ripristina* riporta l'altoparlante
+  alle impostazioni generali: nessuna finestra di conferma, la snackbar ha «Annulla». I nomi dei
+  dispositivi restano sul telefono e non vanno nel backup.
+- *Fasce di silenzio* (spente di default): un elenco di al massimo 6 fasce, ognuna con inizio,
+  fine e giorni (una nuova parte da 23:00–07:00 tutti i giorni). *Aggiungi fascia* apre la
+  *Fascia di silenzio* da compilare; ogni riga ha *Modifica* ed *Elimina*, che toglie la fascia
+  subito con «Fascia eliminata · Annulla». In una fascia AlwaysMu non avvia la musica — neppure
+  con *Controlla ora*, *Riprendi* o rispondendo *Avvia* alla domanda alla connessione, che nella
+  fascia non viene presentata — ma non ferma mai quella già in riproduzione; lo stato e il
+  riquadro mostrano «Fascia di silenzio fino alle HH:MM». Se la fine è prima dell'inizio la
+  fascia finisce il giorno dopo e i giorni scelti sono quelli dell'inizio. Un dispositivo con
+  *Ignora le fasce di silenzio* avvia la musica anche in fascia. La pausa dopo lo scollegamento di cuffie o auto resta
   attiva; il tetto al volume si applica solo ai controlli innescati da eventi durante la fascia
   (nella fascia non ci sono controlli periodici, quindi un volume alzato a mano sopra il tetto
   può restare così fino al prossimo controllo o alla fine della fascia); «mantieni questo volume»
@@ -87,19 +102,21 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
   dell'esito e fascia dello scarto di posizione, mai la posizione assoluta. Non c'è un'opzione
   dedicata per questa diagnostica: nella versione standard, e nella completa senza accesso alle
   notifiche, non si legge nessun titolo o artista e la riga non viene scritta.
-- *Metodo ricordato* (acceso di default): per ogni app prova per primo il metodo che ha
+- *Ricorda il metodo per app* (acceso di default): per ogni app prova per primo il metodo che ha
   funzionato l'ultima volta (sessione, Play dalla notifica — solo versione completa e
   solo con l'opzione accesa per quell'app —, ripresa senza aprire l'app, tasto all'app,
   tasto di sistema o apertura dell'app);
   lo dimentica dopo 3 fallimenti di fila e ogni 10 tentativi riprova l'ordine standard.
   L'apertura dell'app va per prima solo dopo 2 successi di fila; prima resta il secondo passo.
-  *Azzera metodi ricordati, registro e controlli* riparte da zero.
-- *Pagina da aprire (facoltativa)* (in *App musicale*, per app): puoi salvare un indirizzo
+  *Azzera metodi, registro e controlli* riparte da zero: senza finestra di conferma, l'azzeramento
+  avviene quando si chiude la snackbar e fino ad allora «Annulla» lo evita.
+- *Pagina da aprire, facoltativa* (in *App musicale*, per app): puoi salvare un indirizzo
   **https** (per esempio una radio web o una playlist nel browser) da aprire in quell'app
   quando gli altri comandi non bastano, invece di aprire l'app. Salvataggio esplicito con
   conferma del rischio (la pagina può sostituire o ricaricare la scheda aperta e far perdere
   posizione, riproduzione o dati non salvati; la musica potrebbe comunque non partire);
-  *Cancella pagina* la disattiva subito. Solo indirizzi https, senza nome utente o password;
+  *Cancella pagina* la disattiva subito, senza conferma, con «Pagina cancellata per … · Annulla».
+  La domanda prima di attivare una pagina resta, perché non toglie nulla. Solo indirizzi https, senza nome utente o password;
   l'indirizzo resta solo sul telefono, fuori dal backup, e non finisce nel registro. Senza
   pagina AlwaysMu apre l'app come sempre. Con i profili per dispositivo vale la pagina
   dell'app effettiva del dispositivo, ma dalla schermata principale modifichi solo quella
@@ -148,26 +165,35 @@ iniziale. In pratica, a ogni tentativo:
    i privilegi che AlwaysMu ha già, ma **non li crea**. Senza *Mostra sopra altre app*,
    senza un dispositivo companion associato e senza l'app già visibile, Android non la
    lascia aprire: in quel caso AlwaysMu non tenta l'apertura alla cieca e manda solo
-   il tasto PLAY. Con l'opzione *Avvisami se non posso aprire l'app musicale* (in
+   il tasto PLAY. Con l'opzione *Avvisa se l'apertura è bloccata* (in
    *Servizio* → *Opzioni avanzate del servizio*, spenta di default) mostra invece una
    notifica: toccandola riprova subito ad aprire l'app, perché il tocco è il
-   privilegio che mancava. In pausa, in chiamata o nelle ore di silenzio il tocco
+   privilegio che mancava. In pausa, in chiamata o in una fascia di silenzio il tocco
    non avvia la musica; l'avviso scade dopo un minuto e non si ripete per mezz'ora.
 5. Non riapre l'app prima di 5 minuti dall'apertura precedente, anche se quella è finita ancora
    in caricamento: nel frattempo manda solo il tasto PLAY. Dopo ogni apertura senza musica l'attesa
    cresce (5, 5, 5, 15 e poi 30 minuti); si azzera quando la musica parte con l'app scelta o
    quando colleghi cuffie o auto.
+6. **Senza rete** non apre l'app: lo stato dice «Nessuna rete: riprendo quando torna». L'attesa
+   per la rete vale per tutte le app tranne quelle con *Ha contenuti scaricati* (in *App
+   musicale*); dura al massimo 30 minuti ed è salvata (`relaunch_offline_until_ms`), quindi resta
+   anche se Android chiude AlwaysMu. Si toglie a ogni ritorno della rete, anche dopo uno stato
+   incerto, e AlwaysMu ricontrolla subito; il ritorno della rete toglie solo questa attesa, non i
+   5 minuti tra due aperture né il conto dei fallimenti. L'attesa per la rete non conta come
+   fallimento e non fa partire l'avviso «non riesce ad avviare la musica».
 
-Con l'opzione *"Apri l'app musicale prima di premere play"* l'app viene aperta subito
-(utile se il play "al buio" fa partire l'audio come una chiamata, suono "chiuso").
-Se l'audio parte in modalità chiamata (Bluetooth HFP) lo stato lo segnala con ⚠.
+Con l'opzione *Apri l'app prima di play* l'app viene aperta subito: utile se il play «al buio»
+fa partire l'audio come una chiamata, con il suono «chiuso». Se con un dispositivo Bluetooth
+l'audio parte in modalità chiamata, AlwaysMu accende da solo «apri l'app prima» per quel
+dispositivo e lo dice una volta con una notifica: «Per le cuffie X apro prima l'app: l'audio
+usciva come chiamata». In *Dispositivi* puoi cambiarlo.
 
 Con l'opzione *Torna alla Home dopo l'avvio* (in *Servizio* → *Opzioni avanzate del
 servizio*, spenta di default) AlwaysMu chiede la schermata Home circa un secondo e mezzo
 dopo che la musica è partita, ma solo se è stato AlwaysMu ad aprire l'app musicale con
 schermo acceso e telefono sbloccato. Non torna all'app di prima (per esempio il
 navigatore) e non può accorgersi se nel frattempo hai cambiato app o stai usando il
-telefono: in quel caso lasciala spenta. In chiamata, in pausa, nelle ore di silenzio o
+telefono: in quel caso lasciala spenta. In chiamata, in pausa, in una fascia di silenzio o
 con AlwaysMu in primo piano la Home non viene richiesta.
 
 ## Per funzionare bene (permessi dalla schermata principale)
@@ -183,7 +209,7 @@ La sezione *«Per funzionare bene»* ha una riga per permesso, con lo stato (*Fa
 | Batteria senza limitazioni | Evitare che Android chiuda AlwaysMu a schermo spento |
 | Accesso alle notifiche | Solo nella versione completa: vedere quali app stanno suonando e premere play. Solo se accendi l'opzione per un'app, AlwaysMu guarda i pulsanti della sua notifica multimediale; non legge il contenuto delle altre notifiche. Con l'accesso concesso, per la diagnostica del brano in *Ultimi comandi* legge anche titolo, artista e identificativo del brano della sola app scelta, solo in memoria per il confronto e mai salvati o mostrati (vedi *Ultimi comandi*). Facoltativo, ma contato nel totale |
 
-L'opzione *"Controlla anche a schermo spento"* (attiva di default) tiene sveglia la CPU,
+L'opzione *Controlla a schermo spento* (attiva di default) tiene sveglia la CPU,
 così il controllo resta regolare anche a schermo spento. Consuma più batteria, tranne quando
 aspetta cuffie o auto o è in pausa fino alla connessione: si risveglia da solo al collegamento.
 
