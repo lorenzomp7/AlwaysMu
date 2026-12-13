@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Orizzontale (Piano N° 66): colonna del contenuto larga 600dp, centrata. -->
-<resources>
-    <style name="ContentColumn">
-        <item name="android:layout_width">600dp</item>
-        <item name="android:layout_gravity">center_horizontal</item>
-    </style>
-</resources>
