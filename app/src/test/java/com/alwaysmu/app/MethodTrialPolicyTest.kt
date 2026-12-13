@@ -76,16 +76,47 @@ class MethodTrialPolicyTest {
             listOf(StartMethod.BROWSER to false, StartMethod.LAUNCH to true, StartMethod.APP_BUTTON to true),
             MethodTrialPolicy.verdicts(r),
         )
-        // Con l'app chiusa prima di tutto: L, anche se B in background è più veloce.
-        assertEquals(StartMethod.LAUNCH, MethodTrialPolicy.bestMethod(r))
+        // L per ultimo: B, anche se L con l'app chiusa è arrivato prima nell'elenco.
+        assertEquals(StartMethod.APP_BUTTON, MethodTrialPolicy.bestMethod(r))
         assertNull(MethodTrialPolicy.bestMethod(r.filter { it.outcome != TrialOutcome.PLAYING }))
-        // Statistiche del punto 9: i verdetti entrano con MethodRanker.update.
-        val stats = MethodRanker.update(null, MethodTrialPolicy.verdicts(r))
+        // Solo L riuscito: L.
+        assertEquals(StartMethod.LAUNCH, MethodTrialPolicy.bestMethod(r.take(3)))
+        // Statistiche del punto 9: contatori come MethodRanker.update, preferito = bestMethod.
+        val stats = MethodTrialPolicy.applyToStats(null, r)
         assertEquals(1, stats.counts[StartMethod.LAUNCH]?.ok)
         assertEquals(1, stats.counts[StartMethod.BROWSER]?.ko)
         assertEquals(StartMethod.APP_BUTTON, stats.preferred)
         val book = MethodStatsCodec.put(MethodStatsCodec.parse(null), spotify, stats)
         assertEquals(stats, MethodStatsCodec.parse(MethodStatsCodec.write(book))[spotify])
+    }
+
+    @Test
+    fun `S e L riusciti in tutte e due le fasi - preferito S, launchFirst falso`() {
+        val r = MethodTrialPolicy.steps(hasMediaListener = true, sessionAvailable = true).map { step ->
+            when (step.method) {
+                StartMethod.SESSION -> TrialResult(step, TrialOutcome.PLAYING, 2_000L)
+                StartMethod.LAUNCH -> TrialResult(step, TrialOutcome.PLAYING, 900L)
+                else -> TrialResult(step, TrialOutcome.NO_MUSIC)
+            }
+        }
+        val stats = MethodTrialPolicy.applyToStats(null, r)
+        assertEquals(StartMethod.SESSION, stats.preferred)
+        assertEquals(2, stats.counts[StartMethod.LAUNCH]?.ok)
+        assertEquals(0, stats.counts[StartMethod.LAUNCH]?.streakOk)
+        val plan = MethodRanker.order(stats)
+        assertEquals(StartMethod.SESSION, plan.first())
+        // Senza sessione L è il primo possibile, ma la prova non ha fatto la serie di successi.
+        assertFalse(
+            MethodRanker.launchFirst(plan, setOf(StartMethod.LAUNCH), noSession = true, openAppFirst = false, stats = stats),
+        )
+        // La serie di prima resta, una L fallita la azzera.
+        val before = AppMethodStats(counts = mapOf(StartMethod.LAUNCH to MethodCount(ok = 3, streakOk = 1)))
+        assertEquals(1, MethodTrialPolicy.applyToStats(before, r).counts[StartMethod.LAUNCH]?.streakOk)
+        val lKo = r.map { if (it.step.method == StartMethod.LAUNCH && it.step.phase == TrialPhase.BACKGROUND) it.copy(outcome = TrialOutcome.NO_MUSIC, firstNoteMs = null) else it }
+        assertEquals(0, MethodTrialPolicy.applyToStats(before, lKo).counts[StartMethod.LAUNCH]?.streakOk)
+        // Nessun successo: resta il preferito di prima.
+        val none = r.map { TrialResult(it.step, TrialOutcome.NO_MUSIC) }
+        assertEquals(StartMethod.APP_BUTTON, MethodTrialPolicy.applyToStats(AppMethodStats(StartMethod.APP_BUTTON), none.take(1)).preferred)
     }
 
     @Test

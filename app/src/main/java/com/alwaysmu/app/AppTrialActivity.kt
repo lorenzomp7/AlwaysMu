@@ -309,11 +309,10 @@ class AppTrialActivity : AppCompatActivity() {
     /** Verdetti nelle statistiche del punto 9 e risultati nella tabella, solo se c'è un esito vero. */
     private fun save(all: List<TrialResult>) {
         val p = pkg ?: return
-        val verdicts = MethodTrialPolicy.verdicts(all)
-        if (verdicts.isNotEmpty()) {
+        if (MethodTrialPolicy.verdicts(all).isNotEmpty()) {
             val book = MethodStatsCodec.parse(prefs.methodStatsRaw)
             prefs.methodStatsRaw = MethodStatsCodec.write(
-                MethodStatsCodec.put(book, p, MethodRanker.update(book[p], verdicts)),
+                MethodStatsCodec.put(book, p, MethodTrialPolicy.applyToStats(book[p], all)),
             )
         }
         if (all.any { it.outcome != TrialOutcome.CANCELLED }) {

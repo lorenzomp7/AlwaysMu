@@ -115,11 +115,46 @@ object MethodTrialPolicy {
     fun cancelledRest(steps: List<TrialStep>, done: Int): List<TrialResult> =
         steps.drop(done).map { TrialResult(it, TrialOutcome.CANCELLED) }
 
-    /** Metodo che ha funzionato prima (meno ms) con l'app chiusa, poi in background; null se nessuno. */
+    /**
+     * Preferito dopo la prova: il metodo riuscito più rapido, con l'apertura dell'app per ultima
+     * (portare l'app davanti è invadente: vale solo se nient'altro ha funzionato); a parità di
+     * tipo prima l'app chiusa, poi meno ms. null se nessun metodo ha fatto partire la musica.
+     */
     fun bestMethod(results: List<TrialResult>): StartMethod? =
         results.filter { it.outcome == TrialOutcome.PLAYING }
-            .minWithOrNull(compareBy<TrialResult>({ it.step.phase.ordinal }, { it.firstNoteMs ?: Long.MAX_VALUE }))
+            .minWithOrNull(
+                compareBy<TrialResult>(
+                    { it.step.method == StartMethod.LAUNCH },
+                    { it.step.phase.ordinal },
+                    { it.firstNoteMs ?: Long.MAX_VALUE },
+                ),
+            )
             ?.step?.method
+
+    /**
+     * Statistiche del punto 9 dopo la prova: contatori con [MethodRanker.update], ma il preferito
+     * è [bestMethod] (non l'ultimo riuscito dell'elenco, che sarebbe quasi sempre L) se non è da
+     * dimenticare, altrimenti quello di prima. La serie di successi di L non cresce con la prova
+     * (resta quella di prima, o 0 se L è fallito): [MethodRanker.launchFirst] la usa per aprire
+     * l'app subito, e una prova con l'app chiusa a mano non dice che l'apertura serva davvero.
+     */
+    fun applyToStats(before: AppMethodStats?, results: List<TrialResult>): AppMethodStats {
+        val verdicts = verdicts(results)
+        val updated = MethodRanker.update(before, verdicts)
+        if (verdicts.isEmpty()) return updated
+        val counts = updated.counts.toMutableMap()
+        if (verdicts.any { it.first == StartMethod.LAUNCH }) {
+            val launchFailed = verdicts.any { it.first == StartMethod.LAUNCH && !it.second }
+            val streakBefore = before?.counts?.get(StartMethod.LAUNCH)?.streakOk ?: 0
+            counts[StartMethod.LAUNCH]?.let {
+                counts[StartMethod.LAUNCH] = it.copy(streakOk = if (launchFailed) 0 else streakBefore)
+            }
+        }
+        val keep = { m: StartMethod -> (counts[m]?.streakKo ?: 0) < MethodRanker.FORGET_AFTER_FAILS }
+        val preferred = bestMethod(results)?.takeIf(keep)
+            ?: before?.preferred?.takeIf(keep)
+        return updated.copy(preferred = preferred, counts = counts)
+    }
 }
 
 /**
