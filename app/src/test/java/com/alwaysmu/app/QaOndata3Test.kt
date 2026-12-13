@@ -410,7 +410,11 @@ class QaOndata3Test {
             val expected = when {
                 inCall || !budget -> EmptyCommand.NONE
                 a is EmptyResume.Search -> if (overlay && searchT) EmptyCommand.SEARCH else EmptyCommand.NONE
-                a is EmptyResume.Playlist -> if (priv && plT) EmptyCommand.PLAYLIST else EmptyCommand.PLAYLIST_BLOCKED
+                a is EmptyResume.Playlist -> when {
+                    !plT -> EmptyCommand.PLAYLIST_NO_TARGET
+                    !priv -> EmptyCommand.PLAYLIST_BLOCKED
+                    else -> EmptyCommand.PLAYLIST
+                }
                 else -> EmptyCommand.NONE
             }
             val got = EmptyCommandPolicy.decide(a, inCall, budget, overlay, searchT, priv, plT)
@@ -418,7 +422,7 @@ class QaOndata3Test {
             // Invarianti: mai un comando in chiamata; mai la ricerca per una playlist e viceversa.
             if (inCall) assertEquals(EmptyCommand.NONE, got)
             if (a !is EmptyResume.Search) assertFalse(got == EmptyCommand.SEARCH)
-            if (a !is EmptyResume.Playlist) assertFalse(got == EmptyCommand.PLAYLIST || got == EmptyCommand.PLAYLIST_BLOCKED)
+            if (a !is EmptyResume.Playlist) assertFalse(got == EmptyCommand.PLAYLIST || got == EmptyCommand.PLAYLIST_BLOCKED || got == EmptyCommand.PLAYLIST_NO_TARGET)
         }
     }
 
