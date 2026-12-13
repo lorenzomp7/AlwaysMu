@@ -1,6 +1,8 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    // Piano N° 65: consuma il profilo generato da :baselineprofile (solo a mano, con un telefono).
+    id("androidx.baselineprofile")
 }
 
 android {
@@ -49,6 +51,10 @@ android {
 
     buildTypes {
         release {
+            // Piano N° 65: i tipi nonMinifiedRelease e benchmarkRelease che il plugin Baseline
+            // Profile copia da release devono potersi installare sul telefono, quindi release
+            // usa la stessa chiave fissa delle debug (gli APK pubblicati restano le debug).
+            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
@@ -62,15 +68,37 @@ android {
     }
 }
 
+// Piano N° 65: Baseline Profile generato dal modulo :baselineprofile. Niente generazione
+// automatica in assemble (serve un telefono collegato: la CI non la fa mai). Per ognuno dei
+// due flavor il profilo generato va in src/<flavor>Release/generated/baselineProfiles/ e si
+// somma alle regole scritte a mano in src/main/baseline-prof.txt.
+baselineProfile {
+    automaticGenerationDuringBuild = false
+    saveInSrc = true
+    mergeIntoMain = false
+    // Le stesse regole, dette esplicitamente per i due flavor (il generatore è uno solo,
+    // dichiarato sotto con baselineProfile(project(":baselineprofile"))).
+    variants {
+        create("standard") {
+            automaticGenerationDuringBuild = false
+            saveInSrc = true
+        }
+        create("completa") {
+            automaticGenerationDuringBuild = false
+            saveInSrc = true
+        }
+    }
+}
+
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
     // Piano N° 65: già presente come dipendenza transitiva (appcompat) alla
     // stessa versione 1.3.1; dichiararla esplicita non aggiorna nulla e
-    // rende stabile l'installazione del Baseline Profile manuale
-    // (src/main/baseline-prof.txt) nelle build release.
+    // installa il Baseline Profile (manuale e generato) nelle build release.
     implementation("androidx.profileinstaller:profileinstaller:1.3.1")
+    baselineProfile(project(":baselineprofile"))
 
     testImplementation("junit:junit:4.13.2")
 }

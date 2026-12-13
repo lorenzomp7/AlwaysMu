@@ -52,7 +52,8 @@ Interfaccia → [docs/interfaccia.md](docs/interfaccia.md) (scrittura dei testi:
 - `AppSearchPolicy.kt`, `AppPickerDialog.kt`: scelta dell'app con ricerca.
 - `TilePolicy.kt`, `AlwaysMuTileService.kt`, `ShortcutPolicy.kt`, `LegacyShortcuts.kt`, `res/xml/shortcuts.xml`: riquadro e scorciatoie statiche.
 - `CompatibilityPolicy.kt`, `CompatibilityActivity.kt`: controllo di compatibilità.
-- `app/src/main/baseline-prof.txt`: Baseline Profile manuale.
+- `app/src/main/baseline-prof.txt`: Baseline Profile manuale, finché non c'è quello generato dal modulo
+  `:baselineprofile` (generatore e Macrobenchmark dell'avvio, solo con un telefono: [baselineprofile/README.md](baselineprofile/README.md)).
 
 Profili per dispositivo → [docs/profili-dispositivo.md](docs/profili-dispositivo.md)
 - `DeviceProfiles.kt`, `DeviceRows.kt`, `DevicesActivity.kt`: formato AMDEV e schermata «Dispositivi».
