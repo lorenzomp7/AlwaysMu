@@ -216,11 +216,16 @@ class TreCasiExcelTest(unittest.TestCase):
     def test_app_non_risponde_solo_primo_della_serie(self):
         resume = corpo(self.code, "override fun onResume()")
         self.assertLess(
-            resume.index("failureSeries = FailureSeries(AttemptNotice.failureSeq, AttemptNotice.successSeq)"),
+            resume.index("failureSeries = FailureSeries(AttemptNotice.failure.seq, AttemptNotice.successSeq)"),
             resume.index("AttemptNotice.addListener(attemptNoticeListener)"),
         )
         avviso = corpo(self.code, "private fun onAttemptNotice()")
         self.assertIn("SnackbarPolicy.onAttemptSeqs(", avviso)
+        # Istantanea atomica: numero e nome dello stesso fallimento, mai due letture.
+        self.assertIn("val failure = AttemptNotice.failure", avviso)
+        self.assertIn("val label = failure.appLabel", avviso)
+        self.assertNotIn("AttemptNotice.failureSeq", self.code)
+        self.assertNotIn("AttemptNotice.failureAppLabel", self.code)
         # Fuori dal primo piano: contatori aggiornati, avviso segnato non mostrato.
         self.assertLess(avviso.index("failureSeries = notice.series"), avviso.index("if (!foreground) {"))
         self.assertLess(avviso.index("if (!foreground) {"), avviso.index("notices.showAction("))

@@ -478,7 +478,7 @@ class MainActivity : AppCompatActivity() {
         statusPanel.onResume()
         // Fallimenti d'avvio (Piano N° 60): base prima del listener, così quelli avvenuti in
         // secondo piano non compaiono alla riapertura.
-        failureSeries = FailureSeries(AttemptNotice.failureSeq, AttemptNotice.successSeq)
+        failureSeries = FailureSeries(AttemptNotice.failure.seq, AttemptNotice.successSeq)
         AttemptNotice.addListener(attemptNoticeListener)
         refreshAppList()
         // «Avvia la musica su» cambia anche dall'interruttore dell'altoparlante in «Dispositivi».
@@ -2040,8 +2040,10 @@ class MainActivity : AppCompatActivity() {
      * successo o «Riprova») e senza togliere una snackbar con azione ancora visibile.
      */
     private fun onAttemptNotice() {
+        // Istantanea atomica: numero e nome sono sempre dello stesso fallimento.
+        val failure = AttemptNotice.failure
         val notice = SnackbarPolicy.onAttemptSeqs(
-            failureSeries, AttemptNotice.failureSeq, AttemptNotice.successSeq,
+            failureSeries, failure.seq, AttemptNotice.successSeq,
         )
         failureSeries = notice.series
         // Contatori aggiornati sempre; fuori dal primo piano (il post può arrivare dopo
@@ -2051,7 +2053,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (!notice.show) return
-        val label = AttemptNotice.failureAppLabel
+        val label = failure.appLabel
         val plan = SnackbarPolicy.decide(SnackbarCase.APP_NOT_RESPONDING, changed = true)
         if (label == null || plan == null || !prefs.enabled) {
             failureSeries = SnackbarPolicy.notDisplayed(failureSeries)
