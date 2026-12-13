@@ -39,7 +39,7 @@ enum class LogType(val code: String) {
  *   SHOWN|TAP|DISMISS|TIMEOUT|NONOTIF (avviso di ripartenza, Piano N° 39) con value = ms di
  *   presentazione per TAP e TIMEOUT; mai etichette dell'app né dispositivi.
  * - TRK: pkg = app comandata, detail = prefisso P (confronto col brano prima del tentativo),
- *   L (ultimo brano visto) o N (nessun confronto) + esito di [TrackResumePolicy.OUTCOMES]
+ *   L (ultimo brano visto) o N (nessun confronto) + esito di [TrackCheck.DETAILS]
  *   (diagnostica di ripresa, Piano N° 22, solo completa con accesso alle notifiche, una riga
  *   per tentativo comandato riuscito), value = fascia dello scarto di posizione osservato
  *   (0 = ignoto, 1 ≤10 s … 6 oltre 60 min; per RST la posizione persa osservata). Mai titolo,
@@ -336,7 +336,7 @@ object EventLogFormat {
     /**
      * Riga TRK (Piano N° 22): testo «osservato», mai un'accusa all'app.
      * Prefisso P = confronto col brano prima del tentativo, L = ultimo brano
-     * visto, N = nessun confronto; esiti di [TrackResumePolicy.OUTCOMES].
+     * visto, N = nessun confronto; esiti di [TrackCheck.DETAILS].
      */
     private fun trackText(e: LogEvent): String {
         val prefix = e.detail.firstOrNull()
