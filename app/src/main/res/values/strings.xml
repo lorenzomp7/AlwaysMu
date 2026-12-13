@@ -31,6 +31,7 @@
     <string name="quiet_windows_none">Nessuna fascia: aggiungine una per usare le ore di silenzio.</string>
     <string name="quiet_window_title">Fascia di silenzio</string>
     <string name="quiet_window_deleted">Fascia eliminata</string>
+    <string name="quiet_window_restored">Fascia ripristinata</string>
     <string name="quiet_day_short_mon">Lu</string>
     <string name="quiet_day_short_tue">Ma</string>
     <string name="quiet_day_short_wed">Me</string>
@@ -110,6 +111,7 @@
     <string name="browser_url_save_cd">Salva la pagina per %1$s</string>
     <string name="browser_url_delete_cd">Cancella la pagina per %1$s</string>
     <string name="browser_url_saved_announce">Pagina salvata e attiva per %1$s.</string>
+    <string name="browser_url_restored">Pagina ripristinata</string>
     <string name="browser_url_deleted_announce">Pagina cancellata per %1$s: AlwaysMu aprirà l\'app come sempre.</string>
     <string name="browser_url_error_empty">Inserisci un indirizzo https, oppure usa «Cancella pagina» per disattivare la pagina.</string>
     <string name="browser_url_error_too_long">Indirizzo troppo lungo: al massimo 2048 caratteri.</string>
@@ -453,9 +455,6 @@
     <string name="log_close">Chiudi</string>
     <string name="log_copied">Registro copiato</string>
     <string name="diag_reset">Azzera metodi ricordati, registro e controlli</string>
-    <string name="diag_reset_confirm">Azzerare il metodo ricordato per tutte le app, il registro degli ultimi comandi e la tabella degli ultimi controlli di compatibilità?</string>
-    <string name="diag_reset_ok">Azzera</string>
-    <string name="diag_reset_cancel">Annulla</string>
     <string name="diag_reset_done">Metodi, registro e controlli azzerati</string>
     <string name="start_service">Avvia controllo</string>
     <string name="stop_service">Ferma controllo</string>
@@ -471,6 +470,7 @@
          Mai il nome del dispositivo in questi testi. -->
     <string name="snackbar_undo">Annulla</string>
     <string name="snackbar_retry">Riprova</string>
+    <string name="snackbar_undo_conflict">Impossibile annullare: le impostazioni sono cambiate nel frattempo</string>
     <string name="status_running">Attivo · %1$s</string>
     <string name="status_stopped">Fermo · %1$s</string>
     <string name="no_status">Nessun controllo ancora eseguito</string>
@@ -508,9 +508,8 @@
     <string name="companion_wake_opt_in">Risveglia AlwaysMu quando il dispositivo è vicino</string>
     <string name="companion_associate">Associa dispositivo Bluetooth</string>
     <string name="companion_remove">Rimuovi associazioni</string>
-    <string name="companion_remove_confirm">Rimuovere tutte le associazioni di AlwaysMu? Potrai associarle di nuovo in seguito.</string>
     <string name="companion_added">Associazione aggiunta.</string>
-    <string name="companion_removed">Associazioni rimosse.</string>
+    <string name="companion_removed">Associazioni rimosse</string>
     <string name="companion_error">Impossibile gestire l\'associazione o la presenza del dispositivo.</string>
     <string name="device_speaker">Altoparlante del telefono</string>
     <string name="device_car_mode">Modalità auto (Android Auto)</string>
@@ -586,11 +585,11 @@
     <string name="device_cancel">Annulla</string>
     <string name="device_forget">Dimentica</string>
     <string name="device_reset">Ripristina</string>
-    <string name="device_forget_confirm">Dimenticare %1$s? Le sue scelte tornano quelle generali; ricomparirà alla prossima connessione.</string>
     <string name="device_saved">Impostazioni salvate</string>
     <!-- Snackbar con annullamento (Piano N° 60): mai il nome del dispositivo -->
     <string name="device_forgotten">Dispositivo dimenticato</string>
     <string name="device_speaker_choices_reset">Scelte dell\'altoparlante ripristinate</string>
+    <string name="device_restored">Dispositivo ripristinato</string>
     <!-- ===== Pacchetto C (documentazione e file separati) ===== -->
     <!-- Pannello di scelta app (Piano N° 63): intestazioni delle sezioni e caricamento. -->
     <string name="app_picker_section_catalog">App del catalogo</string>

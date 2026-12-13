@@ -1,11 +1,15 @@
 """Guardie sulle snackbar (Piano N° 60): python3 -m unittest discover -s scripts
 
-Alla lettera dell'Excel: «Annulla»/«Riprova» solo nei tre casi «Volume al 60%
-· Annulla» (rimette il valore di prima, solo se cambiato), «Controllo fermato
-· Annulla» (riavvia rimettendo la pausa che c'era) e «Spotify non risponde ·
-Riprova» (controllo immediato a servizio attivo, solo al primo fallimento di
-una serie). Ogni altro avviso, anche in «Dispositivi», è una snackbar senza
-azione al posto dei Toast. Presentazione con UiNotices: sulla radice,
+Alla lettera dell'Excel: i tre casi «Volume al 60% · Annulla» (rimette il
+valore di prima, solo se cambiato), «Controllo fermato · Annulla» (riavvia
+rimettendo la pausa che c'era) e «Spotify non risponde · Riprova» (controllo
+immediato a servizio attivo, solo al primo fallimento di una serie); poi
+«Niente finestre di conferma: c'è Annulla»: ogni azione distruttiva agisce
+subito con «Annulla» («Dispositivo dimenticato · Annulla», «Fascia eliminata ·
+Annulla», pagina cancellata) o, se non si può disfare (azzeramento della
+diagnostica, associazioni rimosse), si compie alla chiusura senza «Annulla».
+Ogni altro avviso, anche in «Dispositivi», è una snackbar senza azione al
+posto dei Toast. Presentazione con UiNotices: sulla radice,
 ancorate sopra la barra fissa nella schermata principale, niente
 CoordinatorLayout, una alla volta, dismiss in onPause, colori Material di
 default, nessun annuncio TalkBack aggiuntivo. La logica (decide,
@@ -55,13 +59,23 @@ class PolicyTest(unittest.TestCase):
         self.assertNotIn("import androidx", self.policy)
         self.assertNotIn("com.google.android.material", self.policy)
 
-    def test_solo_i_tre_casi_dell_excel(self):
+    def test_tre_casi_dell_excel_e_azioni_distruttive(self):
         enum = self.policy[self.policy.index("enum class SnackbarCase {"):]
         enum = enum[:enum.index("}")]
         casi = [r.strip().rstrip(",") for r in enum.splitlines()[1:] if r.strip()]
-        self.assertEqual(casi, ["VOLUME_CHANGE", "SERVICE_STOP", "APP_NOT_RESPONDING"])
-        for tolto in ("restoreDevice", "canUndoQuiet", "DEVICE_FORGET", "QUIET_HOURS_SAVE", "FIRST_RUN_SKIP"):
+        self.assertEqual(casi, [
+            "VOLUME_CHANGE", "SERVICE_STOP", "APP_NOT_RESPONDING",
+            "DEVICE_FORGET", "QUIET_WINDOW_DELETE", "BROWSER_URL_DELETE",
+            "DIAG_RESET", "COMPANION_REMOVE",
+        ])
+        # Salvataggi e salto della prima configurazione non sono distruttivi: senza azione.
+        for tolto in ("QUIET_HOURS_SAVE", "FIRST_RUN_SKIP", "canUndoQuietHours("):
             self.assertNotIn(tolto, self.policy)
+        for funzione in (
+            "fun restoreDevice(", "fun canUndoQuietSchedule(", "fun canUndoBrowserUrlDelete(",
+            "fun commitsOnDismiss(",
+        ):
+            self.assertIn(funzione, self.policy)
         self.assertIn("enum class SnackbarActionKind { UNDO, RETRY }", self.policy)
         self.assertIn("durationMs: Int = 12_000", self.policy)
         self.assertIn("const val INFO_DURATION_MS = 4_000", self.policy)
@@ -122,7 +136,8 @@ class PresentazioneTest(unittest.TestCase):
         self.assertIn("notices.onPause()", on_pause)
         self.assertIn("AttemptNotice.removeListener(attemptNoticeListener)", on_pause)
         pausa = corpo(self.notices, "fun onPause()")
-        self.assertIn("active?.dismiss()", pausa)
+        # L'azione rinviata si compie subito, prima di chiudere: non dipende dall'animazione.
+        self.assertLess(pausa.index("flushPending()"), pausa.index("active?.dismiss()"))
         self.assertIn("active = null", pausa)
         self.assertIn("notices.onPause()", corpo(self.devices, "override fun onPause()"))
 
@@ -132,12 +147,30 @@ class PresentazioneTest(unittest.TestCase):
                 self.assertNotIn("Toast.makeText", codice)
                 self.assertNotIn("import android.widget.Toast", codice)
 
-    def test_azione_solo_nei_tre_casi(self):
-        self.assertNotIn("SnackbarPolicy.decide(", self.devices)
-        self.assertNotIn("showActionSnackbar", self.devices)
-        for caso in ("VOLUME_CHANGE", "SERVICE_STOP", "APP_NOT_RESPONDING"):
+    def test_azioni_rinviate_una_volta_sola(self):
+        flush = corpo(self.notices, "private fun flushPending()")
+        self.assertLess(flush.index("pendingCommit = null"), flush.index("commit()"))
+        for firma in ("fun showAction(", "fun showInfo(message: CharSequence)"):
+            helper = corpo(self.notices, firma)
+            self.assertLess(helper.index("flushPending()"), helper.index("active?.dismiss()"))
+        azione = corpo(self.notices, "fun showAction(")
+        # «Annulla» la cancella; la chiusura senza azione la compie solo se è ancora la sua.
+        self.assertLess(azione.index("pendingCommit = null"), azione.index("onAction()"))
+        self.assertIn("event != DISMISS_EVENT_ACTION && pendingCommit === onDismissWithoutAction", azione)
+
+    def test_annulla_nei_casi_dell_excel_e_nelle_azioni_distruttive(self):
+        self.assertIn("SnackbarCase.DEVICE_FORGET", self.devices)
+        self.assertEqual(self.devices.count("SnackbarPolicy.decide("), 1)
+        for caso in (
+            "VOLUME_CHANGE", "SERVICE_STOP", "APP_NOT_RESPONDING", "QUIET_WINDOW_DELETE",
+            "BROWSER_URL_DELETE", "DIAG_RESET", "COMPANION_REMOVE",
+        ):
             self.assertIn(f"SnackbarCase.{caso}", self.main)
-        self.assertEqual(self.main.count("SnackbarPolicy.decide("), 3)
+        self.assertEqual(self.main.count("SnackbarPolicy.decide("), 7)
+        # Niente finestre di conferma prima di un'azione distruttiva.
+        for testo in ("device_forget_confirm", "diag_reset_confirm", "companion_remove_confirm"):
+            self.assertNotIn(testo, self.main + self.devices)
+            self.assertNotIn(testo, stringhe())
         # Nessun'altra attività usa snackbar.
         for path in KT.glob("*.kt"):
             if path.name not in (
@@ -229,16 +262,21 @@ class DispositiviTest(unittest.TestCase):
         self.code = sorgente("DevicesActivity.kt")
         self.forget = corpo(self.code, "private fun forget(key: DeviceKey)")
 
-    def test_dimentica_avviso_senza_azione_ne_nome(self):
-        self.assertIn("showInfo(", self.forget)
+    def test_dimentica_subito_con_annulla_senza_nome(self):
+        self.assertIn("SnackbarPolicy.decide(SnackbarCase.DEVICE_FORGET, changed = snapshot != null)", self.forget)
         self.assertIn("R.string.device_speaker_choices_reset", self.forget)
         self.assertIn("R.string.device_forgotten", self.forget)
-        for vietato in ("labelText", "row.name", "key.name", "snapshot.key.name", "restoreDevice"):
+        for vietato in ("labelText", "row.name", "key.name", "snapshot.key.name"):
             self.assertNotIn(vietato, self.forget)
-        # La conferma prima di «Dimentica» resta.
-        conferma = corpo(self.code, "private fun confirmForget(key: DeviceKey, name: String)")
-        self.assertIn("R.string.device_forget_confirm", conferma)
-        self.assertIn(".setPositiveButton(R.string.device_forget) { _, _ -> forget(key) }", conferma)
+        # Rimozione prima della snackbar; «Annulla» rilegge la rubrica e rimette lo snapshot.
+        self.assertLess(self.forget.index("DeviceProfiles.remove(book, stored)"), self.forget.index("notices.showAction("))
+        annulla = self.forget[self.forget.index("notices.showAction("):]
+        self.assertIn("SnackbarPolicy.restoreDevice(readBook(), snapshot)", annulla)
+        self.assertIn("showInfo(R.string.snackbar_undo_conflict)", annulla)
+        self.assertIn("showInfo(R.string.device_restored)", annulla)
+        # Niente finestra di conferma prima di «Dimentica».
+        self.assertNotIn("confirmForget", self.code)
+        self.assertIn("forget(row.key)", self.code)
 
     def test_altoparlante_solo_scelte_start_output_intatto(self):
         self.assertNotIn("startOutput", self.forget)
@@ -262,7 +300,35 @@ class OreSilenzioTest(unittest.TestCase):
         self.assertEqual(ordine, sorted(ordine))
         self.assertNotIn("SnackbarPolicy", self.salva)
         self.assertIn("messageRes: Int = R.string.quiet_hours_saved", self.code)
-        self.assertIn("R.string.quiet_window_deleted", corpo(self.code, "private fun refreshQuietHours()"))
+        self.assertIn("deleteQuietWindow(", corpo(self.code, "private fun refreshQuietHours()"))
+
+    def test_elimina_fascia_subito_con_annulla(self):
+        elimina = corpo(self.code, "private fun deleteQuietWindow(")
+        ordine = [
+            elimina.index("if (!prefs.setQuietSchedule(newValue)) {"),
+            elimina.index("SnackbarCase.QUIET_WINDOW_DELETE, changed = snapshot != newValue"),
+            elimina.index("R.string.quiet_window_deleted"),
+            elimina.index("SnackbarPolicy.canUndoQuietSchedule(prefs.quietSchedule, newValue)"),
+            elimina.index("prefs.setQuietSchedule(snapshot)"),
+            elimina.index("showInfo(R.string.quiet_window_restored)"),
+        ]
+        self.assertEqual(ordine, sorted(ordine))
+        self.assertIn("showInfo(R.string.snackbar_undo_conflict)", elimina)
+
+    def test_azzeramento_e_associazioni_alla_chiusura_senza_conferma(self):
+        diag = self.code[self.code.index("findViewById<Button>(R.id.diagResetButton).setOnClickListener {"):]
+        diag = diag[:diag.index("refreshMethodSummary()") + 30]
+        self.assertIn("SnackbarCase.DIAG_RESET", diag)
+        self.assertIn("onDismissWithoutAction = {", diag)
+        self.assertLess(diag.index("onDismissWithoutAction = {"), diag.index("prefs.clearDiagnostics("))
+        self.assertNotIn("AlertDialog", diag)
+        companion = self.code[self.code.index("companionRemove.setOnClickListener {"):]
+        companion = companion[:companion.index("refreshCompanionWake()") + 30]
+        self.assertIn("SnackbarCase.COMPANION_REMOVE", companion)
+        self.assertIn("onDismissWithoutAction = { removeCompanionAssociations() }", companion)
+        self.assertNotIn("AlertDialog", companion)
+        # Il «fatto» lo dice la snackbar: nessun secondo avviso alla rimozione.
+        self.assertNotIn("companion_removed", corpo(self.code, "private fun removeCompanionAssociations()"))
 
     def test_interruttore_senza_snackbar(self):
         refresh = corpo(self.code, "private fun refreshQuietHours()")
@@ -299,6 +365,8 @@ class StringheTest(unittest.TestCase):
             "device_forgotten": "Dispositivo dimenticato",
             "device_speaker_choices_reset": r"Scelte dell\'altoparlante ripristinate",
             "quiet_hours_saved": "Ore di silenzio salvate",
+            "quiet_window_deleted": "Fascia eliminata",
+            "device_restored": "Dispositivo ripristinato",
             "snackbar_service_stopped": "Controllo fermato",
         }
         for nome, testo in attese.items():
@@ -306,8 +374,10 @@ class StringheTest(unittest.TestCase):
         # Nessun segnaposto: il nome del dispositivo non può entrarci.
         for nome in attese:
             self.assertNotIn("%", s[nome], nome)
-        for tolta in ("snackbar_undo_conflict", "device_restored", "quiet_hours_restored", "first_run_restored"):
+        for tolta in ("quiet_hours_restored", "first_run_restored"):
             self.assertNotIn(tolta, s)
+        for annullata in ("snackbar_undo_conflict", "device_restored", "quiet_window_restored", "browser_url_restored"):
+            self.assertIn(annullata, s)
         self.assertEqual(s.get("snackbar_volume_changed"), "Volume al %1$d%%")
         # Solo il nome dell'app musicale, mai quello di un dispositivo.
         self.assertEqual(s.get("snackbar_app_not_responding"), "%1$s non risponde")
