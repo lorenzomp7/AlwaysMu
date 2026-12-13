@@ -52,7 +52,7 @@ class PolicyTest(unittest.TestCase):
         self.assertIn("fun onObserved(", policy)
         self.assertIn("fun shouldSave(", policy)
         self.assertIn("fun blocksApply(", policy)
-        # Salto del sistema (REAPPLY e STOP_LIMIT): azzera il passo visto,
+        # Salto del sistema (REAPPLY): azzera il passo visto,
         # così tasto poi salti del sistema non salva il volume del sistema.
         self.assertGreaterEqual(policy.count("stepChangeSeen = false"), 2)
         # Blocco imposizioni anche per dispositivo rinominato (matchesKey).
@@ -87,14 +87,17 @@ class ServizioTest(unittest.TestCase):
         self.assertIn("bypassSettle = true", pending)
 
     def test_observer_solo_nella_finestra(self):
-        # Registrazione in un solo punto: apertura della finestra.
-        self.assertEqual(self.servizio.count("contentResolver.registerContentObserver("), 1)
+        # Observer e broadcast in un solo punto: VolumeGuardWatcher, acceso nella finestra.
+        watcher = sorgente("VolumeGuardWatcher.kt")
+        self.assertEqual(watcher.count("contentResolver.registerContentObserver("), 1)
+        self.assertIn("Settings.System.CONTENT_URI, true", watcher)
+        self.assertIn("unregisterContentObserver(it)", corpo(watcher, "fun stop()"))
+        self.assertEqual(self.servizio.count("contentResolver.registerContentObserver("), 0)
         start = corpo(self.servizio, "private fun startVolumeGuard(")
-        self.assertIn("contentResolver.registerContentObserver(", start)
-        self.assertIn("Settings.System.getUriFor(VOLUME_MUSIC_SETTING)", start)
+        self.assertIn("volumeGuardWatcher.start(", start)
         # Rimozione a chiusura, chiamata da destroy, stop e nuova connessione.
         finish = corpo(self.servizio, "private fun finishVolumeGuard(")
-        self.assertIn("unregisterContentObserver(it)", finish)
+        self.assertIn("volumeGuardWatcher.stop()", finish)
         self.assertIn("finishVolumeGuard()", corpo(self.servizio, "override fun onDestroy()"))
         self.assertGreaterEqual(self.servizio.count("finishVolumeGuard()"), 5)
 
@@ -104,7 +107,6 @@ class ServizioTest(unittest.TestCase):
             "music.isInCall()",
             "music.isVolumeFixed()",
             "isQuietNow()",
-            "SnoozePolicy.isActive(",
             "askEpisode.phase != AskPhase.NONE",
             "OutputDecision.ALLOW",
             # Instradamento riletto ora, non la chiave in cache.
@@ -116,7 +118,7 @@ class ServizioTest(unittest.TestCase):
             self.assertIn(atteso, guardie)
         # Tetto N° 29 fermo nella finestra; rampa N° 28 apre la finestra a fine corsa.
         cap = corpo(self.servizio, "private fun applyVolumeCap(")
-        self.assertIn("if (volumeGuard != null) return", cap)
+        self.assertIn("guardActive = volumeGuard != null", cap)
         self.assertIn("armGuardOnComplete = firstGuard", self.servizio)
         # Override esistente: blocco dopo cambio a mano anche con «sempre».
         self.assertIn("VolumeGuardPolicy.blocksApply(", self.servizio)

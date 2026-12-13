@@ -31,6 +31,8 @@ data class RowSummary(
     val keepVolume: Boolean,
     val graceSec: Int?,
     val openAppFirst: Boolean?,
+    /** «Solo all'avvio / sempre» del profilo (Piano N° 11), anche senza volume proprio; null = generale. */
+    val enforceVolume: Boolean? = null,
     /** «Chiedi alla connessione» (Piano N° 25); per l'altoparlante sempre false. */
     val askOnConnect: Boolean = false,
     /** Tetto al volume (Piano N° 29); null = nessun tetto, anche per l'altoparlante. */
@@ -52,7 +54,7 @@ data class RowSummary(
 ) {
     val isGlobal: Boolean
         get() = !off && appKey == null && volumePercent == null && graceSec == null &&
-            openAppFirst == null && !askOnConnect && maxVolumePercent == null && !saveManualVolume &&
+            openAppFirst == null && enforceVolume == null && !askOnConnect && maxVolumePercent == null && !saveManualVolume &&
             disconnectVolumeMode == DisconnectVolumeMode.LEAVE && !volumeNudge &&
             gradualVolume == null && homeReturn == null && !ignoreQuietHours && emptyAction == null
 }
@@ -173,7 +175,7 @@ object DeviceRows {
     fun <T> keptChoice(start: T, chosen: T, base: T): T = if (chosen != start) chosen else base
 
     /**
-     * Profilo dopo «Salva»: [enabled] e chiave invariati; «mantieni» solo con il volume proprio;
+     * Profilo dopo «Salva»: [enabled] e chiave invariati; «mantieni» è una scelta a sé, anche senza il volume proprio ([enforce] null = come le generali);
      * l'altoparlante non ha attesa propria, ma ha «apri l'app prima» come gli altri; «chiedi alla
      * connessione» (Piano N° 25) per l'altoparlante è forzato spento. Il tetto al volume
      * (Piano N° 29, [maxVolumePercent] null = nessun tetto) è indipendente dal volume proprio
@@ -184,7 +186,7 @@ object DeviceRows {
      * Bluetooth: per gli altri tipi è forzato spento. [enforce] è la scelta «solo all'avvio / sempre» (false/true).
      */
     fun edited(
-        p: DeviceProfile, appKey: String?, volumeOwn: Boolean, volume: Int, enforce: Boolean, grace: Int?,
+        p: DeviceProfile, appKey: String?, volumeOwn: Boolean, volume: Int, enforce: Boolean?, grace: Int?,
         openAppFirst: Boolean?, askOnConnect: Boolean = false, maxVolumePercent: Int? = null,
         saveManualVolume: Boolean = false,
         disconnectVolumeMode: DisconnectVolumeMode = DisconnectVolumeMode.LEAVE,
@@ -198,7 +200,7 @@ object DeviceRows {
         p.copy(
             appKey = appKey,
             volumePercent = if (volumeOwn) volume.coerceIn(0, 100) else null,
-            enforceVolume = if (volumeOwn) enforce else null,
+            enforceVolume = enforce,
             graceSec = if (p.key.kind == DeviceKind.SPEAKER) null else grace?.let(ConnectGrace::clampSeconds),
             openAppFirst = openAppFirst,
             askOnConnect = askOnConnect && p.key.kind != DeviceKind.SPEAKER,
@@ -224,7 +226,8 @@ object DeviceRows {
             off = !row.enabled,
             appKey = p?.appKey,
             volumePercent = p?.volumePercent,
-            keepVolume = p?.volumePercent != null && p.enforceVolume == true,
+            keepVolume = p?.enforceVolume == true,
+            enforceVolume = p?.enforceVolume,
             graceSec = if (row.key.kind == DeviceKind.SPEAKER) null else p?.graceSec,
             openAppFirst = p?.openAppFirst,
             askOnConnect = row.key.kind != DeviceKind.SPEAKER && p?.askOnConnect == true,

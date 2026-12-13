@@ -6,8 +6,8 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
 - `VolumeMath.kt`: conversione percentuale ↔ indice volume e `cappedPercent` (min scelto/tetto,
   Piano N° 29), pura e testata.
 - `VolumeOverridePolicy.kt`: scelta «solo all'avvio / sempre» (`enforce_volume`, chiave
-  invariata; del profilo solo col suo volume): «sempre» impone il volume a ogni controllo,
-  «solo all'avvio» lo imposta all'avvio della musica e un cambio a mano resta fino al
+  invariata; del profilo, anche senza il suo volume: Piano N° 11): «sempre» impone il volume a ogni controllo,
+  «solo all'avvio» lo imposta alla connessione e all'avvio della musica e un cambio a mano resta fino al
   cambio di uscita, connessione o volume scelto; `onCapped` sincronizza l'indice
   atteso col tetto (Piano N° 29) solo dopo un abbassamento riuscito, `onRampStep` a ogni passo
   riuscito della salita graduale (Piano N° 28) e `onRampRetryableStop` (atteso azzerato, nessun
@@ -27,10 +27,10 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   di riporto Bluetooth, oltre è un cambio a mano. Nel servizio solo da `applyVolumeWithOverride`
   (tentativo e «mantieni»; il tetto resta immediato) quando l'override applica e il target è
   sopra il corrente di più di un indice, con guardie già valide all'avvio (altrimenti immediato
-  come prima, es. «mantieni» in pausa temporanea/domanda/chiamata); passi Handler con token
+  come prima, es. «mantieni» in domanda/chiamata; alla connessione con la musica ferma il punto di partenza vale anche in pausa a tempo); passi Handler con token
   dedicato cancellati a nuovo controllo/tentativo che riapplica il volume e ad annullamento del
   tentativo; a ogni passo guardie fresche (opt-in ancora acceso, mai in chiamata, fuori
-  silenzio, nessuno snooze/ask, stessa uscita e connessione, indice target invariato — conta
+  silenzio, nessuna pausa a tempo (tranne il punto di partenza alla connessione), nessuna domanda, stessa uscita e connessione, indice target invariato — conta
   solo `volumeIndexFor(percentuale effettiva) == targetIndex`, un cambio di percentuale sullo
   stesso indice non ferma la rampa) e indice atteso sincronizzato; abort (cambio a mano o altre
   guardie cadute) lascia il volume, vale come cambio a mano senza ripresa finché non cambiano
@@ -44,20 +44,33 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   connessione su uscita esterna (tentativo o «sempre», anche se già al target): rimandata a
   1,5 s dalla connessione perché l'instradamento si stabilizzi (solo il volume, i comandi
   di play non aspettano; allo scadere ricontrollo completo con impostazioni fresche, nessun
-  bypass di chiamata/silenzio/pausa/domanda), poi finestra di 4 s con ContentObserver su
-  Settings.System `volume_music` registrato solo nella finestra (tolto a fine finestra,
-  cambio dispositivo, nuova connessione, «Ferma» e `onDestroy`) più riletture ogni 0,5 s
-  nella sola finestra. Android non dice chi cambia il volume: distinzione per forma del
-  cambio, dichiarata in UI — entro ±1 dal target tollerato e mai reimposto, a passi di un
-  indice oltre la tolleranza è l'utente (si smette di imporre per la connessione e target,
-  anche con «sempre», e si osserva fino a fine finestra), salto improvviso lontano dal
-  target è il sistema che ripristina il suo volume (reimpostato subito, già col tetto
-  N° 29, al massimo 3 volte; un cambio a mano a salto unico può essere reimpostato una
-  volta: limite noto da verificare sul Pixel; ogni salto del sistema azzera il passo
-  visto, così un tasto seguito dai salti del sistema fino al limite non fa salvare il
-  volume del sistema, mentre un passo dopo il limite conta come cambio dell'utente).
+  bypass di chiamata/silenzio/domanda), poi finestra di 4 s con `VolumeGuardWatcher`
+  (acceso solo nella finestra, tolto a fine finestra, cambio dispositivo, nuova connessione,
+  «Ferma» e `onDestroy`): ContentObserver su `Settings.System.CONTENT_URI` con discendenti
+  filtrato su `volume_music*` (Android salva il volume per dispositivo, `volume_music_bt_a2dp`…:
+  la sola chiave esatta non scatterebbe), broadcast `android.media.VOLUME_CHANGED_ACTION`
+  (evento esatto prima/dopo, `RECEIVER_NOT_EXPORTED`) e riletture ogni 0,5 s come riserva.
+  Android non dice chi cambia il volume: distinzione per forma del cambio, dichiarata in
+  UI — entro ±1 dal target tollerato e mai reimposto; evento esatto di un indice = utente
+  (anche tasti rapidi o tenuti premuti: si smette di imporre per la connessione e target,
+  anche con «sempre», e si osserva fino a fine finestra), evento esatto di più indici =
+  sistema che ripristina il suo volume (reimpostato, già col tetto N° 29); una lettura
+  raggruppata non spiegata da un evento esatto aspetta 500 ms e vale sistema solo se arriva
+  al volume letto prima della prima applicazione (`systemIndex`), altrimenti utente. Niente
+  limite di ripristini (nessun STOP_LIMIT, né con «sempre» né con «solo all'avvio»): le
+  reimpostazioni distano almeno 500 ms e a limitarle basta la finestra di 4 s. Limite noto:
+  una manopola o un cursore trascinato veloce danno salti esatti e possono essere reimpostati
+  (al massimo ogni 0,5 s nella finestra). Ogni salto del sistema azzera il passo visto, così
+  il volume del sistema non si salva come cambio a mano.
+  `VolumeSequencePolicy.kt` (pura e testata): volume del profilo alla connessione (anche con
+  «solo all'avvio» e con la musica che riparte da sola), una volta per connessione, dopo 1,5 s
+  dalla connessione (`connectApplyDelayMs`, valida fino a max(attesa, 1,5 s) + 2 s), anche con
+  una pausa a tempo; non in chiamata, con il dispositivo disattivato, nella fascia di silenzio
+  né con «chiedi alla connessione» in attesa. Con «Alza gradualmente» e musica ferma solo
+  target−2 (`holdsRamp`, ancora `rampAnchorAgeMs`), la salita parte con la musica; `capAllowed`:
+  il tetto tace nella finestra e nel gap del nudge.
   Guardie fresche a apertura, osservazioni e
-  applicazione rimandata: mai in chiamata, fuori silenzio, nessuno snooze/ask, stessa
+  applicazione rimandata: mai in chiamata, fuori silenzio, nessuna domanda/ask, stessa
   connessione/dispositivo con instradamento riletto ora (non la chiave in cache),
   decisione ALLOW, target invariato (cambio target nelle
   impostazioni chiude senza salvataggio); tetto N° 29 fermo nella finestra e ripreso a

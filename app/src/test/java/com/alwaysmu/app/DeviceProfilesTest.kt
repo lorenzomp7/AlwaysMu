@@ -369,15 +369,18 @@ class DeviceProfilesTest {
     }
 
     @Test
-    fun `resolve 3b - mantieni del profilo senza volume proprio ignorato, valgono le generali`() {
-        // Riga valida per AMDEV1 (enf senza vol): la schermata la mostra «come le generali».
-        assertFalse(DeviceProfiles.resolve(DeviceProfile(carKey, enforceVolume = true), carKey, g).enforceVolume)
-        assertTrue(
+    fun `resolve 3b - mantieni del profilo vale anche senza volume proprio`() {
+        // Riga valida per AMDEV1 (enf senza vol): «solo all'avvio / sempre» è una scelta del profilo.
+        assertTrue(DeviceProfiles.resolve(DeviceProfile(carKey, enforceVolume = true), carKey, g).enforceVolume)
+        assertFalse(
             DeviceProfiles.resolve(DeviceProfile(carKey, enforceVolume = false), carKey, g.copy(enforceVolume = true)).enforceVolume
         )
+        // Senza scelta propria valgono le generali.
+        assertTrue(DeviceProfiles.resolve(DeviceProfile(carKey), carKey, g.copy(enforceVolume = true)).enforceVolume)
         val eff = DeviceProfiles.resolve(DeviceProfile(carKey, enforceVolume = true), carKey, g)
-        assertEquals(DeviceProfiles.resolve(null, carKey, g), eff)
-        assertFalse(DeviceProfiles.enforcesVolume(OutputDecision.ALLOW, eff))
+        assertTrue(DeviceProfiles.enforcesVolume(OutputDecision.ALLOW, eff))
+        // Il volume resta quello generale.
+        assertEquals(g.volumePercent, eff.volumePercent)
     }
 
     @Test

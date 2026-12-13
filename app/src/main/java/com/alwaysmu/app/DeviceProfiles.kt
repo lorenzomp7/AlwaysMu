@@ -343,8 +343,8 @@ object DeviceProfiles {
      * Regola «per dispositivo, altrimenti globale», campo per campo. Attivo: per l'altoparlante
      * «Avvia la musica su» ([GlobalSettings.speakerEnabled]), per gli altri il profilo (predefinito sì).
      * App del profilo non installata → quella globale; attesa 0–30 s (l'altoparlante non ne ha una
-     * propria); volume 0–100. «Mantieni» del profilo solo insieme al suo volume: senza volume proprio
-     * valgono volume e «mantieni» generali (come mostra la schermata «Dispositivi»). «Apri l'app prima»
+     * propria); volume 0–100. «Mantieni» del profilo (Piano N° 11) è una scelta a sé, anche senza il
+     * suo volume: «solo all'avvio / sempre» per quel dispositivo, altrimenti quella generale. «Apri l'app prima»
      * del profilo vale per tutti i tipi, altoparlante compreso. «Chiedi alla connessione»
      * (Piano N° 25) è solo del profilo e mai dell'altoparlante: senza profilo è spento. Il tetto
      * al volume (Piano N° 29) è solo del profilo (null = nessun tetto), indipendente dal volume
@@ -356,7 +356,7 @@ object DeviceProfiles {
      * è [DisconnectVolumeMode.LEAVE]. «Ri-sincronizza il volume alla
      * connessione» (Piano N° 43) è solo del profilo e solo Bluetooth:
      * senza profilo o con tipo diverso è spento. [EffectiveSettings.enforceVolume] è la
-     * scelta «solo all'avvio / sempre» (false/true), del profilo solo col suo volume.
+     * scelta «solo all'avvio / sempre» (false/true), del profilo anche senza il suo volume.
      */
     fun resolve(
         p: DeviceProfile?, key: DeviceKey?, g: GlobalSettings, appInstalled: (String) -> Boolean = { true },
@@ -371,7 +371,7 @@ object DeviceProfiles {
             appKey = p?.appKey?.takeIf { DefaultMusicAppPolicy.isDefaultKey(it) || appInstalled(it) }
                 ?: g.appKey,
             volumePercent = VolumeMath.cappedPercent(p?.volumePercent ?: g.volumePercent, cap),
-            enforceVolume = p?.takeIf { it.volumePercent != null }?.enforceVolume ?: g.enforceVolume,
+            enforceVolume = p?.enforceVolume ?: g.enforceVolume,
             graceSeconds = ConnectGrace.clampSeconds((if (speaker) null else p?.graceSec) ?: g.graceSeconds),
             openAppFirst = p?.openAppFirst ?: g.openAppFirst,
             askOnConnect = p?.askOnConnect == true && !speaker,

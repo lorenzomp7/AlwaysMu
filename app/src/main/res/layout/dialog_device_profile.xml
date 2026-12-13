@@ -58,11 +58,13 @@
             android:max="100"
             android:paddingVertical="12dp" />
 
-        <CheckBox
+        <Button
             android:id="@+id/profEnforce"
+            style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/device_enforce" />
+            android:minHeight="48dp"
+            android:layout_marginTop="8dp" />
 
         <TextView
             android:id="@+id/profEnforceNote"

@@ -103,8 +103,8 @@ anche fuori dalla sezione circa 40 volte (uscita audio, wake lock, `onDestroy`, 
 - Rischio: medio (correzioni recenti di B: aspettare che 637a66f e c82767a siano in main_muse).
 
 ### Passo 4 – Guardia (N° 11) e applicazione rimandata (sessione 2)
-- Cosa: `VolumeGuardRunner` con `volumeGuard`, `volumeGuardObserver`, `guarded*`,
-  `guardStopped*`, `pendingVolumeApply`, token `VOLUME_GUARD_TOKEN` e `VOLUME_SETTLE_TOKEN`,
+- Cosa: `VolumeGuardRunner` con `volumeGuard`, `volumeGuardWatcher` (observer e broadcast, `VolumeGuardWatcher.kt`), `guarded*`,
+  `guardStopped*`, `pendingVolumeApply`, token `VOLUME_SETTLE_TOKEN` (le riletture hanno il token nel watcher),
   righe 2253–2296 e 2679–2926 (senza il nudge).
 - Dipendenze: `VolumeObserver` (passo 1), `refreshOutput` e `postCheck` dell'host (per
   `onPendingVolumeApply`), `effective()`, `startDecision`, `askEpisode`, snooze, `isQuietNow`,

@@ -64,7 +64,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   nomi dei dispositivi (fuori di qui solo l'avviso privato «Per le cuffie X apro prima l'app» del
   Piano N° 24, con versione pubblica col tipo d'uscita sulla schermata di blocco, e lo stato live
   in memoria; lo stato salvato, la notifica fissa e il registro hanno il solo tipo) (righe con l'altoparlante sempre primo, app, «apri l'app prima»,
-  volume «solo all'avvio / sempre», nota di sorveglianza e «salva il volume cambiato a
+  volume «solo all'avvio / sempre» (scelta del profilo anche senza il volume proprio, Piano N° 11), nota di sorveglianza e «salva il volume cambiato a
   mano» (Piano N° 11, nascosti per l'altoparlante; avviso volume fisso se il dispositivo
   collegato ora lo è), volume alla disconnessione tri-stato «lascia com'è / ripristina /
   salva come mio» dopo «salva a mano» (Piano N° 30, nascosto per l'altoparlante, nota coi

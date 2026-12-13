@@ -372,7 +372,8 @@ class QaDispositiviTest {
                         assertEquals(ctx, enf, e.enforceVolume)
                     } else {
                         assertNull(ctx, e.volumePercent)
-                        assertNull(ctx, e.enforceVolume)
+                        // «Solo all'avvio / sempre» è del profilo anche senza volume proprio (Piano N° 11).
+                        assertEquals(ctx, enf, e.enforceVolume)
                     }
                     assertEquals(ctx, grace?.coerceIn(0, 30), e.graceSec)
                     val book = listOf(p(w("altro")), base, p(b("ultimo", "99:99")))
@@ -393,7 +394,7 @@ class QaDispositiviTest {
         assertNull("altoparlante senza attesa propria", e.graceSec)
         assertEquals(spotify, e.appKey)
         assertEquals(e, roundTrip(book, e))
-        val cleared = DeviceRows.edited(sp, null, false, 70, true, 25, null)
+        val cleared = DeviceRows.edited(sp, null, false, 70, null, 25, null)
         assertTrue(cleared.appKey == null && cleared.volumePercent == null && cleared.enforceVolume == null && cleared.graceSec == null)
         val parsed = DeviceProfileCodec.parse(DeviceProfileCodec.write(DeviceProfiles.put(book, cleared)))
         assertNull(DeviceProfiles.find(parsed, DeviceKey.SPEAKER))
@@ -404,11 +405,11 @@ class QaDispositiviTest {
     }
 
     @Test
-    fun `edited - enforce senza volume proprio diventa null anche se spuntato`() {
+    fun `edited - enforce senza volume proprio resta la scelta del profilo`() {
         val e = DeviceRows.edited(DeviceProfile(w("USB"), volumePercent = 30, enforceVolume = true), null, false, 30, true, null, null)
         assertNull(e.volumePercent)
-        assertNull(e.enforceVolume)
-        assertTrue(e.isDefault)
+        assertEquals(true, e.enforceVolume)
+        assertFalse(e.isDefault)
     }
 
     @Test
@@ -440,10 +441,11 @@ class QaDispositiviTest {
                     assertEquals(ctx, off, s.off)
                     assertEquals(ctx, app, s.appKey)
                     assertEquals(ctx, vol, s.volumePercent)
-                    assertEquals(ctx, vol != null && enf == true, s.keepVolume)
+                    assertEquals(ctx, enf == true, s.keepVolume)
+                    assertEquals(ctx, enf, s.enforceVolume)
                     assertEquals(ctx, if (speaker) null else grace, s.graceSec)
                     if (off) assertFalse("$ctx: spento prima di tutto", s.isGlobal)
-                    else assertEquals(ctx, app == null && vol == null && (speaker || grace == null), s.isGlobal)
+                    else assertEquals(ctx, app == null && vol == null && enf == null && (speaker || grace == null), s.isGlobal)
                     n++
                 }
         assertTrue(n > 500)
@@ -568,7 +570,7 @@ class QaDispositiviTest {
         val noCap = book.map {
             DeviceRows.edited(
                 it, it.appKey, volumeOwn = it.volumePercent != null, volume = it.volumePercent ?: 0,
-                enforce = it.enforceVolume ?: false, grace = it.graceSec, openAppFirst = it.openAppFirst,
+                enforce = it.enforceVolume, grace = it.graceSec, openAppFirst = it.openAppFirst,
                 askOnConnect = it.askOnConnect, maxVolumePercent = null,
             )
         }

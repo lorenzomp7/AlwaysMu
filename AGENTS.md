@@ -30,7 +30,7 @@ Avvio della musica e comandi → [docs/avvio-e-comandi.md](docs/avvio-e-comandi.
 
 Volume → [docs/volume.md](docs/volume.md)
 - `VolumeMath.kt`, `VolumeOverridePolicy.kt`: conversioni, tetto, volume solo all'avvio o sempre.
-- `VolumeRampPolicy.kt`, `VolumeGuardPolicy.kt`: salita graduale e sorveglianza dopo la connessione.
+- `VolumeRampPolicy.kt`, `VolumeGuardPolicy.kt`, `VolumeSequencePolicy.kt`, `VolumeGuardWatcher.kt`: salita graduale, sorveglianza dopo la connessione, volume alla connessione e collegamenti Android della finestra (observer, broadcast).
 - `VolumeDisconnectPolicy.kt`, `VolumeNudgePolicy.kt`: volume alla disconnessione e ri-sincronizzazione.
 
 Regole e pause → [docs/regole-e-pause.md](docs/regole-e-pause.md)

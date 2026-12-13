@@ -236,6 +236,10 @@ class DevicesActivity : AppCompatActivity() {
             s.volumePercent?.let {
                 getString(if (s.keepVolume) R.string.device_summary_volume_keep else R.string.device_summary_volume, it)
             },
+            // Senza volume proprio la scelta «mantieni» del profilo si dice da sola (Piano N° 11).
+            s.enforceVolume?.takeIf { s.volumePercent == null }?.let {
+                getString(if (it) R.string.device_summary_enforce_always else R.string.device_summary_enforce_start)
+            },
             s.maxVolumePercent?.let { getString(R.string.device_summary_max, it) },
             s.graceSec?.let { graceSummary(row, it) },
             s.openAppFirst?.let {
@@ -340,7 +344,7 @@ class DevicesActivity : AppCompatActivity() {
         val volumeOwn = view.findViewById<CheckBox>(R.id.profVolumeOwn)
         val volumeLabel = view.findViewById<TextView>(R.id.profVolumeLabel)
         val volumeBar = view.findViewById<SeekBar>(R.id.profVolume)
-        val enforce = view.findViewById<CheckBox>(R.id.profEnforce)
+        val enforce = view.findViewById<Button>(R.id.profEnforce)
         val saveManual = view.findViewById<CheckBox>(R.id.profSaveManual)
         val disconnectButton = view.findViewById<Button>(R.id.profDisconnectVolume)
         val volumeNudge = view.findViewById<MaterialSwitch>(R.id.profVolumeNudge)
@@ -549,18 +553,45 @@ class DevicesActivity : AppCompatActivity() {
             )
         }
 
-        // Volume: proprio sì/no; senza volume proprio valgono volume e «mantieni» generali (come resolve).
+        // Volume: proprio sì/no; «mantieni» è una scelta a parte (null = generale, come resolve).
         val ownVolume = start.volumePercent != null
         volumeOwn.isChecked = ownVolume
         volumeBar.max = 100
         volumeBar.progress = start.volumePercent ?: prefs.volumePercent
         volumeBar.contentDescription = getString(R.string.device_volume_cd, name)
-        enforce.isChecked = (if (ownVolume) start.enforceVolume else null) ?: prefs.enforceVolume
+        // «Solo all'avvio / sempre» (Piano N° 11): null = come le generali, sì o no.
+        var chosenEnforce: Boolean? = start.enforceVolume
+        fun enforceText(value: Boolean?): String = when (value) {
+            null -> getString(
+                R.string.device_gradual_global,
+                getString(if (prefs.enforceVolume) R.string.device_yes else R.string.device_no),
+            )
+            true -> getString(R.string.device_enforce_yes)
+            false -> getString(R.string.device_enforce_no)
+        }
+        fun showEnforce() {
+            enforce.text = getString(R.string.device_enforce, enforceText(chosenEnforce))
+        }
+        showEnforce()
+        enforce.setOnClickListener {
+            val choices = listOf<Boolean?>(null, true, false)
+            track(
+                AlertDialog.Builder(this)
+                    .setTitle(name)
+                    .setSingleChoiceItems(
+                        choices.map(::enforceText).toTypedArray(), choices.indexOf(chosenEnforce).coerceAtLeast(0)
+                    ) { d, which ->
+                        chosenEnforce = choices[which]
+                        showEnforce()
+                        d.dismiss()
+                    }
+                    .setNegativeButton(R.string.device_cancel, null)
+            )
+        }
         fun showVolume() {
             volumeLabel.text = getString(R.string.device_volume_label, volumeBar.progress)
             volumeLabel.isEnabled = volumeOwn.isChecked
             volumeBar.isEnabled = volumeOwn.isChecked
-            enforce.isEnabled = volumeOwn.isChecked
         }
         showVolume()
         volumeOwn.setOnCheckedChangeListener { _, _ -> showVolume() }
@@ -693,7 +724,9 @@ class DevicesActivity : AppCompatActivity() {
                         base.emptyAction, base.playlistUri,
                     )
                     val edited = DeviceRows.edited(
-                        base, chosenApp, volumeOwn.isChecked, volumeBar.progress, enforce.isChecked, grace,
+                        base, chosenApp, volumeOwn.isChecked, volumeBar.progress,
+                        DeviceRows.keptChoice(start.enforceVolume, chosenEnforce, base.enforceVolume),
+                        grace,
                         DeviceRows.keptChoice(start.openAppFirst, chosenOpenFirst, base.openAppFirst), ask.isChecked,
                         maxVolumePercent = if (maxOwn.isChecked) maxBar.progress else null,
                         saveManualVolume = saveManual.isChecked,
