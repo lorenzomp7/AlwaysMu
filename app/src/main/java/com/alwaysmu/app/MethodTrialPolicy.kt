@@ -53,7 +53,14 @@ data class TrialResult(
 )
 
 /** Perché la prova si ferma prima della fine. */
-enum class TrialCancel { CALL, OUTPUT_CHANGED, USER }
+enum class TrialCancel {
+    CALL, OUTPUT_CHANGED, USER,
+    /** Dopo l'apertura dell'app la schermata della prova non è tornata davanti entro 5 s. */
+    NOT_RETURNED,
+}
+
+/** Dopo l'apertura dell'app (L): cosa fa la prova mentre aspetta di tornare davanti. */
+enum class AfterLaunch { CONTINUE, WAIT, STOP, FINISH }
 
 /**
  * Prova reale dei metodi (Piano N° 21, fase B), logica pura: per l'app scelta esegue in sequenza
@@ -81,6 +88,29 @@ object MethodTrialPolicy {
      * chiuderla a mano con «Forza interruzione».
      */
     const val MANUAL_CLOSE_FROM_SDK = 34
+
+    /** Dopo L, attesa massima perché la schermata della prova torni davanti. */
+    const val RETURN_WAIT_MS = 5_000L
+
+    /**
+     * Dopo l'apertura dell'app la sequenza aspetta che la schermata della prova torni davanti
+     * ([resumed]): senza passi rimasti finisce subito; tornata, prosegue; oltre
+     * [RETURN_WAIT_MS] si ferma (scelta più sicura: nessun comando con l'app provata davanti e
+     * nessun passo «in background» che in realtà non lo è); altrimenti aspetta.
+     */
+    fun afterLaunch(resumed: Boolean, waitedMs: Long, stepsLeft: Int): AfterLaunch = when {
+        stepsLeft <= 0 -> AfterLaunch.FINISH
+        resumed -> AfterLaunch.CONTINUE
+        waitedMs >= RETURN_WAIT_MS -> AfterLaunch.STOP
+        else -> AfterLaunch.WAIT
+    }
+
+    /**
+     * A fine prova un controllo subito (`ACTION_CHECK_NOW`) solo col servizio acceso e la
+     * schermata visibile: un servizio in primo piano avviato da un'app in background può essere
+     * rifiutato da Android. Altrimenti basta togliere la pausa ([TrialGate.stop]).
+     */
+    fun checkNowAtEnd(serviceEnabled: Boolean, visible: Boolean): Boolean = serviceEnabled && visible
 
     /** Come chiudere l'app prima di un passo «app chiusa» su [sdkInt]. */
     fun closeMode(sdkInt: Int): TrialClose =

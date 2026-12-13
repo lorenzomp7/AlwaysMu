@@ -230,6 +230,20 @@ class MethodTrialPolicyTest {
     }
 
     @Test
+    fun `dopo L si prosegue solo col ritorno davanti, entro 5 s, e il controllo finale solo se visibile`() {
+        assertEquals(5_000L, MethodTrialPolicy.RETURN_WAIT_MS)
+        assertEquals(AfterLaunch.WAIT, MethodTrialPolicy.afterLaunch(resumed = false, waitedMs = 0L, stepsLeft = 5))
+        assertEquals(AfterLaunch.WAIT, MethodTrialPolicy.afterLaunch(resumed = false, waitedMs = 4_999L, stepsLeft = 5))
+        assertEquals(AfterLaunch.CONTINUE, MethodTrialPolicy.afterLaunch(resumed = true, waitedMs = 300L, stepsLeft = 5))
+        assertEquals(AfterLaunch.STOP, MethodTrialPolicy.afterLaunch(resumed = false, waitedMs = 5_000L, stepsLeft = 5))
+        // Ultima L: niente da aspettare, la prova finisce.
+        assertEquals(AfterLaunch.FINISH, MethodTrialPolicy.afterLaunch(resumed = false, waitedMs = 0L, stepsLeft = 0))
+        assertTrue(MethodTrialPolicy.checkNowAtEnd(serviceEnabled = true, visible = true))
+        assertFalse(MethodTrialPolicy.checkNowAtEnd(serviceEnabled = true, visible = false))
+        assertFalse(MethodTrialPolicy.checkNowAtEnd(serviceEnabled = false, visible = true))
+    }
+
+    @Test
     fun `tabella per la documentazione senza parentesi`() {
         val entries = TrialResultCodec.put(
             emptyList(), spotify, 1L,

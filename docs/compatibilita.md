@@ -174,8 +174,12 @@ Per ogni passo: pausa e attesa che la musica si fermi (al massimo 5 s); con l'ap
 chiusura dell'app, poi 1,5 s di attesa; volume al valore scelto per
 l'uscita attiva; comando; lettura ogni 250 ms fino alla prima nota, con un tetto di 15 s.
 L'apertura dell'app è solo apertura, senza Play dopo: misura le app che ripartono da sole.
-Dopo L la prova riporta davanti la sua schermata (stesso invio dell'apertura); se Android non
-lo permette, le prove «in background» successive trovano l'app davanti.
+Dopo L la prova riporta davanti la sua schermata (stesso invio dell'apertura) e prosegue solo
+quando la schermata è di nuovo davanti; se non torna entro 5 s la prova si ferma con un
+messaggio (scelta più sicura: nessun comando con l'app provata davanti e nessun passo «in
+background» che in realtà non lo è). Di solito serve il permesso «Mostra sopra altre app».
+A fine prova il controllo subito parte solo con la schermata visibile; altrimenti si toglie
+solo la pausa del servizio.
 
 Chiusura dell'app prima dei passi «app chiusa»:
 

@@ -427,6 +427,7 @@
     <string name="trial_cancelled_call">Prova fermata per una chiamata: riprova a chiamata finita</string>
     <string name="trial_cancelled_output">Prova fermata: l\'uscita audio è cambiata, riprova</string>
     <string name="trial_cancelled_user">Prova annullata</string>
+    <string name="trial_cancelled_not_returned">Prova fermata: AlwaysMu non è tornato davanti dopo l\'apertura dell\'app. Concedi Mostra sopra altre app e riprova</string>
     <string name="trial_results_heading">Risultati della prova</string>
     <string name="trial_results_empty">Nessuna prova ancora per questa app</string>
     <string name="trial_row">%1$s: con l\'app %2$s %3$s, con l\'app in background %4$s</string>

@@ -59,6 +59,12 @@ class AppTrialActivity : AppCompatActivity() {
     /** Ripresa rifiutata o apertura respinta in questo passo: nessuna musica, senza aspettare il tetto. */
     private var stepFailed = false
 
+    /** Schermata davanti (tra onResume e onPause). */
+    private var resumed = false
+
+    /** Passo successivo in attesa del ritorno davanti dopo L, -1 = nessuno. */
+    private var awaitingReturnIndex = -1
+
     /** Passo «app chiusa» in attesa che l'utente chiuda l'app a mano (da Android 14), -1 = nessuno. */
     private var waitingCloseIndex = -1
 
@@ -100,6 +106,18 @@ class AppTrialActivity : AppCompatActivity() {
         }
         exportButton.setOnClickListener { export() }
         renderSaved()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        resumed = true
+        // Tornata davanti dopo l'apertura dell'app: la sequenza prosegue subito.
+        if (running && awaitingReturnIndex >= 0) handler.post { awaitReturn() }
+    }
+
+    override fun onPause() {
+        resumed = false
+        super.onPause()
     }
 
     override fun onDestroy() {
@@ -343,9 +361,41 @@ class AppTrialActivity : AppCompatActivity() {
                     Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT,
                 ),
             )
+            awaitingReturnIndex = index + 1
+            returnSince = SystemClock.elapsedRealtime()
+            awaitReturn()
+            return
         }
         runStep(index + 1)
     }
+
+    /** Dopo L: prosegue solo con la schermata di nuovo davanti, al massimo dopo 5 s si ferma. */
+    private fun awaitReturn() {
+        handler.removeCallbacks(returnWatch)
+        val next = awaitingReturnIndex
+        if (next < 0 || !running || checkCancel()) return
+        val waited = SystemClock.elapsedRealtime() - returnSince
+        when (MethodTrialPolicy.afterLaunch(resumed, waited, steps.size - next)) {
+            AfterLaunch.FINISH -> {
+                awaitingReturnIndex = -1
+                finishTrial(null)
+            }
+            AfterLaunch.CONTINUE -> {
+                awaitingReturnIndex = -1
+                runStep(next)
+            }
+            AfterLaunch.STOP -> {
+                awaitingReturnIndex = -1
+                finishTrial(TrialCancel.NOT_RETURNED)
+            }
+            AfterLaunch.WAIT -> handler.postDelayed(returnWatch, MethodTrialPolicy.POLL_MS)
+        }
+    }
+
+    /** Inizio dell'attesa del ritorno davanti (elapsedRealtime). */
+    private var returnSince = 0L
+
+    private val returnWatch = Runnable { awaitReturn() }
 
     /** true se la prova si è appena fermata (chiamata, uscita cambiata, «Annulla»). */
     private fun checkCancel(): Boolean {
@@ -370,12 +420,20 @@ class AppTrialActivity : AppCompatActivity() {
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val all = results + if (reason != null) MethodTrialPolicy.cancelledRest(steps, results.size) else emptyList()
         save(all)
-        if (prefs.enabled) MusicWatchdogService.start(this, MusicWatchdogService.ACTION_CHECK_NOW)
+        awaitingReturnIndex = -1
+        if (MethodTrialPolicy.checkNowAtEnd(prefs.enabled, resumed)) {
+            try {
+                MusicWatchdogService.start(this, MusicWatchdogService.ACTION_CHECK_NOW)
+            } catch (_: Exception) {
+                // Avvio rifiutato da Android: la pausa è già tolta, controlla al prossimo giro.
+            }
+        }
         status.text = getString(
             when (reason) {
                 TrialCancel.CALL -> R.string.trial_cancelled_call
                 TrialCancel.OUTPUT_CHANGED -> R.string.trial_cancelled_output
                 TrialCancel.USER -> R.string.trial_cancelled_user
+                TrialCancel.NOT_RETURNED -> R.string.trial_cancelled_not_returned
                 null -> if (all.any { it.outcome == TrialOutcome.PLAYING }) R.string.trial_done else R.string.trial_done_none
             },
         )
