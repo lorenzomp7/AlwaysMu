@@ -138,7 +138,7 @@ In ordine di rischio crescente, ognuna con i suoi test di caratterizzazione:
    attività visibile, schermo, blocco, chiamata, silenzio, snooze, `effectiveFor`. Pixel:
    apertura dell'app con Home sì/no per dispositivo. Rischio basso.
 2. **Avviso di ripartenza** (3560–3789) → `LaunchFallbackNotifier`: notifica, episodio,
-   cooldown. Pixel: overlay negato, tocco entro 10 s. Rischio basso.
+   tocco via attività. Pixel: overlay negato, tocco entro 10 s. Rischio basso.
 3. **Fasce di silenzio e allarmi** (3944–4035) → `QuietAndSnoozeAlarms`. Pixel: fascia che inizia
    a schermo spento; pausa 1 h. Rischio medio (allarmi).
 4. **«Chiedi alla connessione»** (3125–3559) → `AskOnConnectFlow`. Pixel: domanda alla

@@ -32,7 +32,7 @@ class PrefsTest(unittest.TestCase):
     def test_opt_in_globale_e_per_dispositivo_spento_di_default(self):
         prefs = sorgente("Prefs.kt")
         self.assertIn('KEY_HOME_RETURN_ENABLED = "home_return_enabled"', prefs)
-        blocco = corpo(prefs, "var homeReturnEnabled", "var launchFallbackLastShownAt")
+        blocco = corpo(prefs, "var homeReturnEnabled", "var firstRunSetupDone")
         self.assertIn("getBoolean(KEY_HOME_RETURN_ENABLED, false)", blocco)
         self.assertIn("ClassCastException", blocco)
         # Globale e per dispositivo (Piano N° 40): campo home di AMDEV8, null = generali.
@@ -115,7 +115,7 @@ class ServizioTest(unittest.TestCase):
         open_and_play = corpo(
             servizio, "private fun openAndPlay", "private fun playThenVerify")
         self.assertIn("if (dispatch != LaunchDispatch.FAILED)", open_and_play)
-        self.assertIn("HomeReturnPolicy.launchSource(tapWindowActive, otherPrivilege)",
+        self.assertIn("HomeReturnPolicy.Source.LAUNCH",
                       open_and_play)
         send_search = corpo(
             servizio, "private fun sendSearch", "private fun launch(")
@@ -184,7 +184,7 @@ class InterfacciaTest(unittest.TestCase):
         ids = [el.get(f"{AND}id") or "" for el in layout.iter()]
         self.assertIn("@+id/homeReturn", ids)
         self.assertIn("@+id/homeReturnNote", ids)
-        self.assertLess(ids.index("@+id/launchFallbackNotificationNote"),
+        self.assertLess(ids.index("@+id/gradualVolumeNote"),
                         ids.index("@+id/homeReturn"))
         self.assertLess(ids.index("@+id/homeReturn"),
                         ids.index("@+id/quietHours"))

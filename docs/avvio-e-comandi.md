@@ -330,55 +330,38 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   anche a invio fallito, come prima) e riga registro `LNCH` PI|DIRECT con
   pacchetto e value = API Android solo a invio accettato; testi italiani in
   `EventLogFormat`, test JVM in `EventLogFormatTest`.
-- `LaunchFallbackPolicy.kt` (pura e testata): avviso di ripartenza toccabile
-  (Piano N° 39), opt-in «Avvisa se l'apertura è bloccata» nelle
-  opzioni avanzate del servizio (chiave `launch_fallback_notification_enabled`,
-  spento di default e corrotto = spento, configurazione attiva che espande la
-  sezione Piano N° 59; standard = completa, nessun permesso/componente/manifest
-  nuovo, mai fullScreenIntent). Candidato armato solo nel ramo apertura (`openAndPlay`/`openChosenPageAndPlay`), legato
-  a tentativo e pacchetto, solo con app apribile e backoff che consente, anche per la
-  pagina scelta U Piano N° 33 (bersaglio VIEW presente; al tocco pagina valida del nuovo
-  tentativo o apertura L):
-  nessun privilegio (NO_PRIVILEGE, apertura non tentata) oppure privilegio ma
-  dispatch FAILED (DISPATCH_FAILED); intent di avvio assente nonostante l'app
-  apribile escluso per entrambi i motivi, invio non registrato nel budget
-  escluso.
-  Presentazione solo a fine dello stesso tentativo NO_MUSIC con guardie fresche
-  tutte (opt-in, servizio attivo, fuori chiamata/fascia di silenzio/pausa, nessun
-  «chiedi» in attesa o rifiutato, uscita ALLOW, errore di sessione non
-  bloccante, musica non in riproduzione né in partenza, nessun episodio già
-  presentato): notifica dei fallimenti ripetuti nella stessa fine tentativo =
-  soppressione senza consumare il cooldown, notifiche/canale spenti = riga
-  NONOTIF senza sopprimere avvii, cooldown attivo = nessuna riga. Canale
-  `launch_fallback` «Ripartenza musica» IMPORTANCE_HIGH, notifica id 4, solo
-  etichetta dell'app (mai pacchetto/dispositivo), zero azioni, corpo = tocco
-  verso il servizio `ACTION_LAUNCH_FALLBACK_TAP` request 11 e swipe =
-  `ACTION_LAUNCH_FALLBACK_DISMISS` request 12, entrambi PendingIntent
-  `FLAG_IMMUTABLE|FLAG_UPDATE_CURRENT` con episodio monotono solo in memoria e
-  motivo RESTART, mai contentIntent diretto all'app musicale, scadenza 60 s
-  (`setTimeoutAfter` + Handler con token, riga TIMEOUT). Tocco e chiusura in
-  testa a `onStartCommand` prima di `prefs.enabled = true`: a controllo fermo
-  cancellano id 4 e `stopSelf` START_NOT_STICKY senza riaccendere; chiusura di
-  episodio presentato consumata senza controlli; episodio sconosciuto/scaduto
-  o opt-in spento = nessun privilegio e controllo normale. Tocco valido
-  consuma one-shot (riga TAP), arma la finestra di 10 s (terza sorgente di
-  privilegio) e posta il controllo completo con guardie fresche, nessun bypass
-  di pausa/chiamata/silenzio/«chiedi»: in `sendFirstPlay` finestra + app
-  apribile + backoff = `openAndPlay` subito come «apri l'app prima»,
-  indipendente dal piano, dispatch Piano N° 23 con budget/backoff/CMD L
-  normali e verifica normale; finestra scaduta prima dell'invio = flusso
-  normale senza apertura alla cieca e senza ri-notifica dell'episodio; tocco
-  durante un tentativo arma la finestra per quel tentativo senza annullarlo.
-  Cancellazione immediata silenziosa (unico `clearLaunchFallback` +
-  `syncLaunchFallback` a ogni controllo): musica in riproduzione, fine
-  tentativo riuscito, «Ferma», distruzione, ingresso in pausa/silenzio/
-  chiamata, opt-in spento; una sola notifica id 4, mai sostituzione attiva.
-  Anti-spam: cooldown 30 min dall'ultima presentazione persistita in ora reale
-  (`launch_fallback_last_shown_at`, default/corrotto 0; futuro entro il
-  cooldown sopprime, oltre è corrotto e consente), indipendente da pacchetto e
-  uscita, chiusura/tocco senza avvio non lo accorciano. Registro `LNCH`
-  SHOWN|TAP|DISMISS|TIMEOUT|NONOTIF con pacchetto, value = ms di presentazione
-  per TAP/TIMEOUT, mai etichette/dispositivi. Test JVM
+- `LaunchFallbackPolicy.kt` (pura e testata) e `LaunchFallbackTapActivity.kt`:
+  avviso di ripartenza toccabile (Piano N° 39), **sempre attivo** (nessun opt-in, nessuna
+  casella, nessun cooldown; le vecchie chiavi `launch_fallback_notification_enabled` e
+  `launch_fallback_last_shown_at` restano su disco, ignorate). Standard = completa, nessun
+  permesso nuovo, mai fullScreenIntent. Candidato armato solo nel ramo apertura
+  (`openAndPlay`/`openChosenPageAndPlay`), legato a tentativo e pacchetto, solo con app
+  apribile e backoff che consente, anche per la pagina scelta U Piano N° 33: nessun
+  privilegio (NO_PRIVILEGE, apertura non tentata) oppure privilegio ma dispatch FAILED
+  (DISPATCH_FAILED); intent di avvio assente escluso, invio non registrato nel budget escluso.
+  Presentazione solo a fine dello stesso tentativo NO_MUSIC con guardie fresche (servizio
+  attivo, fuori chiamata/fascia di silenzio/pausa, nessun «chiedi» in attesa o rifiutato,
+  uscita ALLOW, errore di sessione non bloccante, musica non in riproduzione né in partenza,
+  nessun episodio già presentato); esce anche insieme alla notifica dei fallimenti ripetuti;
+  notifiche/canale spenti = riga NONOTIF. Canale `avvio` «Avvio» IMPORTANCE_HIGH (il vecchio
+  `launch_fallback` «Ripartenza musica» si cancella in `createChannel`), notifica id 4, solo
+  etichetta dell'app, zero azioni. Corpo = PendingIntent immutabile verso
+  `LaunchFallbackTapActivity` (non esportata, trasparente, request 11), mai un servizio
+  (trampolino di notifica bloccato da Android 12); swipe = `ACTION_LAUNCH_FALLBACK_DISMISS`
+  request 12 verso il servizio; scadenza 60 s (`setTimeoutAfter` + Handler, riga TIMEOUT).
+  Al tocco l'attività rilegge le guardie (`LaunchFallbackPolicy.tapOpensApp`: servizio
+  attivo, fuori chiamata, nessuna pausa, nessuna fascia di silenzio, pacchetto valido), apre
+  l'app con `MusicController.launchApp` (invio BAL Piano N° 23) e avvisa sempre il servizio
+  (`ACTION_LAUNCH_FALLBACK_TAP`, episodio, esito `EXTRA_DISPATCH`, motivo RESTART). Il
+  servizio, con episodio valido e invio PI|DIRECT, scrive TAP e LNCH, arma la finestra di
+  10 s legata al pacchetto; `sendFirstPlay`/`openAndPlay` con `tapOpened` non riaprono
+  l'app, non guardano né consumano il backoff delle aperture (budget aperture a 0) e
+  premono Play dopo l'attesa. Cancellazione (unico `clearLaunchFallback` +
+  `syncLaunchFallback`, scelta pura `syncAction`, a ogni controllo e a ogni sonda del
+  flusso audio, quindi appena suona la musica anche nella standard): musica in
+  riproduzione, «Ferma», distruzione, ingresso in pausa/silenzio/chiamata; scadenza 60 s
+  con riga TIMEOUT. Registro `LNCH` SHOWN|TAP|DISMISS|TIMEOUT|NONOTIF con pacchetto, value =
+  ms di presentazione per TAP/TIMEOUT, mai etichette/dispositivi. Test JVM
   `LaunchFallbackPolicyTest`/`EventLogFormatTest`, guardie in
   `scripts/test_launch_fallback.py` (anche Piano N° 23).
 - `HomeReturnPolicy.kt` (pura e testata): ritorno alla Home dopo l'avvio
@@ -387,7 +370,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   dopo l'avvio: %1$s» in «Dispositivi»), riletto ad armamento, programmazione, invio e righe
   SKIP; la casella resta come «generale». Il rinvio della variante per dispositivo citato sotto
   non vale più. Descrizione di partenza: opt-in **globale** «Torna alla Home dopo l'avvio» nelle
-  opzioni avanzate del servizio dopo l'avviso di ripartenza (chiave
+  opzioni avanzate del servizio dopo il volume graduale (chiave
   `home_return_enabled`, spento di default e corrotto = spento,
   configurazione attiva che espande la sezione Piano N° 59; la variante
   per-dispositivo dell'Excel è rinviata e dichiarata in `tasks/todo.md`;

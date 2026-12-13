@@ -83,9 +83,9 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
   può restare così fino al prossimo controllo o alla fine della fascia); «mantieni questo volume»
   e la pausa automatica dopo una tua pausa sono sospesi, le pause manuali dalla notifica restano
   possibili. A fine fascia il controllo riprende da solo.
-- *Avviso di ripartenza* (spento di default): se l'apertura in background è bloccata,
-  una notifica *Tocca per far ripartire …* permette di riprovare con un tocco, senza
-  concedere *Mostra sopra altre app*.
+- *Avviso di ripartenza* (sempre attivo, canale *Avvio*): se Android nega l'apertura in
+  background, una notifica *Tocca per far ripartire …* apre l'app e preme Play con un tocco,
+  senza concedere *Mostra sopra altre app*. Sparisce appena suona la musica o dopo un minuto.
 - *Ultimi comandi*: registro degli ultimi 100 eventi (connessioni e scollegamenti per tipo di
   uscita, attesa dopo la connessione, chiamate, pause, comandi con il metodo usato, esiti e
   millisecondi dalla connessione alla prima nota), con *Copia* e *Condividi*. Non contiene nomi
@@ -165,11 +165,10 @@ iniziale. In pratica, a ogni tentativo:
    i privilegi che AlwaysMu ha già, ma **non li crea**. Senza *Mostra sopra altre app*,
    senza un dispositivo companion associato e senza l'app già visibile, Android non la
    lascia aprire: in quel caso AlwaysMu non tenta l'apertura alla cieca e manda solo
-   il tasto PLAY. Con l'opzione *Avvisa se l'apertura è bloccata* (in
-   *Servizio* → *Opzioni avanzate del servizio*, spenta di default) mostra invece una
-   notifica: toccandola riprova subito ad aprire l'app, perché il tocco è il
-   privilegio che mancava. In pausa, in chiamata o in una fascia di silenzio il tocco
-   non avvia la musica; l'avviso scade dopo un minuto e non si ripete per mezz'ora.
+   il tasto PLAY. Mostra invece sempre una notifica nel canale *Avvio*: toccandola si
+   apre l'app e si preme Play, perché il tocco è il privilegio che mancava, senza
+   consumare l'attesa tra due aperture. In pausa, in chiamata o in una fascia di silenzio
+   il tocco non avvia la musica; l'avviso sparisce appena suona la musica o dopo un minuto.
 5. Non riapre l'app prima di 5 minuti dall'apertura precedente, anche se quella è finita ancora
    in caricamento: nel frattempo manda solo il tasto PLAY. Dopo ogni apertura senza musica l'attesa
    cresce (5, 5, 5, 15 e poi 30 minuti); si azzera quando la musica parte con l'app scelta o

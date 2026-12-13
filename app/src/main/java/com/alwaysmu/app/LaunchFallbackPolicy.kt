@@ -3,13 +3,16 @@ package com.alwaysmu.app
 /** Perché l'apertura dell'app non è riuscita o non è stata tentata (Piano N° 39). */
 enum class LaunchFallbackReason { NO_PRIVILEGE, DISPATCH_FAILED }
 
+/** Passo di apertura in `openAndPlay` ([LaunchFallbackPolicy.openStep]). */
+enum class LaunchOpenStep { TAP_ALREADY_OPEN, LAUNCH, BACKOFF, NO_PRIVILEGE, NOT_OPENABLE }
+
+/** Esito dell'allineamento dell'avviso ([LaunchFallbackPolicy.syncAction]). */
+enum class LaunchFallbackSync { NONE, TIMEOUT, CLEAR }
+
 /** Decisione di presentazione dell'avviso di ripartenza a fine tentativo (Piano N° 39). */
 enum class LaunchFallbackDecision {
     /** Mostra la notifica toccabile. */
     PRESENT,
-
-    /** Nella stessa fine tentativo è già uscita la notifica dei fallimenti ripetuti: niente avviso, cooldown non consumato. */
-    SUPPRESSED_BY_FAILURE_NOTICE,
 
     /** Notifiche o canale disattivati: niente avviso (riga NONOTIF), nessun avvio soppresso. */
     NOTIFICATIONS_OFF,
@@ -19,18 +22,19 @@ enum class LaunchFallbackDecision {
 }
 
 /**
- * Avviso toccabile quando l'apertura in background è bloccata (Piano N° 39),
+ * Avviso toccabile quando l'apertura in background è negata (Piano N° 39),
  * logica pura. Il PendingIntent BAL non crea privilegi (Piano N° 23): senza
- * overlay o dispositivo companion associato l'apertura non si tenta, e con
- * l'opt-in acceso AlwaysMu mostra invece una notifica; il tocco dell'utente è
- * la terza sorgente di privilegio e fa riprovare subito, con tutte le guardie
- * fresche (pausa, chiamata e ore di silenzio non si saltano).
+ * overlay o dispositivo companion associato l'apertura non si tenta e AlwaysMu
+ * mostra sempre una notifica nel canale «Avvio» (nessun opt-in, nessuna pausa
+ * tra due avvisi). Il tocco passa da un'attività ([LaunchFallbackTapActivity],
+ * mai da un servizio: trampolino di notifica), apre l'app e il servizio preme
+ * Play senza consumare il backoff delle aperture; pausa, chiamata e ore di
+ * silenzio non si saltano. La notifica sparisce quando suona la musica o dopo
+ * [NOTIFICATION_TIMEOUT_MS].
  *
  * Il candidato si arma in `openAndPlay` legato al tentativo e al pacchetto e
  * si presenta solo a fine dello stesso tentativo senza musica, con le guardie
- * rilette in quel momento. Anti-spam: una presentazione ogni [COOLDOWN_MS]
- * (ora reale persistita), indipendente da pacchetto e uscita; chiusura o
- * tocco senza avvio non accorciano l'attesa.
+ * rilette in quel momento.
  */
 object LaunchFallbackPolicy {
 
@@ -40,8 +44,11 @@ object LaunchFallbackPolicy {
     /** Finestra dopo il tocco in cui l'apertura vale come privilegiata. */
     const val TAP_WINDOW_MS = 10_000L
 
-    /** Attesa minima tra due presentazioni, anche per app o uscite diverse. */
-    const val COOLDOWN_MS = 30 * 60_000L
+    /** Canale «Avvio» dell'avviso (importanza alta). */
+    const val CHANNEL_ID = "avvio"
+
+    /** Canale «Ripartenza musica» delle versioni precedenti: va cancellato. */
+    const val LEGACY_CHANNEL_ID = "launch_fallback"
 
     /**
      * Candidato armato in un tentativo: [attemptSeq] e [pkg] lo legano a quel
@@ -100,21 +107,17 @@ object LaunchFallbackPolicy {
     /**
      * Matrice di presentazione a fine tentativo, guardie fresche: candidato
      * dello stesso tentativo, esito senza musica e musica non in riproduzione
-     * né in partenza, opt-in acceso, servizio attivo, fuori da chiamata, ore
-     * di silenzio e pausa temporanea, nessuna domanda «chiedi» in attesa o
-     * rifiutata, uscita ammessa, errore di sessione non bloccante, nessun
-     * avviso già presentato, cooldown scaduto. La notifica dei fallimenti
-     * ripetuti uscita nella stessa fine tentativo sopprime l'avviso senza
-     * consumare il cooldown; notifiche o canale spenti danno
-     * [LaunchFallbackDecision.NOTIFICATIONS_OFF] solo se tutto il resto
-     * consentirebbe la presentazione (cooldown attivo = nessuna riga).
+     * né in partenza, servizio attivo, fuori da chiamata, ore di silenzio e
+     * pausa temporanea, nessuna domanda «chiedi» in attesa o rifiutata, uscita
+     * ammessa, errore di sessione non bloccante, nessun avviso già presentato.
+     * Notifiche o canale spenti danno [LaunchFallbackDecision.NOTIFICATIONS_OFF]
+     * solo se tutto il resto consentirebbe la presentazione.
      */
     fun shouldPresent(
         candidate: Candidate?,
         currentAttemptSeq: Int,
         resultNoMusic: Boolean,
         musicPlayingOrStarting: Boolean,
-        optInEnabled: Boolean,
         serviceEnabled: Boolean,
         inCall: Boolean,
         quiet: Boolean,
@@ -123,37 +126,84 @@ object LaunchFallbackPolicy {
         outputAllow: Boolean,
         sessionErrorBlocking: Boolean,
         episodeAlreadyPresented: Boolean,
-        failureNoticeShownThisFinish: Boolean,
-        cooldownActive: Boolean,
         notificationsEnabled: Boolean,
     ): LaunchFallbackDecision {
         if (candidate == null || candidate.attemptSeq != currentAttemptSeq || !resultNoMusic ||
-            musicPlayingOrStarting || !optInEnabled || !serviceEnabled || inCall || quiet ||
+            musicPlayingOrStarting || !serviceEnabled || inCall || quiet ||
             snoozed || askWaitingOrDeclined || !outputAllow || sessionErrorBlocking ||
             episodeAlreadyPresented
         ) {
             return LaunchFallbackDecision.BLOCKED
         }
-        if (failureNoticeShownThisFinish) {
-            return LaunchFallbackDecision.SUPPRESSED_BY_FAILURE_NOTICE
-        }
-        if (cooldownActive) return LaunchFallbackDecision.BLOCKED
         if (!notificationsEnabled) return LaunchFallbackDecision.NOTIFICATIONS_OFF
         return LaunchFallbackDecision.PRESENT
     }
 
     /**
-     * Cooldown anti-spam sull'ora reale dell'ultima presentazione persistita:
-     * mai presentata (0 o negativa) o attesa scaduta = libero. Un'ultima
-     * presentazione nel futuro entro il cooldown sopprime (orologio spostato
-     * indietro da poco); oltre il cooldown nel futuro è un valore corrotto e
-     * non blocca per sempre.
+     * Il tocco apre l'app (guardie lette dall'attività al momento del tocco):
+     * servizio attivo, fuori da chiamata e suoneria, nessuna pausa, nessuna
+     * fascia di silenzio e un pacchetto valido. In chiamata niente apertura
+     * e niente Play.
      */
-    fun cooldownActive(lastShownAtMs: Long, nowWallMs: Long): Boolean {
-        if (lastShownAtMs <= 0L) return false
-        val elapsed = nowWallMs - lastShownAtMs
-        return if (elapsed >= 0L) elapsed < COOLDOWN_MS else -elapsed <= COOLDOWN_MS
+    fun tapOpensApp(
+        serviceEnabled: Boolean,
+        inCall: Boolean,
+        snoozed: Boolean,
+        quiet: Boolean,
+        pkg: String?,
+    ): Boolean = serviceEnabled && !inCall && !snoozed && !quiet &&
+        AskOnConnectPolicy.openPackage(pkg) != null
+
+    /**
+     * Silenzio per il tocco: fascia attiva ora E dispositivo attivo che non la ignora
+     * («Ignora le ore di silenzio», letto dal servizio alla presentazione).
+     */
+    fun tapQuiet(bandActive: Boolean, deviceIgnores: Boolean): Boolean = bandActive && !deviceIgnores
+
+    /**
+     * Passo di apertura in `openAndPlay`: il tocco già aperto vince sul backoff; poi app
+     * non apribile, backoff chiuso, privilegio noto (overlay o companion) e infine nessun
+     * privilegio. La finestra del tocco non è mai un privilegio di apertura.
+     */
+    fun openStep(
+        tapOpened: Boolean,
+        canOpenApp: Boolean,
+        backoffCanLaunch: Boolean,
+        otherPrivilege: Boolean,
+    ): LaunchOpenStep = when {
+        !canOpenApp -> LaunchOpenStep.NOT_OPENABLE
+        tapOpened -> LaunchOpenStep.TAP_ALREADY_OPEN
+        !backoffCanLaunch -> LaunchOpenStep.BACKOFF
+        otherPrivilege -> LaunchOpenStep.LAUNCH
+        else -> LaunchOpenStep.NO_PRIVILEGE
     }
+
+    /**
+     * Tocco su un episodio ancora presentato e non scaduto. Un secondo tocco con l'episodio
+     * già consumato non è valido e non deve toccare la finestra armata dal primo.
+     */
+    fun tapEpisodeValid(
+        tapEpisodeId: Long,
+        currentEpisodeId: Long,
+        presentedAtElapsedMs: Long,
+        nowElapsedMs: Long,
+    ): Boolean = tapEpisodeId != 0L && tapEpisodeId == currentEpisodeId &&
+        !episodeExpired(presentedAtElapsedMs, nowElapsedMs)
+
+    /** Esito dell'invio dell'attività del tocco, dal nome nell'extra; sconosciuto = null. */
+    fun parseDispatch(raw: String?): LaunchDispatch? =
+        LaunchDispatch.values().firstOrNull { it.name == raw }
+
+    /** La finestra del tocco si arma solo con episodio valido e invio accettato (PI o DIRECT). */
+    fun tapArmsWindow(episodeValid: Boolean, dispatch: LaunchDispatch?): Boolean =
+        episodeValid && (dispatch == LaunchDispatch.PI || dispatch == LaunchDispatch.DIRECT)
+
+    /**
+     * Il tocco ha già aperto l'app [pkg]: finestra ancora aperta e stesso
+     * pacchetto dell'episodio toccato. Indipendente dal backoff delle aperture.
+     */
+    fun tapOpened(tapUntilElapsedMs: Long, tapPkg: String, pkg: String, nowElapsedMs: Long): Boolean =
+        tapWindowActive(tapUntilElapsedMs, nowElapsedMs) && tapPkg.isNotEmpty() && tapPkg == pkg
 
     /** Finestra del tocco ancora aperta (base elapsedRealtime, fine esclusa). */
     fun tapWindowActive(tapUntilElapsedMs: Long, nowElapsedMs: Long): Boolean =
@@ -162,4 +212,33 @@ object LaunchFallbackPolicy {
     /** Episodio presentato scaduto: visibile da almeno [NOTIFICATION_TIMEOUT_MS]. */
     fun episodeExpired(presentedAtElapsedMs: Long, nowElapsedMs: Long): Boolean =
         presentedAtElapsedMs > 0L && nowElapsedMs - presentedAtElapsedMs >= NOTIFICATION_TIMEOUT_MS
+
+    /**
+     * Allineamento a ogni controllo e a ogni sonda: episodio scaduto = [LaunchFallbackSync.TIMEOUT]
+     * (priorità, anche con la musica che suona); musica in riproduzione, chiamata, ore di silenzio,
+     * pausa, uscita non più ammessa (es. cuffie staccate) o servizio fermo = [LaunchFallbackSync.CLEAR]; nessun episodio né finestra del tocco,
+     * o niente da togliere = [LaunchFallbackSync.NONE].
+     */
+    fun syncAction(
+        episodeId: Long,
+        presentedAtElapsedMs: Long,
+        tapUntilElapsedMs: Long,
+        nowElapsedMs: Long,
+        serviceEnabled: Boolean,
+        inCall: Boolean,
+        quiet: Boolean,
+        snoozed: Boolean,
+        musicPlaying: Boolean,
+        outputAllowed: Boolean = true,
+    ): LaunchFallbackSync {
+        if (episodeId == 0L && tapUntilElapsedMs == 0L) return LaunchFallbackSync.NONE
+        if (episodeId != 0L && episodeExpired(presentedAtElapsedMs, nowElapsedMs)) {
+            return LaunchFallbackSync.TIMEOUT
+        }
+        return if (!serviceEnabled || inCall || quiet || snoozed || musicPlaying || !outputAllowed) {
+            LaunchFallbackSync.CLEAR
+        } else {
+            LaunchFallbackSync.NONE
+        }
+    }
 }

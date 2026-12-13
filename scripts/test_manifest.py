@@ -110,26 +110,11 @@ class SpotifyBroadcastTest(unittest.TestCase):
 
 
 class AvvisoRipartenzaTest(unittest.TestCase):
-    """Piano N° 39: casella nelle opzioni avanzate e testi della notifica."""
-
-    def test_casella_nelle_avanzate(self):
-        main = testo(RES / "layout" / "activity_main.xml")
-        inizio = main.index('android:id="@+id/serviceAdvancedContent"')
-        avanzate = main[inizio:main.index('android:id="@+id/quietHours"', inizio)]
-        self.assertIn('android:id="@+id/launchFallbackNotification"', avanzate)
-        self.assertIn("@string/launch_fallback_notification", avanzate)
-        self.assertIn("@string/launch_fallback_notification_note", avanzate)
+    """Piano N° 39: testi della notifica e del canale «Avvio»."""
 
     def test_testi_casella_e_notifica(self):
         s = strings_xml()
-        self.assertIn("Avvisa se l\\'apertura è bloccata", s)
-        self.assertIn(
-            "Se l\\'apertura in background è bloccata, mostro una notifica: "
-            "toccandola riprovo subito. In pausa, in chiamata o in una fascia di "
-            "silenzio il tocco non avvia la musica.",
-            s,
-        )
-        self.assertIn(">Ripartenza musica<", s)
+        self.assertIn(">Avvio<", s)
         self.assertIn("Tocca per far ripartire %1$s", s)
         self.assertIn(
             "AlwaysMu non può aprire %1$s in background senza «Mostra sopra "

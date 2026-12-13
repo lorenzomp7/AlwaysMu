@@ -339,16 +339,6 @@ class MainActivity : AppCompatActivity() {
             setOnCheckedChangeListener { _, checked -> prefs.gradualVolumeEnabled = checked }
         }
 
-        // Avviso di ripartenza (Piano N° 39): spegnendolo, il controllo
-        // immediato cancella l'eventuale notifica presentata (sync nel servizio).
-        findViewById<CheckBox>(R.id.launchFallbackNotification).apply {
-            isChecked = prefs.launchFallbackNotificationEnabled
-            setOnCheckedChangeListener { _, checked ->
-                prefs.launchFallbackNotificationEnabled = checked
-                restartIfRunning()
-            }
-        }
-
         // Ritorno alla Home (Piano N° 40): opt-in globale, letto fresco dal
         // servizio a ogni armamento e fuoco; nessun riavvio serve.
         findViewById<CheckBox>(R.id.homeReturn).apply {
@@ -628,14 +618,14 @@ class MainActivity : AppCompatActivity() {
     /**
      * Configurazione attiva dentro una sezione: espande di default solo
      * senza stato salvato. Avanzate del servizio: apri prima,
-     * avviso di ripartenza, ritorno alla Home, ore di silenzio o uscita diversa da
+     * ritorno alla Home, ore di silenzio o uscita diversa da
      * solo esterni.
      * Companion: risveglio attivo. Diagnostica: mai attiva.
      */
     private fun hasActiveSectionConfig(section: CollapsibleSection): Boolean = when (section) {
         CollapsibleSection.SERVICE_ADVANCED ->
             prefs.openAppFirst ||
-                prefs.launchFallbackNotificationEnabled || prefs.homeReturnEnabled ||
+                prefs.homeReturnEnabled ||
                 prefs.quietSchedule.enabled || prefs.startOutput != OutputSetting.EXTERNAL_ONLY
         CollapsibleSection.COMPANION -> prefs.companionWakeEnabled
         CollapsibleSection.DIAGNOSTICS -> false

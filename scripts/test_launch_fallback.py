@@ -2,9 +2,9 @@
 
 Verifica senza telefono: PendingIntent con opt-in BAL da Android 14 (creatore
 e mittente), privilegio noto overlay/companion senza aperture alla cieca,
-notifica toccabile opt-in con episodio in memoria, tocco come terza sorgente
-di privilegio con guardie fresche, cooldown, cancellazioni e registro LNCH.
-La logica pura (armamento, matrice, cooldown, finestra, costanti) è nei
+notifica toccabile sempre attiva con episodio in memoria, tocco che apre l'app
+da un'attività con guardie fresche, cancellazioni e registro LNCH.
+La logica pura (armamento, matrice, tocco, sincronizzazione, costanti) è nei
 test JVM LaunchFallbackPolicyTest/EventLogFormatTest; codice LNCH e righe
 dell'avviso senza etichette in GuardieComportamentoTest; permessi, manifest,
 layout e testi in test_manifest.py. Qui resta il cablaggio in servizio,
@@ -111,11 +111,10 @@ class BalTest(unittest.TestCase):
             "attemptCanOpenApp && noSession && "
             "music.hasBackgroundLaunchPrivilege()",
             self.servizio)
-        # Piano N° 40: privilegio noto e finestra del tocco separati, per la
-        # sorgente TAP solo quando il tocco è l'unico privilegio.
+        # La finestra del tocco non è un privilegio di apertura (voce 39).
         self.assertIn("val otherPrivilege = music.hasBackgroundLaunchPrivilege()",
                       self.servizio)
-        self.assertIn("val hasPrivilege = otherPrivilege || tapWindowActive",
+        self.assertIn("val hasPrivilege = otherPrivilege",
                       self.servizio)
         self.assertIn("canLaunchFromBackground = canLaunchFromBackground(),",
                       self.controller)
@@ -139,41 +138,11 @@ class AvvisoTest(unittest.TestCase):
         self.policy = sorgente("LaunchFallbackPolicy.kt")
         self.prefs = sorgente("Prefs.kt")
 
-    def test_opt_in_spento_di_default_e_cooldown_persistito(self):
-        self.assertIn(
-            'KEY_LAUNCH_FALLBACK_NOTIFICATION_ENABLED = '
-            '"launch_fallback_notification_enabled"',
-            self.prefs)
-        self.assertIn(
-            "sp.getBoolean(KEY_LAUNCH_FALLBACK_NOTIFICATION_ENABLED, false)",
-            self.prefs)
-        self.assertIn(
-            'KEY_LAUNCH_FALLBACK_LAST_SHOWN_AT = '
-            '"launch_fallback_last_shown_at"',
-            self.prefs)
-        self.assertIn("sp.getLong(KEY_LAUNCH_FALLBACK_LAST_SHOWN_AT, 0L)",
-                      self.prefs)
-        # Corrotto = spento / zero.
-        blocco = corpo(self.prefs, "var launchFallbackNotificationEnabled",
-                       "var launchFallbackLastShownAt")
-        self.assertIn("catch (_: ClassCastException)", blocco)
-
-    def test_checkbox_avanzate_e_configurazione_attiva(self):
-        main = sorgente("MainActivity.kt")
-        self.assertIn("R.id.launchFallbackNotification", main)
-        self.assertIn("prefs.launchFallbackNotificationEnabled = checked",
-                      main)
-        self.assertIn("prefs.launchFallbackNotificationEnabled ||", main)
-
     def test_canale_notifica_id4_contenuto_solo_etichetta(self):
         s = self.servizio
-        self.assertIn(
-            'private const val LAUNCH_FALLBACK_CHANNEL_ID = "launch_fallback"',
-            s)
         self.assertIn("private const val LAUNCH_FALLBACK_NOTIFICATION_ID = 4", s)
         canale = corpo(s, "val launchFallbackChannel",
-                       "getSystemService(NotificationManager::class.java)\n"
-                       "            .createNotificationChannels(")
+                       "manager.deleteNotificationChannel(")
         self.assertIn("NotificationManager.IMPORTANCE_HIGH", canale)
         self.assertIn("R.string.channel_launch_fallback_name", canale)
         self.assertIn("R.string.channel_launch_fallback_description", canale)
@@ -198,7 +167,6 @@ class AvvisoTest(unittest.TestCase):
         self.assertNotIn(".addAction(", presenta)
         self.assertIn(".setContentIntent(", presenta)
         self.assertIn(".setDeleteIntent(", presenta)
-        self.assertIn("ACTION_LAUNCH_FALLBACK_TAP", presenta)
         self.assertIn("ACTION_LAUNCH_FALLBACK_DISMISS", presenta)
 
     def test_pending_intent_tocco_chiusura_immutabili_request_unici(self):
@@ -273,18 +241,13 @@ class AvvisoTest(unittest.TestCase):
 
     def test_presentazione_solo_fine_tentativo_senza_musica(self):
         s = self.servizio
-        self.assertEqual(s.count("maybePresentLaunchFallback(result, failureNoticeShown)"), 1)
+        self.assertEqual(s.count("maybePresentLaunchFallback(result)"), 1)
         fine = corpo(s, "private fun finishAttempt",
                      "private fun onAttemptFinished")
-        self.assertIn("maybePresentLaunchFallback(result, failureNoticeShown)",
-                      fine)
-        self.assertIn("val failureNoticeShown = if (retry.shouldNotify)",
-                      fine)
+        self.assertIn("maybePresentLaunchFallback(result)", fine)
         presenta = corpo(s, "private fun maybePresentLaunchFallback",
                          "private fun presentLaunchFallback")
         self.assertIn("resultNoMusic = result == AttemptResult.NO_MUSIC",
-                      presenta)
-        self.assertIn("failureNoticeShownThisFinish = failureNoticeShown",
                       presenta)
         self.assertIn("LaunchFallbackDecision.NOTIFICATIONS_OFF", presenta)
         self.assertIn('"NONOTIF"', presenta)
@@ -313,14 +276,13 @@ class AvvisoTest(unittest.TestCase):
             tocco)
         primo = corpo(s, "private fun sendFirstPlay",
                       "private fun firstKeyPlay")
-        self.assertIn("LaunchFallbackPolicy.tapWindowActive(", primo)
+        self.assertIn("LaunchFallbackPolicy.tapOpened(", primo)
         self.assertIn("attemptCanOpenApp", primo)
-        self.assertIn("RelaunchBackoff.canLaunch(", primo)
         self.assertLess(primo.index("openAndPlay(app, pkg)"),
                         primo.index("val noSession"))
         apri = corpo(s, "private fun openAndPlay",
                      "private fun playThenVerify")
-        self.assertIn("LaunchFallbackPolicy.tapWindowActive(", apri)
+        self.assertIn("LaunchFallbackPolicy.openStep(", apri)
 
     def test_cancellazioni_e_sync_nel_controllo(self):
         s = self.servizio
@@ -330,7 +292,6 @@ class AvvisoTest(unittest.TestCase):
         sync = corpo(s, "private fun syncLaunchFallback",
                      "private fun onLaunchFallbackTap")
         self.assertIn('clearLaunchFallback("TIMEOUT")', sync)
-        self.assertIn("prefs.launchFallbackNotificationEnabled", sync)
         self.assertIn("music.isAnyMusicPlaying()", sync)
         # Unico punto che cancella la notifica id 4, più la pulizia in onCreate.
         self.assertEqual(s.count("cancel(LAUNCH_FALLBACK_NOTIFICATION_ID)"), 2)
@@ -350,9 +311,6 @@ class AvvisoTest(unittest.TestCase):
         # Testi senza etichette: GuardieComportamentoTest/EventLogFormatTest.
         for dettaglio in ("SHOWN", "TAP", "DISMISS", "TIMEOUT", "NONOTIF"):
             self.assertIn(f'"{dettaglio}"', self.servizio)
-        # Cooldown scritto solo a presentazione riuscita.
-        self.assertEqual(
-            self.servizio.count("prefs.launchFallbackLastShownAt ="), 1)
 
     def test_standard_e_completa_stesso_codice(self):
         # Policy e presentazione in main, nessun ramo sul flavor.

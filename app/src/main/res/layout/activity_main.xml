@@ -648,20 +648,6 @@
                 android:text="@string/gradual_volume_note"
                 android:textSize="12sp" />
 
-            <!-- Avviso di ripartenza (Piano N° 39): opt-in, spento di default -->
-            <CheckBox
-                android:id="@+id/launchFallbackNotification"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/launch_fallback_notification" />
-
-            <TextView
-                android:id="@+id/launchFallbackNotificationNote"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/launch_fallback_notification_note"
-                android:textSize="12sp" />
-
             <!-- Ritorno alla Home (Piano N° 40): opt-in globale, spento di default -->
             <CheckBox
                 android:id="@+id/homeReturn"

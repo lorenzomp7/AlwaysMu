@@ -155,7 +155,7 @@ class ServizioTest(unittest.TestCase):
         self.assertIn("if (!deferOpening &&", self.send_first)
         # Tocco Piano N° 39: apertura subito prima del rinvio.
         self.assertLess(
-            self.send_first.index("LaunchFallbackPolicy.tapWindowActive("),
+            self.send_first.index("LaunchFallbackPolicy.tapOpened("),
             self.send_first.index("deferLaunchFirst"),
         )
         self.assertIn("openAndPlay(app, pkg)", self.send_first)

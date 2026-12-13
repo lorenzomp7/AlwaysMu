@@ -182,7 +182,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   (niente fisarmonica, niente animazione, solo GONE/VISIBLE) con contenitori `gone` di
   default e id interni invariati: «Opzioni avanzate del servizio» dentro «Servizio» dopo
   intervallo completo e «Controlla ora» (spostato dopo i preset; dentro: apri prima, attesa
-  rete, avviso di ripartenza, fasce di silenzio, «Avvia la musica su», pausa automatica, attesa
+  rete, fasce di silenzio, «Avvia la musica su», pausa automatica, attesa
   connessione con nota, nota e pulsante scorciatoie), «Risveglio con dispositivo associato»
   (descrizione, avviso non disponibile, controlli; toggle con id `sectionCompanion`) e
   «Diagnostica» (metodo ricordato, registro, azzera; toggle con id `sectionDiag`). Mai
@@ -197,8 +197,8 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   `section_expanded_service_advanced`/`companion`/`diagnostics` in `Prefs`, getter null se
   assente o corrotta, setter con `apply`), scritto SOLO al tocco dell'utente, mai in
   setup/init, per non rompere lo snapshot della prima configurazione (Piano N° 57);
-  configurazione attiva: avanzate = apri prima o attesa rete o avviso di
-  ripartenza (Piano N° 39) o fasce di silenzio attive o uscita diversa da solo esterni, companion = risveglio attivo, diagnostica mai
+  configurazione attiva: avanzate = apri prima o attesa rete o
+  fasce di silenzio attive o uscita diversa da solo esterni, companion = risveglio attivo, diagnostica mai
   attiva. Espansione forzata di navigazione non persistita (`expandSection(persist = false)`
   prima di scroll/focus nella prima configurazione, mappatura pura app/permessi → nessuna
   sezione perché mai collassate; nota finale che «Avvia la musica su» sta nelle opzioni
