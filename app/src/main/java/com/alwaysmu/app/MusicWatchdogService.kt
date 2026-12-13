@@ -117,6 +117,8 @@ class MusicWatchdogService : Service() {
     private var attemptVolume = 50
     /** Musica vista partire nel tentativo in corso: da qui la rampa del volume può salire (Piano N° 28). */
     private var attemptPlayingSeen = false
+    /** Fine dell'ultimo tentativo (elapsedRealtime), 0 = nessuno: salita in attesa (Piano N° 28). */
+    private var attemptEndedAtMs = 0L
     /** Scritture dello stato ([setStatus]), solo in memoria. */
     private var statusSeq = 0L
     /**
@@ -4289,6 +4291,19 @@ class MusicWatchdogService : Service() {
             playing -> {
                 val text = notePlaying(now, selectedPackage)
                 setStatus(sessionErrorStatus ?: text)
+                // Musica partita dopo la fine del tentativo (Piano N° 28): la salita lasciata
+                // al punto di partenza riprende; il piano rispetta comunque un cambio a mano.
+                if (VolumeRampPolicy.resumesPendingRamp(
+                        rampPending = volumeOverride.rampPending,
+                        playing = true,
+                        attemptInProgress = attemptInProgress,
+                        sameScope = matchesKey(volumeOverride.outputKey, activeKey) &&
+                            volumeOverride.connectionId == volumeConnectionId,
+                        msSinceAttemptEnd = attemptEndedAtMs.takeIf { it > 0L }?.let { now - it },
+                    )
+                ) {
+                    applyVolumeWithOverride(attemptVolume, enforce = false)
+                }
             }
             sessionErrorStatus != null -> setStatus(sessionErrorStatus)
             // Musica appena fermata: si aspetta di sapere se è una pausa dell'utente.
@@ -5459,6 +5474,7 @@ class MusicWatchdogService : Service() {
      */
     private fun finishAttempt(status: String, result: AttemptResult, appLabel: String = "") {
         attemptInProgress = false
+        attemptEndedAtMs = SystemClock.elapsedRealtime()
         // Snapshot pagina scelta azzerato a fine tentativo (Piano N° 33).
         attemptBrowserUrl = null
         // Solo il tentativo comandato riuscito si osserva (N° 22): NO_MUSIC e

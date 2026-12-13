@@ -259,4 +259,25 @@ class VolumeRampPolicyTest {
         assertTrue(playing.state.userOverride)
         assertFalse(playing.state.rampPending)
     }
+
+    @Test
+    fun `musica partita dopo la fine del tentativo - la salita in attesa riprende entro 30 s`() {
+        assertEquals(30_000L, VolumeRampPolicy.PENDING_RAMP_WINDOW_MS)
+        assertTrue(VolumeRampPolicy.resumesPendingRamp(true, true, false, true, 0L))
+        assertTrue(VolumeRampPolicy.resumesPendingRamp(true, true, false, true, 30_000L))
+        assertFalse(VolumeRampPolicy.resumesPendingRamp(true, true, false, true, 30_001L))
+        assertFalse(VolumeRampPolicy.resumesPendingRamp(true, true, false, true, null))
+        assertFalse(VolumeRampPolicy.resumesPendingRamp(true, true, false, true, -1L))
+        assertFalse(VolumeRampPolicy.resumesPendingRamp(false, true, false, true, 1_000L))
+        assertFalse(VolumeRampPolicy.resumesPendingRamp(true, false, false, true, 1_000L))
+        assertFalse(VolumeRampPolicy.resumesPendingRamp(true, true, true, true, 1_000L))
+        assertFalse(VolumeRampPolicy.resumesPendingRamp(true, true, false, false, 1_000L))
+        // Sequenza: punto di partenza, tentativo finito senza PLAYING, poi la musica parte:
+        // il piano applica (la rampa sale) se il volume è ancora al punto di partenza.
+        val output = DeviceKey(DeviceKind.BLUETOOTH, "Cuffie", "AA:BB")
+        val first = VolumeOverridePolicy.plan(VolumeOverrideState(), output, 1L, 10, 2)
+        val state = VolumeOverridePolicy.onRampPreStart(first.state, 8)
+        assertTrue(VolumeRampPolicy.resumesPendingRamp(state.rampPending, true, false, true, 9_000L))
+        assertTrue(VolumeOverridePolicy.plan(state, output, 1L, 10, 8).shouldApply)
+    }
 }

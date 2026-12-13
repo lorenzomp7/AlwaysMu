@@ -75,6 +75,25 @@ object VolumeRampPolicy {
     fun holdsRamp(attemptInProgress: Boolean, playingSeen: Boolean): Boolean =
         attemptInProgress && !playingSeen
 
+    /** Dopo la fine del tentativo, la salita in attesa si riprende se la musica parte entro questo tempo. */
+    const val PENDING_RAMP_WINDOW_MS = 30_000L
+
+    /**
+     * La musica è partita dopo la fine del tentativo (STILL_STARTING col Bluetooth lento, o
+     * NO_MUSIC seguito da un avvio tardivo): finishPlaying non c'è stato e il volume è ancora al
+     * punto di partenza ([rampPending]). Il controllo che la vede suonare riprende la salita se
+     * nessun tentativo è in corso, nello stesso ambito di uscita e connessione ([sameScope]) ed
+     * entro [PENDING_RAMP_WINDOW_MS] dalla fine del tentativo ([msSinceAttemptEnd] null = mai).
+     */
+    fun resumesPendingRamp(
+        rampPending: Boolean,
+        playing: Boolean,
+        attemptInProgress: Boolean,
+        sameScope: Boolean,
+        msSinceAttemptEnd: Long?,
+    ): Boolean = rampPending && playing && !attemptInProgress && sameScope &&
+        msSinceAttemptEnd != null && msSinceAttemptEnd in 0L..PENDING_RAMP_WINDOW_MS
+
     /** true se la salita da [fromIndex] a [toIndex] va fatta a passi (più di un indice). */
     fun isGradual(fromIndex: Int, toIndex: Int, maxIndex: Int): Boolean =
         plan(fromIndex, toIndex, maxIndex).size > 1
