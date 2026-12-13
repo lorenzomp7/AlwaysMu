@@ -224,4 +224,37 @@ class VolumeRampPolicyTest {
         // Nessun passo ancora (lastJump 0): tolleranza normale.
         assertTrue(VolumeRampPolicy.shouldAbortAfterJump(5, 3, 0))
     }
+
+    @Test
+    fun `sequenza piano, punto di partenza, PLAYING, piano - la salita parte con solo all avvio e con sempre`() {
+        val output = DeviceKey(DeviceKind.BLUETOOTH, "Cuffie", "AA:BB")
+        for (enforce in listOf(false, true)) {
+            // Inizio tentativo: volume 2, target 10.
+            val first = VolumeOverridePolicy.plan(VolumeOverrideState(), output, 1L, 10, 2, enforce)
+            assertTrue(first.shouldApply)
+            val pre = VolumeRampPolicy.preStartIndex(2, 10, 15)
+            assertEquals(8, pre)
+            var state = VolumeOverridePolicy.onRampPreStart(first.state, pre)
+            // Un controllo durante l'attesa del play: resta in attesa, punto di partenza invariato.
+            val during = VolumeOverridePolicy.plan(state, output, 1L, 10, pre, enforce)
+            assertTrue("enforce=$enforce", during.shouldApply)
+            state = VolumeOverridePolicy.onRampPreStart(during.state, VolumeRampPolicy.preStartIndex(pre, 10, 15))
+            // PLAYING: il volume è ancora al punto di partenza, la salita va fatta.
+            val playing = VolumeOverridePolicy.plan(state, output, 1L, 10, pre, enforce)
+            assertTrue("enforce=$enforce", playing.shouldApply)
+            assertFalse(playing.state.userOverride)
+            assertEquals(listOf(9, 10), VolumeRampPolicy.plan(pre, 10, 15))
+        }
+    }
+
+    @Test
+    fun `punto di partenza poi volume cambiato a mano - con solo all avvio si rispetta`() {
+        val output = DeviceKey(DeviceKind.BLUETOOTH, "Cuffie", "AA:BB")
+        val first = VolumeOverridePolicy.plan(VolumeOverrideState(), output, 1L, 10, 2)
+        val state = VolumeOverridePolicy.onRampPreStart(first.state, 8)
+        val playing = VolumeOverridePolicy.plan(state, output, 1L, 10, 5)
+        assertFalse(playing.shouldApply)
+        assertTrue(playing.state.userOverride)
+        assertFalse(playing.state.rampPending)
+    }
 }

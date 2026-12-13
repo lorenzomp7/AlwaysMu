@@ -2244,9 +2244,12 @@ class MusicWatchdogService : Service() {
                 // il target; la salita parte da finishPlaying. Nessuna sorveglianza qui: si
                 // apre a rampa finita, dopo PLAYING.
                 val pre = VolumeRampPolicy.preStartIndex(currentIndex, targetIndex, maxIndex)
-                if (pre != currentIndex && music.applyVolumeIndex(pre)) {
-                    volumeOverride = VolumeOverridePolicy.onRampStep(volumeOverride, pre)
-                    noteAppliedVolume(pre, activeKey, volumeConnectionId)
+                // Anche se il volume è già al punto di partenza: la salita resta da fare
+                // (rampPending), altrimenti dopo PLAYING il piano con «solo all'avvio» la
+                // considererebbe fatta.
+                if (pre == currentIndex || music.applyVolumeIndex(pre)) {
+                    volumeOverride = VolumeOverridePolicy.onRampPreStart(volumeOverride, pre)
+                    if (pre != currentIndex) noteAppliedVolume(pre, activeKey, volumeConnectionId)
                 }
                 return
             }
