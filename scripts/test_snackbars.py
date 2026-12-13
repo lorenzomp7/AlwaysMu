@@ -224,6 +224,9 @@ class TreCasiExcelTest(unittest.TestCase):
         self.assertIn("SnackbarCase.APP_NOT_RESPONDING", avviso)
         self.assertIn("R.string.snackbar_app_not_responding, label), fromService = true", avviso)
         self.assertIn("SnackbarPolicy.onRetry(failureSeries)", avviso)
+        # «Riprova» non riaccende un servizio fermo.
+        self.assertIn("restartIfRunning()", avviso)
+        self.assertNotIn("MusicWatchdogService.start(", avviso)
         self.assertIn("if (!shown) failureSeries = SnackbarPolicy.notDisplayed(failureSeries)", avviso)
         policy = sorgente("SnackbarPolicy.kt")
         self.assertIn("fun onAttemptSeqs(series: FailureSeries, failureSeq: Long, successSeq: Long): FailureNotice", policy)

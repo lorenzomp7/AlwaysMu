@@ -461,9 +461,9 @@ class MainActivity : AppCompatActivity() {
             // col solo «Attivo/Fermo» dopo la breve attesa.
             refreshStatus(announceChange = false)
         }
-        findViewById<Button>(R.id.checkNowButton).setOnClickListener {
-            MusicWatchdogService.start(this, MusicWatchdogService.ACTION_CHECK_NOW)
-        }
+        // «Controlla ora» non riaccende un servizio fermo: disattivato a controllo fermo
+        // (refreshStatus) e, per sicurezza, controllo immediato solo se attivo.
+        findViewById<Button>(R.id.checkNowButton).setOnClickListener { restartIfRunning() }
 
         // Scorciatoie dinamiche del launcher (Piano N° 64): pubblicate a ogni
         // apertura. Il pulsante «Rigenera» non c'è più (Piano N° 60/64).
@@ -2181,7 +2181,8 @@ class MainActivity : AppCompatActivity() {
             plan, getString(R.string.snackbar_app_not_responding, label), fromService = true,
         ) {
             failureSeries = SnackbarPolicy.onRetry(failureSeries)
-            MusicWatchdogService.start(this, MusicWatchdogService.ACTION_CHECK_NOW)
+            // Mai riaccendere un servizio fermato nel frattempo.
+            restartIfRunning()
         }
         if (!shown) failureSeries = SnackbarPolicy.notDisplayed(failureSeries)
     }
@@ -2221,6 +2222,7 @@ class MainActivity : AppCompatActivity() {
      */
     private fun refreshStatus(announceChange: Boolean, transitionPending: Boolean = false) {
         toggleButton.text = getString(if (prefs.enabled) R.string.stop_service else R.string.start_service)
+        findViewById<Button>(R.id.checkNowButton).isEnabled = prefs.enabled
         // Stato del pulsante principale per TalkBack (Piano N° 62): «Ferma controllo, attivo».
         ViewCompat.setStateDescription(
             toggleButton,

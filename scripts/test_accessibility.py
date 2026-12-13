@@ -315,6 +315,14 @@ class HeaderFissoTest(unittest.TestCase):
         check_now = by_id(self.root, "checkNowButton")
         self.assertNotIn(scroll, self.ancestors(check_now))
 
+    def test_controlla_ora_non_riaccende_il_servizio(self):
+        code = MAIN_KT.read_text(encoding="utf-8")
+        self.assertIn(
+            "findViewById<Button>(R.id.checkNowButton).setOnClickListener { restartIfRunning() }", code
+        )
+        refresh = re.search(r"private fun refreshStatus\(.*?\n    \}", code, re.S)
+        self.assertIn("findViewById<Button>(R.id.checkNowButton).isEnabled = prefs.enabled", refresh.group(0))
+
     def test_insets_sulla_radice_e_scroll_senza_padding(self):
         code = MAIN_KT.read_text(encoding="utf-8")
         insets = re.search(r"private fun applyInsets\(\) \{(.*?)\n    \}", code, re.S)
