@@ -3,15 +3,19 @@ package com.alwaysmu.app
 /**
  * Caso di snackbar con azione (Piano N° 60): annullamento di «Dimentica»/
  * «Ripristina» in «Dispositivi», annullamento del salvataggio delle ore di
- * silenzio, annullamento del salto della prima configurazione e nuovo
- * tentativo dopo una rigenerazione delle scorciatoie fallita. Nessun altro
- * caso: le altre azioni restano senza snackbar.
+ * silenzio e del salto della prima configurazione, e i tre casi dell'Excel:
+ * volume cambiato («Annulla» rimette il valore di prima), controllo fermato
+ * («Annulla» lo riavvia) e app musicale che non risponde («Riprova» esegue
+ * «Controlla ora»). Gli altri avvisi sono informativi, senza azione
+ * ([SnackbarPolicy.INFO_DURATION_MS]).
  */
 enum class SnackbarCase {
     DEVICE_FORGET,
     QUIET_HOURS_SAVE,
     FIRST_RUN_SKIP,
-    SHORTCUT_REGENERATE_FAILED,
+    VOLUME_CHANGE,
+    SERVICE_STOP,
+    APP_NOT_RESPONDING,
 }
 
 /** Azione offerta dalla snackbar: «Annulla» o «Riprova». */
@@ -38,19 +42,25 @@ data class SnackbarPlan(
  */
 object SnackbarPolicy {
 
+    /** Durata degli avvisi informativi senza azione (al posto dei Toast). */
+    const val INFO_DURATION_MS = 4_000
+
     /**
      * Piano per [case], oppure null se [changed] è false: senza un cambio
      * vero (profilo assente, ore di silenzio invariate) non c'è niente da
-     * annullare e nessuna snackbar compare. La rigenerazione fallita offre
-     * «Riprova», gli altri tre casi «Annulla».
+     * annullare e nessuna snackbar compare (es. volume rilasciato sullo
+     * stesso valore). L'app che non risponde offre «Riprova», gli altri casi
+     * «Annulla».
      */
     fun decide(case: SnackbarCase, changed: Boolean): SnackbarPlan? {
         if (!changed) return null
         val action = when (case) {
             SnackbarCase.DEVICE_FORGET,
             SnackbarCase.QUIET_HOURS_SAVE,
-            SnackbarCase.FIRST_RUN_SKIP -> SnackbarActionKind.UNDO
-            SnackbarCase.SHORTCUT_REGENERATE_FAILED -> SnackbarActionKind.RETRY
+            SnackbarCase.FIRST_RUN_SKIP,
+            SnackbarCase.VOLUME_CHANGE,
+            SnackbarCase.SERVICE_STOP -> SnackbarActionKind.UNDO
+            SnackbarCase.APP_NOT_RESPONDING -> SnackbarActionKind.RETRY
         }
         return SnackbarPlan(case, action)
     }

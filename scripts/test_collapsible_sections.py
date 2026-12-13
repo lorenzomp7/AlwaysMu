@@ -36,7 +36,6 @@ GROUPS = {
             "startOutputExternal", "startOutputAny", "autoPauseLabel",
             "autoPauseInput", "autoPauseButton", "graceLabel", "graceInput",
             "graceButton", "graceNote", "shortcutNote",
-            "shortcutRegenerateButton",
         ),
     ),
     "sectionCompanion": (
@@ -162,7 +161,7 @@ class LayoutTest(unittest.TestCase):
                 "sectionService", "intervalPresets", "intervalStepper",
                 "sectionServiceAdvanced",
                 "serviceAdvancedContent", "openAppFirst",
-                "shortcutRegenerateButton", "sectionDiag",
+                "shortcutNote", "sectionDiag",
             )
         ]
         self.assertEqual(posizioni, sorted(posizioni))

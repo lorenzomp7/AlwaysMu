@@ -15,6 +15,10 @@
     <string name="check_times_next">prossimo tra %1$s</string>
     <string name="check_times_next_soon">prossimo a momenti</string>
     <string name="check_times">%1$s · %2$s</string>
+    <!-- Snackbar con «Annulla»/«Riprova» ancorate sopra la barra (Piano N° 60). -->
+    <string name="snackbar_volume_changed">Volume al %1$d%%</string>
+    <string name="snackbar_service_stopped">Controllo fermato</string>
+    <string name="snackbar_app_not_responding">%1$s non risponde</string>
     <!-- ===== fine A ===== -->
 
     <!-- Prima configurazione (Piano N° 57): carta inline in cima allo scroll, tre passi.

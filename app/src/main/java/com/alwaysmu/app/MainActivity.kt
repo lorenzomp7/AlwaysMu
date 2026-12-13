@@ -37,7 +37,6 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.TimePicker
-import android.widget.Toast
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import android.view.ContextThemeWrapper
@@ -52,7 +51,6 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
-import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.textfield.MaterialAutoCompleteTextView
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
@@ -182,8 +180,20 @@ class MainActivity : AppCompatActivity() {
     /** Riavvio del controllo in attesa dopo un cambio d'intervallo (Piano N° 58). */
     private var pendingIntervalRestart: Runnable? = null
 
-    /** Snackbar con annullamento/riprova in corso (Piano N° 60): una alla volta, chiusa in [onPause]. */
-    private var activeSnackbar: Snackbar? = null
+    /**
+     * Avvisi brevi (Piano N° 60): snackbar ancorate sopra la barra fissa, una alla volta,
+     * chiuse in [onPause]; al posto dei Toast.
+     */
+    private lateinit var notices: UiNotices
+
+    /** Ultimo fallimento d'avvio già visto ([AttemptNotice.failureSeq], base letta in onResume). */
+    private var lastSeenFailureSeq = 0L
+
+    /** Volume salvato prima del trascinamento dello slider, per «Annulla» (Piano N° 60). */
+    private var volumeBeforeTouch: Int? = null
+
+    /** Fallimento d'avvio dal servizio (chiamato sul suo thread): «%1$s non risponde · Riprova». */
+    private val attemptNoticeListener: () -> Unit = { runOnUiThread { onAttemptNotice() } }
 
     private var sectionViews: Map<CollapsibleSection, SectionViews> = emptyMap()
     private val expandedSections = mutableSetOf<CollapsibleSection>()
@@ -306,6 +316,7 @@ class MainActivity : AppCompatActivity() {
         }
         firstRunStep = FirstRunPolicy.restore(savedInstanceState?.getString(KEY_FIRST_RUN_STEP))
         setContentView(R.layout.activity_main)
+        notices = UiNotices(findViewById(R.id.root), R.id.bottomBar)
         music = MusicController(this)
 
         appMenu = findViewById(R.id.appMenu)
@@ -401,6 +412,13 @@ class MainActivity : AppCompatActivity() {
         toggleButton.setOnClickListener {
             if (prefs.enabled) {
                 MusicWatchdogService.stop(this)
+                // «Controllo fermato · Annulla» (Piano N° 60): riavvia senza togliere
+                // pause (Ferma le ha già tolte) e senza chiedere permessi.
+                SnackbarPolicy.decide(SnackbarCase.SERVICE_STOP, changed = true)?.let { plan ->
+                    showActionSnackbar(plan, R.string.snackbar_service_stopped) {
+                        if (!prefs.enabled) MusicWatchdogService.start(this)
+                    }
+                }
             } else {
                 startServiceFromUi()
             }
@@ -414,13 +432,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         // Scorciatoie dinamiche del launcher (Piano N° 64): pubblicate a ogni
-        // apertura con i token salvati (rotazione solo se mancano o sono
-        // corrotti, in silenzio); il pulsante le rigenera a mano e ne dice
-        // l'esito. I token non compaiono mai nell'interfaccia.
+        // apertura. Il pulsante «Rigenera» non c'è più (Piano N° 60/64).
         ShortcutPublisher.publish(this, regenerate = false)
-        findViewById<Button>(R.id.shortcutRegenerateButton).setOnClickListener {
-            regenerateShortcuts()
-        }
 
         setupDevices()
         setupCompanionWake()
@@ -462,6 +475,10 @@ class MainActivity : AppCompatActivity() {
         prefs.diag.registerOnSharedPreferenceChangeListener(prefListener)
         LiveStatus.addListener(liveStatusListener)
         CheckSchedule.addListener(checkScheduleListener)
+        // Fallimenti d'avvio (Piano N° 60): base prima del listener, così quelli avvenuti in
+        // secondo piano non compaiono alla riapertura.
+        lastSeenFailureSeq = AttemptNotice.failureSeq
+        AttemptNotice.addListener(attemptNoticeListener)
         refreshAppList()
         // «Avvia la musica su» cambia anche dall'interruttore dell'altoparlante in «Dispositivi».
         refreshStartOutput()
@@ -483,8 +500,8 @@ class MainActivity : AppCompatActivity() {
         // Intervallo cambiato da poco (Piano N° 58): il servizio lo usa comunque.
         flushIntervalRestart()
         // Snackbar (Piano N° 60): fuori dalla schermata non resta appesa.
-        activeSnackbar?.dismiss()
-        activeSnackbar = null
+        notices.onPause()
+        AttemptNotice.removeListener(attemptNoticeListener)
         foreground = false
         prefs.sp.unregisterOnSharedPreferenceChangeListener(prefListener)
         prefs.diag.unregisterOnSharedPreferenceChangeListener(prefListener)
@@ -890,7 +907,7 @@ class MainActivity : AppCompatActivity() {
         val plan = SnackbarPolicy.decide(SnackbarCase.FIRST_RUN_SKIP, changed = true) ?: return
         showActionSnackbar(plan, R.string.first_run_skipped_announce) {
             if (prefs.firstRunSetupDone != true || firstRunVisible) {
-                Toast.makeText(this, R.string.snackbar_undo_conflict, Toast.LENGTH_LONG).show()
+                showInfo(R.string.snackbar_undo_conflict)
                 return@showActionSnackbar
             }
             prefs.firstRunSetupDone = false
@@ -900,7 +917,7 @@ class MainActivity : AppCompatActivity() {
             scrollToChild(firstRunCard)
             firstRunStepTitle.isFocusable = true
             firstRunStepTitle.post { firstRunStepTitle.requestFocus() }
-            Toast.makeText(this, R.string.first_run_restored, Toast.LENGTH_SHORT).show()
+            showInfo(R.string.first_run_restored)
         }
     }
 
@@ -1492,16 +1509,12 @@ class MainActivity : AppCompatActivity() {
                 if (plan != null) {
                     showActionSnackbar(plan, R.string.quiet_hours_saved) {
                         if (!SnackbarPolicy.canUndoQuietHours(prefs.quietHours, newValue)) {
-                            Toast.makeText(
-                                this, R.string.snackbar_undo_conflict, Toast.LENGTH_LONG,
-                            ).show()
+                            showInfo(R.string.snackbar_undo_conflict)
                         } else {
                             prefs.setQuietHours(snapshot)
                             refreshQuietHours()
                             restartIfRunning()
-                            Toast.makeText(
-                                this, R.string.quiet_hours_restored, Toast.LENGTH_SHORT,
-                            ).show()
+                            showInfo(R.string.quiet_hours_restored)
                         }
                     }
                 }
@@ -1571,7 +1584,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun onCompanionAssociationAdded() {
-        Toast.makeText(this, R.string.companion_added, Toast.LENGTH_SHORT).show()
+        showInfo(R.string.companion_added)
         refreshCompanionWake()
         if (prefs.companionWakeEnabled) restoreCompanionObservation(force = true)
     }
@@ -1612,7 +1625,7 @@ class MainActivity : AppCompatActivity() {
         try {
             CompanionWakeManager.removeAll(this)
             restoredCompanionObservation = false
-            Toast.makeText(this, R.string.companion_removed, Toast.LENGTH_SHORT).show()
+            showInfo(R.string.companion_removed)
         } catch (_: SecurityException) {
             showCompanionError()
         } catch (_: IllegalArgumentException) {
@@ -1668,7 +1681,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showCompanionError() {
-        Toast.makeText(this, R.string.companion_error, Toast.LENGTH_LONG).show()
+        showInfo(R.string.companion_error)
     }
 
     // ---------- Pausa dell'utente ----------
@@ -1691,14 +1704,14 @@ class MainActivity : AppCompatActivity() {
         button.setOnClickListener {
             val v = input.text.toString().trim().toIntOrNull()
             if (v == null || v < 0 || v > SnoozePolicy.AUTO_MAX_MIN) {
-                Toast.makeText(this, R.string.auto_pause_invalid, Toast.LENGTH_LONG).show()
+                showInfo(R.string.auto_pause_invalid)
                 show()
                 return@setOnClickListener
             }
             prefs.autoPauseMinutes = v
             show()
             hideKeyboard(input, button)
-            Toast.makeText(this, getString(R.string.auto_pause_saved, describe(v)), Toast.LENGTH_SHORT).show()
+            notices.showInfo(getString(R.string.auto_pause_saved, describe(v)))
         }
     }
 
@@ -1719,14 +1732,14 @@ class MainActivity : AppCompatActivity() {
         button.setOnClickListener {
             val v = input.text.toString().trim().toIntOrNull()
             if (v == null || v < 0 || v > ConnectGrace.MAX_GRACE_S) {
-                Toast.makeText(this, R.string.grace_invalid, Toast.LENGTH_LONG).show()
+                showInfo(R.string.grace_invalid)
                 show()
                 return@setOnClickListener
             }
             prefs.connectGraceSeconds = v
             show()
             hideKeyboard(input, button)
-            Toast.makeText(this, getString(R.string.grace_saved, describeGrace()), Toast.LENGTH_SHORT).show()
+            notices.showInfo(getString(R.string.grace_saved, describeGrace()))
         }
     }
 
@@ -1774,7 +1787,7 @@ class MainActivity : AppCompatActivity() {
                 .setMessage(R.string.diag_reset_confirm)
                 .setPositiveButton(R.string.diag_reset_ok) { _, _ ->
                     prefs.clearDiagnostics(System.currentTimeMillis())
-                    Toast.makeText(this, R.string.diag_reset_done, Toast.LENGTH_SHORT).show()
+                    showInfo(R.string.diag_reset_done)
                     refreshMethodSummary()
                 }
                 .setNegativeButton(R.string.diag_reset_cancel, null)
@@ -1841,7 +1854,7 @@ class MainActivity : AppCompatActivity() {
                     ?.setPrimaryClip(ClipData.newPlainText(getString(R.string.log_title), full))
                 // Da Android 13 la conferma della copia la mostra già il sistema.
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-                    Toast.makeText(this, R.string.log_copied, Toast.LENGTH_SHORT).show()
+                    showInfo(R.string.log_copied)
                 }
             }
             dialog.setNeutralButton(getString(R.string.log_share)) { _, _ ->
@@ -1863,10 +1876,24 @@ class MainActivity : AppCompatActivity() {
             override fun onProgressChanged(sb: SeekBar, progress: Int, fromUser: Boolean) {
                 updateVolumeLabel(progress)
             }
-            override fun onStartTrackingTouch(sb: SeekBar) {}
+            override fun onStartTrackingTouch(sb: SeekBar) {
+                volumeBeforeTouch = prefs.volumePercent
+            }
             override fun onStopTrackingTouch(sb: SeekBar) {
-                prefs.volumePercent = sb.progress
+                val before = volumeBeforeTouch ?: prefs.volumePercent
+                volumeBeforeTouch = null
+                val chosen = sb.progress
+                prefs.volumePercent = chosen
                 restartIfRunning()
+                // «Volume al 60% · Annulla» (Piano N° 60): rimette il valore di prima.
+                val plan = SnackbarPolicy.decide(SnackbarCase.VOLUME_CHANGE, changed = chosen != before)
+                    ?: return
+                notices.showAction(plan, getString(R.string.snackbar_volume_changed, chosen)) {
+                    prefs.volumePercent = before
+                    volumeBar.progress = before
+                    updateVolumeLabel(before)
+                    restartIfRunning()
+                }
             }
         })
 
@@ -1881,7 +1908,7 @@ class MainActivity : AppCompatActivity() {
             val ok = music.applyVolume(volumeBar.progress)
             val msg = if (ok) getString(R.string.volume_applied, music.currentVolumePercent())
             else getString(R.string.volume_failed)
-            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            notices.showInfo(msg)
         }
     }
 
@@ -2068,38 +2095,29 @@ class MainActivity : AppCompatActivity() {
     // ---------- Stato servizio ----------
 
     /**
-     * Rigenerazione manuale delle scorciatoie (Piano N° 64): successo col
-     * Toast di sempre; fallimento con snackbar «Riprova» (Piano N° 60) che
-     * ripete la pubblicazione solo al tocco, mai da sola.
+     * Snackbar con azione (Piano N° 60) ancorata sopra la barra fissa ([UiNotices]):
+     * una alla volta, chiusa in [onPause], nessun annuncio TalkBack aggiuntivo.
      */
-    private fun regenerateShortcuts() {
-        if (ShortcutPublisher.publish(this, regenerate = true)) {
-            Toast.makeText(this, R.string.shortcut_regenerated, Toast.LENGTH_SHORT).show()
-            return
-        }
-        val plan = SnackbarPolicy.decide(
-            SnackbarCase.SHORTCUT_REGENERATE_FAILED, changed = true,
-        ) ?: return
-        showActionSnackbar(plan, R.string.shortcut_regenerate_failed) { regenerateShortcuts() }
-    }
+    private fun showActionSnackbar(plan: SnackbarPlan, messageRes: Int, onAction: () -> Unit) =
+        notices.showAction(plan, getString(messageRes), onAction)
+
+    /** Avviso informativo (Piano N° 60) al posto di un Toast. */
+    private fun showInfo(messageRes: Int) = notices.showInfo(getString(messageRes))
 
     /**
-     * Snackbar con azione (Piano N° 60) sulla radice della schermata, senza
-     * CoordinatorLayout e con i colori Material di default: una alla volta
-     * (la precedente si chiude), nessun annuncio TalkBack aggiuntivo oltre
-     * alla snackbar stessa, chiusa in [onPause].
+     * Fallimento d'avvio nuovo ([AttemptNotice.isNew]) con la schermata in primo piano:
+     * «Spotify non risponde · Riprova», che esegue «Controlla ora» come il pulsante.
      */
-    private fun showActionSnackbar(plan: SnackbarPlan, messageRes: Int, onAction: () -> Unit) {
-        activeSnackbar?.dismiss()
-        val snackbar = Snackbar.make(findViewById(R.id.root), messageRes, plan.durationMs)
-            .setAction(
-                when (plan.action) {
-                    SnackbarActionKind.UNDO -> R.string.snackbar_undo
-                    SnackbarActionKind.RETRY -> R.string.snackbar_retry
-                },
-            ) { onAction() }
-        activeSnackbar = snackbar
-        snackbar.show()
+    private fun onAttemptNotice() {
+        val seq = AttemptNotice.failureSeq
+        if (!AttemptNotice.isNew(seq, lastSeenFailureSeq)) return
+        lastSeenFailureSeq = seq
+        val label = AttemptNotice.failureAppLabel ?: return
+        if (!prefs.enabled) return
+        val plan = SnackbarPolicy.decide(SnackbarCase.APP_NOT_RESPONDING, changed = true) ?: return
+        notices.showAction(plan, getString(R.string.snackbar_app_not_responding, label)) {
+            MusicWatchdogService.start(this, MusicWatchdogService.ACTION_CHECK_NOW)
+        }
     }
 
     private fun restartIfRunning() {

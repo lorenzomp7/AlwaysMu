@@ -775,8 +775,8 @@
                 android:text="@string/grace_note"
                 android:textSize="12sp" />
 
-            <!-- Scorciatoie del launcher (Piano N° 64): spiegazione e rigenerazione
-                 manuale dei codici segreti; la pubblicazione avviene all'apertura. -->
+            <!-- Scorciatoie del launcher (Piano N° 64): spiegazione; la pubblicazione
+                 avviene all'apertura (il pulsante «Rigenera» è stato tolto, N° 60/64). -->
             <TextView
                 android:id="@+id/shortcutNote"
                 android:layout_width="match_parent"
@@ -784,14 +784,6 @@
                 android:layout_marginTop="12dp"
                 android:text="@string/shortcut_note"
                 android:textSize="14sp" />
-
-            <Button
-                android:id="@+id/shortcutRegenerateButton"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:minHeight="48dp"
-                android:text="@string/shortcut_regenerate" />
         </LinearLayout>
 
         <!-- Diagnostica: metodo ricordato (Piano N° 9) e registro «Ultimi comandi» (N° 7) -->

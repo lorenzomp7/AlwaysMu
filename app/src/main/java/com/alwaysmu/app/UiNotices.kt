@@ -1,0 +1,47 @@
+package com.alwaysmu.app
+
+import android.view.View
+import com.google.android.material.snackbar.Snackbar
+
+/**
+ * Avvisi brevi della schermata principale (Piano N° 60): snackbar Material sulla radice,
+ * ancorate sopra la barra fissa in basso ([anchorId], Piano N° 55), così non la coprono mai.
+ * Niente CoordinatorLayout, colori Material di default, una alla volta (la nuova chiude la
+ * precedente) e nessun annuncio TalkBack aggiuntivo oltre alla snackbar stessa; chiuse
+ * uscendo dalla schermata ([onPause]). Sostituiscono i Toast: con azione «Annulla»/«Riprova»
+ * ([showAction], durata del [SnackbarPlan]) o solo informative ([showInfo], 4 s).
+ */
+class UiNotices(private val root: View, private val anchorId: Int) {
+
+    private var active: Snackbar? = null
+
+    /** Snackbar con l'azione del [plan]; [onAction] solo al tocco dell'utente. */
+    fun showAction(plan: SnackbarPlan, message: CharSequence, onAction: () -> Unit) {
+        active?.dismiss()
+        val snackbar = Snackbar.make(root, message, plan.durationMs)
+            .setAnchorView(anchorId)
+            .setAction(
+                when (plan.action) {
+                    SnackbarActionKind.UNDO -> R.string.snackbar_undo
+                    SnackbarActionKind.RETRY -> R.string.snackbar_retry
+                },
+            ) { onAction() }
+        active = snackbar
+        snackbar.show()
+    }
+
+    /** Avviso informativo senza azione, al posto di un Toast. */
+    fun showInfo(message: CharSequence) {
+        active?.dismiss()
+        val snackbar = Snackbar.make(root, message, SnackbarPolicy.INFO_DURATION_MS)
+            .setAnchorView(anchorId)
+        active = snackbar
+        snackbar.show()
+    }
+
+    /** Fuori dalla schermata nessun avviso resta appeso. */
+    fun onPause() {
+        active?.dismiss()
+        active = null
+    }
+}
