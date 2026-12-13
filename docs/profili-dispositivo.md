@@ -4,11 +4,12 @@ Dettagli spostati così come sono da `AGENTS.md` (sezione «Struttura», 13/12/2
 Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione diversa.
 
 - `DeviceProfiles.kt`: profili per dispositivo (Piano N° 10). Chiave tipo B/W/C/S + nome + ultimi
-  2 byte dell'indirizzo; formato AMDEV1/AMDEV2/AMDEV3/AMDEV4/AMDEV5/AMDEV6/AMDEV7 nel file `alwaysmu_devices` (chiave
+  2 byte dell'indirizzo; formato AMDEV1/AMDEV2/AMDEV3/AMDEV4/AMDEV5/AMDEV6/AMDEV7/AMDEV8 nel file `alwaysmu_devices` (chiave
   `device_profiles`, escluso dal backup, al massimo 20 dispositivi e nomi di 40 caratteri); uscita attiva
   (instradata, poi ultima collegata); regola «per dispositivo, altrimenti globale»; `DEVICE_OFF`;
   l'altoparlante attivo = «Avvia la musica su»; «apri l'app prima» scelta manuale tri-stato per profilo
-  (Piano N° 24: null = generali, sì, no; anche altoparlante; nessun auto-apprendimento), scritta in
+  (Piano N° 24: null = generali, sì, no; anche altoparlante; dal 13/12/2026 anche
+  auto-apprendimento con `CallLikeLearnPolicy`, solo da null, vedi docs/avvio-e-comandi.md), scritta in
   AMDEV2 solo se almeno un profilo la imposta; «chiedi alla connessione» opt-in per profilo (Piano N° 25:
   spento di default, solo uscite esterne, mai altoparlante), scritta in AMDEV3 (`ask` 0/1 dopo `open`)
   solo se almeno un profilo non altoparlante la accende (il solo altoparlante con ask acceso resta
@@ -37,6 +38,21 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   un nudge 1 su non Bluetooth si normalizza a spento, fuori da 0/1 scarta la riga;
   downgrade: una versione vecchia non legge AMDEV2/AMDEV3/AMDEV4/AMDEV5/AMDEV6/AMDEV7,
   rubrica vuota e sovrascritta alla prima scrittura); pura e testata.
+  Aggiornamento del 13/12/2026: `AMDEV8` aggiunge dopo `nudge` i campi `ramp` e `home`
+  (`-`/`0`/`1`: salita graduale e ritorno alla Home, `-` = generali), `quiet` (`0`/`1`, «ignora
+  le ore di silenzio», spento di default), `empty` (`-`/`0`/`1`/`2` = generali/niente/riproduci
+  qualcosa/playlist) ed `euri` (`-` o URI della playlist in base64url senza padding, al massimo
+  512 caratteri): `kind|addr|en|app|vol|enf|grace|open|ask|max|save|disc|nudge|ramp|home|quiet|
+  empty|euri|name`. Si scrive solo se un profilo usa questi campi, altrimenti i formati
+  precedenti restano byte identici; un valore fuori intervallo scarta la riga, un `euri` non
+  valido toglie solo l'azione. `DeviceProfile` ed `EffectiveSettings` hanno `gradualVolume`,
+  `homeReturn`, `ignoreQuietHours`, `emptyAction`, `playlistUri` con la regola «per dispositivo,
+  altrimenti generali». Il tetto del testo salvato (`DeviceProfileCodec.MAX_RAW_CHARS`) è
+  16 000 caratteri.
+- Aggiornamento del 13/12/2026 per «Dispositivi»: due righe nuove a 3 stati come «apri l'app
+  prima» (come le generali, sì, no): «Alza il volume gradualmente: %1$s» (Piano N° 28) e «Torna
+  alla Home dopo l'avvio: %1$s» (Piano N° 40, con nota sul limite); `DeviceRows.edited` conserva
+  i campi AMDEV8.
 - `DeviceRows.kt` e `DevicesActivity.kt` (non esportata): schermata «Dispositivi», l'unico posto dove
   compaiono i nomi dei dispositivi (righe con l'altoparlante sempre primo, app, «apri l'app prima»,
   volume «solo all'avvio / sempre», nota di sorveglianza e «salva il volume cambiato a
