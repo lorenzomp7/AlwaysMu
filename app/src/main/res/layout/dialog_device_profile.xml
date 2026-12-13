@@ -161,6 +161,14 @@
             android:text="@string/device_ignore_quiet_note"
             android:textSize="12sp" />
 
+        <Button
+            android:id="@+id/profEmpty"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:layout_marginTop="8dp" />
+
         <TextView
             android:id="@+id/profVolumeFixed"
             android:layout_width="match_parent"

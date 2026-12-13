@@ -147,6 +147,24 @@ object DeviceRows {
     }
 
     /**
+     * Azione senza niente da riprendere e URI da salvare (Piano N° 13), come [keptChoice] ma
+     * sulla coppia: se l'utente ha cambiato azione o URI vale la sua scelta, altrimenti quella
+     * riletta dal file. L'URI resta solo con la playlist e solo se [PlaylistUriPolicy] lo
+     * accetta: una playlist senza URI valido non si salva (torna «come le generali»).
+     */
+    fun emptyToSave(
+        startAction: EmptyAction?, startUri: String?,
+        chosenAction: EmptyAction?, chosenUri: String?,
+        baseAction: EmptyAction?, baseUri: String?,
+    ): Pair<EmptyAction?, String?> {
+        val changed = chosenAction != startAction || chosenUri != startUri
+        val (action, uri) = if (changed) chosenAction to chosenUri else baseAction to baseUri
+        if (action != EmptyAction.PLAYLIST) return action to null
+        val valid = PlaylistUriPolicy.validate(uri) ?: return null to null
+        return action to valid
+    }
+
+    /**
      * Valore da salvare per una scelta della finestra: quella dell'utente solo se l'ha cambiata
      * rispetto a [start] (valore all'apertura), altrimenti quella di [base] riletta dal file al
      * salvataggio, così non si annulla un cambio fatto nel frattempo dal servizio (per esempio
@@ -174,6 +192,8 @@ object DeviceRows {
         gradualVolume: Boolean? = p.gradualVolume,
         homeReturn: Boolean? = p.homeReturn,
         ignoreQuietHours: Boolean = p.ignoreQuietHours,
+        emptyAction: EmptyAction? = p.emptyAction,
+        playlistUri: String? = p.playlistUri,
     ): DeviceProfile =
         p.copy(
             appKey = appKey,
@@ -193,6 +213,8 @@ object DeviceRows {
             gradualVolume = gradualVolume,
             homeReturn = homeReturn,
             ignoreQuietHours = ignoreQuietHours,
+            emptyAction = emptyAction,
+            playlistUri = playlistUri.takeIf { emptyAction == EmptyAction.PLAYLIST },
         )
 
     /** Riassunto della riga: spento prima di tutto, poi le scelte proprie. */
