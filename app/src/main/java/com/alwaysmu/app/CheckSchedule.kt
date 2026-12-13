@@ -65,6 +65,22 @@ object CheckSchedule {
     }
 
     private fun notifyListeners() {
-        for (l in listeners) l()
+        notifyEach(listeners)
     }
+}
+
+/**
+ * Chiama ogni ascoltatore dentro un try/catch: uno che lancia un'eccezione non ferma gli altri
+ * né il servizio che scrive (CheckSchedule, AttemptNotice). Restituisce quanti hanno fallito.
+ */
+fun notifyEach(listeners: Iterable<() -> Unit>): Int {
+    var failed = 0
+    for (l in listeners) {
+        try {
+            l()
+        } catch (_: Exception) {
+            failed++
+        }
+    }
+    return failed
 }
