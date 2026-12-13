@@ -115,6 +115,8 @@ class MusicWatchdogService : Service() {
     private var lastConnectedKey: DeviceKey? = null
     private var attemptKey: DeviceKey? = null
     private var attemptVolume = 50
+    /** Musica vista partire nel tentativo in corso: da qui la rampa del volume può salire (Piano N° 28). */
+    private var attemptPlayingSeen = false
     /**
      * L'app del tentativo si può aprire dal launcher: false solo per
      * l'app musicale predefinita risolta senza icona (Piano N° 42), che
@@ -178,6 +180,8 @@ class MusicWatchdogService : Service() {
         val connectionId: Long,
         /** Sorveglianza N° 11 da aprire a rampa finita (prima applicazione della connessione). */
         val armGuardOnComplete: Boolean = false,
+        /** Indici saliti dall'ultimo passo (il primo può essere un salto, Piano N° 28). */
+        var lastJump: Int = 0,
     )
 
     private var volumeRamp: VolumeRamp? = null
@@ -899,6 +903,8 @@ class MusicWatchdogService : Service() {
             // non chiude nulla: passa dal cancello come un controllo normale.
             ACTION_ASK_PLAY -> onAskAnswer(intent.getLongExtra(EXTRA_ASK_EPISODE, -1L), play = true)
             ACTION_ASK_SKIP -> onAskAnswer(intent.getLongExtra(EXTRA_ASK_EPISODE, -1L), play = false)
+            // «Apri app» (Piano N° 25): l'app la apre AskOpenActivity; qui vale «Non ora».
+            ACTION_ASK_OPEN -> onAskAnswer(intent.getLongExtra(EXTRA_ASK_EPISODE, -1L), play = false, opened = true)
         }
         // Perché è partito (Piano N° 37): boot e aggiornamento aspettano, l'utente e le azioni della
         // notifica (senza extra = USER) tolgono l'attesa, un riavvio di Android la lascia com'è.
@@ -1433,7 +1439,9 @@ class MusicWatchdogService : Service() {
         val previous = lastNetworkState
         if (previous == state) return
         lastNetworkState = state
-        if (prefs.networkAwareRetry && NetworkPolicy.shouldRecheck(previous, state) && prefs.enabled) {
+        if (NetworkPolicy.waitsForNetwork(prefs.hasOfflineContent(appFor(effective().appKey).key)) &&
+            NetworkPolicy.shouldRecheck(previous, state) && prefs.enabled
+        ) {
             postCheck()
         }
     }
@@ -1684,7 +1692,7 @@ class MusicWatchdogService : Service() {
         homeReturn = prefs.homeReturnEnabled,
     )
 
-    /** Regola «per dispositivo, altrimenti globale» per [key]; rubrica riletta dal file (≤ 4 KB). */
+    /** Regola «per dispositivo, altrimenti globale» per [key]; rubrica riletta dal file (≤ 16 KB). */
     private fun effectiveFor(key: DeviceKey?): EffectiveSettings = DeviceProfiles.resolve(
         DeviceProfiles.find(DeviceProfileCodec.parse(prefs.deviceProfilesRaw), key), key, globalSettings(),
     ) { pkg -> (MusicApp.findKnown(pkg) ?: MusicApp(pkg, listOf(pkg))).installedPackage(packageManager) != null }
@@ -2231,6 +2239,17 @@ class MusicWatchdogService : Service() {
             VolumeRampPolicy.isGradual(currentIndex, targetIndex, maxIndex) &&
             volumeRampGuardsPass(activeKey, volumeConnectionId, targetIndex)
         ) {
+            if (VolumeRampPolicy.holdsRamp(attemptInProgress, attemptPlayingSeen)) {
+                // Tentativo prima del play (Piano N° 28): solo il punto di partenza, 2 passi sotto
+                // il target; la salita parte da finishPlaying. Nessuna sorveglianza qui: si
+                // apre a rampa finita, dopo PLAYING.
+                val pre = VolumeRampPolicy.preStartIndex(currentIndex, targetIndex, maxIndex)
+                if (pre != currentIndex && music.applyVolumeIndex(pre)) {
+                    volumeOverride = VolumeOverridePolicy.onRampStep(volumeOverride, pre)
+                    noteAppliedVolume(pre, activeKey, volumeConnectionId)
+                }
+                return
+            }
             // Rampa N° 28: la finestra di sorveglianza si apre a rampa finita.
             startVolumeRamp(currentIndex, targetIndex, maxIndex, armGuardOnComplete = firstGuard)
         } else if (music.applyVolume(percent)) {
@@ -2986,7 +3005,7 @@ class MusicWatchdogService : Service() {
             return
         }
         val currentIndex = music.currentVolumeIndex()
-        if (VolumeRampPolicy.shouldAbort(ramp.expectedIndex, currentIndex)) {
+        if (VolumeRampPolicy.shouldAbortAfterJump(ramp.expectedIndex, currentIndex, ramp.lastJump)) {
             // Cambio a mano durante la salita (oltre la tolleranza per il
             // ritardo Bluetooth): si lascia il volume com'è.
             abortVolumeRamp(ramp)
@@ -3013,6 +3032,7 @@ class MusicWatchdogService : Service() {
             stopVolumeRampForRetry(ramp)
             return
         }
+        ramp.lastJump = step - ramp.expectedIndex
         ramp.expectedIndex = step
         ramp.nextStep++
         volumeOverride = VolumeOverridePolicy.onRampStep(volumeOverride, step)
@@ -3455,6 +3475,7 @@ class MusicWatchdogService : Service() {
             .setContentIntent(open)
             .addAction(0, getString(R.string.ask_play), askAction(ACTION_ASK_PLAY, REQ_ASK_PLAY, episodeId))
             .addAction(0, getString(R.string.ask_skip), askAction(ACTION_ASK_SKIP, REQ_ASK_SKIP, episodeId))
+            .apply { askOpenAction(selectedApp, episodeId)?.let { addAction(0, getString(R.string.ask_open), it) } }
             // Swipe via = «Non ora»; il corpo apre l'app e la domanda resta.
             .setDeleteIntent(askAction(ACTION_ASK_SKIP, REQ_ASK_DELETE, episodeId))
             .setTimeoutAfter(AskOnConnectPolicy.TIMEOUT_MS)
@@ -3483,6 +3504,22 @@ class MusicWatchdogService : Service() {
         updateWakeLock()
     }
 
+    /**
+     * «Apri app» (Piano N° 25): PendingIntent immutabile verso [AskOpenActivity] (non esportata)
+     * con episodio e pacchetto; null se l'app non ha un pacchetto apribile.
+     */
+    private fun askOpenAction(app: MusicApp, episodeId: Long): PendingIntent? {
+        val pkg = AskOnConnectPolicy.openPackage(app.installedPackage(packageManager)) ?: return null
+        if (!music.hasLaunchIntent(pkg)) return null
+        return PendingIntent.getActivity(
+            this, REQ_ASK_OPEN,
+            Intent(this, AskOpenActivity::class.java)
+                .putExtra(EXTRA_ASK_EPISODE, episodeId)
+                .putExtra(AskOpenActivity.EXTRA_PACKAGE, pkg),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+    }
+
     /** Azione della domanda verso il servizio, con l'id dell'episodio (le risposte vecchie si ignorano). */
     private fun askAction(action: String, requestCode: Int, episodeId: Long): PendingIntent =
         PendingIntent.getService(
@@ -3497,7 +3534,7 @@ class MusicWatchdogService : Service() {
      * onStartCommand passa dal cancello e non avvia). Scaduta vale «Non ora» anche se arriva
      * «Avvia». «Avvia» chiude l'episodio: avvia il controllo postato, rivalutando i guard.
      */
-    private fun onAskAnswer(episodeId: Long, play: Boolean) {
+    private fun onAskAnswer(episodeId: Long, play: Boolean, opened: Boolean = false) {
         val now = SystemClock.elapsedRealtime()
         if (AskOnConnectPolicy.isExpired(askEpisode, now)) {
             onAskTimeout()
@@ -3522,7 +3559,7 @@ class MusicWatchdogService : Service() {
             }
             return
         }
-        log(LogType.ASK, detail = if (play) "YES" else "NO")
+        log(LogType.ASK, detail = if (play) "YES" else if (opened) "OPEN" else "NO")
         flushLog()
         if (play) {
             clearAskEpisode()
@@ -3806,6 +3843,12 @@ class MusicWatchdogService : Service() {
     }
 
     /**
+     * «Torna alla Home dopo l'avvio» per il dispositivo del tentativo (Piano N° 40, AMDEV8):
+     * per dispositivo, altrimenti generale; riletto fresco ad armamento, programmazione e fuoco.
+     */
+    private fun homeReturnEnabledForAttempt(): Boolean = effectiveFor(attemptKey).homeReturn
+
+    /**
      * Armamento a un'apertura riuscita (L/TAP/U con dispatch diverso da
      * FAILED in [openAndPlay], Q con invio riuscito in [sendSearch]):
      * [HomeReturnPolicy.arm] decide con opt-in, schermo interattivo
@@ -3814,12 +3857,6 @@ class MusicWatchdogService : Service() {
      * sono cadute. Mai per comandi senza apertura, backoff, candidato
      * dell'avviso senza tocco, SELF o STILL_STARTING.
      */
-    /**
-     * «Torna alla Home dopo l'avvio» per il dispositivo del tentativo (Piano N° 40, AMDEV8):
-     * per dispositivo, altrimenti generale; riletto fresco ad armamento, programmazione e fuoco.
-     */
-    private fun homeReturnEnabledForAttempt(): Boolean = effectiveFor(attemptKey).homeReturn
-
     private fun armHomeReturn(source: HomeReturnPolicy.Source, pkg: String) {
         homeReturnCandidate = HomeReturnPolicy.arm(
             attemptSeq = attemptSeq,
@@ -3949,9 +3986,17 @@ class MusicWatchdogService : Service() {
     private fun quietStateNow(): QuietState =
         QuietHoursPolicy.state(prefs.quietHours, System.currentTimeMillis(), ZoneId.systemDefault())
 
-    /** true se adesso è nella fascia (lettura fresca, come [quietStateNow]). */
-    private fun isQuietNow(): Boolean =
-        QuietHoursPolicy.isQuiet(prefs.quietHours, System.currentTimeMillis(), ZoneId.systemDefault())
+    /** true se adesso le ore di silenzio valgono sul dispositivo attivo (lettura fresca). */
+    private fun isQuietNow(): Boolean = isQuietFor(activeKey)
+
+    /**
+     * Ore di silenzio per [key] (Piano N° 16): nella fascia (lettura fresca, come
+     * [quietStateNow]) e il dispositivo non ha «Ignora le ore di silenzio» (AMDEV8).
+     */
+    private fun isQuietFor(key: DeviceKey?): Boolean = QuietHoursPolicy.appliesTo(
+        QuietHoursPolicy.isQuiet(prefs.quietHours, System.currentTimeMillis(), ZoneId.systemDefault()),
+        effectiveFor(key).ignoreQuietHours,
+    )
 
     /** Testo di stato nella fascia, con l'ora di fine se nota. */
     private fun quietStatus(state: QuietState = quietStateNow()): String {
@@ -4101,11 +4146,14 @@ class MusicWatchdogService : Service() {
         // lo cancellano subito, anche con un tentativo in corso o in finestra
         // di tolleranza: per questo sta prima dei ritorni qui sotto.
         syncLaunchFallback()
+        // Sul dispositivo attivo con «Ignora le ore di silenzio» (Piano N° 16) la fascia non
+        // blocca: riga QUIET e allarme qui sopra restano quelli della fascia.
+        val quietHere = QuietHoursPolicy.appliesTo(quietState.quiet, effectiveFor(activeKey).ignoreQuietHours)
         // Inizio ore di silenzio: osservazione del brano annullata senza riga (N° 22).
-        if (quietState.quiet) clearTrackObservation()
+        if (quietHere) clearTrackObservation()
         // Inizio ore di silenzio: candidato e pending Home azzerati (Piano N° 40).
-        if (quietState.quiet) clearHomeReturn()
-        if (quietState.quiet && attemptInProgress) cancelAttempt()
+        if (quietHere) clearHomeReturn()
+        if (quietHere && attemptInProgress) cancelAttempt()
         if (prefs.relaunchFailureCount >= RelaunchBackoff.MAX_FAILURES && !prefs.relaunchFailureNoticeSent) {
             notifyRelaunchFailures()
         }
@@ -4115,7 +4163,7 @@ class MusicWatchdogService : Service() {
         val now = SystemClock.elapsedRealtime()
         // Finestra dopo la connessione: nessun avvio, un solo controllo alla fine. Nella
         // fascia decide il ramo quiet più sotto (stato e inattività), la finestra resta.
-        if (!quietState.quiet && holdForConnectGrace(now)) return
+        if (!quietHere && holdForConnectGrace(now)) return
         // Chiamate (Piano N° 36): letta una volta; alla fine breve attesa, poi controllo.
         val inCall = music.isInCall()
         val wasInCall = lastSeenInCall
@@ -4264,11 +4312,11 @@ class MusicWatchdogService : Service() {
                                 scheduleNext(StartGate.recheckDelayMs(plannedDelay, startupLeft))
                             }
                             else -> {
-                                // Rete (Piano N° 26): letta solo con l'opt-in acceso; senza rete
+                                // Rete (Piano N° 26): letta salvo app con «Ha contenuti scaricati»; senza rete
                                 // certamente assente si aspetta il suo ritorno (il callback
                                 // ricontrolla, il controllo periodico resta), altrimenti si
                                 // avvia come sempre. UNKNOWN non blocca (fail-open).
-                                val networkAware = prefs.networkAwareRetry
+                                val networkAware = NetworkPolicy.waitsForNetwork(prefs.hasOfflineContent(selectedApp.key))
                                 val networkState = if (networkAware) music.networkState() else null
                                 if (networkState != null) lastNetworkState = networkState
                                 if (selectedPackage != null && networkState != null &&
@@ -4384,6 +4432,7 @@ class MusicWatchdogService : Service() {
         // snapshot dopo la risoluzione e prima dei comandi; mai registrato.
         attemptBrowserUrl = prefs.browserUrl(attemptAppKey)
         attemptInProgress = true
+        attemptPlayingSeen = false
         attemptKey = activeKey
         attemptEff = eff
         attemptVolume = eff.volumePercent
@@ -4750,7 +4799,7 @@ class MusicWatchdogService : Service() {
         if (snapshot != null && prefs.browserUrl(attemptAppKey) == snapshot) {
             val seq = attemptSeq
             val guardsPass = urlOpeningGuardsPass(pkg, seq)
-            val networkOptIn = prefs.networkAwareRetry
+            val networkOptIn = NetworkPolicy.waitsForNetwork(prefs.hasOfflineContent(attemptAppKey))
             val offlineCertain = networkOptIn &&
                 music.networkState() == NetworkState.OFFLINE
             // Preflight solo se la navigazione è ancora possibile: a guardie
@@ -5189,22 +5238,25 @@ class MusicWatchdogService : Service() {
         // Musica partita: avviso di ripartenza cancellato (Piano N° 39).
         clearLaunchFallback()
         clearRelaunchBackoff()
+        // Rampa del volume (Piano N° 28) solo da qui, dopo PLAYING.
+        attemptPlayingSeen = true
         applyAttemptVolume()
         // La musica ha suonato: una fermata successiva può essere una pausa dell'utente.
         val now = SystemClock.elapsedRealtime()
         pauseDetector.onPoll(true, pauseOutputAllowed(), false, now)
         // Avviata da AlwaysMu con un comando: il flusso audio può segnalare la pausa (fermata entro 15 s compresa).
         if (budget.steps.isNotEmpty()) pauseArming.onStartedByCommand(now)
-        // Audio uscito come una chiamata (Piano N° 24): sul dispositivo Bluetooth attivo senza
-        // scelta manuale si impara «apri prima l'app» (al posto del vecchio avviso ⚠).
-        val learnedOpenFirst = learnOpenFirstIfCallLike(app)
         // Scritta sul disco con l'esito, subito dopo.
         if (awaitingFirstNote) noteFirstMusic(FirstNote.who(budget.steps.isNotEmpty(), false), flush = false)
         val commanded = budget.steps.isNotEmpty()
         finishAttempt(
-            getString(if (learnedOpenFirst) R.string.status_started_learned else R.string.status_started, app.label),
+            getString(R.string.status_started, app.label),
             AttemptResult.PLAYING,
         )
+        // Audio uscito come una chiamata (Piano N° 24): sul dispositivo Bluetooth attivo senza
+        // scelta manuale si impara «apri prima l'app» (al posto del vecchio avviso ⚠), dopo una
+        // seconda lettura a 500 ms.
+        scheduleOpenFirstLearning(app)
         // Conferma per l'interfaccia (Piano N° 60 e 67): solo musica partita con un comando.
         if (AttemptNotice.reports(AttemptResult.PLAYING, commanded)) AttemptNotice.onSuccess()
         // Ritorno alla Home (Piano N° 40): candidato dello stesso tentativo e
@@ -5216,33 +5268,58 @@ class MusicWatchdogService : Service() {
         // tentativo comandato riuscito, solo completa con accesso alle
         // notifiche; partita da sola (SELF, nessun comando) non si osserva.
         if (commanded) armTrackObservation(budget.pkg) else clearAttemptTrack()
-        // Feedback di successo (Piano N° 67): solo musica partita con un comando,
-        // opt-in acceso e fuori da chiamata e ore di silenzio (guardie fresche).
-        // Il segnale è il solo incremento della sequenza, dopo lo stato nuovo:
-        // lo presenta MainActivity se è in primo piano, altrimenti si perde.
-        if (FeedbackPolicy.shouldEmit(commanded, prefs.successFeedbackEnabled, music.isInCall(), isQuietNow())) {
-            prefs.incrementSuccessSeq()
-        }
+        // Feedback di successo (Piano N° 67): lo dà AttemptNotice.onSuccess qui sopra;
+        // la vecchia sequenza nelle preferenze non esiste più (chiave success_seq ignorata).
     }
 
     /**
-     * Auto-apprendimento «apri prima l'app» (Piano N° 24, [CallLikeLearnPolicy]): scrive
-     * openAppFirst = true nel profilo del dispositivo attivo (creato se manca), riga LRN nel
-     * registro e avviso una volta (passaggio da null a true). Restituisce se ha imparato.
+     * Auto-apprendimento «apri prima l'app» (Piano N° 24, [CallLikeLearnPolicy]), prima lettura
+     * a musica partita: se è un candidato, programma la seconda lettura dopo
+     * [CallLikeLearnPolicy.CONFIRM_DELAY_MS] con [LEARN_TOKEN].
      */
-    private fun learnOpenFirstIfCallLike(app: MusicApp): Boolean {
-        val key = activeKey ?: return false
+    private fun scheduleOpenFirstLearning(app: MusicApp) {
+        handler.removeCallbacksAndMessages(LEARN_TOKEN)
+        val key = activeKey ?: return
+        val pkg = budget.pkg
+        val now = SystemClock.elapsedRealtime()
+        val existing = DeviceProfiles.find(DeviceProfileCodec.parse(prefs.deviceProfilesRaw), key)
+        if (!CallLikeLearnPolicy.candidate(
+                music.isCallLikeAudio(), music.isInCall(), key.kind, existing?.openAppFirst,
+                commanded = budget.steps.isNotEmpty(), nowMs = now, callEndedAtMs = callEndedAt,
+            )
+        ) return
+        HandlerCompat.postDelayed(
+            handler, { confirmOpenFirstLearning(app, key, pkg) },
+            LEARN_TOKEN, CallLikeLearnPolicy.CONFIRM_DELAY_MS,
+        )
+    }
+
+    /**
+     * Seconda lettura (Piano N° 24): stesso dispositivo attivo, musica ancora in riproduzione e
+     * audio ancora come una chiamata. Scrive openAppFirst = true nel profilo (creato se manca),
+     * riga LRN col pacchetto del tentativo (nessuna riga se vuoto), stato e avviso una volta.
+     */
+    private fun confirmOpenFirstLearning(app: MusicApp, key: DeviceKey, pkg: String) {
+        if (destroyed || !prefs.enabled) return
+        val fresh = music.activeOutputKey(music.currentOutputKind(), lastConnectedKey)
         val book = DeviceProfileCodec.parse(prefs.deviceProfilesRaw)
         val existing = DeviceProfiles.find(book, key)
-        if (!CallLikeLearnPolicy.decide(music.isCallLikeAudio(), music.isInCall(), key.kind, existing?.openAppFirst)) {
-            return false
-        }
+        if (!CallLikeLearnPolicy.confirm(
+                music.isCallLikeAudio(), music.isInCall(),
+                sameKey = fresh == key || matchesKey(fresh, key),
+                musicPlaying = music.isAnyMusicPlaying(),
+                profileOpenFirst = existing?.openAppFirst,
+            )
+        ) return
         prefs.deviceProfilesRaw = DeviceProfileCodec.write(
             DeviceProfiles.put(book, (existing ?: DeviceProfile(key)).copy(openAppFirst = true)),
         )
-        log(LogType.LEARN, budget.pkg.ifEmpty { app.key }, "OPEN_FIRST", key.kind.code.code.toLong())
+        if (pkg.isNotEmpty()) {
+            log(LogType.LEARN, pkg, "OPEN_FIRST", key.kind.code.code.toLong())
+            flushLog()
+        }
+        setStatus(getString(R.string.status_started_learned, app.label))
         notifyOpenFirstLearned(key.kind)
-        return true
     }
 
     /** Avviso «Apro prima l'app» (Piano N° 24): tipo d'uscita, mai il nome del dispositivo. */
@@ -5363,7 +5440,10 @@ class MusicWatchdogService : Service() {
         if (verdict.warning) TrackWarningsStore.increment(this, observation.pkg)
     }
 
-    /** [appLabel]: nome dell'app del tentativo, per «%1$s non risponde» (Piano N° 60); mai un dispositivo. */
+    /**
+     * [appLabel]: nome dell'app risolta del tentativo (per la predefinita quello dell'app
+     * predefinita, vedi startPlayback), per «%1$s non risponde» (Piano N° 60); mai un dispositivo.
+     */
     private fun finishAttempt(status: String, result: AttemptResult, appLabel: String = "") {
         attemptInProgress = false
         // Snapshot pagina scelta azzerato a fine tentativo (Piano N° 33).
@@ -5388,10 +5468,13 @@ class MusicWatchdogService : Service() {
             getString(R.string.status_relaunch_failures, RelaunchBackoff.MAX_FAILURES)
         } else status
         setStatus(finalStatus)
-        // «%1$s non risponde · Riprova» nell'interfaccia (Piano N° 60): solo dopo almeno un comando.
-        if (appLabel.isNotEmpty() && result == AttemptResult.NO_MUSIC &&
+        // «%1$s non risponde · Riprova» nell'interfaccia (Piano N° 60): solo dopo almeno un
+        // comando e col nome dell'app risolta (startPlayback risolve la predefinita: mai il
+        // segnaposto @default_music_app, filtrato anche da failureLabel).
+        val failedLabel = AttemptNotice.failureLabel(appLabel)
+        if (failedLabel != null && result == AttemptResult.NO_MUSIC &&
             AttemptNotice.reports(result, budget.steps.isNotEmpty())
-        ) AttemptNotice.onFailure(appLabel)
+        ) AttemptNotice.onFailure(failedLabel)
         val failureNoticeShown = if (retry.shouldNotify) notifyRelaunchFailures() else false
         onAttemptFinished(budget.outcome(result, SystemClock.elapsedRealtime()), closedKept)
         // Avviso di ripartenza (Piano N° 39): solo qui, a fine tentativo,
@@ -5798,6 +5881,10 @@ class MusicWatchdogService : Service() {
         private const val OPEN_FIRST_NOTIFICATION_ID = 5
         /** Richiesta del PendingIntent dell'avviso «Apro prima l'app» (Piano N° 24). */
         private const val REQ_OPEN_FIRST_LEARNED = 13
+        /** Richiesta del PendingIntent «Apri app» della domanda (Piano N° 25). */
+        private const val REQ_ASK_OPEN = 14
+        /** Seconda lettura dell'auto-apprendimento «apri prima l'app» (Piano N° 24). */
+        private val LEARN_TOKEN = Any()
         /** Ricontrollo breve mentre la musica sta partendo da sola e la domanda aspetta (DEFER). */
         private const val ASK_DEFER_MS = 2_000L
         /** Margine dopo la finestra di tolleranza perché l'instradamento torni sul dispositivo del lampo. */
@@ -5856,6 +5943,8 @@ class MusicWatchdogService : Service() {
         const val ACTION_RESUME = "com.alwaysmu.app.RESUME"
         const val ACTION_ASK_PLAY = "com.alwaysmu.app.ASK_PLAY"
         const val ACTION_ASK_SKIP = "com.alwaysmu.app.ASK_SKIP"
+        /** «Apri app» della domanda (Piano N° 25): da [AskOpenActivity], vale «Non ora». */
+        const val ACTION_ASK_OPEN = "com.alwaysmu.app.ASK_OPEN"
         /** Allarme di inizio/fine ore di silenzio (Piano N° 16), motivo RESTART. */
         const val ACTION_QUIET_TRANSITION = "com.alwaysmu.app.QUIET_TRANSITION"
         /** Allarme di fine pausa a tempo (Piano N° 18), motivo RESTART: solo risveglio. */

@@ -49,4 +49,33 @@ class AttemptNoticeTest {
         assertFalse(AttemptNotice.reports(AttemptResult.STILL_STARTING, commanded = true))
         assertFalse(AttemptNotice.reports(AttemptResult.CANCELLED, commanded = true))
     }
+
+    @Test
+    fun `nome del fallimento mai vuoto ne segnaposto della predefinita`() {
+        assertEquals("Spotify", AttemptNotice.failureLabel("Spotify"))
+        assertEquals(null, AttemptNotice.failureLabel(""))
+        assertEquals(null, AttemptNotice.failureLabel("  "))
+        assertEquals(null, AttemptNotice.failureLabel(DefaultMusicAppPolicy.KEY))
+    }
+
+    @Test
+    fun `istantanea atomica e ascoltatore che lancia non ferma gli altri`() {
+        var calls = 0
+        val bad: () -> Unit = { throw IllegalStateException("x") }
+        val good: () -> Unit = { calls++ }
+        AttemptNotice.addListener(bad)
+        AttemptNotice.addListener(good)
+        try {
+            AttemptNotice.onFailure("Tidal")
+        } finally {
+            AttemptNotice.removeListener(bad)
+            AttemptNotice.removeListener(good)
+        }
+        assertEquals(1, calls)
+        val f = AttemptNotice.failure
+        assertEquals(AttemptNotice.failureSeq, f.seq)
+        assertEquals("Tidal", f.appLabel)
+        assertEquals(1, notifyEach(listOf(bad, good)))
+        assertEquals(2, calls)
+    }
 }

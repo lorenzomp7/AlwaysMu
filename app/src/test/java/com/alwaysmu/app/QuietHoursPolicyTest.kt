@@ -282,4 +282,12 @@ class QuietHoursPolicyTest {
             QuietHoursPolicy.summary(QuietHours(true, 1350, 375, 0b0011111)),
         )
     }
+
+    @Test
+    fun `ore di silenzio per dispositivo - ignorate solo dove scelto`() {
+        assertTrue(QuietHoursPolicy.appliesTo(quiet = true, ignoreQuietHours = false))
+        assertFalse(QuietHoursPolicy.appliesTo(quiet = true, ignoreQuietHours = true))
+        assertFalse(QuietHoursPolicy.appliesTo(quiet = false, ignoreQuietHours = false))
+        assertFalse(QuietHoursPolicy.appliesTo(quiet = false, ignoreQuietHours = true))
+    }
 }

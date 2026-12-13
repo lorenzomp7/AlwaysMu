@@ -3,9 +3,10 @@ package com.alwaysmu.app
 /**
  * Ritorno alla Home dopo l'avvio (Piano N° 40), logica pura.
  *
- * Opt-in globale `home_return_enabled` in [Prefs], spento di default (valore
- * corrotto = spento): la variante per-dispositivo dell'Excel è rinviata, qui
- * vale solo la scelta globale. Il candidato si arma solo quando AlwaysMu ha
+ * Opt-in per dispositivo, altrimenti globale (campo home di AMDEV8,
+ * [EffectiveSettings.homeReturn]); il globale `home_return_enabled` in [Prefs] è spento
+ * di default (valore corrotto = spento). Il servizio passa qui il valore risolto per il
+ * dispositivo del tentativo come `optInEnabled`. Il candidato si arma solo quando AlwaysMu ha
  * davvero aperto l'app musicale in questo tentativo — apertura L con invio
  * non fallito, pagina scelta U con invio non fallito (Piano N° 33), tocco
  * sull'avviso di ripartenza (Piano N° 39) come unico privilegio, oppure

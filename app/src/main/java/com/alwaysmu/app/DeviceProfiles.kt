@@ -631,6 +631,22 @@ object DeviceProfileCodec {
         )
     }
 
+    /** Campo euri come si scrive: URI codificato solo con la playlist, null se scartato. */
+    private fun writtenEuri(p: DeviceProfile): String? =
+        encodeUri(p.playlistUri.takeIf { p.emptyAction == EmptyAction.PLAYLIST })
+
+    /** Campo empty come si scrive: la playlist senza URI scrivibile diventa «-» (generali). */
+    private fun writtenEmpty(p: DeviceProfile): EmptyAction? =
+        if (p.emptyAction == EmptyAction.PLAYLIST && writtenEuri(p) == null) null else p.emptyAction
+
+    /**
+     * Il profilo scrive almeno un campo AMDEV8 non vuoto, sui valori normalizzati che finiscono
+     * davvero nel file: una playlist con URI scartato (troppo lungo) non fa salire il formato,
+     * così parse(write(x)) riscrive gli stessi byte.
+     */
+    fun writesAmdev8(p: DeviceProfile): Boolean =
+        p.gradualVolume != null || p.homeReturn != null || p.ignoreQuietHours || writtenEmpty(p) != null
+
     /** URI della playlist → base64url senza padding; null se vuoto o troppo lungo. */
     fun encodeUri(uri: String?): String? {
         if (uri.isNullOrEmpty()) return null
@@ -687,7 +703,7 @@ object DeviceProfileCodec {
     fun write(book: List<DeviceProfile>): String {
         val written = book.takeLast(DeviceProfiles.MAX_DEVICES)
         // AMDEV8 solo se un profilo usa i campi nuovi; v7 qui sotto vale allora «almeno AMDEV7».
-        val v8 = written.any { it.hasAmdev8Choices }
+        val v8 = written.any(::writesAmdev8)
         val v7 = v8 || written.any { it.volumeNudge && it.key.kind == DeviceKind.BLUETOOTH }
         val v6 = !v7 && written.any {
             it.disconnectVolumeMode != DisconnectVolumeMode.LEAVE && it.key.kind != DeviceKind.SPEAKER
@@ -741,8 +757,8 @@ object DeviceProfileCodec {
                 )
             }
             if (v8) {
-                val euri = encodeUri(p.playlistUri.takeIf { p.emptyAction == EmptyAction.PLAYLIST })
-                val empty = if (p.emptyAction == EmptyAction.PLAYLIST && euri == null) null else p.emptyAction
+                val euri = writtenEuri(p)
+                val empty = writtenEmpty(p)
                 sb.append('|').append(p.gradualVolume?.let { if (it) "1" else "0" } ?: "-")
                     .append('|').append(p.homeReturn?.let { if (it) "1" else "0" } ?: "-")
                     .append('|').append(if (p.ignoreQuietHours) '1' else '0')

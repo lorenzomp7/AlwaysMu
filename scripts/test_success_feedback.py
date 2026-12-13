@@ -135,5 +135,25 @@ class OptInToltoTest(unittest.TestCase):
         self.assertIn('KEY_SUCCESS_FEEDBACK_ENABLED = "success_feedback_enabled"', sorgente("Prefs.kt"))
 
 
+
+
+class EmissioneServizioTest(unittest.TestCase):
+    def test_emissione_solo_da_attempt_notice_dopo_finish_attempt(self):
+        # Piano N° 67, ondata 2: il successo lo segnala AttemptNotice.onSuccess, solo dopo
+        # un comando e dopo finishAttempt (che scrive lo stato); il servizio non incrementa
+        # più la vecchia sequenza nelle preferenze.
+        servizio = sorgente("MusicWatchdogService.kt")
+        inizio = servizio.index("private fun finishPlaying")
+        fine = servizio.index("private fun finishAttempt")
+        tratto = servizio[inizio:fine]
+        self.assertIn("val commanded = budget.steps.isNotEmpty()", tratto)
+        self.assertIn(
+            "if (AttemptNotice.reports(AttemptResult.PLAYING, commanded)) AttemptNotice.onSuccess()",
+            tratto,
+        )
+        self.assertLess(tratto.index("finishAttempt("), tratto.index("AttemptNotice.onSuccess()"))
+        self.assertEqual(servizio.count("incrementSuccessSeq()"), 0)
+
+
 if __name__ == "__main__":
     unittest.main()

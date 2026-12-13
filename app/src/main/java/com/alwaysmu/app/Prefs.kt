@@ -23,15 +23,6 @@ class Prefs(context: Context) {
         context.applicationContext.getSharedPreferences(DEVICES_NAME, Context.MODE_PRIVATE)
 
     /**
-     * Token segreti delle scorciatoie del launcher (Piano N° 64, [ShortcutPolicy]) in un
-     * quarto file, escluso dal backup e dal trasferimento (res/xml/backup_rules.xml e
-     * data_extraction_rules.xml): un token ripristinato su un altro telefono renderebbe
-     * valide scorciatoie mai pubblicate lì. I token non si mostrano e non si registrano mai.
-     */
-    val shortcuts: SharedPreferences =
-        context.applicationContext.getSharedPreferences(SHORTCUTS_NAME, Context.MODE_PRIVATE)
-
-    /**
      * Pagine scelte da aprire al posto dell'app (Piano N° 33,
      * [UrlFallbackPolicy]) in un quinto file, escluso dal backup e dal
      * trasferimento (res/xml/backup_rules.xml e data_extraction_rules.xml):
@@ -92,50 +83,11 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean(KEY_OPEN_FIRST, v).apply()
 
     /**
-     * «Aspetta la connessione per avviare la musica» (Piano N° 26): spento di default; acceso,
-     * senza rete certamente assente l'avvio aspetta e riprova appena la rete torna
-     * ([NetworkPolicy]).
-     */
-    var networkAwareRetry: Boolean
-        get() = sp.getBoolean(KEY_NETWORK_AWARE_RETRY, false)
-        set(v) = sp.edit().putBoolean(KEY_NETWORK_AWARE_RETRY, v).apply()
-
-    /**
-     * «Feedback quando la musica parte» (Piano N° 67, [FeedbackPolicy]): spento di
-     * default; acceso, con l'app aperta una breve vibrazione e un'evidenziazione
-     * dello stato segnalano la musica partita con un comando di AlwaysMu.
-     */
-    var successFeedbackEnabled: Boolean
-        get() = try {
-            sp.getBoolean(KEY_SUCCESS_FEEDBACK_ENABLED, false)
-        } catch (_: ClassCastException) {
-            false
-        }
-        set(v) = sp.edit().putBoolean(KEY_SUCCESS_FEEDBACK_ENABLED, v).apply()
-
-    /**
-     * Segnale di successo (Piano N° 67): numero di sequenza crescente, incrementato
-     * dal servizio a ogni musica partita con un comando (con l'opt-in acceso e fuori
-     * da chiamata e ore di silenzio). `MainActivity` lo ascolta e presenta solo i
-     * valori nuovi visti in primo piano; quelli arrivati in secondo piano non si
-     * rigiocano alla riapertura.
-     */
-    val successSeq: Long
-        get() = try {
-            sp.getLong(KEY_SUCCESS_SEQ, 0L)
-        } catch (_: ClassCastException) {
-            0L
-        }
-
-    /** Emette il segnale di successo: incrementa [successSeq] di uno. */
-    fun incrementSuccessSeq() = sp.edit().putLong(KEY_SUCCESS_SEQ, successSeq + 1).apply()
-
-    /**
      * «Alza il volume gradualmente» (Piano N° 28, [VolumeRampPolicy]): spento
-     * di default; acceso, quando AlwaysMu imposta un volume più alto di quello
-     * corrente lo alza di un indice alla volta, circa un passo al secondo,
-     * invece che tutto insieme. La discesa resta immediata. Un valore di tipo
-     * corrotto vale spento.
+     * di default ed è il valore «generale» (per dispositivo vince il profilo, AMDEV8);
+     * acceso, quando AlwaysMu imposta un volume più alto parte 2 passi sotto e sale di
+     * un indice ogni 500 ms, dopo che la musica è partita. La discesa resta immediata.
+     * Un valore di tipo corrotto vale spento.
      */
     var gradualVolumeEnabled: Boolean
         get() = try {
@@ -239,8 +191,8 @@ class Prefs(context: Context) {
      * true se esiste già qualche preferenza salvata in [sp], [diag], [devices] o [urls]:
      * distingue una prima installazione da un utente di una versione precedente
      * senza la chiave della prima configurazione ([FirstRunPolicy.decide]). Il
-     * file [shortcuts] è escluso di proposito: i token delle scorciatoie li
-     * genera l'app da sola all'apertura, non sono un segno d'uso. Va letta
+     * vecchio file dei token delle scorciatoie (Piano N° 64, ora tolto) non conta:
+     * li generava l'app da sola, non erano un segno d'uso. Va letta
      * prima di qualsiasi scrittura delle preferenze, altrimenti anche una prima
      * installazione risulterebbe «vecchia».
      */
@@ -482,34 +434,6 @@ class Prefs(context: Context) {
         get() = devices.getBoolean(KEY_COMPANION_WAKE_ENABLED, false)
         set(v) = devices.edit().putBoolean(KEY_COMPANION_WAKE_ENABLED, v).apply()
 
-    /**
-     * Token salvato per un'azione delle scorciatoie (Piano N° 64), null se manca o se il
-     * valore salvato non è una stringa: formato e validità li giudica [ShortcutPolicy],
-     * qui non si corregge e non si espone niente.
-     */
-    fun shortcutToken(action: ShortcutAction): String? = try {
-        shortcuts.getString(shortcutTokenKey(action), null)
-    } catch (_: ClassCastException) {
-        null
-    }
-
-    /** Token salvati per tutte e quattro le azioni, mancanti o corrotti compresi. */
-    fun shortcutTokens(): Map<ShortcutAction, String?> =
-        ShortcutAction.entries.associateWith { shortcutToken(it) }
-
-    /**
-     * Salva tutti e quattro i token in un solo edit con commit sincrono: true solo se
-     * sono davvero su disco. [ShortcutPublisher] pubblica le scorciatoie solo dopo un
-     * commit riuscito, così una scorciatoia in giro porta sempre il token già salvato.
-     */
-    fun storeShortcutTokens(tokens: Map<ShortcutAction, String>): Boolean {
-        val editor = shortcuts.edit()
-        for (action in ShortcutAction.entries) {
-            editor.putString(shortcutTokenKey(action), tokens[action])
-        }
-        return editor.commit()
-    }
-
     /** «Ricorda il metodo che fa partire la musica per ogni app»: acceso di default. */
     var methodMemory: Boolean
         get() = sp.getBoolean(KEY_METHOD_MEMORY, true)
@@ -577,8 +501,6 @@ class Prefs(context: Context) {
         const val DIAG_NAME = "alwaysmu_diag"
         /** File dei profili per dispositivo (Piano N° 10), escluso dal backup. */
         const val DEVICES_NAME = "alwaysmu_devices"
-        /** File dei token delle scorciatoie (Piano N° 64), escluso dal backup. */
-        const val SHORTCUTS_NAME = "alwaysmu_shortcuts"
         /** File delle pagine scelte (Piano N° 33), escluso da backup e trasferimento. */
         const val URLS_NAME = "alwaysmu_urls"
         const val KEY_BROWSER_URLS = "browser_urls"
@@ -594,6 +516,12 @@ class Prefs(context: Context) {
 
         const val KEY_INTERVAL = "interval_seconds"
         const val KEY_OPEN_FIRST = "open_app_first"
+        /**
+         * Chiavi di versioni precedenti, ancora salvate ma ignorate: «Aspetta la connessione»
+         * globale (Piano N° 26, sostituita da [hasOfflineContent] per app), opt-in del feedback e
+         * sequenza di successo (Piano N° 67, sostituite da AttemptNotice). Restano per
+         * documentare i nomi già usati, così non si riusano con un altro significato.
+         */
         const val KEY_NETWORK_AWARE_RETRY = "network_aware_retry"
         const val KEY_SUCCESS_FEEDBACK_ENABLED = "success_feedback_enabled"
         const val KEY_SUCCESS_SEQ = "success_seq"
@@ -632,9 +560,6 @@ class Prefs(context: Context) {
         const val KEY_STARTUP_UPDATE_BOOT = "startup_update_boot"
         const val MIN_INTERVAL_S = 10
         const val MAX_INTERVAL_S = 3600
-
-        /** Chiave del token di un'azione nel file [SHORTCUTS_NAME]: `token_` + id stabile. */
-        fun shortcutTokenKey(action: ShortcutAction): String = "token_" + action.id
 
         /**
          * Copia di [set] con [key] aggiunta ([on]) o tolta: l'insieme restituito da

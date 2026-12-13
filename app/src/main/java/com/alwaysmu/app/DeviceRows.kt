@@ -41,11 +41,20 @@ data class RowSummary(
     val disconnectVolumeMode: DisconnectVolumeMode = DisconnectVolumeMode.LEAVE,
     /** «Ri-sincronizza il volume alla connessione» (Piano N° 43); solo Bluetooth, altrimenti sempre false. */
     val volumeNudge: Boolean = false,
+    /** «Alza il volume gradualmente» (Piano N° 28); null = come le generali. */
+    val gradualVolume: Boolean? = null,
+    /** «Torna alla Home dopo l'avvio» (Piano N° 40); null = come le generali. */
+    val homeReturn: Boolean? = null,
+    /** «Ignora le ore di silenzio» (Piano N° 16). */
+    val ignoreQuietHours: Boolean = false,
+    /** Azione senza niente da riprendere (Piano N° 13); null = come le generali. */
+    val emptyAction: EmptyAction? = null,
 ) {
     val isGlobal: Boolean
         get() = !off && appKey == null && volumePercent == null && graceSec == null &&
             openAppFirst == null && !askOnConnect && maxVolumePercent == null && !saveManualVolume &&
-            disconnectVolumeMode == DisconnectVolumeMode.LEAVE && !volumeNudge
+            disconnectVolumeMode == DisconnectVolumeMode.LEAVE && !volumeNudge &&
+            gradualVolume == null && homeReturn == null && !ignoreQuietHours && emptyAction == null
 }
 
 /**
@@ -148,6 +157,14 @@ object DeviceRows {
      * N° 43, [volumeNudge]) è indipendente dal volume proprio e vale solo
      * Bluetooth: per gli altri tipi è forzato spento. [enforce] è la scelta «solo all'avvio / sempre» (false/true).
      */
+    /**
+     * Valore da salvare per una scelta della finestra: quella dell'utente solo se l'ha cambiata
+     * rispetto a [start] (valore all'apertura), altrimenti quella di [base] riletta dal file al
+     * salvataggio, così non si annulla un cambio fatto nel frattempo dal servizio (per esempio
+     * «apri prima l'app» imparato, Piano N° 24).
+     */
+    fun <T> keptChoice(start: T, chosen: T, base: T): T = if (chosen != start) chosen else base
+
     fun edited(
         p: DeviceProfile, appKey: String?, volumeOwn: Boolean, volume: Int, enforce: Boolean, grace: Int?,
         openAppFirst: Boolean?, askOnConnect: Boolean = false, maxVolumePercent: Int? = null,
@@ -156,6 +173,7 @@ object DeviceRows {
         volumeNudge: Boolean = false,
         gradualVolume: Boolean? = p.gradualVolume,
         homeReturn: Boolean? = p.homeReturn,
+        ignoreQuietHours: Boolean = p.ignoreQuietHours,
     ): DeviceProfile =
         p.copy(
             appKey = appKey,
@@ -174,6 +192,7 @@ object DeviceRows {
             volumeNudge = volumeNudge && p.key.kind == DeviceKind.BLUETOOTH,
             gradualVolume = gradualVolume,
             homeReturn = homeReturn,
+            ignoreQuietHours = ignoreQuietHours,
         )
 
     /** Riassunto della riga: spento prima di tutto, poi le scelte proprie. */
@@ -195,6 +214,11 @@ object DeviceRows {
                 p?.disconnectVolumeMode ?: DisconnectVolumeMode.LEAVE
             },
             volumeNudge = row.key.kind == DeviceKind.BLUETOOTH && p?.volumeNudge == true,
+            gradualVolume = p?.gradualVolume,
+            homeReturn = p?.homeReturn,
+            ignoreQuietHours = p?.ignoreQuietHours == true,
+            // Una playlist senza URI non vale (come in resolve): non si mostra.
+            emptyAction = p?.emptyAction?.takeIf { it != EmptyAction.PLAYLIST || p.playlistUri != null },
         )
     }
 }

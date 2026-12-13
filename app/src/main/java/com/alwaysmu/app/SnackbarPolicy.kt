@@ -155,7 +155,13 @@ object SnackbarPolicy {
             (speaker || a.saveManualVolume == b.saveManualVolume) &&
             (speaker || a.disconnectVolumeMode == b.disconnectVolumeMode) &&
             // «Ri-sincronizza il volume» (Piano N° 43) conta solo Bluetooth.
-            (a.key.kind != DeviceKind.BLUETOOTH || a.volumeNudge == b.volumeNudge)
+            (a.key.kind != DeviceKind.BLUETOOTH || a.volumeNudge == b.volumeNudge) &&
+            // Campi AMDEV8 (Piano N° 13, 16, 28, 40); l'URI conta solo con la playlist.
+            a.gradualVolume == b.gradualVolume &&
+            a.homeReturn == b.homeReturn &&
+            a.ignoreQuietHours == b.ignoreQuietHours &&
+            a.emptyAction == b.emptyAction &&
+            (a.emptyAction != EmptyAction.PLAYLIST || a.playlistUri == b.playlistUri)
     }
 
     /**

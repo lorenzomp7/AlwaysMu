@@ -65,6 +65,12 @@ enum class AskDetach { KEEP, WAIT_BLIP, CLOSE }
 object AskOnConnectPolicy {
     const val TIMEOUT_MS = 120_000L
 
+    /**
+     * Pacchetto da aprire con «Apri app» (Piano N° 25): solo un nome di pacchetto valido,
+     * altrimenti null (si chiude l'episodio come «Non ora» senza aprire nulla).
+     */
+    fun openPackage(raw: String?): String? = raw?.takeIf(MethodStatsCodec::isValidPackage)
+
     /** Episodio armato: solo con l'opt-in acceso e il dispositivo attivo (non disattivato). */
     fun arm(askEnabled: Boolean, deviceEnabled: Boolean, episodeId: Long): AskEpisode =
         if (askEnabled && deviceEnabled) AskEpisode(AskPhase.ARMED, episodeId) else AskEpisode()

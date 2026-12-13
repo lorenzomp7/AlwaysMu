@@ -42,6 +42,12 @@ object QuietHoursPolicy {
         q.startMinute in 0..1439 && q.endMinute in 0..1439 && q.startMinute != q.endMinute &&
             q.daysMask in 1..ALL_DAYS
 
+    /**
+     * Le ore di silenzio valgono sul dispositivo attivo (Piano N° 16, per profilo): nella fascia
+     * ([quiet]) tranne che sui dispositivi con «Ignora le ore di silenzio» ([ignoreQuietHours]).
+     */
+    fun appliesTo(quiet: Boolean, ignoreQuietHours: Boolean): Boolean = quiet && !ignoreQuietHours
+
     /** true se [nowMs] (ora reale) cade nella fascia, in ora locale di [zone] (mai in cache). */
     fun isQuiet(q: QuietHours, nowMs: Long, zone: ZoneId): Boolean {
         if (!q.enabled || !isValid(q)) return false

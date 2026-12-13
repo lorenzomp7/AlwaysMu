@@ -1,0 +1,46 @@
+package com.alwaysmu.app
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+/** Piano N° 13: azione senza niente da riprendere, per dispositivo, e URI della playlist. */
+class EmptyResumePolicyTest {
+
+    @Test
+    fun `matrice di resolve`() {
+        val ok = "spotify:playlist:37i9dQZF1DXcBWIGoYBM5M"
+        for (optIn in listOf(false, true)) for (uri in listOf(null, ok, "intent:#Intent;end")) {
+            assertEquals(if (optIn) EmptyResume.Search else EmptyResume.None, EmptyResumePolicy.resolve(null, optIn, uri))
+            assertEquals(EmptyResume.None, EmptyResumePolicy.resolve(EmptyAction.NOTHING, optIn, uri))
+            assertEquals(EmptyResume.Search, EmptyResumePolicy.resolve(EmptyAction.PLAY_SOMETHING, optIn, uri))
+            assertEquals(
+                if (uri == ok) EmptyResume.Playlist(ok) else EmptyResume.None,
+                EmptyResumePolicy.resolve(EmptyAction.PLAYLIST, optIn, uri),
+            )
+        }
+    }
+
+    @Test
+    fun `validate - schemi di app e https accettati`() {
+        assertEquals("spotify:playlist:x", PlaylistUriPolicy.validate("  spotify:playlist:x "))
+        assertEquals("deezer://www.deezer.com/playlist/1", PlaylistUriPolicy.validate("deezer://www.deezer.com/playlist/1"))
+        assertEquals("https://open.spotify.com/playlist/x", PlaylistUriPolicy.validate("HTTPS://Open.Spotify.com/playlist/x"))
+    }
+
+    @Test
+    fun `validate - schemi vietati, spazi, controlli e lunghezza`() {
+        for (bad in listOf(
+            null, "", "   ", "intent://x#Intent;end", "file:///sdcard/a.mp3", "content://media/x",
+            "javascript:alert(1)", "data:text/html,x", "http://example.com/p", "android-app://com.x/y",
+            "spotify:play list", "spotify:x\u0007", "Spotify:x", "1abc:x", "s:x", "spotify:",
+            "https://exa mple.com", "https://user@example.com/x", "x".repeat(10) + ":" + "y".repeat(600),
+        )) {
+            assertNull(bad.toString(), PlaylistUriPolicy.validate(bad))
+        }
+        assertEquals(512, PlaylistUriPolicy.MAX_CHARS)
+        val max = "spotify:" + "y".repeat(504)
+        assertEquals(max, PlaylistUriPolicy.validate(max))
+        assertNull(PlaylistUriPolicy.validate(max + "y"))
+    }
+}

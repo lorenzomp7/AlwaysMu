@@ -247,6 +247,19 @@ class DevicesActivity : AppCompatActivity() {
                 DisconnectVolumeMode.LEARN -> getString(R.string.device_summary_disconnect_learn)
             },
             if (s.volumeNudge) getString(R.string.device_summary_volume_nudge) else null,
+            s.gradualVolume?.let {
+                getString(if (it) R.string.device_summary_gradual else R.string.device_summary_no_gradual)
+            },
+            s.homeReturn?.let {
+                getString(if (it) R.string.device_summary_home else R.string.device_summary_no_home)
+            },
+            if (s.ignoreQuietHours) getString(R.string.device_summary_ignore_quiet) else null,
+            when (s.emptyAction) {
+                null -> null
+                EmptyAction.NOTHING -> getString(R.string.device_summary_empty_nothing)
+                EmptyAction.PLAY_SOMETHING -> getString(R.string.device_summary_empty_search)
+                EmptyAction.PLAYLIST -> getString(R.string.device_summary_empty_playlist)
+            },
         ).joinToString(" · ")
     }
 
@@ -329,6 +342,9 @@ class DevicesActivity : AppCompatActivity() {
         val saveManual = view.findViewById<CheckBox>(R.id.profSaveManual)
         val disconnectButton = view.findViewById<Button>(R.id.profDisconnectVolume)
         val volumeNudge = view.findViewById<MaterialSwitch>(R.id.profVolumeNudge)
+        // «Ignora le ore di silenzio» (Piano N° 16): per tutti i tipi, spento di default.
+        val ignoreQuiet = view.findViewById<MaterialSwitch>(R.id.profIgnoreQuiet)
+        ignoreQuiet.isChecked = start.ignoreQuietHours
         val maxOwn = view.findViewById<CheckBox>(R.id.profMaxOwn)
         val maxLabel = view.findViewById<TextView>(R.id.profMaxLabel)
         val maxBar = view.findViewById<SeekBar>(R.id.profMax)
@@ -351,8 +367,6 @@ class DevicesActivity : AppCompatActivity() {
         }
         showApp()
         appButton.setOnClickListener {
-            val installed = MusicApp.KNOWN.filter { it.isInstalled(packageManager) }.map { it.key }
-            val choices = DeviceRows.appChoices(installed, prefs.selectedApp.key, start.appKey)
             // Dialogo condiviso con ricerca (Piano N° 63): solo le scelte del
             // profilo, nessuna «Altra app…» per dispositivo, con le capacità
             // dichiarate annotate e le comandabili prima (Piano N° 42,
@@ -360,32 +374,38 @@ class DevicesActivity : AppCompatActivity() {
             // in testa, poi la voce «App musicale predefinita» con etichetta
             // risolta se nota e capacità del pacchetto risolto; ricerca
             // vuota con opt-in spento segnalato). Sola annotazione, la
-            // scelta è dell'utente.
-            val resolution = music.defaultMusicAppResolution()
-            val entries = music.commandableEntries(
-                choices.map { choice ->
-                    when {
-                        DefaultMusicAppPolicy.isDefaultKey(choice) -> defaultMusicAppEntry(
-                            this,
-                            resolution,
-                            emptySearchOptIn = resolution.decision.packageName
-                                ?.let { prefs.playFromSearch(MusicApp.findKnown(it)?.key ?: it) }
-                                ?: false,
-                        )
-                        choice == null -> AppPickerEntry(null, appText(null))
-                        else -> AppPickerEntry(
-                            choice,
-                            appText(choice),
-                            emptySearchOptIn = prefs.playFromSearch(choice),
-                        )
-                    }
-                },
-            )
+            // scelta è dell'utente. Tutte le query (PackageManager, capacità,
+            // predefinita) girano in background in loadEntries: il pannello
+            // si apre subito con le righe-sagoma.
+            val checkedKey = chosenApp
             val dialog = showAppPicker(
                 context = this,
                 titleRes = R.string.section_app,
-                entries = entries,
-                checkedIndex = entries.indexOfFirst { it.key == chosenApp },
+                loadEntries = {
+                    val installed = MusicApp.KNOWN.filter { it.isInstalled(packageManager) }.map { it.key }
+                    val choices = DeviceRows.appChoices(installed, prefs.selectedApp.key, start.appKey)
+                    val resolution = music.defaultMusicAppResolution()
+                    music.commandableEntries(
+                        choices.map { choice ->
+                            when {
+                                DefaultMusicAppPolicy.isDefaultKey(choice) -> defaultMusicAppEntry(
+                                    this,
+                                    resolution,
+                                    emptySearchOptIn = resolution.decision.packageName
+                                        ?.let { prefs.playFromSearch(MusicApp.findKnown(it)?.key ?: it) }
+                                        ?: false,
+                                )
+                                choice == null -> AppPickerEntry(null, appText(null))
+                                else -> AppPickerEntry(
+                                    choice,
+                                    appText(choice),
+                                    emptySearchOptIn = prefs.playFromSearch(choice),
+                                )
+                            }
+                        },
+                    )
+                },
+                isChecked = { it.key == checkedKey },
                 onPick = { entry ->
                     chosenApp = entry.key
                     showApp()
@@ -627,13 +647,14 @@ class DevicesActivity : AppCompatActivity() {
                     val base = DeviceProfiles.find(book, row.key) ?: start
                     val edited = DeviceRows.edited(
                         base, chosenApp, volumeOwn.isChecked, volumeBar.progress, enforce.isChecked, grace,
-                        chosenOpenFirst, ask.isChecked,
+                        DeviceRows.keptChoice(start.openAppFirst, chosenOpenFirst, base.openAppFirst), ask.isChecked,
                         maxVolumePercent = if (maxOwn.isChecked) maxBar.progress else null,
                         saveManualVolume = saveManual.isChecked,
                         disconnectVolumeMode = chosenDisconnect,
                         volumeNudge = volumeNudge.isChecked,
-                        gradualVolume = chosenGradual,
-                        homeReturn = chosenHome,
+                        gradualVolume = DeviceRows.keptChoice(start.gradualVolume, chosenGradual, base.gradualVolume),
+                        homeReturn = DeviceRows.keptChoice(start.homeReturn, chosenHome, base.homeReturn),
+                        ignoreQuietHours = DeviceRows.keptChoice(start.ignoreQuietHours, ignoreQuiet.isChecked, base.ignoreQuietHours),
                     )
                     prefs.deviceProfilesRaw = DeviceProfileCodec.write(DeviceProfiles.put(book, edited))
                     // Un solo Toast, senza nome del dispositivo (può finire nelle registrazioni dello schermo).

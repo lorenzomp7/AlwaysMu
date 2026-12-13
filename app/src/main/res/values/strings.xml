@@ -313,8 +313,8 @@
     <string name="status_snoozed_until">In pausa fino alle %1$s</string>
     <string name="status_snoozed_auto">Pausa fatta da te: non riavvio fino alle %1$s</string>
     <string name="status_snoozed_reconnect">In pausa fino alla prossima connessione di cuffie o auto</string>
-    <string name="status_playing_snoozed_until">Musica in riproduzione (pausa di AlwaysMu fino alle %1$s)</string>
-    <string name="status_playing_snoozed_reconnect">Musica in riproduzione (pausa di AlwaysMu fino alla connessione)</string>
+    <string name="status_playing_snoozed_until">Musica in riproduzione. Pausa di AlwaysMu fino alle %1$s</string>
+    <string name="status_playing_snoozed_reconnect">Musica in riproduzione. Pausa di AlwaysMu fino alla connessione</string>
     <!-- Piano N° 41: in status_session_error %2$s è la durata del blocco; in
          status_session_error_message %2$s è il messaggio sanificato/troncato dell'app
          scelta (solo stato live in memoria) e %3$s la durata del blocco -->
@@ -331,7 +331,7 @@
     <string name="status_default_music_app_self">L\'app musicale predefinita è AlwaysMu stessa: non avvio nulla, scegli un\'altra app qui o cambiala in Android</string>
     <string name="status_default_music_app_chooser">In Android non è scelta un\'app musicale predefinita: non avvio nulla, scegline una in Android o scegli un\'app qui</string>
     <string name="status_default_music_app_no_launcher">Nessuna musica rilevata: %1$s è l\'app musicale predefinita ma non ha un\'icona nel launcher, quindi AlwaysMu può solo inviarle comandi senza aprirla; scegli un\'altra app qui o cambiala in Android</string>
-    <string name="status_no_music_sending_play">Nessuna musica rilevata: invio play a %1$s (%2$s)…</string>
+    <string name="status_no_music_sending_play">Nessuna musica: invio play a %1$s, metodo: %2$s…</string>
     <string name="status_no_music_opening">Nessuna musica: apro %1$s…</string>
     <string name="status_opening_chosen_page">Nessuna musica: apro la pagina scelta in %1$s…</string>
     <!-- Piano N° 25: %1$s è il tipo d'uscita (output_kind_*), %2$s l'app; mai il nome del dispositivo -->
@@ -345,7 +345,7 @@
     <string name="status_started_learned">%1$s avviata. L\'audio usciva come una chiamata: la prossima volta apro prima l\'app</string>
     <!-- Piano N° 61: testi del servizio prima scritti nel codice -->
     <string name="status_playing">Musica in riproduzione</string>
-    <string name="status_playing_app">Musica in riproduzione (%1$s)</string>
+    <string name="status_playing_app">Musica in riproduzione: %1$s</string>
     <string name="status_started">%1$s avviata</string>
     <string name="status_no_music">Nessuna musica dopo il play su %1$s</string>
     <string name="status_no_music_overlay">Nessuna musica dopo il play su %1$s: concedi «Mostra sopra altre app»</string>
@@ -361,6 +361,20 @@
     <string name="device_home_yes">Sì</string>
     <string name="device_home_no">No</string>
     <string name="device_home_note">Solo con schermo acceso e telefono sbloccato. Non posso tornare all\'app di prima, per esempio il navigatore.</string>
+    <!-- Piano N° 25: terza azione della notifica «chiedi alla connessione» -->
+    <string name="ask_open">Apri app</string>
+    <!-- Riassunto della riga in «Dispositivi» (Piano N° 13, 16, 28, 40) -->
+    <string name="device_summary_gradual">volume graduale</string>
+    <string name="device_summary_no_gradual">volume subito</string>
+    <string name="device_summary_home">torna alla Home</string>
+    <string name="device_summary_no_home">resta nell\'app</string>
+    <string name="device_summary_ignore_quiet">anche nelle ore di silenzio</string>
+    <string name="device_summary_empty_nothing">senza niente da riprendere: niente</string>
+    <string name="device_summary_empty_search">senza niente da riprendere: riproduci qualcosa</string>
+    <string name="device_summary_empty_playlist">senza niente da riprendere: playlist</string>
+    <!-- Piano N° 16: ore di silenzio per dispositivo -->
+    <string name="device_ignore_quiet">Ignora le ore di silenzio</string>
+    <string name="device_ignore_quiet_note">Su questo dispositivo AlwaysMu avvia la musica anche nelle ore di silenzio. Chiamate e pause restano rispettate.</string>
     <!-- ===== fine B ===== -->
     <string name="auto_pause_label">Se metti in pausa tu, AlwaysMu aspetta: %1$s</string>
     <string name="auto_pause_off">non aspetta (riavvia al controllo successivo)</string>

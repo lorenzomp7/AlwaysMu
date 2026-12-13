@@ -11,14 +11,18 @@ import java.util.concurrent.CopyOnWriteArrayList
  */
 object AttemptNotice {
 
+    /** Istantanea atomica dell'ultimo fallimento: contatore e nome dell'app insieme. */
+    data class Failure(val seq: Long, val appLabel: String?)
+
+    /** Pubblicata in un solo campo: chi legge vede sempre seq e nome dello stesso fallimento. */
     @Volatile
-    var failureSeq: Long = 0L
+    var failure: Failure = Failure(0L, null)
         private set
 
+    val failureSeq: Long get() = failure.seq
+
     /** Nome dell'app del fallimento più recente (mai il nome di un dispositivo). */
-    @Volatile
-    var failureAppLabel: String? = null
-        private set
+    val failureAppLabel: String? get() = failure.appLabel
 
     @Volatile
     var successSeq: Long = 0L
@@ -27,10 +31,7 @@ object AttemptNotice {
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
 
     fun onFailure(appLabel: String) {
-        synchronized(this) {
-            failureAppLabel = appLabel
-            failureSeq += 1
-        }
+        synchronized(this) { failure = Failure(failure.seq + 1, appLabel) }
         notifyListeners()
     }
 
@@ -55,10 +56,18 @@ object AttemptNotice {
     fun reports(result: AttemptResult, commanded: Boolean): Boolean =
         commanded && (result == AttemptResult.NO_MUSIC || result == AttemptResult.PLAYING)
 
+    /**
+     * Nome da mostrare in «%1$s non risponde»: quello dell'app risolta davvero (per la
+     * predefinita il nome dell'app predefinita); null se vuoto o se è il segnaposto
+     * [DefaultMusicAppPolicy.KEY], che non va mai mostrato.
+     */
+    fun failureLabel(label: String): String? =
+        label.trim().takeIf { it.isNotEmpty() && !DefaultMusicAppPolicy.isDefaultKey(it) }
+
     /** Vero se [seq] è successivo all'ultimo visto dall'interfaccia. */
     fun isNew(seq: Long, lastSeen: Long): Boolean = seq > lastSeen
 
     private fun notifyListeners() {
-        for (l in listeners) l()
+        notifyEach(listeners)
     }
 }

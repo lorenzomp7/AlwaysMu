@@ -115,7 +115,7 @@ class ServizioTest(unittest.TestCase):
     def test_guardie_fresche_a_ogni_passo(self):
         passo = corpo(self.servizio, "private fun applyVolumeRampStep")
         self.assertIn("volumeRampGuardsPass(", passo)
-        self.assertIn("VolumeRampPolicy.shouldAbort(", passo)
+        self.assertIn("VolumeRampPolicy.shouldAbortAfterJump(", passo)
         guardie = corpo(self.servizio, "private fun volumeRampGuardsPass")
         for attesa in (
             # Opt-in riletto fresco (per dispositivo, altrimenti generale):
@@ -202,7 +202,7 @@ class InterfacciaTest(unittest.TestCase):
         self.assertEqual(valori["device_gradual"], "Alza il volume gradualmente: %1$s")
         devices = sorgente("DevicesActivity.kt")
         self.assertIn("R.id.profGradual", devices)
-        self.assertIn("gradualVolume = chosenGradual", devices)
+        self.assertIn("gradualVolume = DeviceRows.keptChoice(start.gradualVolume, chosenGradual, base.gradualVolume)", devices)
         main = sorgente("MainActivity.kt")
         self.assertIn("R.id.gradualVolume", main)
         self.assertIn("prefs.gradualVolumeEnabled", main)

@@ -146,6 +146,21 @@
             android:text="@string/device_home_note"
             android:textSize="12sp" />
 
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/profIgnoreQuiet"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:minHeight="48dp"
+            android:text="@string/device_ignore_quiet" />
+
+        <TextView
+            android:id="@+id/profIgnoreQuietNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/device_ignore_quiet_note"
+            android:textSize="12sp" />
+
         <TextView
             android:id="@+id/profVolumeFixed"
             android:layout_width="match_parent"

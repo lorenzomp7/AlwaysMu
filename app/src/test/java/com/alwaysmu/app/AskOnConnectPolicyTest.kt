@@ -466,4 +466,13 @@ class AskOnConnectPolicyTest {
         assertEquals(AskGate.CLEAR_START, AskOnConnectPolicy.gate(ep, false, true, true, 3_600_000L))
         assertEquals(AskGate.CLEAR_START, AskOnConnectPolicy.gate(ep, true, false, true, 3_600_000L))
     }
+
+    @Test
+    fun `apri app - solo un pacchetto valido`() {
+        org.junit.Assert.assertEquals("com.spotify.music", AskOnConnectPolicy.openPackage("com.spotify.music"))
+        org.junit.Assert.assertNull(AskOnConnectPolicy.openPackage(null))
+        org.junit.Assert.assertNull(AskOnConnectPolicy.openPackage(""))
+        org.junit.Assert.assertNull(AskOnConnectPolicy.openPackage("@default_music_app"))
+        org.junit.Assert.assertNull(AskOnConnectPolicy.openPackage("non un pacchetto"))
+    }
 }

@@ -295,8 +295,12 @@ class PuntiDUsoTest(unittest.TestCase):
         self.assertIn("choices.map { choice ->", edit)
         self.assertIn("defaultMusicAppEntry(", edit)
         self.assertIn("music.commandableEntries(", edit)
-        self.assertIn("entries = entries,", edit)
-        self.assertIn("checkedIndex = entries.indexOfFirst { it.key == chosenApp }", edit)
+        # Elenco caricato in background (Piano N° 63): query nella lambda.
+        carica = edit[edit.index("loadEntries = {"):edit.index("isChecked = {")]
+        for query in ("MusicApp.KNOWN.filter { it.isInstalled(packageManager) }",
+                      "music.defaultMusicAppResolution()", "music.commandableEntries("):
+            self.assertIn(query, carica)
+        self.assertIn("isChecked = { it.key == checkedKey }", edit)
         self.assertIn("titleRes = R.string.section_app", edit)
         self.assertIn("chosenApp = entry.key", edit)
         self.assertIn("showApp()", edit)

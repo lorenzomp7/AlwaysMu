@@ -190,4 +190,38 @@ class VolumeRampPolicyTest {
             VolumeOverridePolicy.onRampStep(state, 10),
         )
     }
+
+    @Test
+    fun `prima del play solo il punto di partenza 2 passi sotto`() {
+        assertEquals(8, VolumeRampPolicy.preStartIndex(0, 10, 15))
+        assertEquals(8, VolumeRampPolicy.preStartIndex(7, 10, 15))
+        assertEquals(9, VolumeRampPolicy.preStartIndex(9, 10, 15))
+        assertEquals(6, VolumeRampPolicy.preStartIndex(6, 3, 15))
+        assertEquals(6, VolumeRampPolicy.preStartIndex(2, 8, 8))
+        assertEquals(4, VolumeRampPolicy.preStartIndex(4, 99, 0))
+        // Dal punto di partenza la salita dopo PLAYING è [t-1, t].
+        assertEquals(listOf(9, 10), VolumeRampPolicy.plan(VolumeRampPolicy.preStartIndex(0, 10, 15), 10, 15))
+    }
+
+    @Test
+    fun `la rampa aspetta la musica nel tentativo`() {
+        assertTrue(VolumeRampPolicy.holdsRamp(attemptInProgress = true, playingSeen = false))
+        assertFalse(VolumeRampPolicy.holdsRamp(attemptInProgress = true, playingSeen = true))
+        assertFalse(VolumeRampPolicy.holdsRamp(attemptInProgress = false, playingSeen = false))
+    }
+
+    @Test
+    fun `dopo il salto iniziale la tolleranza si allarga solo verso il basso`() {
+        // Salto da 0 a 8: il Bluetooth può riportare ancora 0..7 al passo dopo.
+        assertFalse(VolumeRampPolicy.shouldAbortAfterJump(8, 0, 8))
+        assertFalse(VolumeRampPolicy.shouldAbortAfterJump(8, 5, 8))
+        assertFalse(VolumeRampPolicy.shouldAbortAfterJump(8, 9, 8))
+        assertTrue(VolumeRampPolicy.shouldAbortAfterJump(8, 10, 8))
+        // Passi di uno: come shouldAbort (±1).
+        assertFalse(VolumeRampPolicy.shouldAbortAfterJump(9, 8, 1))
+        assertTrue(VolumeRampPolicy.shouldAbortAfterJump(9, 7, 1))
+        assertTrue(VolumeRampPolicy.shouldAbortAfterJump(9, 11, 1))
+        // Nessun passo ancora (lastJump 0): tolleranza normale.
+        assertTrue(VolumeRampPolicy.shouldAbortAfterJump(5, 3, 0))
+    }
 }

@@ -164,7 +164,7 @@ class ServizioTest(unittest.TestCase):
         self.assertIn("prefs.browserUrl(attemptAppKey) == snapshot", self.open_and_play)
         self.assertIn("UrlFallbackPolicy.decide(", self.open_and_play)
         self.assertIn("urlOpeningGuardsPass(pkg, seq)", self.open_and_play)
-        self.assertIn("prefs.networkAwareRetry", self.open_and_play)
+        self.assertIn("NetworkPolicy.waitsForNetwork(prefs.hasOfflineContent(attemptAppKey))", self.open_and_play)
         self.assertIn("music.networkState() == NetworkState.OFFLINE", self.open_and_play)
         self.assertIn("music.browserUrlTargetPresent(pkg, snapshot)", self.open_and_play)
         self.assertIn("UrlOpenDecision.SKIP_OFFLINE", self.open_and_play)

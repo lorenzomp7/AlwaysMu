@@ -300,4 +300,19 @@ class SnackbarPolicyTest {
             SnackbarPolicy.restoreDevice(listOf(snapshot), snapshot),
         )
     }
+
+    @Test
+    fun `restoreDevice - le scelte AMDEV8 contano come scelte proprie`() {
+        val key = DeviceKey(DeviceKind.BLUETOOTH, "Cuffie", "AB:CD")
+        val recreated = DeviceProfiles.touch(emptyList(), key).first
+        for (snap in listOf(
+            DeviceProfile(key, gradualVolume = true),
+            DeviceProfile(key, homeReturn = false),
+            DeviceProfile(key, ignoreQuietHours = true),
+            DeviceProfile(key, emptyAction = EmptyAction.NOTHING),
+            DeviceProfile(key, emptyAction = EmptyAction.PLAYLIST, playlistUri = "spotify:x"),
+        )) {
+            assertEquals(snap.toString(), snap, SnackbarPolicy.restoreDevice(recreated, snap)?.let { DeviceProfiles.find(it, key) })
+        }
+    }
 }

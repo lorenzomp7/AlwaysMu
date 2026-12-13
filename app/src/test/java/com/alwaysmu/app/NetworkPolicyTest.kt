@@ -107,4 +107,14 @@ class NetworkPolicyTest {
             }
         }
     }
+
+    @Test
+    fun `si aspetta la rete per tutte le app tranne quelle con contenuti scaricati`() {
+        assertTrue(NetworkPolicy.waitsForNetwork(hasOfflineContent = false))
+        assertFalse(NetworkPolicy.waitsForNetwork(hasOfflineContent = true))
+        // Con contenuti scaricati l'avvio non si rimanda nemmeno offline.
+        assertFalse(NetworkPolicy.blocksStart(NetworkPolicy.waitsForNetwork(true), NetworkState.OFFLINE))
+        assertTrue(NetworkPolicy.blocksStart(NetworkPolicy.waitsForNetwork(false), NetworkState.OFFLINE))
+        assertFalse(NetworkPolicy.blocksStart(NetworkPolicy.waitsForNetwork(false), NetworkState.UNKNOWN))
+    }
 }
