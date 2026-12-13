@@ -344,6 +344,14 @@ class HeaderFissoTest(unittest.TestCase):
         ticker = re.search(r"private fun updateCheckTimesTicker\(\) \{(.*?)\n    \}", code, re.S)
         self.assertIsNotNone(ticker, "updateCheckTimesTicker non trovata")
         self.assertIn("if (foreground && prefs.enabled)", ticker.group(1))
+        # Ascoltatori chiamati dal servizio: sempre view.post, mai runOnUiThread
+        # (che sul thread principale esegue subito, dentro la chiamata del servizio).
+        for nome in ("checkScheduleListener", "attemptNoticeListener"):
+            with self.subTest(listener=nome):
+                corpo = re.search(rf"private val {nome}.*?\n    \}}\n", code, re.S)
+                self.assertIsNotNone(corpo, nome)
+                self.assertIn(".post {", corpo.group(0))
+                self.assertNotIn("runOnUiThread", corpo.group(0))
         self.assertIn("CheckTimesPolicy.describe(", code)
         times = by_id(self.root, "checkTimesText")
         self.assertIsNone(times.get(f"{AND}accessibilityLiveRegion"))

@@ -175,7 +175,11 @@ class MainActivity : AppCompatActivity() {
      * sul thread del servizio) e aggiornamento ogni secondo, solo con la schermata in
      * primo piano e il controllo attivo.
      */
-    private val checkScheduleListener: () -> Unit = { runOnUiThread { refreshCheckTimes() } }
+    private val checkScheduleListener: () -> Unit = {
+        // Sempre in coda al thread principale (mai eseguito dentro la chiamata del
+        // servizio): un errore dell'interfaccia non risale fino al servizio.
+        checkTimesText.post { refreshCheckTimes() }
+    }
     private val checkTimesTicker = object : Runnable {
         override fun run() {
             refreshCheckTimes()
@@ -205,7 +209,10 @@ class MainActivity : AppCompatActivity() {
     private var volumeBeforeTouch: Int? = null
 
     /** Fallimento d'avvio dal servizio (chiamato sul suo thread): «%1$s non risponde · Riprova». */
-    private val attemptNoticeListener: () -> Unit = { runOnUiThread { onAttemptNotice() } }
+    private val attemptNoticeListener: () -> Unit = {
+        // In coda, come checkScheduleListener: niente eccezioni dell'interfaccia nel servizio.
+        statusText.post { onAttemptNotice() }
+    }
 
     private var sectionViews: Map<CollapsibleSection, SectionViews> = emptyMap()
     private val expandedSections = mutableSetOf<CollapsibleSection>()
