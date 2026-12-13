@@ -89,13 +89,21 @@ class SpuntaTest(unittest.TestCase):
         self.assertIn("AttemptNotice.isNew(seq, lastSeenSuccessSeq)", successo)
         self.assertIn("if (!isForeground()) return", successo)
         self.assertIn("R.drawable.avd_check", successo)
-        self.assertIn("statusIcon.contentDescription = activity.getString(R.string.success_check_cd)", successo)
+        # Fuori dall'albero accessibile: niente descrizione da leggere.
+        self.assertNotIn("contentDescription", successo)
         self.assertIn("if (animatorDurationScale() > 0f) (check as? Animatable)?.start()", successo)
         self.assertNotIn("announceForAccessibility", successo)
         self.assertIn("Settings.Global.ANIMATOR_DURATION_SCALE", panel)
         self.assertIn("lastSeenSuccessSeq = AttemptNotice.successSeq", corpo(panel, "fun resetSuccessBaseline()"))
         pausa = corpo(panel, "fun onPause()")
-        self.assertIn("statusIcon.visibility = View.GONE", pausa)
+        self.assertIn("statusIcon.visibility = View.INVISIBLE", pausa)
+        # Mai GONE: lo stato accanto non deve spostarsi.
+        self.assertNotIn("View.GONE", panel[panel.index("private val hideSuccessCheck"):panel.index("fun resetSuccessBaseline")])
+        self.assertNotIn("statusIcon.visibility = View.GONE", panel)
+        layout = ET.parse(RES / "layout" / "activity_main.xml").getroot()
+        icona = next(el for el in layout.iter() if el.get(f"{AND}id") == "@+id/statusIcon")
+        self.assertEqual(icona.get(f"{AND}visibility"), "invisible")
+        self.assertEqual(icona.get(f"{AND}importantForAccessibility"), "no")
         # Base prima del listener: i successi in secondo piano non si rigiocano.
         resume = corpo(self.main, "override fun onResume()")
         self.assertLess(
@@ -106,9 +114,6 @@ class SpuntaTest(unittest.TestCase):
             "statusPanel.onAttemptSuccess()",
             self.main[self.main.index("private val attemptNoticeListener"):],
         )
-        strings = ET.parse(RES / "values" / "strings.xml").getroot()
-        valori = {el.get("name"): el.text for el in strings.iter("string")}
-        self.assertEqual(valori["success_check_cd"], "Musica ripartita")
 
     def test_vibrazione_al_tocco_di_avvia_ferma(self):
         toggle = self.main[self.main.index("toggleButton.setOnClickListener {"):]
