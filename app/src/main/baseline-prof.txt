@@ -52,5 +52,5 @@ PLcom/alwaysmu/app/DevicesActivity;-><init>()V
 PLcom/alwaysmu/app/DevicesActivity;->onCreate(Landroid/os/Bundle;)V
 PLcom/alwaysmu/app/DevicesActivity;->onResume()V
 Lcom/alwaysmu/app/DevicesActivity;
-PLcom/alwaysmu/app/AppPickerDialogKt;->showAppPicker(Landroid/content/Context;ILjava/util/List;ILkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;)Landroidx/appcompat/app/AlertDialog;
+PLcom/alwaysmu/app/AppPickerDialogKt;->showAppPicker(Landroid/content/Context;ILkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;)Landroid/app/Dialog;
 Lcom/alwaysmu/app/AppPickerDialogKt;

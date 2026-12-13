@@ -1,6 +1,12 @@
 package com.alwaysmu.app
 
+import android.app.Dialog
 import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
+import android.os.Handler
+import android.os.Looper
 import android.text.Editable
 import android.text.SpannableString
 import android.text.Spanned
@@ -12,13 +18,17 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
-import android.widget.ArrayAdapter
+import android.widget.BaseAdapter
 import android.widget.CheckedTextView
 import android.widget.EditText
 import android.widget.ListView
 import android.widget.TextView
 import androidx.annotation.StringRes
-import androidx.appcompat.app.AlertDialog
+import androidx.core.view.ViewCompat
+import com.google.android.material.bottomsheet.BottomSheetBehavior
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 /**
  * Testo delle capacità dichiarate da un'app (Piano N° 42), nell'ordine
@@ -92,19 +102,10 @@ fun defaultMusicAppEntry(
 )
 
 /**
- * Dialogo condiviso di scelta app con ricerca (Piano N° 63), usato da
- * «Altra app…» in [MainActivity] e dal pulsante app del profilo in
- * [DevicesActivity]. Il menù principale resta non modificabile
- * (`inputType="none"`): la ricerca vive solo in questo dialogo, che si
- * apre senza tastiera e la mostra solo toccando il campo.
- *
- * [checkedIndex] è la voce selezionata in [entries] (fuori intervallo =
- * nessuna); filtrando, la spunta segue la voce se resta visibile e si
- * toglie se esce dai risultati, per tornare quando la ricerca si allarga.
- * [onPick] è chiamato una volta sola alla scelta, [onCancel] una volta
- * sola se si annulla (pulsante, indietro o tocco fuori) e mai dopo una
- * scelta. Restituisce il dialogo mostrato, così chi lo apre può
- * registrarlo e chiuderlo con la schermata.
+ * Pannello condiviso di scelta app (Piano N° 63) con l'elenco già pronto:
+ * vecchia firma, tenuta per i punti d'uso attuali, che chiama
+ * [showAppPicker] con caricamento con `{ entries }`. [checkedIndex] è la
+ * voce selezionata in [entries] (fuori intervallo = nessuna).
  */
 fun showAppPicker(
     context: Context,
@@ -113,27 +114,148 @@ fun showAppPicker(
     checkedIndex: Int,
     onPick: (AppPickerEntry) -> Unit,
     onCancel: () -> Unit,
-): AlertDialog {
+): Dialog {
+    val checkedEntry = entries.getOrNull(checkedIndex)
+    return showAppPicker(
+        context = context,
+        titleRes = titleRes,
+        loadEntries = { entries },
+        isChecked = { it === checkedEntry },
+        onPick = onPick,
+        onCancel = onCancel,
+    )
+}
+
+/** Un solo thread per elenco e icone del pannello: mai sul thread principale. */
+private val appPickerExecutor: ExecutorService by lazy { Executors.newSingleThreadExecutor() }
+
+/** Elemento dell'elenco: intestazione di sezione o voce sceglibile. */
+private sealed class AppPickerRow {
+    data class Header(val kind: AppPickerSectionKind) : AppPickerRow()
+    data class Item(val entry: AppPickerEntry) : AppPickerRow()
+}
+
+/** Titolo di una sezione con intestazione; null per le voci di testa. */
+@StringRes
+private fun sectionTitle(kind: AppPickerSectionKind): Int? = when (kind) {
+    AppPickerSectionKind.HEAD -> null
+    AppPickerSectionKind.CATALOG -> R.string.app_picker_section_catalog
+    AppPickerSectionKind.COMMANDABLE -> R.string.app_picker_section_commandable
+    AppPickerSectionKind.OTHER -> R.string.app_picker_section_other
+}
+
+/** Righe da mostrare: intestazione (se la sezione ne ha una) seguita dalle sue voci. */
+private fun pickerRows(sections: List<AppPickerSection>): List<AppPickerRow> =
+    sections.flatMap { section ->
+        val header = if (sectionTitle(section.kind) != null) listOf(AppPickerRow.Header(section.kind)) else emptyList()
+        header + section.items.map { AppPickerRow.Item(it) }
+    }
+
+/**
+ * Pacchetto di cui mostrare l'icona: quello risolto per la predefinita,
+ * il pacchetto installato di un'app del catalogo, altrimenti la chiave.
+ */
+private fun iconPackage(pm: PackageManager, entry: AppPickerEntry): String? {
+    entry.resolvedPackage?.let { return it }
+    val key = entry.key ?: return null
+    if (DefaultMusicAppPolicy.isDefaultKey(key)) return null
+    return MusicApp.findKnown(key)?.installedPackage(pm) ?: key
+}
+
+/** Icona dell'app o null (pacchetto assente o illeggibile): solo dal thread del pannello. */
+private fun loadAppIcon(pm: PackageManager, entry: AppPickerEntry): Drawable? {
+    val pkg = iconPackage(pm, entry) ?: return null
+    return try {
+        pm.getApplicationIcon(pkg)
+    } catch (e: PackageManager.NameNotFoundException) {
+        null
+    } catch (e: RuntimeException) {
+        null
+    }
+}
+
+/**
+ * Pannello dal basso condiviso di scelta app con ricerca e sezioni (Piano
+ * N° 63), usato da «Altra app…» in [MainActivity] e dal pulsante app del
+ * profilo in [DevicesActivity]. Il menù principale resta non modificabile
+ * (`inputType="none"`): la ricerca vive solo qui; il pannello si apre
+ * aperto del tutto (niente stato intermedio) e senza tastiera, che compare
+ * solo toccando il campo.
+ *
+ * [loadEntries] gira sul thread del pannello (mai sul principale): nel
+ * frattempo restano 6 righe-sagoma statiche e «Carico le app…» in regione
+ * live; il risultato si mostra sul thread principale solo se il pannello è
+ * ancora aperto. Poi si caricano le icone (40dp), sempre in background.
+ * Le voci sono divise da [AppSearchPolicy.sections]: voci di testa in cima,
+ * poi «App del catalogo» (app note di [MusicApp.KNOWN]), «Comandabili
+ * senza aprirla» e «Altre app», con intestazioni per TalkBack.
+ *
+ * [isChecked] dice quale voce è selezionata; filtrando, la spunta segue la
+ * voce se resta visibile e si toglie se esce dai risultati. [onPick] è
+ * chiamato una volta sola alla scelta, [onCancel] una volta sola se si
+ * annulla («Annulla», indietro, tocco fuori o trascinamento in basso) e
+ * mai dopo una scelta. Restituisce il pannello mostrato, così chi lo apre
+ * può registrarlo e chiuderlo con la schermata.
+ */
+fun showAppPicker(
+    context: Context,
+    @StringRes titleRes: Int,
+    loadEntries: () -> List<AppPickerEntry>,
+    isChecked: (AppPickerEntry) -> Boolean,
+    onPick: (AppPickerEntry) -> Unit,
+    onCancel: () -> Unit,
+): Dialog {
+    val dialog = BottomSheetDialog(context)
     val view = LayoutInflater.from(context).inflate(R.layout.dialog_app_picker, null)
+    val title = view.findViewById<TextView>(R.id.appPickerTitle)
+    val cancelButton = view.findViewById<View>(R.id.appPickerCancel)
     val search = view.findViewById<EditText>(R.id.appPickerSearch)
     val list = view.findViewById<ListView>(R.id.appPickerList)
     val empty = view.findViewById<TextView>(R.id.appPickerEmpty)
+    val skeleton = view.findViewById<View>(R.id.appPickerSkeleton)
+    val loading = view.findViewById<View>(R.id.appPickerLoading)
+    title.setText(titleRes)
+    ViewCompat.setAccessibilityHeading(title, true)
 
-    val visible = entries.toMutableList()
-    val adapter = object : ArrayAdapter<AppPickerEntry>(context, R.layout.item_app_picker, visible) {
-        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-            val row = super.getView(position, convertView, parent) as CheckedTextView
-            val entry = getItem(position)
+    val inflater = LayoutInflater.from(context)
+    val iconSize = (40 * context.resources.displayMetrics.density).toInt()
+    val icons = HashMap<AppPickerEntry, Drawable>()
+    var entries: List<AppPickerEntry> = emptyList()
+    var catalogKeys: Set<String> = emptySet()
+    val rows = mutableListOf<AppPickerRow>()
+
+    val adapter = object : BaseAdapter() {
+        override fun getCount(): Int = rows.size
+        override fun getItem(position: Int): AppPickerRow = rows[position]
+        override fun getItemId(position: Int): Long = position.toLong()
+        override fun getViewTypeCount(): Int = 2
+        override fun getItemViewType(position: Int): Int = if (rows[position] is AppPickerRow.Header) 0 else 1
+        override fun areAllItemsEnabled(): Boolean = false
+        override fun isEnabled(position: Int): Boolean = rows.getOrNull(position) is AppPickerRow.Item
+
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
+            when (val row = rows[position]) {
+                is AppPickerRow.Header -> {
+                    val header = (convertView as? TextView)
+                        ?: inflater.inflate(R.layout.item_app_picker_header, parent, false) as TextView
+                    sectionTitle(row.kind)?.let { header.setText(it) }
+                    ViewCompat.setAccessibilityHeading(header, true)
+                    header
+                }
+                is AppPickerRow.Item -> itemView(row.entry, convertView, parent)
+            }
+
+        private fun itemView(entry: AppPickerEntry, convertView: View?, parent: ViewGroup): View {
+            val item = (convertView as? CheckedTextView)
+                ?: inflater.inflate(R.layout.item_app_picker, parent, false) as CheckedTextView
             // Sottotitolo condizionale (Piano N° 42): solo per le app
             // comandabili, seconda riga più piccola nella stessa
             // CheckedTextView (la spunta di scelta singola resta quella
             // del tema e TalkBack legge etichetta e capacità insieme).
-            val subtitle = entry?.let {
-                commandCapabilityText(context, it.capabilities, it.emptySearchOptIn)
-            }
+            val subtitle = commandCapabilityText(context, entry.capabilities, entry.emptySearchOptIn)
                 ?.let { context.getString(R.string.app_picker_commandable, it) }
-            row.text = if (entry == null || subtitle == null) {
-                entry?.label
+            item.text = if (subtitle == null) {
+                entry.label
             } else {
                 val text = "${entry.label}\n$subtitle"
                 SpannableString(text).apply {
@@ -145,27 +267,31 @@ fun showAppPicker(
                     )
                 }
             }
-            return row
+            // Icona a 40dp; finché non è caricata, uno spazio vuoto della
+            // stessa misura tiene allineate le etichette.
+            val icon = icons[entry] ?: ColorDrawable(0)
+            icon.setBounds(0, 0, iconSize, iconSize)
+            item.setCompoundDrawablesRelative(icon, null, null, null)
+            return item
         }
     }
     list.adapter = adapter
     list.choiceMode = ListView.CHOICE_MODE_SINGLE
-    list.emptyView = empty
-    val checkedEntry = entries.getOrNull(checkedIndex)
-    if (checkedEntry != null) list.setItemChecked(checkedIndex, true)
 
+    fun refresh(query: String) {
+        rows.clear()
+        rows.addAll(pickerRows(AppSearchPolicy.sections(entries, query, catalogKeys)))
+        val checkedVisible = rows.indexOfFirst { it is AppPickerRow.Item && isChecked(it.entry) }
+        if (checkedVisible >= 0) list.setItemChecked(checkedVisible, true) else list.clearChoices()
+        adapter.notifyDataSetChanged()
+    }
+
+    var loaded = false
     search.addTextChangedListener(object : TextWatcher {
         override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
         override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
         override fun afterTextChanged(s: Editable?) {
-            val filtered = AppSearchPolicy.filter(entries, s?.toString().orEmpty())
-            visible.clear()
-            visible.addAll(filtered)
-            val checkedVisible = checkedEntry?.let { entry ->
-                filtered.indexOfFirst { it === entry }
-            } ?: -1
-            if (checkedVisible >= 0) list.setItemChecked(checkedVisible, true) else list.clearChoices()
-            adapter.notifyDataSetChanged()
+            if (loaded) refresh(s?.toString().orEmpty())
         }
     })
     // «Cerca» sulla tastiera chiude solo la tastiera: il filtro è già applicato.
@@ -183,26 +309,64 @@ fun showAppPicker(
         cancelled = true
         onCancel()
     }
-
-    val dialog = AlertDialog.Builder(context)
-        .setTitle(titleRes)
-        .setView(view)
-        .setNegativeButton(android.R.string.cancel) { _, _ -> cancelOnce() }
-        .setOnCancelListener { cancelOnce() }
-        .create()
+    cancelButton.setOnClickListener { dialog.cancel() }
+    dialog.setOnCancelListener { cancelOnce() }
 
     list.setOnItemClickListener { _, _, position, _ ->
-        val entry = visible.getOrNull(position) ?: return@setOnItemClickListener
+        val entry = (rows.getOrNull(position) as? AppPickerRow.Item)?.entry
+            ?: return@setOnItemClickListener
         picked = true
         onPick(entry)
         dialog.dismiss()
     }
 
-    // Tastiera chiusa all'apertura; se l'utente la apre, il dialogo si ridimensiona.
+    dialog.setContentView(view)
+    dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+    dialog.behavior.skipCollapsed = true
+    // Tastiera chiusa all'apertura; se l'utente la apre, il pannello si ridimensiona.
     dialog.window?.setSoftInputMode(
         WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN or
             WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE,
     )
     dialog.show()
+
+    val main = Handler(Looper.getMainLooper())
+    val pm = context.packageManager
+    appPickerExecutor.execute {
+        val result = try {
+            loadEntries()
+        } catch (e: RuntimeException) {
+            emptyList()
+        }
+        val catalog = result.mapNotNull { it.key }
+            .filter { MusicApp.findKnown(it) != null }
+            .toSet()
+        main.post {
+            if (!dialog.isShowing) return@post
+            entries = result
+            catalogKeys = catalog
+            loaded = true
+            skeleton.visibility = View.GONE
+            loading.visibility = View.GONE
+            list.visibility = View.VISIBLE
+            list.emptyView = empty
+            refresh(search.text?.toString().orEmpty())
+        }
+        // Icone dopo l'elenco, a gruppi, finché il pannello resta aperto.
+        val batch = HashMap<AppPickerEntry, Drawable>()
+        for ((index, entry) in result.withIndex()) {
+            if (!dialog.isShowing) return@execute
+            loadAppIcon(pm, entry)?.let { batch[entry] = it }
+            if (batch.isNotEmpty() && (batch.size >= 8 || index == result.lastIndex)) {
+                val ready = HashMap(batch)
+                batch.clear()
+                main.post {
+                    if (!dialog.isShowing) return@post
+                    icons.putAll(ready)
+                    adapter.notifyDataSetChanged()
+                }
+            }
+        }
+    }
     return dialog
 }

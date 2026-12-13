@@ -554,5 +554,10 @@
     <string name="device_speaker_choices_reset">Scelte dell\'altoparlante ripristinate</string>
     <string name="device_restored">Dispositivo ripristinato</string>
     <!-- ===== Pacchetto C (documentazione e file separati) ===== -->
+    <!-- Pannello di scelta app (Piano N° 63): intestazioni delle sezioni e caricamento. -->
+    <string name="app_picker_section_catalog">App del catalogo</string>
+    <string name="app_picker_section_commandable">Comandabili senza aprirla</string>
+    <string name="app_picker_section_other">Altre app</string>
+    <string name="app_picker_loading">Carico le app…</string>
     <!-- ===== fine C ===== -->
 </resources>
