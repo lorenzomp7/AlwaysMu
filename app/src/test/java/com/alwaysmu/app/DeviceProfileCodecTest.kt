@@ -734,4 +734,17 @@ class DeviceProfileCodecTest {
         )
         assertEquals(null, noPlaylist.playlistUri)
     }
+
+    @Test
+    fun `AMDEV8 - il formato si decide sui valori scritti davvero`() {
+        val key = b("Cuffie", "AB:CD")
+        val long = DeviceProfile(key, appKey = spotify, emptyAction = EmptyAction.PLAYLIST, playlistUri = "x".repeat(1_000))
+        assertFalse(DeviceProfileCodec.writesAmdev8(long))
+        val first = DeviceProfileCodec.write(listOf(long))
+        assertFalse(first.startsWith("AMDEV8"))
+        assertEquals(first, DeviceProfileCodec.write(DeviceProfileCodec.parse(first)))
+        assertTrue(DeviceProfileCodec.writesAmdev8(long.copy(playlistUri = "spotify:x")))
+        assertTrue(DeviceProfileCodec.writesAmdev8(DeviceProfile(key, ignoreQuietHours = true)))
+        assertFalse(DeviceProfileCodec.writesAmdev8(DeviceProfile(key, playlistUri = "spotify:x")))
+    }
 }
