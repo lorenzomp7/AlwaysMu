@@ -32,11 +32,13 @@ object EmptyResumePolicy {
  * URI della playlist da aprire (Piano N° 13): https validato da [UrlFallbackPolicy], oppure lo
  * schema di un'app musicale nell'elenco chiuso [ALLOWED_SCHEMES]. Ogni altro schema è
  * rifiutato (tel, sms, market, intent, file, content, javascript, data, http, android-app…).
- * Al massimo [MAX_CHARS] caratteri, niente spazi né caratteri di controllo. L'URI non va mai
- * nel registro.
+ * Solo ASCII stampabile (niente spazi, controlli, surrogati o caratteri invisibili) e al
+ * massimo [MAX_CHARS] caratteri, lo stesso limite del campo euri di AMDEV8
+ * ([DeviceProfileCodec.MAX_URI_BYTES]): ogni URI accettato si salva identico. L'URI non va
+ * mai nel registro.
  */
 object PlaylistUriPolicy {
-    const val MAX_CHARS = 512
+    const val MAX_CHARS = DeviceProfileCodec.MAX_URI_BYTES
 
     private val APP_SCHEME = Regex("^[a-z][a-z0-9+.-]{1,31}:")
     /** Schemi delle app musicali ammessi, oltre a https. http e content restano esclusi. */
@@ -48,7 +50,7 @@ object PlaylistUriPolicy {
     fun validate(raw: String?): String? {
         val s = raw?.trim().orEmpty()
         if (s.isEmpty() || s.length > MAX_CHARS) return null
-        if (s.any { it.isWhitespace() || it.isISOControl() || it.code == 0x7F }) return null
+        if (s.any { it.code < 0x21 || it.code > 0x7E }) return null
         if (s.startsWith("https:", ignoreCase = true)) return UrlFallbackPolicy.normalizedOrNull(s)
         val scheme = APP_SCHEME.find(s)?.value?.dropLast(1) ?: return null
         if (scheme !in ALLOWED_SCHEMES) return null

@@ -499,6 +499,8 @@ object DeviceProfileCodec {
     const val MAX_RAW_CHARS = 16_000
     /** Campo euri di AMDEV8 (URI in base64url senza padding): al massimo questi caratteri. */
     const val MAX_EURI_CHARS = 512
+    /** Byte di URI che entrano in [MAX_EURI_CHARS] caratteri base64: limite unico con [PlaylistUriPolicy]. */
+    const val MAX_URI_BYTES = MAX_EURI_CHARS / 4 * 3
 
     private val ADDR = Regex("^[0-9A-F]{2}:[0-9A-F]{2}$")
     private val DIGITS = Regex("^[0-9]{1,3}$")
