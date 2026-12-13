@@ -18,7 +18,12 @@ enum class TrialOutcome(val code: Char) {
     /** Il metodo non c'è per questa app (nessuna sessione, nessun servizio, nessun ricevitore…). */
     UNAVAILABLE('U'),
     /** Prova annullata durante questo passo. */
-    CANCELLED('X');
+    CANCELLED('X'),
+    /**
+     * Musica che non si può attribuire all'app provata: suonava ancora dopo la pausa o suona la
+     * sessione di un'altra app. Mostrata, mai nelle statistiche.
+     */
+    NOT_ATTRIBUTABLE('A');
 
     companion object {
         fun fromCode(c: Char): TrialOutcome? = entries.firstOrNull { it.code == c }
@@ -81,6 +86,46 @@ object MethodTrialPolicy {
     }
 
     /**
+     * Dopo la pausa e l'attesa di [STOP_WAIT_MS]: se la musica suona ancora il passo non è
+     * attribuibile ([TrialOutcome.NOT_ATTRIBUTABLE], nessun comando); null = si prosegue.
+     */
+    fun afterStopWait(musicActive: Boolean): TrialOutcome? =
+        if (musicActive) TrialOutcome.NOT_ATTRIBUTABLE else null
+
+    /**
+     * Esito dell'attesa dopo il comando con l'attribuzione: se le sessioni si vedono
+     * ([sessionsVisible], completa con accesso alle notifiche) la musica conta solo se a suonare
+     * è la sessione dell'app provata ([playingPkg] uguale a [target]); un'altra app che suona
+     * rende il passo non attribuibile, una sessione non ancora vista si aspetta fino al tetto
+     * (poi non attribuibile). Senza sessioni visibili decide il flusso audio, come [outcomeAt].
+     */
+    fun observe(
+        elapsedMs: Long,
+        musicActive: Boolean,
+        sessionsVisible: Boolean,
+        playingPkg: String?,
+        target: String,
+        failed: Boolean = false,
+    ): TrialOutcome? {
+        if (!musicActive || !sessionsVisible) return outcomeAt(elapsedMs, musicActive, failed)
+        return when {
+            playingPkg == target -> TrialOutcome.PLAYING
+            playingPkg != null -> TrialOutcome.NOT_ATTRIBUTABLE
+            elapsedMs >= MAX_WAIT_MS -> TrialOutcome.NOT_ATTRIBUTABLE
+            else -> null
+        }
+    }
+
+    /**
+     * true se l'esito entra nelle statistiche del punto 9: solo musica partita o nessuna musica,
+     * e nella standard ([sessionsVisible] false) mai il tasto di sistema, che va all'ultima
+     * sessione di qualunque app: lì l'esito si mostra soltanto.
+     */
+    fun countsInStats(r: TrialResult, sessionsVisible: Boolean): Boolean =
+        (r.outcome == TrialOutcome.PLAYING || r.outcome == TrialOutcome.NO_MUSIC) &&
+            (sessionsVisible || r.step.method != StartMethod.SYSTEM_KEY)
+
+    /**
      * Annullamento, con priorità: chiamata o suoneria (si ferma subito, mai musica in chiamata),
      * uscita cambiata, poi «Annulla» dell'utente. null = si continua.
      */
@@ -101,15 +146,12 @@ object MethodTrialPolicy {
 
     /**
      * Verdetti per le statistiche del punto 9 ([MethodRanker.update]): solo i passi con esito
-     * chiaro (musica partita o no); metodi non disponibili e passi annullati non contano.
+     * chiaro (musica partita o no, [countsInStats]); metodi non disponibili, passi annullati o
+     * non attribuibili e, nella standard, il tasto di sistema non contano.
      */
-    fun verdicts(results: List<TrialResult>): List<Pair<StartMethod, Boolean>> = results.mapNotNull { r ->
-        when (r.outcome) {
-            TrialOutcome.PLAYING -> r.step.method to true
-            TrialOutcome.NO_MUSIC -> r.step.method to false
-            else -> null
-        }
-    }
+    fun verdicts(results: List<TrialResult>, sessionsVisible: Boolean = true): List<Pair<StartMethod, Boolean>> =
+        results.filter { countsInStats(it, sessionsVisible) }
+            .map { it.step.method to (it.outcome == TrialOutcome.PLAYING) }
 
     /** I passi rimasti dopo un annullamento valgono [TrialOutcome.CANCELLED], senza verdetto. */
     fun cancelledRest(steps: List<TrialStep>, done: Int): List<TrialResult> =
@@ -120,8 +162,8 @@ object MethodTrialPolicy {
      * (portare l'app davanti è invadente: vale solo se nient'altro ha funzionato); a parità di
      * tipo prima l'app chiusa, poi meno ms. null se nessun metodo ha fatto partire la musica.
      */
-    fun bestMethod(results: List<TrialResult>): StartMethod? =
-        results.filter { it.outcome == TrialOutcome.PLAYING }
+    fun bestMethod(results: List<TrialResult>, sessionsVisible: Boolean = true): StartMethod? =
+        results.filter { it.outcome == TrialOutcome.PLAYING && countsInStats(it, sessionsVisible) }
             .minWithOrNull(
                 compareBy<TrialResult>(
                     { it.step.method == StartMethod.LAUNCH },
@@ -138,8 +180,8 @@ object MethodTrialPolicy {
      * (resta quella di prima, o 0 se L è fallito): [MethodRanker.launchFirst] la usa per aprire
      * l'app subito, e una prova con l'app chiusa a mano non dice che l'apertura serva davvero.
      */
-    fun applyToStats(before: AppMethodStats?, results: List<TrialResult>): AppMethodStats {
-        val verdicts = verdicts(results)
+    fun applyToStats(before: AppMethodStats?, results: List<TrialResult>, sessionsVisible: Boolean = true): AppMethodStats {
+        val verdicts = verdicts(results, sessionsVisible)
         val updated = MethodRanker.update(before, verdicts)
         if (verdicts.isEmpty()) return updated
         val counts = updated.counts.toMutableMap()
@@ -151,7 +193,7 @@ object MethodTrialPolicy {
             }
         }
         val keep = { m: StartMethod -> (counts[m]?.streakKo ?: 0) < MethodRanker.FORGET_AFTER_FAILS }
-        val preferred = bestMethod(results)?.takeIf(keep)
+        val preferred = bestMethod(results, sessionsVisible)?.takeIf(keep)
             ?: before?.preferred?.takeIf(keep)
         return updated.copy(preferred = preferred, counts = counts)
     }
@@ -245,7 +287,16 @@ object TrialTable {
         TrialOutcome.NO_MUSIC -> "nessuna musica in 15 s"
         TrialOutcome.UNAVAILABLE -> "non disponibile"
         TrialOutcome.CANCELLED -> "annullata"
+        TrialOutcome.NOT_ATTRIBUTABLE -> "non attribuibile"
     }
+
+    /** Nota della riga: nella standard il tasto di sistema si mostra ma non conta. */
+    fun note(m: StartMethod, sessionsVisible: Boolean): String =
+        if (m == StartMethod.SYSTEM_KEY && !sessionsVisible) {
+            "va all'ultima app che ha suonato: non entra nei metodi ricordati"
+        } else {
+            ""
+        }
 
     fun methodName(m: StartMethod): String = when (m) {
         StartMethod.SESSION -> "sessione"
@@ -256,9 +307,16 @@ object TrialTable {
         StartMethod.LAUNCH -> "apertura dell'app"
     }
 
-    /** Righe Markdown `| app | metodo | app chiusa | app in background |`, app nell'ordine dato. */
-    fun markdown(entries: List<TrialResultCodec.Entry>, labelFor: (String) -> String): String {
-        val sb = StringBuilder("| App | Metodo | App chiusa | App in background |\n|---|---|---|---|")
+    /**
+     * Righe Markdown `| app | metodo | app chiusa | app in background | note |`, app nell'ordine
+     * dato; [sessionsVisible] = attribuzione per sessione sul telefono che esporta.
+     */
+    fun markdown(
+        entries: List<TrialResultCodec.Entry>,
+        sessionsVisible: Boolean = true,
+        labelFor: (String) -> String,
+    ): String {
+        val sb = StringBuilder("| App | Metodo | App chiusa | App in background | Note |\n|---|---|---|---|---|")
         for (pkg in entries.map { it.pkg }.distinct()) {
             val mine = entries.filter { it.pkg == pkg }.map { it.result }
             for (m in MethodTrialPolicy.METHODS) {
@@ -266,7 +324,8 @@ object TrialTable {
                 val bg = mine.lastOrNull { it.step.method == m && it.step.phase == TrialPhase.BACKGROUND }
                 if (closed == null && bg == null) continue
                 sb.append("\n| ").append(labelFor(pkg)).append(" | ").append(methodName(m))
-                    .append(" | ").append(outcomeText(closed)).append(" | ").append(outcomeText(bg)).append(" |")
+                    .append(" | ").append(outcomeText(closed)).append(" | ").append(outcomeText(bg))
+                    .append(" | ").append(note(m, sessionsVisible)).append(" |")
             }
         }
         return sb.toString()

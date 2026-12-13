@@ -49,6 +49,9 @@ class AppTrialActivity : AppCompatActivity() {
     private val results = mutableListOf<TrialResult>()
     private var startOutput: Pair<OutputKind, DeviceKey?>? = null
 
+    /** Sessioni visibili (completa con accesso alle notifiche): la musica si attribuisce all'app. */
+    private var sessionsVisible = false
+
     /** Ripresa rifiutata o apertura respinta in questo passo: nessuna musica, senza aspettare il tetto. */
     private var stepFailed = false
 
@@ -140,6 +143,7 @@ class AppTrialActivity : AppCompatActivity() {
         userCancelled = false
         results.clear()
         steps = MethodTrialPolicy.steps(BuildConfig.HAS_MEDIA_LISTENER, music.hasSessionFor(p))
+        sessionsVisible = sessionsVisibleNow()
         startOutput = outputNow()
         TrialGate.start(SystemClock.elapsedRealtime())
         // Un controllo subito: il servizio vede la pausa e annulla un tentativo in corso.
@@ -163,7 +167,11 @@ class AppTrialActivity : AppCompatActivity() {
             R.string.trial_step, index + 1, steps.size, getString(methodRes(step.method)), getString(phaseRes(step.phase)),
         )
         music.pausePlayback(pkg)
-        awaitStopped(SystemClock.elapsedRealtime()) { prepare(index) }
+        awaitStopped(SystemClock.elapsedRealtime()) {
+            // Musica ancora accesa dopo la pausa: il passo non si può attribuire, nessun comando.
+            val notAttributable = MethodTrialPolicy.afterStopWait(music.isLocalMusicActive())
+            if (notAttributable != null) record(index, TrialResult(step, notAttributable)) else prepare(index)
+        }
     }
 
     /** Dopo la pausa aspetta che la musica si fermi, al massimo [MethodTrialPolicy.STOP_WAIT_MS]. */
@@ -243,7 +251,14 @@ class AppTrialActivity : AppCompatActivity() {
     private fun poll(index: Int, sentAt: Long) {
         if (!running || checkCancel()) return
         val elapsed = SystemClock.elapsedRealtime() - sentAt
-        val outcome = MethodTrialPolicy.outcomeAt(elapsed, music.isLocalMusicActive(), stepFailed)
+        val outcome = MethodTrialPolicy.observe(
+            elapsedMs = elapsed,
+            musicActive = music.isLocalMusicActive(),
+            sessionsVisible = sessionsVisible,
+            playingPkg = if (sessionsVisible) music.playingPackage() else null,
+            target = pkg ?: return,
+            failed = stepFailed,
+        )
         if (outcome == null) {
             handler.postDelayed({ poll(index, sentAt) }, MethodTrialPolicy.POLL_MS)
             return
@@ -309,10 +324,10 @@ class AppTrialActivity : AppCompatActivity() {
     /** Verdetti nelle statistiche del punto 9 e risultati nella tabella, solo se c'è un esito vero. */
     private fun save(all: List<TrialResult>) {
         val p = pkg ?: return
-        if (MethodTrialPolicy.verdicts(all).isNotEmpty()) {
+        if (MethodTrialPolicy.verdicts(all, sessionsVisible).isNotEmpty()) {
             val book = MethodStatsCodec.parse(prefs.methodStatsRaw)
             prefs.methodStatsRaw = MethodStatsCodec.write(
-                MethodStatsCodec.put(book, p, MethodTrialPolicy.applyToStats(book[p], all)),
+                MethodStatsCodec.put(book, p, MethodTrialPolicy.applyToStats(book[p], all, sessionsVisible)),
             )
         }
         if (all.any { it.outcome != TrialOutcome.CANCELLED }) {
@@ -364,6 +379,7 @@ class AppTrialActivity : AppCompatActivity() {
             return
         }
         if (!running) exportButton.isEnabled = true
+        val visible = if (running) sessionsVisible else sessionsVisibleNow()
         for (m in MethodTrialPolicy.METHODS) {
             val closed = list.lastOrNull { it.step.method == m && it.step.phase == TrialPhase.CLOSED }
             val bg = list.lastOrNull { it.step.method == m && it.step.phase == TrialPhase.BACKGROUND }
@@ -371,6 +387,8 @@ class AppTrialActivity : AppCompatActivity() {
             rows.addView(
                 rowView(getString(R.string.trial_row, getString(methodRes(m)), outcomeText(closed), outcomeText(bg))),
             )
+            // Nella standard il tasto di sistema va all'ultima app che ha suonato: si mostra, non conta.
+            if (m == StartMethod.SYSTEM_KEY && !visible) rows.addView(rowView(getString(R.string.trial_note_system_key)))
         }
     }
 
@@ -388,13 +406,14 @@ class AppTrialActivity : AppCompatActivity() {
         TrialOutcome.NO_MUSIC -> getString(R.string.trial_outcome_no_music)
         TrialOutcome.UNAVAILABLE -> getString(R.string.trial_outcome_unavailable)
         TrialOutcome.CANCELLED -> getString(R.string.trial_outcome_cancelled)
+        TrialOutcome.NOT_ATTRIBUTABLE -> getString(R.string.trial_outcome_not_attributable)
     }
 
     /** Condivide la tabella Markdown di tutte le app provate, per docs/compatibilita.md. */
     private fun export() {
         val entries = TrialResultCodec.parse(prefs.trialResultsRaw)
         if (entries.isEmpty()) return
-        val text = TrialTable.markdown(entries) { p -> labelFor(p) }
+        val text = TrialTable.markdown(entries, sessionsVisibleNow()) { p -> labelFor(p) }
         val send = Intent(Intent.ACTION_SEND)
             .setType("text/plain")
             .putExtra(Intent.EXTRA_SUBJECT, getString(R.string.trial_export_subject))
@@ -405,6 +424,9 @@ class AppTrialActivity : AppCompatActivity() {
             // Nessuna app per condividere: niente da fare.
         }
     }
+
+    /** Completa con accesso alle notifiche: AlwaysMu vede quale app suona. */
+    private fun sessionsVisibleNow(): Boolean = BuildConfig.HAS_MEDIA_LISTENER && music.hasNotificationAccess()
 
     private fun labelFor(p: String): String = MusicApp.findKnown(p)?.label ?: try {
         packageManager.getApplicationLabel(packageManager.getApplicationInfo(p, 0)).toString()

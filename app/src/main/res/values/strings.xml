@@ -435,6 +435,8 @@
     <string name="trial_outcome_unavailable">non disponibile</string>
     <string name="trial_outcome_cancelled">annullata</string>
     <string name="trial_outcome_not_tried">non provato</string>
+    <string name="trial_outcome_not_attributable">non attribuibile</string>
+    <string name="trial_note_system_key">Il tasto di sistema va all\'ultima app che ha suonato: senza accesso alle notifiche il suo esito si mostra ma non entra nei metodi ricordati.</string>
     <!-- ===== fine B ===== -->
     <string name="auto_pause_label">Se metti in pausa tu, AlwaysMu aspetta: %1$s</string>
     <string name="auto_pause_off">non aspetta, riavvia al controllo successivo</string>

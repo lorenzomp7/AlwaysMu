@@ -181,7 +181,12 @@ lo permette, le prove «in background» successive trovano l'app davanti.
 
 Esiti: «musica partita in N ms», «nessuna musica in 15 secondi» (anche subito se la ripresa
 è rifiutata o scade o se Android respinge l'apertura), «non disponibile» (nessuna sessione,
-nessun servizio di ripresa, nessun ricevitore, nessuna icona), «annullata». La prova non
+nessun servizio di ripresa, nessun ricevitore, nessuna icona), «annullata», «non attribuibile»
+(la musica suonava ancora dopo la pausa, e allora il comando non parte, oppure nella completa
+con accesso alle notifiche suona la sessione di un'altra app o nessuna sessione si vede entro
+il tetto: nella completa conta solo la sessione dell'app provata). I non attribuibili non
+entrano nelle statistiche. Nella standard il tasto di sistema va all'ultima sessione di
+qualunque app: il suo esito si mostra con una nota ma non entra nei metodi ricordati. La prova non
 parte in chiamata e si ferma subito con chiamata o suoneria (musica in pausa), al cambio
 d'uscita audio e con «Annulla». Durante la prova il controllo automatico resta in pausa
 (massimo 10 minuti) e alla fine riparte con un controllo subito.
