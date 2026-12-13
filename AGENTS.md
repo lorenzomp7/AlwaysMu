@@ -134,6 +134,11 @@ dichiarare i test passati.
 - `debug.keystore` è voluto (firma stabile tra build): non cambiarlo.
 - Testi dell'interfaccia in italiano (`res/values/strings.xml`).
 
+## Coder Muse
+
+- Se lavori come Coder Muse su un'issue del Piano, segui anche `docs/regole-coder.md`:
+  se c'è un contrasto, vale quel file.
+
 ## Autore dei commit
 
 - I commit vanno a nome di Lorenzo, così risulta tra i contributor della repo:
