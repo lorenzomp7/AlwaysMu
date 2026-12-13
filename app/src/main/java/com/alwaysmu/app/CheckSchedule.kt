@@ -31,8 +31,14 @@ object CheckSchedule {
 
     /** Il prossimo controllo è programmato tra [delayMs] (negativo = subito). */
     fun onScheduled(nowMs: Long, delayMs: Long) {
-        synchronized(this) { nextCheckAtMs = nowMs + delayMs.coerceAtLeast(0L) }
+        synchronized(this) { nextCheckAtMs = nextAt(nowMs, delayMs) }
         notifyListeners()
+    }
+
+    /** nowMs + delayMs (negativo = subito), saturato a Long.MAX_VALUE invece di traboccare. */
+    fun nextAt(nowMs: Long, delayMs: Long): Long {
+        val d = delayMs.coerceAtLeast(0L)
+        return if (nowMs > Long.MAX_VALUE - d) Long.MAX_VALUE else nowMs + d
     }
 
     /** Nessun controllo programmato (servizio a riposo, in attesa di un evento). */

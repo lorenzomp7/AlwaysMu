@@ -45,4 +45,15 @@ class CheckScheduleTest {
         assertEquals(2, calls)
         CheckSchedule.clear()
     }
+
+    @Test
+    fun `ritardo enorme saturato senza traboccare nel passato`() {
+        assertEquals(Long.MAX_VALUE, CheckSchedule.nextAt(1_000L, Long.MAX_VALUE))
+        assertEquals(Long.MAX_VALUE, CheckSchedule.nextAt(Long.MAX_VALUE, 1L))
+        assertEquals(31_000L, CheckSchedule.nextAt(1_000L, 30_000L))
+        assertEquals(1_000L, CheckSchedule.nextAt(1_000L, -5L))
+        CheckSchedule.onScheduled(1_000L, Long.MAX_VALUE)
+        assertEquals(Long.MAX_VALUE, CheckSchedule.nextCheckAtMs)
+        CheckSchedule.clear()
+    }
 }
