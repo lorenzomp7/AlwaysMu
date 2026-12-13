@@ -433,7 +433,13 @@ class AnnuncioStatoTest(unittest.TestCase):
         self.assertLess(
             corpo.index("enabledChangeFromToggle = null"), corpo.index("scheduleEnabledAnnounce()")
         )
-        self.assertIn("TOGGLE_ENABLED_WINDOW_MS", corpo)
+        self.assertIn(
+            "StatusAnnounce.announceAfterEnabledChange(fromToggle, SystemClock.elapsedRealtime())", corpo
+        )
+        self.assertIn(
+            "fun announceAfterEnabledChange(toggleAtMs: Long?, nowMs: Long): Boolean",
+            ANNOUNCE_KT.read_text(encoding="utf-8"),
+        )
         toggle = self.code[self.code.index("toggleButton.setOnClickListener {"):]
         self.assertTrue(
             toggle.split("\n", 2)[1].strip().startswith("enabledChangeFromToggle = SystemClock.elapsedRealtime()")

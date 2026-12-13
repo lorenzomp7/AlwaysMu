@@ -84,6 +84,25 @@ class StatusAnnounceTest {
     }
 
     @Test
+    fun `cambio di enabled dopo il tocco non riannuncia Attivo o Fermo`() {
+        val now = 100_000L
+        // Nessun tocco (Ferma da notifica o tile): si annuncia.
+        assertTrue(StatusAnnounce.announceAfterEnabledChange(null, now))
+        // Tocco appena fatto o entro la finestra (confine incluso): no.
+        assertFalse(StatusAnnounce.announceAfterEnabledChange(now, now))
+        assertFalse(StatusAnnounce.announceAfterEnabledChange(now - 300L, now))
+        assertFalse(
+            StatusAnnounce.announceAfterEnabledChange(now - StatusAnnounce.TOGGLE_ENABLED_WINDOW_MS, now)
+        )
+        // Tocco vecchio (avvio negato e cambio arrivato da altrove): si annuncia.
+        assertTrue(
+            StatusAnnounce.announceAfterEnabledChange(now - StatusAnnounce.TOGGLE_ENABLED_WINDOW_MS - 1L, now)
+        )
+        // Istante nel futuro (orologio incoerente): si annuncia, nel dubbio.
+        assertTrue(StatusAnnounce.announceAfterEnabledChange(now + 1L, now))
+    }
+
+    @Test
     fun `attesa dell'annuncio enabled breve ma non immediata`() {
         assertTrue(StatusAnnounce.ENABLED_ANNOUNCE_DELAY_MS in 300L..1500L)
     }
