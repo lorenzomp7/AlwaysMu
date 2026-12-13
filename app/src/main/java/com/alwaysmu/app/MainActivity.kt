@@ -120,6 +120,15 @@ class MainActivity : AppCompatActivity() {
     private var pendingEnabledAnnounce: Runnable? = null
 
     /**
+     * Avvia/Ferma toccato da qui (elapsedRealtime del tocco, null = no): il cambio di
+     * `enabled` che segue non programma l'«Attivo/Fermo» ritardato, perché TalkBack legge
+     * già lo stato nuovo del pulsante (stateDescription) e la snackbar di Ferma: sarebbe
+     * un doppio annuncio. Consumato al primo KEY_ENABLED, valido al massimo
+     * [TOGGLE_ENABLED_WINDOW_MS] (avvio negato: non resta appeso).
+     */
+    private var enabledChangeFromToggle: Long? = null
+
+    /**
      * Feedback di successo (Piano N° 67, [FeedbackPolicy]): ultima sequenza vista
      * (baseline a ogni [onResume], così i successi in secondo piano non si
      * rigiocano), istante dell'ultima vibrazione (solo in memoria, per il
@@ -259,7 +268,13 @@ class MainActivity : AppCompatActivity() {
             }
             Prefs.KEY_ENABLED -> runOnUiThread {
                 refreshStatus(announceChange = false)
-                scheduleEnabledAnnounce()
+                val fromToggle = enabledChangeFromToggle
+                enabledChangeFromToggle = null
+                if (fromToggle == null ||
+                    SystemClock.elapsedRealtime() - fromToggle > TOGGLE_ENABLED_WINDOW_MS
+                ) {
+                    scheduleEnabledAnnounce()
+                }
                 // Ultimo/prossimo controllo (Piano N° 55): riga e ticker seguono Avvia/Ferma.
                 updateCheckTimesTicker()
                 // Carta della prima configurazione (Piano N° 57): all'ultimo passo
@@ -413,6 +428,7 @@ class MainActivity : AppCompatActivity() {
         keepAwake.setOnCheckedChangeListener { _, checked -> prefs.keepAwake = checked }
 
         toggleButton.setOnClickListener {
+            enabledChangeFromToggle = SystemClock.elapsedRealtime()
             if (prefs.enabled) {
                 // «Ferma» toglie la pausa: la si fotografa prima, per «Annulla».
                 val snooze = SnoozeSnapshot(
@@ -2412,6 +2428,9 @@ class MainActivity : AppCompatActivity() {
 
         /** Opacità massima dell'evidenziazione: 14% di 255. */
         const val SUCCESS_HIGHLIGHT_ALPHA = 36
+
+        /** Finestra in cui un cambio di enabled si attribuisce al tocco di Avvia/Ferma. */
+        const val TOGGLE_ENABLED_WINDOW_MS = 5_000L
 
         /** Aggiornamento della riga ultimo/prossimo controllo (Piano N° 55). */
         const val CHECK_TIMES_TICK_MS = 1_000L

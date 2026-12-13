@@ -400,6 +400,17 @@ class AnnuncioStatoTest(unittest.TestCase):
         self.assertIn("refreshStatus(announceChange = false)", enabled.group(1))
         self.assertIn("scheduleEnabledAnnounce()", enabled.group(1))
         self.assertNotIn("announceChange = true", enabled.group(1))
+        # Tocco di Avvia/Ferma da qui: niente «Attivo/Fermo» ritardato (TalkBack legge
+        # già lo stato del pulsante e la snackbar), flag consumato al primo KEY_ENABLED.
+        corpo = enabled.group(1)
+        self.assertLess(
+            corpo.index("enabledChangeFromToggle = null"), corpo.index("scheduleEnabledAnnounce()")
+        )
+        self.assertIn("TOGGLE_ENABLED_WINDOW_MS", corpo)
+        toggle = self.code[self.code.index("toggleButton.setOnClickListener {"):]
+        self.assertTrue(
+            toggle.split("\n", 2)[1].strip().startswith("enabledChangeFromToggle = SystemClock.elapsedRealtime()")
+        )
 
     def test_annuncio_enabled_solo_titolo_dopo_breve_attesa(self):
         schedule = re.search(
