@@ -2044,6 +2044,12 @@ class MainActivity : AppCompatActivity() {
             failureSeries, AttemptNotice.failureSeq, AttemptNotice.successSeq,
         )
         failureSeries = notice.series
+        // Contatori aggiornati sempre; fuori dal primo piano (il post può arrivare dopo
+        // onPause) l'avviso non compare e resta da mostrare al prossimo fallimento.
+        if (!foreground) {
+            if (notice.show) failureSeries = SnackbarPolicy.notDisplayed(failureSeries)
+            return
+        }
         if (!notice.show) return
         val label = AttemptNotice.failureAppLabel
         val plan = SnackbarPolicy.decide(SnackbarCase.APP_NOT_RESPONDING, changed = true)
