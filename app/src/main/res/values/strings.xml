@@ -3,6 +3,22 @@
     <string name="intro">A intervalli regolari AlwaysMu controlla che ci sia musica in riproduzione. Se non c\'è, apre l\'app scelta, preme play e imposta il volume.</string>
 
     <!-- ===== Pacchetto A (interfaccia) ===== -->
+    <!-- Stato del pulsante principale per TalkBack (Piano N° 62): stateDescription. -->
+    <string name="state_active">attivo</string>
+    <string name="state_stopped">fermo</string>
+    <!-- Intervallo (Piano N° 58): chip «Personalizza» e valore del contatore a passi. -->
+    <string name="interval_custom">Personalizza</string>
+    <string name="interval_value">Ogni %1$s</string>
+    <!-- Ultimo e prossimo controllo sotto lo stato (Piano N° 55). -->
+    <string name="check_times_last">Ultimo controllo %1$s fa</string>
+    <string name="check_times_last_now">Ultimo controllo adesso</string>
+    <string name="check_times_next">prossimo tra %1$s</string>
+    <string name="check_times_next_soon">prossimo a momenti</string>
+    <string name="check_times">%1$s · %2$s</string>
+    <!-- Snackbar con «Annulla»/«Riprova» ancorate sopra la barra (Piano N° 60). -->
+    <string name="snackbar_volume_changed">Volume al %1$d%%</string>
+    <string name="snackbar_service_stopped">Controllo fermato</string>
+    <string name="snackbar_app_not_responding">%1$s non risponde</string>
     <!-- ===== fine A ===== -->
 
     <!-- Prima configurazione (Piano N° 57): carta inline in cima allo scroll, tre passi.
@@ -432,8 +448,8 @@
     <string name="snackbar_undo_conflict">Impossibile annullare: le impostazioni sono cambiate nel frattempo</string>
     <string name="shortcut_stopped">AlwaysMu è fermo</string>
     <string name="shortcut_pause_failed">Impossibile mettere in pausa AlwaysMu. Riprova dall\'app.</string>
-    <string name="status_running">● Attivo\n%1$s</string>
-    <string name="status_stopped">○ Fermo\n%1$s</string>
+    <string name="status_running">Attivo · %1$s</string>
+    <string name="status_stopped">Fermo · %1$s</string>
     <string name="no_status">Nessun controllo ancora eseguito</string>
 
     <string name="channel_name">Controllo musica</string>

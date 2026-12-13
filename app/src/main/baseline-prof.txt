@@ -15,10 +15,10 @@ HSPLcom/alwaysmu/app/FirstRunPolicy;-><clinit>()V
 HSPLcom/alwaysmu/app/FirstRunPolicy;->decide(Ljava/lang/Boolean;Z)Lcom/alwaysmu/app/FirstRunDecision;
 HSPLcom/alwaysmu/app/FirstRunPolicy;->restore(Ljava/lang/String;)Lcom/alwaysmu/app/FirstRunStep;
 Lcom/alwaysmu/app/FirstRunPolicy;
-HSPLcom/alwaysmu/app/IntervalPolicy;-><clinit>()V
-HSPLcom/alwaysmu/app/IntervalPolicy;->isPreset(I)Z
-HSPLcom/alwaysmu/app/IntervalPolicy;->stepped(IZ)I
-Lcom/alwaysmu/app/IntervalPolicy;
+HSPLcom/alwaysmu/app/IntervalSteps;-><clinit>()V
+HSPLcom/alwaysmu/app/IntervalSteps;->isPreset(I)Z
+HSPLcom/alwaysmu/app/IntervalSteps;->next(I)I
+Lcom/alwaysmu/app/IntervalSteps;
 HSPLcom/alwaysmu/app/QuietHoursPolicy;-><clinit>()V
 HSPLcom/alwaysmu/app/QuietHoursPolicy;->isQuiet(Lcom/alwaysmu/app/QuietHours;JLjava/time/ZoneId;)Z
 HSPLcom/alwaysmu/app/QuietHoursPolicy;->state(Lcom/alwaysmu/app/QuietHours;JLjava/time/ZoneId;)Lcom/alwaysmu/app/QuietState;
