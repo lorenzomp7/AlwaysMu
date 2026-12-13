@@ -160,6 +160,42 @@ class IntervalloTest(unittest.TestCase):
         self.assertIn("INTERVAL_RESTART_DELAY_MS = 700L", self.code)
 
 
+class ColonnaTest(unittest.TestCase):
+    """Piano N° 66: colonna del contenuto, piena in verticale, 600dp centrata in
+    orizzontale, su scroll, intestazione e barra di entrambe le schermate."""
+
+    def stile(self, cartella: str) -> dict:
+        root = ET.parse(RES / cartella / "themes.xml").getroot()
+        style = next(s for s in root.iter("style") if s.get("name") == "ContentColumn")
+        return {i.get("name"): i.text for i in style.iter("item")}
+
+    def test_larghezze_per_orientamento(self):
+        self.assertEqual(self.stile("values")["android:layout_width"], "match_parent")
+        self.assertEqual(self.stile("values-land")["android:layout_width"], "600dp")
+        for cartella in ("values", "values-land"):
+            with self.subTest(cartella=cartella):
+                self.assertEqual(
+                    self.stile(cartella)["android:layout_gravity"], "center_horizontal"
+                )
+
+    def test_applicata_senza_larghezza_propria(self):
+        main = layout("activity_main.xml")
+        scroll_content = list(by_id(main, "scroll"))[0]
+        devices = layout("activity_devices.xml")
+        dev_header = list(devices)[0]
+        dev_content = list(by_id(devices, "devicesScroll"))[0]
+        for nome, el in (
+            ("header", by_id(main, "header")),
+            ("scroll", scroll_content),
+            ("bottomBar", by_id(main, "bottomBar")),
+            ("devicesHeader", dev_header),
+            ("devicesScroll", dev_content),
+        ):
+            with self.subTest(view=nome):
+                self.assertEqual(el.get("style"), "@style/ContentColumn")
+                self.assertIsNone(el.get(f"{AND}layout_width"))
+
+
 class TestoGrandeTest(unittest.TestCase):
     def test_niente_max_lines_ne_ellipsize(self):
         for path in sorted((RES / "layout").glob("*.xml")):
