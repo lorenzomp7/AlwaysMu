@@ -155,6 +155,7 @@ object DeviceRows {
         disconnectVolumeMode: DisconnectVolumeMode = DisconnectVolumeMode.LEAVE,
         volumeNudge: Boolean = false,
         gradualVolume: Boolean? = p.gradualVolume,
+        homeReturn: Boolean? = p.homeReturn,
     ): DeviceProfile =
         p.copy(
             appKey = appKey,
@@ -172,6 +173,7 @@ object DeviceRows {
             },
             volumeNudge = volumeNudge && p.key.kind == DeviceKind.BLUETOOTH,
             gradualVolume = gradualVolume,
+            homeReturn = homeReturn,
         )
 
     /** Riassunto della riga: spento prima di tutto, poi le scelte proprie. */

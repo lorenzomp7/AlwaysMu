@@ -1681,6 +1681,7 @@ class MusicWatchdogService : Service() {
         speakerEnabled = prefs.startOutput == OutputSetting.ALSO_SPEAKER,
         openAppFirst = prefs.openAppFirst,
         gradualVolume = prefs.gradualVolumeEnabled,
+        homeReturn = prefs.homeReturnEnabled,
     )
 
     /** Regola «per dispositivo, altrimenti globale» per [key]; rubrica riletta dal file (≤ 4 KB). */
@@ -3813,13 +3814,19 @@ class MusicWatchdogService : Service() {
      * sono cadute. Mai per comandi senza apertura, backoff, candidato
      * dell'avviso senza tocco, SELF o STILL_STARTING.
      */
+    /**
+     * «Torna alla Home dopo l'avvio» per il dispositivo del tentativo (Piano N° 40, AMDEV8):
+     * per dispositivo, altrimenti generale; riletto fresco ad armamento, programmazione e fuoco.
+     */
+    private fun homeReturnEnabledForAttempt(): Boolean = effectiveFor(attemptKey).homeReturn
+
     private fun armHomeReturn(source: HomeReturnPolicy.Source, pkg: String) {
         homeReturnCandidate = HomeReturnPolicy.arm(
             attemptSeq = attemptSeq,
             pkg = pkg,
             source = source,
             dispatchedAtElapsedMs = SystemClock.elapsedRealtime(),
-            optInEnabled = prefs.homeReturnEnabled,
+            optInEnabled = homeReturnEnabledForAttempt(),
             interactive = music.isInteractiveFailClosed(),
             keyguardLocked = music.isKeyguardLocked(),
         )
@@ -3841,7 +3848,7 @@ class MusicWatchdogService : Service() {
         val now = SystemClock.elapsedRealtime()
         val pending = HomeReturnPolicy.schedule(candidate, attemptSeq, pkg, now)
         if (pending == null) {
-            if (prefs.homeReturnEnabled &&
+            if (homeReturnEnabledForAttempt() &&
                 HomeReturnPolicy.isStaleAtPlaying(candidate, attemptSeq, pkg, now)
             ) {
                 log(
@@ -3888,7 +3895,7 @@ class MusicWatchdogService : Service() {
             pending = pending,
             currentAttemptSeq = attemptSeq,
             attemptInProgress = attemptInProgress,
-            optInEnabled = prefs.homeReturnEnabled,
+            optInEnabled = homeReturnEnabledForAttempt(),
             serviceEnabled = prefs.enabled,
             destroyed = destroyed,
             interactive = music.isInteractiveFailClosed(),
@@ -3925,7 +3932,7 @@ class MusicWatchdogService : Service() {
             flushLog()
             return
         }
-        if (prefs.homeReturnEnabled && prefs.enabled && !destroyed) {
+        if (homeReturnEnabledForAttempt() && prefs.enabled && !destroyed) {
             log(
                 LogType.HOME, candidate.pkg, decision.logDetail.orEmpty(),
                 (now - candidate.dispatchedAtElapsedMs).coerceAtLeast(0L),

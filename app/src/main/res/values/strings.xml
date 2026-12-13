@@ -342,6 +342,12 @@
     <string name="device_gradual_global">Come le impostazioni generali (%1$s)</string>
     <string name="device_gradual_yes">Sì</string>
     <string name="device_gradual_no">No</string>
+    <!-- Piano N° 40: scelta a 3 stati nella schermata «Dispositivi» -->
+    <string name="device_home">Torna alla Home dopo l\'avvio: %1$s</string>
+    <string name="device_home_global">Come le impostazioni generali (%1$s)</string>
+    <string name="device_home_yes">Sì</string>
+    <string name="device_home_no">No</string>
+    <string name="device_home_note">Solo con schermo acceso e telefono sbloccato. Non posso tornare all\'app di prima, per esempio il navigatore.</string>
     <!-- ===== fine B ===== -->
     <string name="auto_pause_label">Se metti in pausa tu, AlwaysMu aspetta: %1$s</string>
     <string name="auto_pause_off">non aspetta (riavvia al controllo successivo)</string>
