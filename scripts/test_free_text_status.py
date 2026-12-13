@@ -11,7 +11,10 @@ listener live che a live azzerato fa solo refresh silenzioso senza cancellare
 l'«Attivo/Fermo» in attesa (niente dettaglio stantio né doppio annuncio),
 FreeTextPolicy senza caratteri tag e con tetto di scansione dell'ingresso.
 Logica pura nei test JVM LiveStatusTest, FreeTextPolicyTest,
-SpotifyBroadcastPolicyTest, StatusAnnounceTest.
+SpotifyBroadcastPolicyTest, StatusAnnounceTest (dove stanno ora anche tag,
+tetto d'ingresso, StatusText, annuncio del live e registro a controllo
+fermo). Qui resta solo il cablaggio in servizio e MainActivity (unico
+scrittore dello stato, punti che azzerano il live), che non è una policy pura.
 """
 
 import unittest
@@ -78,7 +81,6 @@ class SeparazioneTest(unittest.TestCase):
         live = sorgente("LiveStatus.kt")
         for vietato in ("SharedPreferences", "Notification", "Prefs", "Log."):
             self.assertNotIn(vietato, live)
-        self.assertIn("data class StatusText(val live: String, val persisted: String = live)", live)
         main = sorgente("MainActivity.kt")
         self.assertIn("LiveStatus.display(prefs.enabled, prefs.lastStatus)", main)
         self.assertIn("LiveStatus.addListener(liveStatusListener)", main)
@@ -137,8 +139,6 @@ class MinoriTest(unittest.TestCase):
         )
         self.assertIn("enabled = prefs.enabled", log)
         self.assertIn("if (seedOnly)", log)
-        policy = sorgente("SpotifyBroadcastPolicy.kt")
-        self.assertIn("if (!enabled) return false", policy)
 
     def test_listener_live_azzerato_solo_refresh_silenzioso(self):
         # Transizione live→generico, «Ferma» da app/notifica, clear in
@@ -162,17 +162,6 @@ class MinoriTest(unittest.TestCase):
         self.assertIn("refreshStatus(announceChange = false)", ramo_azzerato)
         self.assertNotIn("cancelPendingEnabledAnnounce()", ramo_azzerato)
         self.assertNotIn("announceChange = true", ramo_azzerato)
-        announce = sorgente("StatusAnnounce.kt")
-        self.assertIn(
-            "fun shouldAnnounceLiveChange(live: String?): Boolean = live != null",
-            announce,
-        )
-
-    def test_freetext_tag_e_tetto_ingresso(self):
-        policy = sorgente("FreeTextPolicy.kt")
-        self.assertIn("0xE0000..0xE007F", policy)
-        self.assertIn("MAX_INPUT_CODE_POINTS", policy)
-        self.assertIn("scanned < MAX_INPUT_CODE_POINTS", policy)
 
 
 if __name__ == "__main__":
