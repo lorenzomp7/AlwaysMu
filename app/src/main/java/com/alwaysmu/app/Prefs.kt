@@ -23,15 +23,6 @@ class Prefs(context: Context) {
         context.applicationContext.getSharedPreferences(DEVICES_NAME, Context.MODE_PRIVATE)
 
     /**
-     * Token segreti delle scorciatoie del launcher (Piano N° 64, [ShortcutPolicy]) in un
-     * quarto file, escluso dal backup e dal trasferimento (res/xml/backup_rules.xml e
-     * data_extraction_rules.xml): un token ripristinato su un altro telefono renderebbe
-     * valide scorciatoie mai pubblicate lì. I token non si mostrano e non si registrano mai.
-     */
-    val shortcuts: SharedPreferences =
-        context.applicationContext.getSharedPreferences(SHORTCUTS_NAME, Context.MODE_PRIVATE)
-
-    /**
      * Pagine scelte da aprire al posto dell'app (Piano N° 33,
      * [UrlFallbackPolicy]) in un quinto file, escluso dal backup e dal
      * trasferimento (res/xml/backup_rules.xml e data_extraction_rules.xml):
@@ -239,8 +230,8 @@ class Prefs(context: Context) {
      * true se esiste già qualche preferenza salvata in [sp], [diag], [devices] o [urls]:
      * distingue una prima installazione da un utente di una versione precedente
      * senza la chiave della prima configurazione ([FirstRunPolicy.decide]). Il
-     * file [shortcuts] è escluso di proposito: i token delle scorciatoie li
-     * genera l'app da sola all'apertura, non sono un segno d'uso. Va letta
+     * vecchio file dei token delle scorciatoie (Piano N° 64, ora tolto) non conta:
+     * li generava l'app da sola, non erano un segno d'uso. Va letta
      * prima di qualsiasi scrittura delle preferenze, altrimenti anche una prima
      * installazione risulterebbe «vecchia».
      */
@@ -482,34 +473,6 @@ class Prefs(context: Context) {
         get() = devices.getBoolean(KEY_COMPANION_WAKE_ENABLED, false)
         set(v) = devices.edit().putBoolean(KEY_COMPANION_WAKE_ENABLED, v).apply()
 
-    /**
-     * Token salvato per un'azione delle scorciatoie (Piano N° 64), null se manca o se il
-     * valore salvato non è una stringa: formato e validità li giudica [ShortcutPolicy],
-     * qui non si corregge e non si espone niente.
-     */
-    fun shortcutToken(action: ShortcutAction): String? = try {
-        shortcuts.getString(shortcutTokenKey(action), null)
-    } catch (_: ClassCastException) {
-        null
-    }
-
-    /** Token salvati per tutte e quattro le azioni, mancanti o corrotti compresi. */
-    fun shortcutTokens(): Map<ShortcutAction, String?> =
-        ShortcutAction.entries.associateWith { shortcutToken(it) }
-
-    /**
-     * Salva tutti e quattro i token in un solo edit con commit sincrono: true solo se
-     * sono davvero su disco. [ShortcutPublisher] pubblica le scorciatoie solo dopo un
-     * commit riuscito, così una scorciatoia in giro porta sempre il token già salvato.
-     */
-    fun storeShortcutTokens(tokens: Map<ShortcutAction, String>): Boolean {
-        val editor = shortcuts.edit()
-        for (action in ShortcutAction.entries) {
-            editor.putString(shortcutTokenKey(action), tokens[action])
-        }
-        return editor.commit()
-    }
-
     /** «Ricorda il metodo che fa partire la musica per ogni app»: acceso di default. */
     var methodMemory: Boolean
         get() = sp.getBoolean(KEY_METHOD_MEMORY, true)
@@ -577,8 +540,6 @@ class Prefs(context: Context) {
         const val DIAG_NAME = "alwaysmu_diag"
         /** File dei profili per dispositivo (Piano N° 10), escluso dal backup. */
         const val DEVICES_NAME = "alwaysmu_devices"
-        /** File dei token delle scorciatoie (Piano N° 64), escluso dal backup. */
-        const val SHORTCUTS_NAME = "alwaysmu_shortcuts"
         /** File delle pagine scelte (Piano N° 33), escluso da backup e trasferimento. */
         const val URLS_NAME = "alwaysmu_urls"
         const val KEY_BROWSER_URLS = "browser_urls"
@@ -632,9 +593,6 @@ class Prefs(context: Context) {
         const val KEY_STARTUP_UPDATE_BOOT = "startup_update_boot"
         const val MIN_INTERVAL_S = 10
         const val MAX_INTERVAL_S = 3600
-
-        /** Chiave del token di un'azione nel file [SHORTCUTS_NAME]: `token_` + id stabile. */
-        fun shortcutTokenKey(action: ShortcutAction): String = "token_" + action.id
 
         /**
          * Copia di [set] con [key] aggiunta ([on]) o tolta: l'insieme restituito da
