@@ -450,6 +450,6 @@ class EventLogFormatTest {
 
     @Test
     fun `riga ASK OPEN dell apri app`() {
-        assertEquals("Risposta alla domanda: apri l'app (non ora per AlwaysMu)", text(LogType.ASK, detail = "OPEN"))
+        assertEquals("Risposta alla domanda: apri l'app, AlwaysMu non avvia la musica", text(LogType.ASK, detail = "OPEN"))
     }
 }
