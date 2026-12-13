@@ -7,13 +7,42 @@ package com.alwaysmu.app
  * Si impara solo se l'utente non ha ancora scelto nulla per quel dispositivo
  * ([profileOpenFirst] null): una scelta manuale («sì» o «no») non si sovrascrive mai, e dopo
  * l'apprendimento il valore è true, quindi l'avviso esce una volta sola.
+ *
+ * Contro i falsi positivi di SCO servono tutte e due le letture:
+ * - [candidate] a musica partita: solo dopo almeno un comando di AlwaysMu ([commanded]) e
+ *   non entro [AFTER_CALL_EXCLUDE_MS] dalla fine di una chiamata (SCO che si chiude tardi);
+ * - [confirm] dopo [CONFIRM_DELAY_MS]: audio ancora come una chiamata, stesso dispositivo
+ *   attivo e musica ancora in riproduzione.
+ * Limite noto: se SCO è aperto su un altro dispositivo Bluetooth (non quello attivo per la
+ * musica), le API usate non lo distinguono e il profilo attivo può imparare a torto; la
+ * scelta manuale in «Dispositivi» lo corregge.
  */
 object CallLikeLearnPolicy {
 
-    fun decide(
+    /** Dopo la fine di una chiamata SCO può restare aperto: per questo tempo non si impara. */
+    const val AFTER_CALL_EXCLUDE_MS = 30_000L
+
+    /** Attesa prima della seconda lettura di SCO. */
+    const val CONFIRM_DELAY_MS = 500L
+
+    /** Prima lettura, a musica partita; [callEndedAtMs] 0 = nessuna chiamata finita vista. */
+    fun candidate(
         callLikeAudio: Boolean,
         inCall: Boolean,
         kind: DeviceKind?,
         profileOpenFirst: Boolean?,
-    ): Boolean = callLikeAudio && !inCall && kind == DeviceKind.BLUETOOTH && profileOpenFirst == null
+        commanded: Boolean,
+        nowMs: Long,
+        callEndedAtMs: Long,
+    ): Boolean = callLikeAudio && !inCall && kind == DeviceKind.BLUETOOTH && profileOpenFirst == null &&
+        commanded && !(callEndedAtMs > 0L && nowMs - callEndedAtMs < AFTER_CALL_EXCLUDE_MS)
+
+    /** Seconda lettura dopo [CONFIRM_DELAY_MS]: si impara solo se vale ancora tutto. */
+    fun confirm(
+        callLikeAudio: Boolean,
+        inCall: Boolean,
+        sameKey: Boolean,
+        musicPlaying: Boolean,
+        profileOpenFirst: Boolean?,
+    ): Boolean = callLikeAudio && !inCall && sameKey && musicPlaying && profileOpenFirst == null
 }

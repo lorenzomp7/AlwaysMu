@@ -1,5 +1,6 @@
 package com.alwaysmu.app
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -7,32 +8,63 @@ import org.junit.Test
 /** Piano N° 24: quando AlwaysMu impara da solo «apri prima l'app» per un dispositivo. */
 class CallLikeLearnPolicyTest {
 
+    private val now = 1_000_000L
+
+    private fun candidate(
+        callLike: Boolean = true,
+        inCall: Boolean = false,
+        kind: DeviceKind? = DeviceKind.BLUETOOTH,
+        open: Boolean? = null,
+        commanded: Boolean = true,
+        callEndedAt: Long = 0L,
+    ) = CallLikeLearnPolicy.candidate(callLike, inCall, kind, open, commanded, now, callEndedAt)
+
     @Test
-    fun `audio come una chiamata su Bluetooth senza scelta si impara`() {
-        assertTrue(CallLikeLearnPolicy.decide(true, false, DeviceKind.BLUETOOTH, null))
+    fun `audio come una chiamata su Bluetooth dopo un comando e senza scelta e candidato`() {
+        assertTrue(candidate())
     }
 
     @Test
-    fun `audio normale non si impara`() {
-        assertFalse(CallLikeLearnPolicy.decide(false, false, DeviceKind.BLUETOOTH, null))
-    }
-
-    @Test
-    fun `chiamata vera non si impara`() {
-        assertFalse(CallLikeLearnPolicy.decide(true, true, DeviceKind.BLUETOOTH, null))
+    fun `audio normale o chiamata vera no`() {
+        assertFalse(candidate(callLike = false))
+        assertFalse(candidate(inCall = true))
     }
 
     @Test
     fun `scelta manuale si o no non si sovrascrive`() {
-        assertFalse(CallLikeLearnPolicy.decide(true, false, DeviceKind.BLUETOOTH, true))
-        assertFalse(CallLikeLearnPolicy.decide(true, false, DeviceKind.BLUETOOTH, false))
+        assertFalse(candidate(open = true))
+        assertFalse(candidate(open = false))
     }
 
     @Test
     fun `solo Bluetooth e mai senza dispositivo`() {
-        assertFalse(CallLikeLearnPolicy.decide(true, false, DeviceKind.CAR, null))
-        assertFalse(CallLikeLearnPolicy.decide(true, false, DeviceKind.WIRED, null))
-        assertFalse(CallLikeLearnPolicy.decide(true, false, DeviceKind.SPEAKER, null))
-        assertFalse(CallLikeLearnPolicy.decide(true, false, null, null))
+        assertFalse(candidate(kind = DeviceKind.CAR))
+        assertFalse(candidate(kind = DeviceKind.WIRED))
+        assertFalse(candidate(kind = DeviceKind.SPEAKER))
+        assertFalse(candidate(kind = null))
+    }
+
+    @Test
+    fun `caso a - musica partita da sola senza comandi no`() {
+        assertFalse(candidate(commanded = false))
+    }
+
+    @Test
+    fun `caso b - nei 30 s dopo la fine di una chiamata no`() {
+        assertFalse(candidate(callEndedAt = now - 1L))
+        assertFalse(candidate(callEndedAt = now - CallLikeLearnPolicy.AFTER_CALL_EXCLUDE_MS + 1))
+        assertTrue(candidate(callEndedAt = now - CallLikeLearnPolicy.AFTER_CALL_EXCLUDE_MS))
+        assertEquals(30_000L, CallLikeLearnPolicy.AFTER_CALL_EXCLUDE_MS)
+    }
+
+    @Test
+    fun `caso d - la seconda lettura dopo 500 ms deve confermare tutto`() {
+        assertEquals(500L, CallLikeLearnPolicy.CONFIRM_DELAY_MS)
+        assertTrue(CallLikeLearnPolicy.confirm(true, false, sameKey = true, musicPlaying = true, profileOpenFirst = null))
+        assertFalse(CallLikeLearnPolicy.confirm(false, false, sameKey = true, musicPlaying = true, profileOpenFirst = null))
+        assertFalse(CallLikeLearnPolicy.confirm(true, true, sameKey = true, musicPlaying = true, profileOpenFirst = null))
+        assertFalse(CallLikeLearnPolicy.confirm(true, false, sameKey = false, musicPlaying = true, profileOpenFirst = null))
+        assertFalse(CallLikeLearnPolicy.confirm(true, false, sameKey = true, musicPlaying = false, profileOpenFirst = null))
+        assertFalse(CallLikeLearnPolicy.confirm(true, false, sameKey = true, musicPlaying = true, profileOpenFirst = false))
     }
 }

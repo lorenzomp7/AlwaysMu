@@ -5232,16 +5232,17 @@ class MusicWatchdogService : Service() {
         pauseDetector.onPoll(true, pauseOutputAllowed(), false, now)
         // Avviata da AlwaysMu con un comando: il flusso audio può segnalare la pausa (fermata entro 15 s compresa).
         if (budget.steps.isNotEmpty()) pauseArming.onStartedByCommand(now)
-        // Audio uscito come una chiamata (Piano N° 24): sul dispositivo Bluetooth attivo senza
-        // scelta manuale si impara «apri prima l'app» (al posto del vecchio avviso ⚠).
-        val learnedOpenFirst = learnOpenFirstIfCallLike(app)
         // Scritta sul disco con l'esito, subito dopo.
         if (awaitingFirstNote) noteFirstMusic(FirstNote.who(budget.steps.isNotEmpty(), false), flush = false)
         val commanded = budget.steps.isNotEmpty()
         finishAttempt(
-            getString(if (learnedOpenFirst) R.string.status_started_learned else R.string.status_started, app.label),
+            getString(R.string.status_started, app.label),
             AttemptResult.PLAYING,
         )
+        // Audio uscito come una chiamata (Piano N° 24): sul dispositivo Bluetooth attivo senza
+        // scelta manuale si impara «apri prima l'app» (al posto del vecchio avviso ⚠), dopo una
+        // seconda lettura a 500 ms.
+        scheduleOpenFirstLearning(app)
         // Conferma per l'interfaccia (Piano N° 60 e 67): solo musica partita con un comando.
         if (AttemptNotice.reports(AttemptResult.PLAYING, commanded)) AttemptNotice.onSuccess()
         // Ritorno alla Home (Piano N° 40): candidato dello stesso tentativo e
@@ -5263,23 +5264,53 @@ class MusicWatchdogService : Service() {
     }
 
     /**
-     * Auto-apprendimento «apri prima l'app» (Piano N° 24, [CallLikeLearnPolicy]): scrive
-     * openAppFirst = true nel profilo del dispositivo attivo (creato se manca), riga LRN nel
-     * registro e avviso una volta (passaggio da null a true). Restituisce se ha imparato.
+     * Auto-apprendimento «apri prima l'app» (Piano N° 24, [CallLikeLearnPolicy]), prima lettura
+     * a musica partita: se è un candidato, programma la seconda lettura dopo
+     * [CallLikeLearnPolicy.CONFIRM_DELAY_MS] con [LEARN_TOKEN].
      */
-    private fun learnOpenFirstIfCallLike(app: MusicApp): Boolean {
-        val key = activeKey ?: return false
+    private fun scheduleOpenFirstLearning(app: MusicApp) {
+        handler.removeCallbacksAndMessages(LEARN_TOKEN)
+        val key = activeKey ?: return
+        val pkg = budget.pkg
+        val now = SystemClock.elapsedRealtime()
+        val existing = DeviceProfiles.find(DeviceProfileCodec.parse(prefs.deviceProfilesRaw), key)
+        if (!CallLikeLearnPolicy.candidate(
+                music.isCallLikeAudio(), music.isInCall(), key.kind, existing?.openAppFirst,
+                commanded = budget.steps.isNotEmpty(), nowMs = now, callEndedAtMs = callEndedAt,
+            )
+        ) return
+        HandlerCompat.postDelayed(
+            handler, { confirmOpenFirstLearning(app, key, pkg) },
+            LEARN_TOKEN, CallLikeLearnPolicy.CONFIRM_DELAY_MS,
+        )
+    }
+
+    /**
+     * Seconda lettura (Piano N° 24): stesso dispositivo attivo, musica ancora in riproduzione e
+     * audio ancora come una chiamata. Scrive openAppFirst = true nel profilo (creato se manca),
+     * riga LRN col pacchetto del tentativo (nessuna riga se vuoto), stato e avviso una volta.
+     */
+    private fun confirmOpenFirstLearning(app: MusicApp, key: DeviceKey, pkg: String) {
+        if (destroyed || !prefs.enabled) return
+        val fresh = music.activeOutputKey(music.currentOutputKind(), lastConnectedKey)
         val book = DeviceProfileCodec.parse(prefs.deviceProfilesRaw)
         val existing = DeviceProfiles.find(book, key)
-        if (!CallLikeLearnPolicy.decide(music.isCallLikeAudio(), music.isInCall(), key.kind, existing?.openAppFirst)) {
-            return false
-        }
+        if (!CallLikeLearnPolicy.confirm(
+                music.isCallLikeAudio(), music.isInCall(),
+                sameKey = fresh == key || matchesKey(fresh, key),
+                musicPlaying = music.isAnyMusicPlaying(),
+                profileOpenFirst = existing?.openAppFirst,
+            )
+        ) return
         prefs.deviceProfilesRaw = DeviceProfileCodec.write(
             DeviceProfiles.put(book, (existing ?: DeviceProfile(key)).copy(openAppFirst = true)),
         )
-        log(LogType.LEARN, budget.pkg.ifEmpty { app.key }, "OPEN_FIRST", key.kind.code.code.toLong())
+        if (pkg.isNotEmpty()) {
+            log(LogType.LEARN, pkg, "OPEN_FIRST", key.kind.code.code.toLong())
+            flushLog()
+        }
+        setStatus(getString(R.string.status_started_learned, app.label))
         notifyOpenFirstLearned(key.kind)
-        return true
     }
 
     /** Avviso «Apro prima l'app» (Piano N° 24): tipo d'uscita, mai il nome del dispositivo. */
@@ -5845,6 +5876,8 @@ class MusicWatchdogService : Service() {
         private const val REQ_OPEN_FIRST_LEARNED = 13
         /** Richiesta del PendingIntent «Apri app» della domanda (Piano N° 25). */
         private const val REQ_ASK_OPEN = 14
+        /** Seconda lettura dell'auto-apprendimento «apri prima l'app» (Piano N° 24). */
+        private val LEARN_TOKEN = Any()
         /** Ricontrollo breve mentre la musica sta partendo da sola e la domanda aspetta (DEFER). */
         private const val ASK_DEFER_MS = 2_000L
         /** Margine dopo la finestra di tolleranza perché l'instradamento torni sul dispositivo del lampo. */
