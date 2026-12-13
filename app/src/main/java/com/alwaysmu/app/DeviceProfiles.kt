@@ -17,7 +17,9 @@ enum class DeviceKind(val code: Char) {
 /**
  * Identifica un dispositivo tra una connessione e l'altra: tipo, nome ripulito e ultimi 2 byte
  * dell'indirizzo ("AB:CD", solo Bluetooth; uguali nella forma anonimizzata e in quella completa).
- * Solo in memoria e nel file `alwaysmu_devices`: mai in registro, stato, notifica o log Android.
+ * Solo in memoria e nel file `alwaysmu_devices`; il solo nome anche nel registro «Ultimi
+ * comandi» (Piano N° 7, file diag escluso dal backup). Mai l'indirizzo in registro, stato,
+ * notifica o log Android.
  */
 data class DeviceKey(val kind: DeviceKind, val name: String, val addr: String) {
     companion object {

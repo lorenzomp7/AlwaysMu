@@ -770,7 +770,7 @@ class MusicWatchdogService : Service() {
         // resta da un'istanza precedente (lo cancella anche la consegna, sotto).
         if (prefs.enabled) syncSnoozeAlarm(now) else cancelSnoozeAlarm()
         if (ConnectGrace.startupConnect(external, now)) {
-            log(LogType.OUTPUT_ON, detail = outputKind.name)
+            log(LogType.OUTPUT_ON, detail = outputKind.name, name = activeKey?.name.orEmpty())
             // Uscita esterna già collegata entro 5 min dal boot: connessione di avvio, si arma
             // la domanda se il dispositivo la chiede (Piano N° 25). A già collegato oltre quella
             // finestra (attivazione del servizio) non si arma nulla.
@@ -1022,9 +1022,10 @@ class MusicWatchdogService : Service() {
         lastConnectedKey = DeviceProfiles.lastConnectedAfterRemoval(
             lastConnectedKey, removed, music.outputDevices(), Build.VERSION.SDK_INT,
         )
-        // Nel registro solo il tipo di uscita, mai nome o indirizzo del dispositivo.
-        removed.map { OutputPolicy.classify(it.type, Build.VERSION.SDK_INT) }.firstOrNull(OutputPolicy::isExternal)?.let {
-            log(LogType.OUTPUT_OFF, detail = it.name)
+        // Nel registro tipo di uscita e nome del dispositivo (Piano N° 7), mai l'indirizzo.
+        removed.firstOrNull { OutputPolicy.isExternal(OutputPolicy.classify(it.type, Build.VERSION.SDK_INT)) }?.let {
+            val kind = OutputPolicy.classify(it.type, Build.VERSION.SDK_INT)
+            log(LogType.OUTPUT_OFF, detail = kind.name, name = music.deviceKeyOf(it)?.name.orEmpty())
             awaitingFirstNote = false
         }
         val before = outputKind
@@ -1248,7 +1249,7 @@ class MusicWatchdogService : Service() {
     private fun onOutputConnected(device: OutputDevice) {
         val now = SystemClock.elapsedRealtime()
         lastNoisyAt = 0L
-        // Nel registro solo il tipo di uscita, mai nome o indirizzo del dispositivo.
+        // Nel registro tipo di uscita e nome del dispositivo (Piano N° 7), mai l'indirizzo.
         val kind = OutputPolicy.classify(device.type, Build.VERSION.SDK_INT)
         // Chiave del dispositivo (Piano N° 10): solo in memoria e in alwaysmu_devices.
         val key = music.deviceKeyOf(device)
@@ -1270,7 +1271,7 @@ class MusicWatchdogService : Service() {
             flushLog()
             return
         }
-        log(LogType.OUTPUT_ON, detail = kind.name)
+        log(LogType.OUTPUT_ON, detail = kind.name, name = key?.name.orEmpty())
         key?.let(::rememberDevice)
         // Solo una connessione vera arma la domanda (Piano N° 25); un lampo, un doppione o una
         // ricomparsa in modalità auto no. Sostituisce l'episodio precedente solo se il nuovo
@@ -5459,7 +5460,7 @@ class MusicWatchdogService : Service() {
             DeviceProfiles.put(book, (existing ?: DeviceProfile(key)).copy(openAppFirst = true)),
         )
         if (pkg.isNotEmpty()) {
-            log(LogType.LEARN, pkg, "OPEN_FIRST", key.kind.code.code.toLong())
+            log(LogType.LEARN, pkg, "OPEN_FIRST", key.kind.code.code.toLong(), name = key.name)
             flushLog()
         }
         if (CallLikeLearnPolicy.showsLearnedStatus(attemptSeqThen, attemptSeq.toLong(), statusSeqThen, statusSeq)) {
@@ -5736,8 +5737,9 @@ class MusicWatchdogService : Service() {
     // ---------- Registro «Ultimi comandi» (Piano N° 7) ----------
 
     /** Solo in memoria: mai scritture sul disco qui (si chiama anche dalla verifica a passi). */
-    private fun log(type: LogType, pkg: String = "", detail: String = "", value: Long = 0L) {
-        eventLog.add(LogEvent(System.currentTimeMillis(), type, pkg, detail, value), prefs.diagGeneration)
+    /** [name]: nome del dispositivo, solo per OUT+, OUT- e LRN (Piano N° 7); il registro lo ripulisce. */
+    private fun log(type: LogType, pkg: String = "", detail: String = "", value: Long = 0L, name: String = "") {
+        eventLog.add(LogEvent(System.currentTimeMillis(), type, pkg, detail, value, name), prefs.diagGeneration)
     }
 
     /** Eventi nuovi sul disco (una scrittura), fusi con quelli salvati; quelli di prima di un azzeramento no. */

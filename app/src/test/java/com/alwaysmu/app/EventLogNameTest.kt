@@ -1,0 +1,151 @@
+package com.alwaysmu.app
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Piano N° 7 alla lettera: nome del dispositivo nelle righe di connessione e scollegamento (e LRN)
+ * del registro «Ultimi comandi». Andata e ritorno, caratteri strani, righe vecchie e versione vecchia.
+ */
+class EventLogNameTest {
+
+    private val t0 = 1_764_590_400_000L
+    private val sony = "WH-1000XM4"
+
+    private fun raw(vararg lines: String) = (listOf(EventLog.HEADER) + lines).joinToString("\n")
+
+    @Test
+    fun `andata e ritorno col nome, riga NAME subito dopo l'evento`() {
+        val events = listOf(
+            LogEvent(t0, LogType.OUTPUT_ON, detail = "BLUETOOTH", name = sony),
+            LogEvent(t0 + 10, LogType.GRACE, value = 10_000),
+            LogEvent(t0 + 20, LogType.OUTPUT_OFF, detail = "BLUETOOTH", name = sony),
+            LogEvent(t0 + 30, LogType.LEARN, "com.spotify.music", "OPEN_FIRST", 'B'.code.toLong(), name = sony),
+            LogEvent(t0 + 40, LogType.OUTPUT_ON, detail = "WIRED"),
+        )
+        val text = EventLog.write(events)
+        val lines = text.split('\n')
+        assertEquals("$t0|OUT+||BLUETOOTH|0", lines[1])
+        assertEquals("$t0|NAME|$sony", lines[2])
+        assertEquals(events, EventLog.parse(text))
+    }
+
+    @Test
+    fun `caratteri strani - separatori, a capo, percento, lunghezza`() {
+        val weird = "Auto|di\nMario 100%\r\u2028x"
+        val e = LogEvent(t0, LogType.OUTPUT_OFF, detail = "CAR", name = weird)
+        val text = EventLog.write(listOf(e))
+        // Una riga per l'evento e una per il nome: nessun separatore o a capo in più.
+        assertEquals(3, text.split('\n').size)
+        assertEquals(3, text.split('\n')[2].split('|').size)
+        val back = EventLog.parse(text).single()
+        assertEquals(e.sanitized(), back)
+        assertEquals("Auto|di Mario 100% \u2028x", back.name)
+        // Al massimo 40 caratteri, come nei profili.
+        val long = LogEvent(t0, LogType.OUTPUT_ON, detail = "BLUETOOTH", name = "N".repeat(90))
+        assertEquals(40, EventLog.parse(EventLog.write(listOf(long))).single().name.length)
+        // Codifica e decodifica.
+        assertEquals("a%7Cb%25c%0Ad%u2028", EventLog.encodeName("a|b%c\nd\u2028"))
+        assertEquals("a|b%c\nd\u2028", EventLog.decodeName("a%7Cb%25c%0Ad%u2028"))
+        assertNull(EventLog.decodeName("a%G1"))
+        assertNull(EventLog.decodeName("a%2"))
+        assertNull(EventLog.decodeName("a|b"))
+    }
+
+    @Test
+    fun `nome solo per OUT+, OUT- e LRN, mai per gli altri tipi`() {
+        val e = LogEvent(t0, LogType.OUTPUT_DUP, detail = "BLUETOOTH", name = sony).sanitized()
+        assertEquals("", e.name)
+        val text = EventLog.write(listOf(LogEvent(t0, LogType.COMMAND, "com.spotify.music", "S", name = sony)))
+        assertFalse(text.contains(sony))
+        assertEquals(sony, LogEvent(t0, LogType.OUTPUT_ON, name = "  $sony  ").sanitized().name)
+        // Il buffer del servizio ripulisce anche il nome.
+        val b = EventLogBuffer()
+        b.add(LogEvent(t0, LogType.OUTPUT_ON, detail = "BLUETOOTH", name = "A\nB"))
+        assertEquals("A B", b.drain().single().name)
+    }
+
+    @Test
+    fun `righe vecchie senza nome si leggono come prima`() {
+        val old = raw("$t0|OUT+||BLUETOOTH|0", "${t0 + 5}|OUT-||WIRED|0")
+        assertEquals(
+            listOf(
+                LogEvent(t0, LogType.OUTPUT_ON, detail = "BLUETOOTH"),
+                LogEvent(t0 + 5, LogType.OUTPUT_OFF, detail = "WIRED"),
+            ),
+            EventLog.parse(old),
+        )
+    }
+
+    @Test
+    fun `una versione vecchia scarta solo la riga NAME e tiene l'evento`() {
+        val text = EventLog.write(listOf(LogEvent(t0, LogType.OUTPUT_ON, detail = "BLUETOOTH", name = sony)))
+        // Parser della versione di prima: intestazione uguale, solo righe di 5 campi con codice noto.
+        val lines = text.split('\n')
+        assertEquals(EventLog.HEADER, lines.first())
+        val oldReadable = lines.drop(1).map { it.split('|') }.filter { it.size == 5 && LogType.fromCode(it[1]) != null }
+        assertEquals(1, oldReadable.size)
+        assertEquals(listOf("$t0", "OUT+", "", "BLUETOOTH", "0"), oldReadable.single())
+        assertTrue(lines.drop(1).filter { it.split('|').size != 5 }.all { it.startsWith("$t0|NAME|") })
+    }
+
+    @Test
+    fun `righe NAME fuori posto si ignorano`() {
+        val parsed = EventLog.parse(
+            raw(
+                "$t0|NAME|Orfana",
+                "$t0|GRACE|||10",
+                "$t0|NAME|Dopo GRACE",
+                "${t0 + 1}|OUT+||BLUETOOTH|0",
+                "${t0 + 2}|NAME|Orario diverso",
+                "${t0 + 3}|OUT-||BLUETOOTH|0",
+                "${t0 + 3}|NAME|Giusto",
+                "${t0 + 3}|NAME|Doppione",
+                "${t0 + 4}|OUT+||BLUETOOTH|0",
+                "${t0 + 4}|NAME|bad%G1",
+            ),
+        )
+        assertEquals(listOf("", "", "Giusto", ""), parsed.map { it.name })
+        assertEquals(4, parsed.size)
+    }
+
+    @Test
+    fun `nomi lunghi su 100 eventi restano sotto il tetto del registro`() {
+        // 40 caratteri che diventano 6 ciascuno una volta codificati, pacchetti da 100 caratteri.
+        val name = "x" + "\u2028".repeat(38) + "y"
+        val pkg = "com." + "a".repeat(96)
+        assertTrue(MethodStatsCodec.isValidPackage(pkg))
+        val events = (0 until 100).map {
+            LogEvent(t0 + it, LogType.LEARN, pkg, "OPEN_FIRST", 'B'.code.toLong(), name = name)
+        }
+        assertEquals(40, events.first().sanitized().name.length)
+        val text = EventLog.write(events)
+        assertTrue(EventLog.write(events.take(1)).length * 100 > EventLog.MAX_RAW_CHARS)
+        assertTrue(text.length <= EventLog.MAX_RAW_CHARS)
+        val back = EventLog.parse(text)
+        assertTrue(back.isNotEmpty())
+        assertEquals(events.last().sanitized(), back.last())
+    }
+
+    @Test
+    fun `testo delle righe col tipo e il nome`() {
+        assertEquals(
+            "Collegato: Bluetooth WH-1000XM4",
+            EventLogFormat.text(LogEvent(t0, LogType.OUTPUT_ON, detail = "BLUETOOTH", name = sony)),
+        )
+        assertEquals(
+            "Scollegato: Bluetooth WH-1000XM4",
+            EventLogFormat.text(LogEvent(t0, LogType.OUTPUT_OFF, detail = "BLUETOOTH", name = sony)),
+        )
+        // Senza nome solo il tipo, come prima.
+        assertEquals("Collegato: Bluetooth", EventLogFormat.text(LogEvent(t0, LogType.OUTPUT_ON, detail = "BLUETOOTH")))
+        val lrn = EventLogFormat.text(
+            LogEvent(t0, LogType.LEARN, "com.spotify.music", "OPEN_FIRST", 'B'.code.toLong(), name = sony),
+        )
+        assertEquals("Imparato: apro prima l'app su WH-1000XM4, l'audio usciva come una chiamata", lrn)
+        assertFalse(lrn.contains("("))
+    }
+}

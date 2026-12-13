@@ -26,14 +26,38 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   formato a righe, chiave `event_log`
   nel file di preferenze a parte `alwaysmu_diag` con `method_stats` e `diag_generation`; azzeramento
   per generazione, `DiagGeneration`, non per orario;
-  solo tipo di uscita, pacchetti, orari, durate e codici chiusi), buffer in memoria, prima nota dopo
+  tipo di uscita e, dal Piano N° 7 alla lettera, nome del dispositivo per OUT+, OUT- e LRN,
+  pacchetti, orari, durate e codici chiusi), buffer in memoria, prima nota dopo
   la connessione, righe `QUIET` START|END solo ai cambi delle fasce di silenzio osservati dal
   controllo (Piano N° 16: il primo controllo di un'istanza inizializza lo stato senza riga, niente
   START duplicato al riavvio in fascia né END spurio fuori), righe `VOL` del volume alla
   disconnessione (Piano N° 30) e della ri-sincronizzazione Bluetooth (Piano N° 43,
   `NUDGE`/`NUDGE_FAILED` col target, skip non registrati), codici chiusi e
-  indice/percentuale, mai dispositivi, e testi italiani delle righe
+  indice/percentuale, mai dispositivi in quelle righe, e testi italiani delle righe
   (`EventLogFormat`); pura e testata.
+- Aggiornamento del 13/12/2026 (Piano N° 7 alla lettera, «connessione/scollegamento uscita
+  (tipo e nome)»): le righe `OUT+` e `OUT-` hanno anche il nome del dispositivo, e per
+  coerenza la riga `LRN` della 24.
+  - **Nome**: quello del dispositivo come lo dà Android, ripulito come nei profili
+    (`DeviceProfiles.sanitizeName`: niente caratteri di controllo, spazi compattati, al massimo
+    40 caratteri). Senza nome resta solo il tipo, come prima. Mai l'indirizzo; nessun nome per
+    gli altri tipi di riga (`EventLog.NAMED`).
+  - **Formato**: il nome va in una riga a parte subito dopo quella dell'evento,
+    `atMs|NAME|nome`, codificato con `EventLog.encodeName` (`%`, `|`, a capo e caratteri di
+    controllo come `%XX`, U+2028 e U+2029 come `%uXXXX`). Intestazione `AMLOG1` e righe degli
+    eventi invariate: le righe salvate prima si leggono senza nome; una versione vecchia scarta
+    la sola riga NAME (3 campi, codice sconosciuto) e mostra l'evento col tipo, come prima. Una
+    riga NAME fuori posto (orfana, dopo un altro tipo, con orario diverso, doppia o con una
+    codifica non valida) si ignora. Il testo scritto resta sempre sotto `MAX_RAW_CHARS`
+    togliendo gli eventi più vecchi.
+  - **Testi**: «Collegato: Bluetooth WH-1000XM4», «Scollegato: Bluetooth WH-1000XM4»,
+    «Imparato: apro prima l'app su WH-1000XM4, l'audio usciva come una chiamata».
+  - **Privacy**: il nome sta solo nel registro, nel file `alwaysmu_diag`, che da questa voce
+    è escluso da backup e trasferimento come `alwaysmu_devices` (`res/xml/backup_rules.xml`,
+    `res/xml/data_extraction_rules.xml`): dopo un ripristino registro, metodi ricordati e
+    risultati delle prove ripartono vuoti. Non va in stato salvato, notifiche o log Android.
+  - Test: `EventLogNameTest` (andata e ritorno, caratteri strani, righe vecchie, versione
+    vecchia, righe fuori posto, tetto) e guardie del backup in `scripts/test_manifest.py`.
 - `TrackCheck.kt` (pura e testata, Piano N° 22, solo diagnostica; dal 13/12/2026 al posto di
   `TrackResumePolicy.kt`, senza hash): `TrackInfo(title, artist, positionMs, durationMs)` solo in
   memoria, mai su disco, nel log Android, nel registro, nello stato o in una notifica.

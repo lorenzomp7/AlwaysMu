@@ -19,9 +19,13 @@ enum class LogType(val code: String) {
 }
 
 /**
- * Un evento del registro. Mai nomi o indirizzi dei dispositivi né testo libero: [pkg] è un nome di
- * pacchetto, [detail] un codice chiuso (OutputKind, metodo, esito…), [value] ms o minuti.
- * - OUT+/DUP/OUT-: detail = OutputKind; GRACE: value = ms; SNOOZE: detail M15|M60|RECONNECT|AUTO, value = minuti;
+ * Un evento del registro. [pkg] è un nome di pacchetto, [detail] un codice chiuso (OutputKind,
+ * metodo, esito…), [value] ms o minuti; mai indirizzi dei dispositivi. L'unico testo libero è
+ * [name], il nome del dispositivo (Piano N° 7 alla lettera: «connessione/scollegamento uscita,
+ * tipo e nome»), solo per OUT+, OUT- e LRN ([EventLog.NAMED]): ripulito come nei profili
+ * ([DeviceProfiles.sanitizeName], al massimo 40 caratteri), vuoto se non c'è. Il registro sta nel
+ * file diag, escluso da backup e trasferimento.
+ * - OUT+/DUP/OUT-: detail = OutputKind, name per OUT+ e OUT-; GRACE: value = ms; SNOOZE: detail M15|M60|RECONNECT|AUTO, value = minuti;
  * - TRY: pkg, detail = ordine ([MethodRanker.codes], SNRBKL nella completa e SRBKL nella standard), value 1 se esplorazione; CMD: pkg, detail S|N|R|B|K|L|PP|Q|U|P (P = playlist scelta, Piano N° 13, mai l'URI; N = Play dalla notifica, Piano N° 12, solo completa con opt-in; Q = ricerca vuota play-from-search, Piano N° 13; U = apertura della pagina scelta, Piano N° 33, mai indirizzo o host); mai titolo o icona della notifica;
  * - NOTE: pkg = app selezionata, detail CMD|SELF|LATE|OTHER|UNKNOWN, value = ms dalla connessione;
  * - BRW: pkg, detail = [BrowserResume.logDetail] (esito e tipo di servizio, mai la classe), value = ms;
@@ -63,7 +67,8 @@ enum class LogType(val code: String) {
  *   dispositivi, e il testo formattato non mostra nemmeno l'etichetta dell'app.
  * - LRN: apprendimento automatico (Piano N° 24), detail = OPEN_FIRST («apri prima l'app» segnato
  *   nel profilo del dispositivo attivo perché l'audio usciva come una chiamata), pkg = app
- *   avviata, value = codice del tipo di dispositivo ([DeviceKind.code]); mai nome o indirizzo.
+ *   avviata, value = codice del tipo di dispositivo ([DeviceKind.code]), name = nome del
+ *   dispositivo se c'è; mai l'indirizzo.
  * [atMs] è l'ora reale (solo per mostrarla); le durate vengono da elapsedRealtime.
  */
 data class LogEvent(
@@ -72,18 +77,31 @@ data class LogEvent(
     val pkg: String = "",
     val detail: String = "",
     val value: Long = 0L,
+    /** Nome del dispositivo (solo OUT+, OUT-, LRN), vuoto se non c'è. */
+    val name: String = "",
 ) {
-    /** Pacchetto non valido, dettaglio fuori dai codici ammessi o valore fuori misura → vuoti / 0. */
+    /**
+     * Pacchetto non valido, dettaglio fuori dai codici ammessi o valore fuori misura → vuoti / 0;
+     * nome ripulito come nei profili, e tolto per i tipi che non lo prevedono.
+     */
     fun sanitized(): LogEvent = copy(
         pkg = if (pkg.isEmpty() || MethodStatsCodec.isValidPackage(pkg)) pkg else "",
         detail = if (EventLog.isValidDetail(detail)) detail else "",
         value = if (value in 0..EventLog.MAX_VALUE) value else 0L,
+        name = if (type in EventLog.NAMED) DeviceProfiles.sanitizeName(name) else "",
     )
 }
 
 /**
  * Registro nelle preferenze, a righe (niente org.json): `AMLOG1`, poi `atMs|codice|pkg|detail|value`.
  * Righe non valide si scartano da sole; al massimo [MAX_EVENTS] (gli ultimi).
+ *
+ * Nome del dispositivo (Piano N° 7): in una riga a parte subito dopo quella dell'evento,
+ * `atMs|NAME|nome`, con il nome codificato da [encodeName] (`%`, `|` e caratteri di controllo
+ * come `%XX`, così nessun separatore né a capo). Intestazione e righe degli eventi restano
+ * quelle di prima: una versione vecchia scarta la riga NAME (3 campi, codice sconosciuto) e
+ * mostra l'evento col solo tipo, come prima; le righe salvate prima si leggono senza nome.
+ * Una riga NAME vale solo subito dopo un evento con nome ([NAMED]) con lo stesso orario.
  */
 object EventLog {
     const val HEADER = "AMLOG1"
@@ -93,14 +111,81 @@ object EventLog {
     /** 01/01/2100: oltre è un orologio sbagliato o un dato corrotto. */
     const val MAX_AT_MS = 4_102_444_800_000L
     private val DETAIL = Regex("^[A-Z0-9_]{0,16}$")
+    const val NAME_CODE = "NAME"
+
+    /** Tipi con il nome del dispositivo. */
+    val NAMED = setOf(LogType.OUTPUT_ON, LogType.OUTPUT_OFF, LogType.LEARN)
 
     fun isValidDetail(d: String): Boolean = DETAIL.matches(d)
+
+    /** `%`, `|` e caratteri di controllo (a capo compresi) come `%XX` o `%uXXXX`; il resto com'è. */
+    fun encodeName(name: String): String {
+        val sb = StringBuilder(name.length)
+        for (c in name) {
+            when {
+                c == '%' || c == '|' || c.isISOControl() || c == '\u2028' || c == '\u2029' ->
+                    if (c.code < 0x100) sb.append('%').append("%02X".format(c.code))
+                    else sb.append("%u").append("%04X".format(c.code))
+                else -> sb.append(c)
+            }
+        }
+        return sb.toString()
+    }
+
+    /** Inverso di [encodeName]; sequenza non valida → null. Il risultato si ripulisce dopo. */
+    fun decodeName(raw: String): String? {
+        val sb = StringBuilder(raw.length)
+        var i = 0
+        while (i < raw.length) {
+            val c = raw[i]
+            if (c == '|') return null
+            if (c != '%') {
+                sb.append(c)
+                i++
+                continue
+            }
+            val wide = i + 1 < raw.length && raw[i + 1] == 'u'
+            val len = if (wide) 4 else 2
+            val start = i + if (wide) 2 else 1
+            if (start + len > raw.length) return null
+            val code = raw.substring(start, start + len).toIntOrNull(16) ?: return null
+            sb.append(code.toChar())
+            i = start + len
+        }
+        return sb.toString()
+    }
 
     fun parse(raw: String?): List<LogEvent> {
         if (raw.isNullOrEmpty() || raw.length > MAX_RAW_CHARS) return emptyList()
         val lines = raw.split('\n')
         if (lines.first() != HEADER) return emptyList()
-        return lines.drop(1).mapNotNull(::parseLine).takeLast(MAX_EVENTS)
+        val out = ArrayList<LogEvent>()
+        // Riga NAME valida solo subito dopo l'evento con nome a cui appartiene.
+        var lastWasNamed = false
+        for (line in lines.drop(1)) {
+            val nameLine = parseNameLine(line)
+            if (nameLine != null) {
+                val prev = out.lastOrNull()
+                if (lastWasNamed && prev != null && prev.atMs == nameLine.first && prev.name.isEmpty()) {
+                    out[out.size - 1] = prev.copy(name = nameLine.second)
+                }
+                lastWasNamed = false
+                continue
+            }
+            val e = parseLine(line)
+            if (e != null) out += e
+            lastWasNamed = e != null && e.type in NAMED
+        }
+        return out.takeLast(MAX_EVENTS)
+    }
+
+    /** `atMs|NAME|nome` → orario e nome ripulito; null se non è una riga NAME valida o il nome è vuoto. */
+    private fun parseNameLine(line: String): Pair<Long, String>? {
+        val f = line.split('|')
+        if (f.size != 3 || f[1] != NAME_CODE) return null
+        val at = f[0].toLongOrNull()?.takeIf { it in 0..MAX_AT_MS } ?: return null
+        val name = decodeName(f[2])?.let(DeviceProfiles::sanitizeName)?.takeIf { it.isNotEmpty() } ?: return null
+        return at to name
     }
 
     private fun parseLine(line: String): LogEvent? {
@@ -114,13 +199,28 @@ object EventLog {
         return LogEvent(at, type, pkg, detail, value)
     }
 
-    /** Intestazione e ultimi [MAX_EVENTS] eventi ripuliti. */
+    /**
+     * Intestazione e ultimi [MAX_EVENTS] eventi ripuliti, sempre entro [MAX_RAW_CHARS]
+     * (altrimenti [parse] scarterebbe tutto): se i nomi lo fanno superare si tolgono i più vecchi.
+     */
     fun write(events: List<LogEvent>): String {
+        var kept = events.takeLast(MAX_EVENTS)
+        var text = writeAll(kept)
+        while (text.length > MAX_RAW_CHARS && kept.isNotEmpty()) {
+            kept = kept.drop(1)
+            text = writeAll(kept)
+        }
+        return text
+    }
+
+    private fun writeAll(events: List<LogEvent>): String {
         val sb = StringBuilder(HEADER)
-        for (e in events.takeLast(MAX_EVENTS)) {
+        for (e in events) {
             val s = e.sanitized()
-            sb.append('\n').append(s.atMs.coerceIn(0L, MAX_AT_MS)).append('|').append(s.type.code).append('|')
+            val at = s.atMs.coerceIn(0L, MAX_AT_MS)
+            sb.append('\n').append(at).append('|').append(s.type.code).append('|')
                 .append(s.pkg).append('|').append(s.detail).append('|').append(s.value)
+            if (s.name.isNotEmpty()) sb.append('\n').append(at).append('|').append(NAME_CODE).append('|').append(encodeName(s.name))
         }
         return sb.toString()
     }
@@ -229,9 +329,9 @@ object EventLogFormat {
     fun text(e: LogEvent): String = when (e.type) {
         LogType.SERVICE_ON -> "Controllo avviato"
         LogType.SERVICE_OFF -> "Controllo fermato"
-        LogType.OUTPUT_ON -> "Collegato: ${output(e.detail)}"
+        LogType.OUTPUT_ON -> "Collegato: ${output(e.detail)}${named(e)}"
         LogType.OUTPUT_DUP -> "Collegamento doppio ignorato: ${output(e.detail)}"
-        LogType.OUTPUT_OFF -> "Scollegato: ${output(e.detail)}"
+        LogType.OUTPUT_OFF -> "Scollegato: ${output(e.detail)}${named(e)}"
         LogType.NOISY -> "Android: l'audio passa all'altoparlante"
         LogType.GRACE ->
             if (e.value == 0L) "Nessuna attesa dopo la connessione"
@@ -329,7 +429,9 @@ object EventLogFormat {
         LogType.HOME -> homeText(e)
         LogType.VOLUME -> volumeText(e)
         LogType.LEARN -> when (e.detail) {
-            "OPEN_FIRST" -> "Imparato: apro prima l'app su questo dispositivo (audio come una chiamata)"
+            "OPEN_FIRST" ->
+                if (e.name.isEmpty()) "Imparato: apro prima l'app su questo dispositivo (audio come una chiamata)"
+                else "Imparato: apro prima l'app su ${e.name}, l'audio usciva come una chiamata"
             else -> "Imparato"
         }
         LogType.HOLD -> when (e.detail) {
@@ -471,6 +573,9 @@ object EventLogFormat {
         OutputKind.CAR.name -> "modalità auto"
         else -> "altra uscita"
     }
+
+    /** « nome» dopo il tipo d'uscita, se il nome c'è (Piano N° 7). */
+    private fun named(e: LogEvent): String = if (e.name.isEmpty()) "" else " ${e.name}"
 
     private fun minutes(m: Long): String = Prefs.formatInterval((m.coerceIn(0L, 24 * 60L) * 60).toInt())
 
