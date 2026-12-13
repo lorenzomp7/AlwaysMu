@@ -96,13 +96,12 @@ class SpuntaTest(unittest.TestCase):
         self.assertIn("Settings.Global.ANIMATOR_DURATION_SCALE", panel)
         self.assertIn("lastSeenSuccessSeq = AttemptNotice.successSeq", corpo(panel, "fun resetSuccessBaseline()"))
         pausa = corpo(panel, "fun onPause()")
-        self.assertIn("statusIcon.visibility = View.INVISIBLE", pausa)
-        # Mai GONE: lo stato accanto non deve spostarsi.
-        self.assertNotIn("View.GONE", panel[panel.index("private val hideSuccessCheck"):panel.index("fun resetSuccessBaseline")])
-        self.assertNotIn("statusIcon.visibility = View.GONE", panel)
+        self.assertIn("refreshIcon()", pausa)
+        # Icona sempre presente (Piano N° 55): mai GONE né INVISIBLE, lo stato non si sposta.
+        self.assertNotIn("statusIcon.visibility", panel)
         layout = ET.parse(RES / "layout" / "activity_main.xml").getroot()
         icona = next(el for el in layout.iter() if el.get(f"{AND}id") == "@+id/statusIcon")
-        self.assertEqual(icona.get(f"{AND}visibility"), "invisible")
+        self.assertIsNone(icona.get(f"{AND}visibility"))
         self.assertEqual(icona.get(f"{AND}importantForAccessibility"), "no")
         # Base prima del listener: i successi in secondo piano non si rigiocano.
         resume = corpo(self.main, "override fun onResume()")

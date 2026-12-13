@@ -355,7 +355,7 @@
     <string name="status_started_learned">%1$s avviata. L\'audio usciva come una chiamata: la prossima volta apro prima l\'app</string>
     <!-- Piano N° 61: testi del servizio prima scritti nel codice -->
     <string name="status_playing">Musica in riproduzione</string>
-    <string name="status_playing_app">Musica in riproduzione: %1$s</string>
+    <string name="status_playing_app">%1$s in riproduzione</string>
     <string name="status_started">%1$s avviata</string>
     <string name="status_no_music">Nessuna musica dopo il play su %1$s</string>
     <string name="status_no_music_overlay">Nessuna musica dopo il play su %1$s: concedi «Mostra sopra altre app»</string>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icona di stato «Attivo» nel riquadro in alto (Piano N° 55): cerchio pieno col simbolo
+     di riproduzione, colore del tema. Decorativa: lo stato è già nel testo accanto. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="?attr/colorPrimary"
+        android:pathData="M12,2A10,10 0 1,0 12,22A10,10 0 1,0 12,2z" />
+    <path
+        android:fillColor="?attr/colorOnPrimary"
+        android:pathData="M10,8v8l6,-4z" />
+</vector>

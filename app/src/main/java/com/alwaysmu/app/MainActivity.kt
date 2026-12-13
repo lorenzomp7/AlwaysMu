@@ -2090,6 +2090,8 @@ class MainActivity : AppCompatActivity() {
     private fun refreshControls() {
         toggleButton.text = getString(if (prefs.enabled) R.string.stop_service else R.string.start_service)
         findViewById<Button>(R.id.checkNowButton).isEnabled = prefs.enabled
+        // Icona di stato sempre presente nel riquadro in alto (Piano N° 55).
+        statusPanel.refreshIcon()
         // Stato del pulsante principale per TalkBack (Piano N° 62): «Ferma controllo, attivo».
         ViewCompat.setStateDescription(
             toggleButton,

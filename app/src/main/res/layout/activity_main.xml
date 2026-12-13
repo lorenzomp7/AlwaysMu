@@ -9,7 +9,7 @@
     android:orientation="vertical">
 
     <!-- Titolo e stato (Piano N° 55), sempre in alto sotto la barra di stato:
-         icona (spunta del N° 67: spazio sempre riservato, invisibile fuori dai 4 s, mai letta da TalkBack), «Attivo · …» e riga ultimo/prossimo controllo. -->
+         icona di stato sempre presente (attivo, fermo; spunta del N° 67), decorativa per TalkBack, «Attivo · …» e riga ultimo/prossimo controllo. -->
     <LinearLayout
         android:id="@+id/header"
         style="@style/ContentColumn"
@@ -41,7 +41,7 @@
                 android:layout_marginTop="8dp"
                 android:layout_marginEnd="8dp"
                 android:importantForAccessibility="no"
-                android:visibility="invisible" />
+                android:src="@drawable/ic_status_stopped" />
 
             <TextView
                 android:id="@+id/statusText"

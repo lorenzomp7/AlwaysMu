@@ -315,6 +315,27 @@ class HeaderFissoTest(unittest.TestCase):
                 self.assertIn(header, ancestors)
                 self.assertNotIn(scroll, ancestors)
 
+    def test_icona_di_stato_sempre_presente(self):
+        # Piano N° 55: «In alto un riquadro di stato: icona, «Attivo · …», ultimo e
+        # prossimo controllo».
+        icona = by_id(self.root, "statusIcon")
+        self.assertIsNone(icona.get(f"{AND}visibility"))
+        self.assertEqual(icona.get(f"{AND}src"), "@drawable/ic_status_stopped")
+        self.assertEqual(icona.get(f"{AND}importantForAccessibility"), "no")
+        for nome in ("ic_status_active", "ic_status_stopped"):
+            with self.subTest(drawable=nome):
+                self.assertTrue((RES / "drawable" / f"{nome}.xml").exists())
+        panel = (MAIN_KT.parent / "StatusPanel.kt").read_text(encoding="utf-8")
+        self.assertIn("StatusIconPolicy.icon(", panel)
+        # Testo come nell'Excel: «Attivo · Spotify in riproduzione».
+        strings = ET.parse(RES / "values" / "strings.xml").getroot()
+        values = {e.get("name"): e.text for e in strings.iter("string")}
+        self.assertEqual(values["status_playing_app"], "%1$s in riproduzione")
+        self.assertEqual(values["check_times_last"], "Ultimo controllo %1$s fa")
+        code = MAIN_KT.read_text(encoding="utf-8")
+        controls = re.search(r"private fun refreshControls\(\) \{(.*?)\n    \}", code, re.S)
+        self.assertIn("statusPanel.refreshIcon()", controls.group(1))
+
     def test_toggle_e_controlla_ora_nella_barra_fissa(self):
         bar = by_id(self.root, "bottomBar")
         self.assertIs(list(self.root)[-1], bar, "bottomBar deve essere l'ultimo figlio della radice")

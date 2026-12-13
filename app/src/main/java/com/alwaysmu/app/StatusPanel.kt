@@ -10,9 +10,8 @@ import android.widget.TextView
 import androidx.core.content.ContextCompat
 
 /**
- * Parti dello stato in alto spostate da MainActivity senza cambiare comportamento:
- * riga «Ultimo controllo … fa · prossimo tra …» (Piano N° 55) e spunta di successo
- * accanto allo stato (Piano N° 67). Testo di stato, annunci TalkBack e pulsante
+ * Parti del riquadro di stato in alto: icona di stato sempre presente e riga «Ultimo
+ * controllo … fa · prossimo tra …» (Piano N° 55), spunta di successo (Piano N° 67). Testo di stato, annunci TalkBack e pulsante
  * Avvia/Ferma restano in MainActivity. [isForeground]: schermata tra onResume e onPause.
  */
 class StatusPanel(
@@ -26,11 +25,19 @@ class StatusPanel(
     /** Ultimo [AttemptNotice.successSeq] visto ([resetSuccessBaseline] a ogni onResume). */
     private var lastSeenSuccessSeq = 0L
     /**
-     * Spunta nascosta con INVISIBLE, mai GONE: lo spazio resta riservato, così «Attivo · …»
-     * non si sposta e il focus di TalkBack non salta. L'icona è fuori dall'albero
-     * accessibile (importantForAccessibility="no"): lo stato nuovo è già annunciato.
+     * Icona di stato sempre presente (Piano N° 55), mai GONE né INVISIBLE: «Attivo · …» non
+     * si sposta e il focus di TalkBack non salta. Fuori dall'albero accessibile
+     * (importantForAccessibility="no"): lo stato è già nel testo accanto.
      */
-    private val hideSuccessCheck = Runnable { statusIcon.visibility = View.INVISIBLE }
+    private var shownIcon: StatusIcon? = null
+
+    /** Spunta di successo a video (Piano N° 67): l'icona di stato non la sostituisce. */
+    private var checkShowing = false
+    private val hideSuccessCheck = Runnable {
+        checkShowing = false
+        shownIcon = null
+        refreshIcon()
+    }
 
     /**
      * Ascoltatore di [CheckSchedule] (chiamato sul thread del servizio): sempre in coda al
@@ -60,9 +67,11 @@ class StatusPanel(
     fun onPause() {
         CheckSchedule.removeListener(checkScheduleListener)
         checkTimesText.removeCallbacks(checkTimesTicker)
-        // Niente spunta rimasta a metà quando si torna (Piano N° 67).
+        // Niente spunta rimasta a metà quando si torna (Piano N° 67): di nuovo l'icona di stato.
         statusIcon.removeCallbacks(hideSuccessCheck)
-        statusIcon.visibility = View.INVISIBLE
+        checkShowing = false
+        shownIcon = null
+        refreshIcon()
     }
 
     /**
@@ -127,10 +136,25 @@ class StatusPanel(
         if (!isForeground()) return
         val check = ContextCompat.getDrawable(activity, R.drawable.avd_check) ?: return
         statusIcon.setImageDrawable(check)
-        statusIcon.visibility = View.VISIBLE
+        checkShowing = true
+        shownIcon = null
         if (animatorDurationScale() > 0f) (check as? Animatable)?.start()
         statusIcon.removeCallbacks(hideSuccessCheck)
         statusIcon.postDelayed(hideSuccessCheck, SUCCESS_CHECK_VISIBLE_MS)
+    }
+
+    /** Icona di stato attivo/fermo (Piano N° 55), riscritta solo se cambia. */
+    fun refreshIcon() {
+        if (checkShowing) return
+        val icon = StatusIconPolicy.icon(prefs.enabled)
+        if (icon == shownIcon) return
+        shownIcon = icon
+        statusIcon.setImageResource(
+            when (icon) {
+                StatusIcon.ACTIVE -> R.drawable.ic_status_active
+                StatusIcon.STOPPED -> R.drawable.ic_status_stopped
+            },
+        )
     }
 
     /** Scala delle animazioni di sistema (0 = animazioni spente, spunta ferma). */
