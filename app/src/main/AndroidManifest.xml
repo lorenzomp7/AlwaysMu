@@ -16,7 +16,9 @@
          della rete predefinita, nessun dato sul traffico. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- «Prova app» (Piano N° 21, fase B): chiude l'app provata per la fase «app chiusa».
-         Permesso normale, concesso all'installazione. -->
+         Permesso normale, concesso all'installazione. Serve solo fino ad Android 13: da
+         Android 14 killBackgroundProcesses non chiude più le altre app e la prova chiede di
+         chiuderla a mano con «Forza interruzione». -->
     <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
     <uses-permission android:name="android.permission.REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE" />
     <uses-permission android:name="android.permission.REQUEST_COMPANION_START_FOREGROUND_SERVICES_FROM_BACKGROUND" />

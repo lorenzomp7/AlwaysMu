@@ -427,14 +427,23 @@
     <string name="trial_cancelled_call">Prova fermata per una chiamata: riprova a chiamata finita</string>
     <string name="trial_cancelled_output">Prova fermata: l\'uscita audio è cambiata, riprova</string>
     <string name="trial_cancelled_user">Prova annullata</string>
+    <string name="trial_cancelled_not_returned">Prova fermata: AlwaysMu non è tornato davanti dopo l\'apertura dell\'app. Concedi Mostra sopra altre app e riprova</string>
     <string name="trial_results_heading">Risultati della prova</string>
     <string name="trial_results_empty">Nessuna prova ancora per questa app</string>
-    <string name="trial_row">%1$s: con l\'app chiusa %2$s, con l\'app in background %3$s</string>
+    <string name="trial_row">%1$s: con l\'app %2$s %3$s, con l\'app in background %4$s</string>
+    <string name="trial_close_auto">chiusa in automatico</string>
+    <string name="trial_close_manual">chiusa a mano</string>
+    <string name="trial_close_none">non chiusa</string>
+    <string name="trial_close_prompt">Chiudi l\'app: tocca Forza interruzione, poi torna qui</string>
+    <string name="trial_close_settings">Apri impostazioni dell\'app</string>
+    <string name="trial_close_done">Fatto</string>
     <string name="trial_outcome_playing">musica partita in %1$d ms</string>
     <string name="trial_outcome_no_music">nessuna musica in 15 secondi</string>
     <string name="trial_outcome_unavailable">non disponibile</string>
     <string name="trial_outcome_cancelled">annullata</string>
     <string name="trial_outcome_not_tried">non provato</string>
+    <string name="trial_outcome_not_attributable">non attribuibile</string>
+    <string name="trial_note_system_key">Il tasto di sistema va all\'ultima app che ha suonato: senza accesso alle notifiche il suo esito si mostra ma non entra nei metodi ricordati.</string>
     <!-- ===== fine B ===== -->
     <string name="auto_pause_label">Se metti in pausa tu, AlwaysMu aspetta: %1$s</string>
     <string name="auto_pause_off">non aspetta, riavvia al controllo successivo</string>
