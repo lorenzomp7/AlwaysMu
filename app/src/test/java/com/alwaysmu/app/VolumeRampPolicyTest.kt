@@ -98,12 +98,12 @@ class VolumeRampPolicyTest {
     @Test
     fun `cambio manuale durante la salita - abort e nessuna ripresa nello stesso ambito`() {
         val output = DeviceKey(DeviceKind.BLUETOOTH, "Cuffie", "AA:BB")
-        // Rampa da 2 a 10: passi riusciti 3 e 4 sincronizzano l'indice atteso.
+        // Rampa da 2 a 10: passi riusciti 8 e 9 sincronizzano l'indice atteso.
         var state = VolumeOverridePolicy.plan(VolumeOverrideState(), output, 1L, 10, 2).state
         for (step in VolumeRampPolicy.plan(2, 10, 15).take(2)) {
             state = VolumeOverridePolicy.onRampStep(state, step)
         }
-        assertEquals(4, state.expectedIndex)
+        assertEquals(9, state.expectedIndex)
         // L'utente abbassa a 1: oltre la tolleranza, abort; il servizio segna
         // il cambio a mano e lascia il volume com'è.
         assertTrue(VolumeRampPolicy.shouldAbort(state.expectedIndex!!, 1))
@@ -118,7 +118,7 @@ class VolumeRampPolicyTest {
     @Test
     fun `passo fallito - nessun cambio manuale, il prossimo controllo riprova`() {
         val output = DeviceKey(DeviceKind.BLUETOOTH, "Cuffie", "AA:BB")
-        // Rampa da 2 a 10 con passi riusciti 3 e 4, poi il passo 5 rifiutato
+        // Rampa da 2 a 10 con passi riusciti 8 e 9, poi il passo 10 rifiutato
         // da Android: non è un cambio a mano, l'atteso si azzera.
         var state = VolumeOverridePolicy.plan(VolumeOverrideState(), output, 1L, 10, 2).state
         for (step in VolumeRampPolicy.plan(2, 10, 15).take(2)) {
