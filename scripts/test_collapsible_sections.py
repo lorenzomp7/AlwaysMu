@@ -302,7 +302,7 @@ class MainActivityTest(unittest.TestCase):
         )
         for atteso in (
             "prefs.openAppFirst",
-            "prefs.quietHours.enabled",
+            "prefs.quietSchedule.enabled",
             "prefs.startOutput != OutputSetting.EXTERNAL_ONLY",
             "CollapsibleSection.COMPANION -> prefs.companionWakeEnabled",
             "CollapsibleSection.DIAGNOSTICS -> false",

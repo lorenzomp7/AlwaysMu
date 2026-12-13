@@ -608,7 +608,7 @@ class MainActivity : AppCompatActivity() {
         CollapsibleSection.SERVICE_ADVANCED ->
             prefs.openAppFirst ||
                 prefs.launchFallbackNotificationEnabled || prefs.homeReturnEnabled ||
-                prefs.quietHours.enabled || prefs.startOutput != OutputSetting.EXTERNAL_ONLY
+                prefs.quietSchedule.enabled || prefs.startOutput != OutputSetting.EXTERNAL_ONLY
         CollapsibleSection.COMPANION -> prefs.companionWakeEnabled
         CollapsibleSection.DIAGNOSTICS -> false
     }

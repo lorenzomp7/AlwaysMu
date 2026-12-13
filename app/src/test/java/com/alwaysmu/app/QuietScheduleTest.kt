@@ -161,4 +161,36 @@ class QuietScheduleTest {
         assertFalse(SnackbarPolicy.canUndoQuietSchedule(saved.copy(enabled = false), saved))
         assertFalse(SnackbarPolicy.canUndoQuietSchedule(saved.copy(windows = emptyList()), saved))
     }
+
+    @Test
+    fun `chiavi vecchie coerenti con quanto scritto lasciano l'elenco com'e`() {
+        val a = QuietWindow(23 * 60, 7 * 60, QuietHoursPolicy.ALL_DAYS)
+        val b = QuietWindow(13 * 60, 15 * 60, 0b0011111)
+        for (windows in listOf(emptyList(), listOf(a), listOf(a, b), listOf(b, a))) {
+            // Quello che setQuietSchedule scrive nelle chiavi vecchie riletto dal getter.
+            assertEquals(windows, QuietHoursPolicy.reconcile(QuietHoursPolicy.legacyFor(windows), windows))
+        }
+        assertEquals(listOf(a, b), QuietHoursPolicy.reconcile(null, listOf(a, b)))
+    }
+
+    @Test
+    fun `elenco vuoto scrive la fascia mai, invalida per le versioni vecchie`() {
+        val never = QuietHoursPolicy.legacyFor(emptyList())
+        assertEquals(0, never.daysMask)
+        assertFalse(QuietHoursPolicy.isValid(never))
+        assertFalse(QuietHoursPolicy.isValid(QuietHours(true, never.startMinute, never.endMinute, never.daysMask)))
+    }
+
+    @Test
+    fun `fascia cambiata da una versione vecchia diventa la prima`() {
+        val a = QuietWindow(23 * 60, 7 * 60, QuietHoursPolicy.ALL_DAYS)
+        val b = QuietWindow(13 * 60, 15 * 60, 0b0011111)
+        val old = QuietWindow(22 * 60, 6 * 60, QuietHoursPolicy.ALL_DAYS)
+        assertEquals(listOf(old, b), QuietHoursPolicy.reconcile(old, listOf(a, b)))
+        // Elenco vuoto e poi una fascia salvata da una versione vecchia: torna quella.
+        assertEquals(listOf(old), QuietHoursPolicy.reconcile(old, emptyList()))
+        // Chiavi invalide (corrotte o la fascia «mai»): l'elenco resta.
+        assertEquals(listOf(a, b), QuietHoursPolicy.reconcile(QuietWindow(60, 60, 1), listOf(a, b)))
+        assertEquals(emptyList<QuietWindow>(), QuietHoursPolicy.reconcile(QuietHoursPolicy.LEGACY_NEVER, emptyList()))
+    }
 }
