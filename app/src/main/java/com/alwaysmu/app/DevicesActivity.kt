@@ -351,8 +351,6 @@ class DevicesActivity : AppCompatActivity() {
         }
         showApp()
         appButton.setOnClickListener {
-            val installed = MusicApp.KNOWN.filter { it.isInstalled(packageManager) }.map { it.key }
-            val choices = DeviceRows.appChoices(installed, prefs.selectedApp.key, start.appKey)
             // Dialogo condiviso con ricerca (Piano N° 63): solo le scelte del
             // profilo, nessuna «Altra app…» per dispositivo, con le capacità
             // dichiarate annotate e le comandabili prima (Piano N° 42,
@@ -360,32 +358,38 @@ class DevicesActivity : AppCompatActivity() {
             // in testa, poi la voce «App musicale predefinita» con etichetta
             // risolta se nota e capacità del pacchetto risolto; ricerca
             // vuota con opt-in spento segnalato). Sola annotazione, la
-            // scelta è dell'utente.
-            val resolution = music.defaultMusicAppResolution()
-            val entries = music.commandableEntries(
-                choices.map { choice ->
-                    when {
-                        DefaultMusicAppPolicy.isDefaultKey(choice) -> defaultMusicAppEntry(
-                            this,
-                            resolution,
-                            emptySearchOptIn = resolution.decision.packageName
-                                ?.let { prefs.playFromSearch(MusicApp.findKnown(it)?.key ?: it) }
-                                ?: false,
-                        )
-                        choice == null -> AppPickerEntry(null, appText(null))
-                        else -> AppPickerEntry(
-                            choice,
-                            appText(choice),
-                            emptySearchOptIn = prefs.playFromSearch(choice),
-                        )
-                    }
-                },
-            )
+            // scelta è dell'utente. Tutte le query (PackageManager, capacità,
+            // predefinita) girano in background in loadEntries: il pannello
+            // si apre subito con le righe-sagoma.
+            val checkedKey = chosenApp
             val dialog = showAppPicker(
                 context = this,
                 titleRes = R.string.section_app,
-                entries = entries,
-                checkedIndex = entries.indexOfFirst { it.key == chosenApp },
+                loadEntries = {
+                    val installed = MusicApp.KNOWN.filter { it.isInstalled(packageManager) }.map { it.key }
+                    val choices = DeviceRows.appChoices(installed, prefs.selectedApp.key, start.appKey)
+                    val resolution = music.defaultMusicAppResolution()
+                    music.commandableEntries(
+                        choices.map { choice ->
+                            when {
+                                DefaultMusicAppPolicy.isDefaultKey(choice) -> defaultMusicAppEntry(
+                                    this,
+                                    resolution,
+                                    emptySearchOptIn = resolution.decision.packageName
+                                        ?.let { prefs.playFromSearch(MusicApp.findKnown(it)?.key ?: it) }
+                                        ?: false,
+                                )
+                                choice == null -> AppPickerEntry(null, appText(null))
+                                else -> AppPickerEntry(
+                                    choice,
+                                    appText(choice),
+                                    emptySearchOptIn = prefs.playFromSearch(choice),
+                                )
+                            }
+                        },
+                    )
+                },
+                isChecked = { it.key == checkedKey },
                 onPick = { entry ->
                     chosenApp = entry.key
                     showApp()

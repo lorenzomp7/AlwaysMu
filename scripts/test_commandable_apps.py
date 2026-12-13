@@ -238,7 +238,7 @@ class UiTest(unittest.TestCase):
         devices = sorgente("DevicesActivity.kt")
         edit = corpo(devices, "private fun editProfile(row: DeviceRow)")
         self.assertIn("music.commandableEntries(", edit)
-        self.assertIn("checkedIndex = entries.indexOfFirst { it.key == chosenApp }", edit)
+        self.assertIn("isChecked = { it.key == checkedKey }", edit)
 
     def test_first_run_suggerimento_senza_cambiare_scelta(self):
         main = sorgente("MainActivity.kt")
