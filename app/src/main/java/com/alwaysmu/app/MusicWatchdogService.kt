@@ -5153,6 +5153,9 @@ class MusicWatchdogService : Service() {
         val action = EmptyResumePolicy.resolve(eff?.emptyAction, prefs.playFromSearch(app.key), eff?.playlistUri)
         if (action == EmptyResume.None) return false
         val inCall = music.isInCall()
+        // Completa con sessione dell'app: prima transportControls.playFromSearch("", null).
+        val sessionSearch = action is EmptyResume.Search &&
+            PlayFromSearchPolicy.useSession(BuildConfig.HAS_MEDIA_LISTENER, music.hasSessionFor(pkg))
         val command = EmptyCommandPolicy.decide(
             action = action,
             inCall = inCall,
@@ -5165,6 +5168,7 @@ class MusicWatchdogService : Service() {
                 )
                 ),
             playlistTargetPresent = action is EmptyResume.Playlist && music.playlistTargetPresent(pkg, action.uri),
+            sessionSearch = sessionSearch,
         )
         when (command) {
             EmptyCommand.NONE -> return false
@@ -5182,6 +5186,10 @@ class MusicWatchdogService : Service() {
                 budget.record(StartCommand.SEARCH)
                 log(LogType.COMMAND, pkg, "Q")
                 setStatus(getString(R.string.status_play_from_search, app.label))
+                // Prima la sessione (completa), che non apre l'app; se non c'è o fallisce,
+                // l'intent come prima, solo con overlay e attività (non apre nulla altrimenti).
+                if (sessionSearch && music.playFromSearchViaSession(pkg)) return true
+                if (!music.canLaunchFromBackground() || music.playFromSearchTarget(pkg) == null) return true
                 // Candidato Home (Piano N° 40) solo a invio riuscito: l'ultima
                 // apertura decide e sostituisce (o azzera) quello dell'apertura L.
                 if (music.playFromSearch(pkg)) {

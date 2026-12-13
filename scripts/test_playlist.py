@@ -36,6 +36,18 @@ class IntentTest(unittest.TestCase):
         self.assertIn("const val REQ_PLAYLIST = 13", controller)
 
 
+class RicercaVuotaSessioneTest(unittest.TestCase):
+    def test_completa_prima_la_sessione_poi_l_intent(self):
+        # Piano N° 13: «nella versione completa transportControls.playFromSearch("", null)».
+        controller = sorgente("MusicController.kt")
+        sessione = corpo(controller, "fun playFromSearchViaSession(", "fun playFromSearch(pkg: String)")
+        self.assertIn("transportControls.playFromSearch(PlayFromSearchPolicy.QUERY, null)", sessione)
+        servizio = sorgente("MusicWatchdogService.kt")
+        send = corpo(servizio, "private fun sendSearch(", "/**\n     * Apre l'app se il tetto")
+        self.assertIn("PlayFromSearchPolicy.useSession(BuildConfig.HAS_MEDIA_LISTENER, music.hasSessionFor(pkg))", send)
+        self.assertLess(send.index("music.playFromSearchViaSession(pkg)"), send.index("music.playFromSearch(pkg)"))
+
+
 class RegistroTest(unittest.TestCase):
     def test_mai_l_uri_nel_registro(self):
         servizio = sorgente("MusicWatchdogService.kt")

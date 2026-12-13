@@ -23,4 +23,12 @@ object PlayFromSearchPolicy {
      */
     fun pickTarget(candidates: List<ReceiverCandidate>, pkg: String): ReceiverCandidate? =
         ReceiverPicker.pick(candidates, pkg)
+
+    /**
+     * Piano N° 13, «nella versione completa transportControls.playFromSearch("", null)»: nella
+     * completa ([hasMediaListener]) con una sessione dell'app disponibile ([sessionAvailable]) la
+     * ricerca vuota passa prima dalla sessione; l'intent resta il ripiego.
+     */
+    fun useSession(hasMediaListener: Boolean, sessionAvailable: Boolean): Boolean =
+        hasMediaListener && sessionAvailable
 }
