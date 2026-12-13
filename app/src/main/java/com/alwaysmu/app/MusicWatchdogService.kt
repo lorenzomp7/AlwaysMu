@@ -1680,6 +1680,7 @@ class MusicWatchdogService : Service() {
         graceSeconds = prefs.connectGraceSeconds,
         speakerEnabled = prefs.startOutput == OutputSetting.ALSO_SPEAKER,
         openAppFirst = prefs.openAppFirst,
+        gradualVolume = prefs.gradualVolumeEnabled,
     )
 
     /** Regola «per dispositivo, altrimenti globale» per [key]; rubrica riletta dal file (≤ 4 KB). */
@@ -2225,7 +2226,7 @@ class MusicWatchdogService : Service() {
         // rampa precedente non valgono più, si ridecide dal volume corrente.
         cancelVolumeRamp()
         val maxIndex = music.maxVolumeIndex()
-        if (prefs.gradualVolumeEnabled &&
+        if (effectiveFor(activeKey).gradualVolume &&
             VolumeRampPolicy.isGradual(currentIndex, targetIndex, maxIndex) &&
             volumeRampGuardsPass(activeKey, volumeConnectionId, targetIndex)
         ) {
@@ -2928,7 +2929,8 @@ class MusicWatchdogService : Service() {
         connectionId: Long,
         targetIndex: Int,
     ): Boolean {
-        if (!prefs.gradualVolumeEnabled) return false
+        // Per dispositivo, altrimenti generale (Piano N° 28), riletto a ogni passo.
+        if (!effectiveFor(outputKey).gradualVolume) return false
         if (destroyed || !prefs.enabled) return false
         if (music.isInCall() || isQuietNow()) return false
         val now = SystemClock.elapsedRealtime()
@@ -2971,7 +2973,7 @@ class MusicWatchdogService : Service() {
     /** Un passo della salita graduale: guardie fresche, poi un indice in su. */
     private fun applyVolumeRampStep(ramp: VolumeRamp) {
         if (volumeRamp !== ramp) return
-        if (!prefs.gradualVolumeEnabled) {
+        if (!effectiveFor(ramp.outputKey).gradualVolume) {
             // Opt-in spento a rampa in corso: la salita si ferma qui, senza
             // cambio a mano permanente; al prossimo controllo il target si
             // applica subito, come prevede l'override senza opt-in.

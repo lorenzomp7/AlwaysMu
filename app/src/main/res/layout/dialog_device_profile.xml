@@ -116,6 +116,21 @@
             android:text="@string/device_volume_nudge_note"
             android:textSize="12sp" />
 
+        <Button
+            android:id="@+id/profGradual"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:layout_marginTop="8dp" />
+
+        <TextView
+            android:id="@+id/profGradualNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/gradual_volume_note"
+            android:textSize="12sp" />
+
         <TextView
             android:id="@+id/profVolumeFixed"
             android:layout_width="match_parent"

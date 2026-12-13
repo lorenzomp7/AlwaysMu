@@ -141,6 +141,7 @@ class DevicesActivity : AppCompatActivity() {
         graceSeconds = prefs.connectGraceSeconds,
         speakerEnabled = prefs.startOutput == OutputSetting.ALSO_SPEAKER,
         openAppFirst = prefs.openAppFirst,
+        gradualVolume = prefs.gradualVolumeEnabled,
     )
 
     private fun isInstalled(key: String): Boolean =
@@ -318,6 +319,7 @@ class DevicesActivity : AppCompatActivity() {
         val view = layoutInflater.inflate(R.layout.dialog_device_profile, null)
         val appButton = view.findViewById<Button>(R.id.profApp)
         val openFirstButton = view.findViewById<Button>(R.id.profOpenFirst)
+        val gradualButton = view.findViewById<Button>(R.id.profGradual)
         val volumeOwn = view.findViewById<CheckBox>(R.id.profVolumeOwn)
         val volumeLabel = view.findViewById<TextView>(R.id.profVolumeLabel)
         val volumeBar = view.findViewById<SeekBar>(R.id.profVolume)
@@ -417,6 +419,36 @@ class DevicesActivity : AppCompatActivity() {
                     ) { d, which ->
                         chosenOpenFirst = choices[which]
                         showOpenFirst()
+                        d.dismiss()
+                    }
+                    .setNegativeButton(R.string.device_cancel, null)
+            )
+        }
+        // «Alza il volume gradualmente» (Piano N° 28): null = come le generali (col valore
+        // corrente), sì o no per questo dispositivo; vale per tutti i tipi.
+        var chosenGradual: Boolean? = start.gradualVolume
+        fun gradualText(value: Boolean?): String = when (value) {
+            null -> getString(
+                R.string.device_gradual_global,
+                getString(if (prefs.gradualVolumeEnabled) R.string.device_yes else R.string.device_no),
+            )
+            true -> getString(R.string.device_gradual_yes)
+            false -> getString(R.string.device_gradual_no)
+        }
+        fun showGradual() {
+            gradualButton.text = getString(R.string.device_gradual, gradualText(chosenGradual))
+        }
+        showGradual()
+        gradualButton.setOnClickListener {
+            val choices = listOf<Boolean?>(null, true, false)
+            track(
+                AlertDialog.Builder(this)
+                    .setTitle(name)
+                    .setSingleChoiceItems(
+                        choices.map(::gradualText).toTypedArray(), choices.indexOf(chosenGradual).coerceAtLeast(0)
+                    ) { d, which ->
+                        chosenGradual = choices[which]
+                        showGradual()
                         d.dismiss()
                     }
                     .setNegativeButton(R.string.device_cancel, null)
@@ -569,6 +601,7 @@ class DevicesActivity : AppCompatActivity() {
                         saveManualVolume = saveManual.isChecked,
                         disconnectVolumeMode = chosenDisconnect,
                         volumeNudge = volumeNudge.isChecked,
+                        gradualVolume = chosenGradual,
                     )
                     prefs.deviceProfilesRaw = DeviceProfileCodec.write(DeviceProfiles.put(book, edited))
                     // Un solo Toast, senza nome del dispositivo (può finire nelle registrazioni dello schermo).
