@@ -89,7 +89,8 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   notifica con tetto separato solo completa con opt-in, 1 ripresa senza aprire l'app,
   1 apertura (L o pagina scelta U Piano N° 33, stesso tetto `launches + urls < 1`),
   1 PLAY_PAUSE di riserva solo con l'opzione dell'app, 1 ricerca vuota
-  play-from-search solo con l'opt-in dell'app, dopo un'apertura L e mai dopo U:
+  play-from-search oppure 1 apertura della playlist (Piano N° 13, stesso slot, secondo
+  l'azione del profilo o l'opt-in dell'app), dopo un'apertura L e mai dopo U:
   al massimo 7 comandi
   solo se N è usato con opt-in completa, altrimenti 6), scelta del metodo di play
   (`PlayMethods.pick` null se esaurito, mai ripiego K fuori budget), esito del tentativo
