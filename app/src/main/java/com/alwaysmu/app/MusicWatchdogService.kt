@@ -5269,7 +5269,7 @@ class MusicWatchdogService : Service() {
         // notifiche; partita da sola (SELF, nessun comando) non si osserva.
         if (commanded) armTrackObservation(budget.pkg) else clearAttemptTrack()
         // Feedback di successo (Piano N° 67): lo dà AttemptNotice.onSuccess qui sopra;
-        // prefs.incrementSuccessSeq non si emette più (la chiave resta, ignorata).
+        // la vecchia sequenza nelle preferenze non esiste più (chiave success_seq ignorata).
     }
 
     /**

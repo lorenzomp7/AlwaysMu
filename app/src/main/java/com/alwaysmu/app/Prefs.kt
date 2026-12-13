@@ -83,50 +83,11 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean(KEY_OPEN_FIRST, v).apply()
 
     /**
-     * «Aspetta la connessione per avviare la musica» (Piano N° 26): spento di default; acceso,
-     * senza rete certamente assente l'avvio aspetta e riprova appena la rete torna
-     * ([NetworkPolicy]).
-     */
-    var networkAwareRetry: Boolean
-        get() = sp.getBoolean(KEY_NETWORK_AWARE_RETRY, false)
-        set(v) = sp.edit().putBoolean(KEY_NETWORK_AWARE_RETRY, v).apply()
-
-    /**
-     * «Feedback quando la musica parte» (Piano N° 67, [FeedbackPolicy]): spento di
-     * default; acceso, con l'app aperta una breve vibrazione e un'evidenziazione
-     * dello stato segnalano la musica partita con un comando di AlwaysMu.
-     */
-    var successFeedbackEnabled: Boolean
-        get() = try {
-            sp.getBoolean(KEY_SUCCESS_FEEDBACK_ENABLED, false)
-        } catch (_: ClassCastException) {
-            false
-        }
-        set(v) = sp.edit().putBoolean(KEY_SUCCESS_FEEDBACK_ENABLED, v).apply()
-
-    /**
-     * Segnale di successo (Piano N° 67): numero di sequenza crescente, incrementato
-     * dal servizio a ogni musica partita con un comando (con l'opt-in acceso e fuori
-     * da chiamata e ore di silenzio). `MainActivity` lo ascolta e presenta solo i
-     * valori nuovi visti in primo piano; quelli arrivati in secondo piano non si
-     * rigiocano alla riapertura.
-     */
-    val successSeq: Long
-        get() = try {
-            sp.getLong(KEY_SUCCESS_SEQ, 0L)
-        } catch (_: ClassCastException) {
-            0L
-        }
-
-    /** Emette il segnale di successo: incrementa [successSeq] di uno. */
-    fun incrementSuccessSeq() = sp.edit().putLong(KEY_SUCCESS_SEQ, successSeq + 1).apply()
-
-    /**
      * «Alza il volume gradualmente» (Piano N° 28, [VolumeRampPolicy]): spento
-     * di default; acceso, quando AlwaysMu imposta un volume più alto di quello
-     * corrente lo alza di un indice alla volta, circa un passo al secondo,
-     * invece che tutto insieme. La discesa resta immediata. Un valore di tipo
-     * corrotto vale spento.
+     * di default ed è il valore «generale» (per dispositivo vince il profilo, AMDEV8);
+     * acceso, quando AlwaysMu imposta un volume più alto parte 2 passi sotto e sale di
+     * un indice ogni 500 ms, dopo che la musica è partita. La discesa resta immediata.
+     * Un valore di tipo corrotto vale spento.
      */
     var gradualVolumeEnabled: Boolean
         get() = try {
@@ -555,6 +516,12 @@ class Prefs(context: Context) {
 
         const val KEY_INTERVAL = "interval_seconds"
         const val KEY_OPEN_FIRST = "open_app_first"
+        /**
+         * Chiavi di versioni precedenti, ancora salvate ma ignorate: «Aspetta la connessione»
+         * globale (Piano N° 26, sostituita da [hasOfflineContent] per app), opt-in del feedback e
+         * sequenza di successo (Piano N° 67, sostituite da AttemptNotice). Restano per
+         * documentare i nomi già usati, così non si riusano con un altro significato.
+         */
         const val KEY_NETWORK_AWARE_RETRY = "network_aware_retry"
         const val KEY_SUCCESS_FEEDBACK_ENABLED = "success_feedback_enabled"
         const val KEY_SUCCESS_SEQ = "success_seq"
