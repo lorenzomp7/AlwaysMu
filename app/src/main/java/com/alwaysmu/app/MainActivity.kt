@@ -1916,7 +1916,9 @@ class MainActivity : AppCompatActivity() {
             val title = getString(titleRes(row.kind))
             val stateLabel = getString(stateRes(row.state))
             v.icon.setImageResource(iconRes(row.state))
-            // Titolo, stato, perché: lo stato solo qui (niente stateDescription, TalkBack lo leggerebbe due volte).
+            // Titolo, stato, perché: lo stato solo nella descrizione della riga. Qui niente
+            // stateDescription (TalkBack lo leggerebbe due volte); lo usa solo il pulsante
+            // principale Avvia/Ferma, che non ha lo stato nel testo (refreshStatus, Piano N° 62).
             v.text.contentDescription = getString(R.string.perm_row_cd, title, stateLabel, getString(whyRes(row.kind)))
             v.grant.visibility = if (row.showGrant) View.VISIBLE else View.GONE
             v.grant.contentDescription = getString(R.string.perm_grant_cd, title)
@@ -2070,6 +2072,11 @@ class MainActivity : AppCompatActivity() {
      */
     private fun refreshStatus(announceChange: Boolean, transitionPending: Boolean = false) {
         toggleButton.text = getString(if (prefs.enabled) R.string.stop_service else R.string.start_service)
+        // Stato del pulsante principale per TalkBack (Piano N° 62): «Ferma controllo, attivo».
+        ViewCompat.setStateDescription(
+            toggleButton,
+            getString(if (prefs.enabled) R.string.state_active else R.string.state_stopped),
+        )
         val status = LiveStatus.display(prefs.enabled, prefs.lastStatus)
             .ifBlank { getString(R.string.no_status) }
         val full = getString(

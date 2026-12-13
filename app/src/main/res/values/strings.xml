@@ -3,6 +3,9 @@
     <string name="intro">A intervalli regolari AlwaysMu controlla che ci sia musica in riproduzione. Se non c\'è, apre l\'app scelta, preme play e imposta il volume.</string>
 
     <!-- ===== Pacchetto A (interfaccia) ===== -->
+    <!-- Stato del pulsante principale per TalkBack (Piano N° 62): stateDescription. -->
+    <string name="state_active">attivo</string>
+    <string name="state_stopped">fermo</string>
     <!-- ===== fine A ===== -->
 
     <!-- Prima configurazione (Piano N° 57): carta inline in cima allo scroll, tre passi.

@@ -327,6 +327,22 @@ class AnnuncioStatoTest(unittest.TestCase):
             announce,
         )
 
+    def test_state_description_sul_pulsante_principale(self):
+        # Piano N° 62: «attivo»/«fermo» come stato del pulsante, aggiornato
+        # insieme al testo in refreshStatus.
+        refresh = re.search(
+            r"private fun refreshStatus\(.*?\n    \}", self.code, re.S
+        )
+        self.assertIsNotNone(refresh, "refreshStatus non trovata")
+        self.assertIn("ViewCompat.setStateDescription(", refresh.group(0))
+        self.assertIn("toggleButton", refresh.group(0))
+        self.assertIn("R.string.state_active", refresh.group(0))
+        self.assertIn("R.string.state_stopped", refresh.group(0))
+        strings = ET.parse(RES / "values" / "strings.xml").getroot()
+        values = {s.get("name"): s.text for s in strings.iter("string")}
+        self.assertEqual(values["state_active"], "attivo")
+        self.assertEqual(values["state_stopped"], "fermo")
+
     def test_annuncio_ritardato_cancellato_in_on_pause(self):
         on_pause = re.search(r"override fun onPause\(\) \{(.*?)\n    \}", self.code, re.S)
         self.assertIsNotNone(on_pause, "onPause non trovata")
