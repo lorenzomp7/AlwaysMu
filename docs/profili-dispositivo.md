@@ -20,7 +20,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   chiamata/squillo, mai DEVICE_OFF/WAIT/HOLD, attivo anche in snooze come «mantieni»: in pausa
   a tempo è l'eccezione periodica al Piano N° 18 (`capPollNeeded`, cadenza pianificata attuale
   e wake lock tenuto, così un volume alzato a mano sopra il tetto si abbassa anche a schermo
-  spento; nelle ore di silenzio solo ai controlli da eventi, come prima), scritto in AMDEV4 (`max` `-`/0–100 dopo `ask`) solo se almeno un profilo
+  spento; in una fascia di silenzio solo ai controlli da eventi, come prima), scritto in AMDEV4 (`max` `-`/0–100 dopo `ask`) solo se almeno un profilo
   scritto ha un tetto, altrimenti AMDEV3/AMDEV2/AMDEV1 byte-identici; «salva il volume
   cambiato a mano» opt-in per profilo (Piano N° 11: `saveManualVolume` spento di default,
   solo uscite esterne, mai altoparlante, indipendente dal volume proprio), scritto in
@@ -40,7 +40,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   rubrica vuota e sovrascritta alla prima scrittura); pura e testata.
   Aggiornamento del 13/12/2026: `AMDEV8` aggiunge dopo `nudge` i campi `ramp` e `home`
   (`-`/`0`/`1`: salita graduale e ritorno alla Home, `-` = generali), `quiet` (`0`/`1`, «ignora
-  le ore di silenzio», spento di default), `empty` (`-`/`0`/`1`/`2` = generali/niente/riproduci
+  le fasce di silenzio», spento di default), `empty` (`-`/`0`/`1`/`2` = generali/niente/riproduci
   qualcosa/playlist) ed `euri` (`-` o URI della playlist in base64url senza padding, al massimo
   512 caratteri): `kind|addr|en|app|vol|enf|grace|open|ask|max|save|disc|nudge|ramp|home|quiet|
   empty|euri|name`. Si scrive solo se un profilo usa questi campi, altrimenti i formati
@@ -52,13 +52,13 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
 - Aggiornamento del 13/12/2026 per «Dispositivi»: due righe nuove a 3 stati come «apri l'app
   prima» (come le generali, sì, no): «Alza il volume gradualmente: %1$s» (Piano N° 28) e «Torna
   alla Home dopo l'avvio: %1$s» (Piano N° 40, con nota sul limite); `DeviceRows.edited` conserva
-  i campi AMDEV8. Poi (stesso giorno): interruttore «Ignora le ore di silenzio» (Piano N° 16,
-  campo `quiet`) e riga «Se non c'è niente da riprendere: %1$s» (Piano N° 13, 8d8b874) con quattro
+  i campi AMDEV8. Poi (stesso giorno): interruttore «Ignora le fasce di silenzio» (Piano N° 16,
+  campo `quiet`) e riga «Niente da riprendere: %1$s» (Piano N° 13, 8d8b874; prima «Se non c'è niente da riprendere», accorciata dalla voce 61) con quattro
   scelte (come le generali, niente, riproduci qualcosa, apri una playlist); con «Apri una
   playlist» si apre il campo dell'indirizzo e «Usa» lo accetta solo se `PlaylistUriPolicy` lo
   valida (errore sul campo, finestra aperta). Al salvataggio `DeviceRows.emptyToSave` tiene la
   scelta dell'utente se cambiata, altrimenti quella del file; l'URI solo con la playlist e solo se
-  valido (campi `empty` ed `euri`). Il riassunto della riga mostra rampa, Home, ore di silenzio e
+  valido (campi `empty` ed `euri`). Il riassunto della riga mostra rampa, Home, fasce di silenzio e
   azione (3ea3821).
 - `DeviceRows.kt` e `DevicesActivity.kt` (non esportata): schermata «Dispositivi», dove compaiono i
   nomi dei dispositivi (fuori di qui solo l'avviso privato «Per le cuffie X apro prima l'app» del
@@ -77,3 +77,10 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   notifiche sono disattivate o il canale `ask_on_connect` ha importanza NONE, interruttore attivo
   sì/no; per l'altoparlante è «Avvia la musica su»);
   `DeviceRows` pura e testata.
+- Aggiornamento del 13/12/2026 (Piano N° 60, 5cdbfd1): «Dimentica» e «Ripristina» (altoparlante)
+  agiscono subito, senza finestra di conferma, con «Dispositivo dimenticato · Annulla» o «Scelte
+  dell'altoparlante ripristinate · Annulla», mai il nome del dispositivo; dettagli di
+  `restoreDevice` in docs/interfaccia.md (`SnackbarPolicy`). Testi del dialogo accorciati dalla
+  voce 61 (docs/testi.md): «Volume sempre a ogni controllo», «Salva come volume proprio», «Tetto
+  al volume proprio», «Chiedi prima di avviare», «Apri l'app prima di play: %1$s», con la
+  spiegazione nei sottotitoli.

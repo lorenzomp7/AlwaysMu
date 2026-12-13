@@ -37,7 +37,7 @@ Le righe sono quelle di 2331a3d: ricontrollarle all'inizio, B le cambia spesso.
 | 3125–3559 | «Chiedi alla connessione» (N° 25) | Episodio, attesa del lampo, notifica, risposte; contiene anche `matchesKey` (usato da tutto il volume: va spostato in un file comune). |
 | 3560–3789 | Avviso di ripartenza (N° 39) | Notifica, episodio, tocco come privilegio. |
 | 3790–3943 | Ritorno alla Home (N° 40) | Candidato, pending, righe HOME; `HomeReturnPolicy` è già pura. |
-| 3944–4068 | Ore di silenzio e allarmi (N° 16, 18) | `isQuietNow`, allarmi quiet e fine pausa, `notePlaying`. |
+| 3944–4068 | Fasce di silenzio e allarmi (N° 16, 18) | `isQuietNow`, allarmi quiet e fine pausa, `notePlaying`. |
 | 4069–4982 | Controllo e tentativo | `runCheck`, `startPlayback`, metodi di play, ripresa, apertura, pagina scelta. Il cuore: ultimo a essere toccato. |
 | 4983–5465 | Comandi (agganci del registro) e fine tentativo | `finishAttempt`, `finishPlaying`, osservazione del brano (N° 22). |
 | 5466–5558 | Registro «Ultimi comandi» | `log`, `flushLog`, prima nota. |
@@ -139,7 +139,7 @@ In ordine di rischio crescente, ognuna con i suoi test di caratterizzazione:
    apertura dell'app con Home sì/no per dispositivo. Rischio basso.
 2. **Avviso di ripartenza** (3560–3789) → `LaunchFallbackNotifier`: notifica, episodio,
    cooldown. Pixel: overlay negato, tocco entro 10 s. Rischio basso.
-3. **Ore di silenzio e allarmi** (3944–4035) → `QuietAndSnoozeAlarms`. Pixel: fascia che inizia
+3. **Fasce di silenzio e allarmi** (3944–4035) → `QuietAndSnoozeAlarms`. Pixel: fascia che inizia
    a schermo spento; pausa 1 h. Rischio medio (allarmi).
 4. **«Chiedi alla connessione»** (3125–3559) → `AskOnConnectFlow`. Pixel: domanda alla
    connessione, «Non ora», «Apri app», timeout di 2 min, lampo. Rischio medio.

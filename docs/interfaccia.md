@@ -28,7 +28,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   (`importantForAccessibility="no"`): lo stato è già nel testo.
 - `AppStatsText.kt` (Piani N° 9 e 22, 9b64026), pura e testata: testo delle statistiche dell'app in
   «Diagnostica», riga del metodo ricordato e, se ce n'è almeno una, «Ripresa diversa: N volte»,
-  anche con «Ricorda il metodo» spento.
+  anche con «Ricorda il metodo per app» spento.
 - `IntervalSteps.kt` (Piano N° 58, dal 13/12/2026 al posto di `IntervalPolicy.kt`): 5 chip
   `PRESETS_SECONDS` = 30 s, 1 min, 5 min, 15 min, 1 h più il chip «Personalizza»; contatore −/+
   (`intervalMinus`, `intervalValue` in regione live polite, `intervalPlus`) visibile con
@@ -222,8 +222,8 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
     delle associazioni del risveglio. Non si possono disfare, quindi si compiono alla chiusura
     senza «Annulla» (`commitsOnDismiss`, azione rinviata di `UiNotices`).
 
-  Annullamento impossibile = «Impossibile annullare: le impostazioni sono cambiate nel
-  frattempo» senza scrivere nulla. Restano senza azione (non distruttivi) il salvataggio di una
+  Annullamento impossibile = «Impossibile annullare: le impostazioni sono cambiate,
+  controllale e correggile a mano» senza scrivere nulla. Restano senza azione (non distruttivi) il salvataggio di una
   fascia («Fascia di silenzio salvata», solo se salvato e cambiato), il salto della prima
   configurazione e gli altri avvisi (`INFO_DURATION_MS` 4 s); con azione 12 s
   (`SnackbarPlan`), `decide(case, changed)` null se invariato. La conferma prima di attivare una

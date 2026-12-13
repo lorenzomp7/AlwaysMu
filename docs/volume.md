@@ -63,7 +63,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   impostazioni chiude senza salvataggio); tetto N° 29 fermo nella finestra e ripreso a
   fine finestra, rampa N° 28 apre la finestra a rampa finita (abort = nessuna finestra),
   override esistente intatto fuori finestra, blocco delle imposizioni anche per
-  dispositivo rinominato (stessi ultimi 2 byte, `matchesKey`). «Salva il volume cambiato a mano» opt-in per
+  dispositivo rinominato (stessi ultimi 2 byte, `matchesKey`). «Salva come volume proprio» (prima «Salva il volume cambiato a mano») opt-in per
   dispositivo: a fine finestra il valore finale di un cambio a passi diventa il volume
   proprio del profilo (resto intatto, blocco spostato sul nuovo target col tetto);
   spento, il volume dell'utente resta solo per la connessione. Dopo un intervento nel
