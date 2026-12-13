@@ -200,7 +200,8 @@ interruzione» o «non chiusa» (passo fermato prima della chiusura).
 Esiti: «musica partita in N ms», «nessuna musica in 15 secondi» (anche subito se la ripresa
 è rifiutata o scade o se Android respinge l'apertura), «non disponibile» (nessuna sessione,
 nessun servizio di ripresa, nessun ricevitore, nessuna icona), «annullata», «non attribuibile»
-(la musica suonava ancora dopo la pausa, e allora il comando non parte, oppure nella completa
+(la musica suonava ancora dopo la pausa o è partita durante l'attesa della chiusura, anche
+dopo «Fatto», e allora il comando non parte, oppure nella completa
 con accesso alle notifiche suona la sessione di un'altra app o nessuna sessione si vede entro
 il tetto: nella completa conta solo la sessione dell'app provata, anche con più sessioni in
 riproduzione insieme). Nella completa con accesso alle notifiche un'app che suona senza una

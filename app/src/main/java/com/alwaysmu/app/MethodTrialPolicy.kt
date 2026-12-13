@@ -177,6 +177,13 @@ object MethodTrialPolicy {
         if (musicActive) TrialOutcome.NOT_ATTRIBUTABLE else null
 
     /**
+     * Subito prima del comando, dopo la chiusura (a mano con «Fatto» o in automatico) e l'attesa:
+     * se nel frattempo è partita della musica il passo non è attribuibile e il comando non parte,
+     * come dopo la pausa ([afterStopWait]).
+     */
+    fun beforeCommand(musicActive: Boolean): TrialOutcome? = afterStopWait(musicActive)
+
+    /**
      * Esito dell'attesa dopo il comando con l'attribuzione: se le sessioni si vedono
      * ([sessionsVisible], completa con accesso alle notifiche) la musica conta solo se tra le
      * sessioni in riproduzione ([playingPkgs], anche più di una) c'è quella dell'app provata;

@@ -298,6 +298,12 @@ class AppTrialActivity : AppCompatActivity() {
         if (!running || checkCancel()) return
         val step = steps[index]
         stepFailed = false
+        // Musica partita durante l'attesa di «Fatto» o della chiusura: non attribuibile, nessun comando.
+        val notAttributable = MethodTrialPolicy.beforeCommand(music.isLocalMusicActive())
+        if (notAttributable != null) {
+            record(index, TrialResult(step, notAttributable, close = close))
+            return
+        }
         val sent = dispatch(p, step.method)
         if (!sent) {
             record(index, TrialResult(step, TrialOutcome.UNAVAILABLE, close = close))

@@ -273,6 +273,25 @@ class MethodTrialPolicyTest {
     }
 
     @Test
+    fun `dopo Fatto - musica partita durante l'attesa, passo non attribuibile e senza verdetto`() {
+        // L'utente torna e tocca «Fatto» dentro il tetto.
+        assertEquals(CloseWait.WAIT, MethodTrialPolicy.closeWait(40_000L, resumed = true, pausedForMs = 0L))
+        // Subito prima del comando la musica suona: nessun comando, non attribuibile.
+        assertEquals(TrialOutcome.NOT_ATTRIBUTABLE, MethodTrialPolicy.beforeCommand(musicActive = true))
+        assertNull(MethodTrialPolicy.beforeCommand(musicActive = false))
+        val step = TrialStep(TrialPhase.CLOSED, StartMethod.SESSION)
+        val r = TrialResult(step, MethodTrialPolicy.beforeCommand(true)!!, close = TrialClose.MANUAL)
+        assertTrue(MethodTrialPolicy.verdicts(listOf(r)).isEmpty())
+        assertNull(MethodTrialPolicy.bestMethod(listOf(r)))
+        val entries = TrialResultCodec.put(emptyList(), spotify, 1L, listOf(r))
+        assertEquals(entries, TrialResultCodec.parse(TrialResultCodec.write(entries)))
+        assertTrue(
+            TrialTable.markdown(entries) { "Spotify" }
+                .contains("| Spotify | sessione | non attribuibile | a mano con Forza interruzione | non provato |  |"),
+        )
+    }
+
+    @Test
     fun `tabella per la documentazione senza parentesi`() {
         val entries = TrialResultCodec.put(
             emptyList(), spotify, 1L,
