@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Intestazione di sezione del pannello di scelta app (Piano N° 63):
+     «App del catalogo», «Comandabili senza aprirla», «Altre app». Non
+     selezionabile; intestazione per TalkBack impostata dal codice
+     con ViewCompat.setAccessibilityHeading (anche su Android 8 e 9). -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:minHeight="48dp"
+    android:gravity="bottom"
+    android:paddingStart="8dp"
+    android:paddingTop="16dp"
+    android:paddingEnd="8dp"
+    android:paddingBottom="4dp"
+    android:textAppearance="?attr/textAppearanceTitleSmall" />
