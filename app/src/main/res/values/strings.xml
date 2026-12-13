@@ -364,6 +364,8 @@
     <string name="device_home_yes">Sì</string>
     <string name="device_home_no">No</string>
     <string name="device_home_note">Solo con schermo acceso e telefono sbloccato. Non posso tornare all\'app di prima, per esempio il navigatore.</string>
+    <!-- Piano N° 25: terza azione della notifica «chiedi alla connessione» -->
+    <string name="ask_open">Apri app</string>
     <!-- ===== fine B ===== -->
     <string name="auto_pause_label">Se metti in pausa tu, AlwaysMu aspetta: %1$s</string>
     <string name="auto_pause_off">non aspetta (riavvia al controllo successivo)</string>

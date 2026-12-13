@@ -447,4 +447,9 @@ class EventLogFormatTest {
         assertEquals("Imparato: apro prima l'app su questo dispositivo (audio come una chiamata)", t)
         assertEquals(LogType.LEARN, LogType.fromCode("LRN"))
     }
+
+    @Test
+    fun `riga ASK OPEN dell apri app`() {
+        assertEquals("Risposta alla domanda: apri l'app (non ora per AlwaysMu)", text(LogType.ASK, detail = "OPEN"))
+    }
 }

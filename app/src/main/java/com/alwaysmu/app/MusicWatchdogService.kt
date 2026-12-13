@@ -899,6 +899,8 @@ class MusicWatchdogService : Service() {
             // non chiude nulla: passa dal cancello come un controllo normale.
             ACTION_ASK_PLAY -> onAskAnswer(intent.getLongExtra(EXTRA_ASK_EPISODE, -1L), play = true)
             ACTION_ASK_SKIP -> onAskAnswer(intent.getLongExtra(EXTRA_ASK_EPISODE, -1L), play = false)
+            // «Apri app» (Piano N° 25): l'app la apre AskOpenActivity; qui vale «Non ora».
+            ACTION_ASK_OPEN -> onAskAnswer(intent.getLongExtra(EXTRA_ASK_EPISODE, -1L), play = false, opened = true)
         }
         // Perché è partito (Piano N° 37): boot e aggiornamento aspettano, l'utente e le azioni della
         // notifica (senza extra = USER) tolgono l'attesa, un riavvio di Android la lascia com'è.
@@ -3457,6 +3459,7 @@ class MusicWatchdogService : Service() {
             .setContentIntent(open)
             .addAction(0, getString(R.string.ask_play), askAction(ACTION_ASK_PLAY, REQ_ASK_PLAY, episodeId))
             .addAction(0, getString(R.string.ask_skip), askAction(ACTION_ASK_SKIP, REQ_ASK_SKIP, episodeId))
+            .apply { askOpenAction(selectedApp, episodeId)?.let { addAction(0, getString(R.string.ask_open), it) } }
             // Swipe via = «Non ora»; il corpo apre l'app e la domanda resta.
             .setDeleteIntent(askAction(ACTION_ASK_SKIP, REQ_ASK_DELETE, episodeId))
             .setTimeoutAfter(AskOnConnectPolicy.TIMEOUT_MS)
@@ -3485,6 +3488,22 @@ class MusicWatchdogService : Service() {
         updateWakeLock()
     }
 
+    /**
+     * «Apri app» (Piano N° 25): PendingIntent immutabile verso [AskOpenActivity] (non esportata)
+     * con episodio e pacchetto; null se l'app non ha un pacchetto apribile.
+     */
+    private fun askOpenAction(app: MusicApp, episodeId: Long): PendingIntent? {
+        val pkg = AskOnConnectPolicy.openPackage(app.installedPackage(packageManager)) ?: return null
+        if (!music.hasLaunchIntent(pkg)) return null
+        return PendingIntent.getActivity(
+            this, REQ_ASK_OPEN,
+            Intent(this, AskOpenActivity::class.java)
+                .putExtra(EXTRA_ASK_EPISODE, episodeId)
+                .putExtra(AskOpenActivity.EXTRA_PACKAGE, pkg),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+    }
+
     /** Azione della domanda verso il servizio, con l'id dell'episodio (le risposte vecchie si ignorano). */
     private fun askAction(action: String, requestCode: Int, episodeId: Long): PendingIntent =
         PendingIntent.getService(
@@ -3499,7 +3518,7 @@ class MusicWatchdogService : Service() {
      * onStartCommand passa dal cancello e non avvia). Scaduta vale «Non ora» anche se arriva
      * «Avvia». «Avvia» chiude l'episodio: avvia il controllo postato, rivalutando i guard.
      */
-    private fun onAskAnswer(episodeId: Long, play: Boolean) {
+    private fun onAskAnswer(episodeId: Long, play: Boolean, opened: Boolean = false) {
         val now = SystemClock.elapsedRealtime()
         if (AskOnConnectPolicy.isExpired(askEpisode, now)) {
             onAskTimeout()
@@ -3524,7 +3543,7 @@ class MusicWatchdogService : Service() {
             }
             return
         }
-        log(LogType.ASK, detail = if (play) "YES" else "NO")
+        log(LogType.ASK, detail = if (play) "YES" else if (opened) "OPEN" else "NO")
         flushLog()
         if (play) {
             clearAskEpisode()
@@ -5808,6 +5827,8 @@ class MusicWatchdogService : Service() {
         private const val OPEN_FIRST_NOTIFICATION_ID = 5
         /** Richiesta del PendingIntent dell'avviso «Apro prima l'app» (Piano N° 24). */
         private const val REQ_OPEN_FIRST_LEARNED = 13
+        /** Richiesta del PendingIntent «Apri app» della domanda (Piano N° 25). */
+        private const val REQ_ASK_OPEN = 14
         /** Ricontrollo breve mentre la musica sta partendo da sola e la domanda aspetta (DEFER). */
         private const val ASK_DEFER_MS = 2_000L
         /** Margine dopo la finestra di tolleranza perché l'instradamento torni sul dispositivo del lampo. */
@@ -5866,6 +5887,8 @@ class MusicWatchdogService : Service() {
         const val ACTION_RESUME = "com.alwaysmu.app.RESUME"
         const val ACTION_ASK_PLAY = "com.alwaysmu.app.ASK_PLAY"
         const val ACTION_ASK_SKIP = "com.alwaysmu.app.ASK_SKIP"
+        /** «Apri app» della domanda (Piano N° 25): da [AskOpenActivity], vale «Non ora». */
+        const val ACTION_ASK_OPEN = "com.alwaysmu.app.ASK_OPEN"
         /** Allarme di inizio/fine ore di silenzio (Piano N° 16), motivo RESTART. */
         const val ACTION_QUIET_TRANSITION = "com.alwaysmu.app.QUIET_TRANSITION"
         /** Allarme di fine pausa a tempo (Piano N° 18), motivo RESTART: solo risveglio. */
