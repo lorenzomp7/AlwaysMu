@@ -6,7 +6,9 @@ persistito e notifica «errore dell'app», guardie in test_free_text_status.py);
 nel registro «Ultimi
 comandi» solo la riga ERR con codice chiuso MSG|NONE, mai il testo libero
 (il registro si copia e si condivide). Logica pura nei test JVM
-SessionErrorPolicyTest/FreeTextPolicyTest.
+SessionErrorPolicyTest/FreeTextPolicyTest; codice ERR e registro senza testo
+libero in GuardieComportamentoTest; testi in test_manifest.py. Qui resta
+solo il cablaggio nel controller e nel servizio, che non è una policy pura.
 """
 
 import unittest
@@ -31,9 +33,6 @@ class MessaggioTest(unittest.TestCase):
         self.assertEqual(controller.count(".errorMessage"), 3)
 
     def test_stato_con_messaggio_e_fallback(self):
-        strings = (ROOT / "app/src/main/res/values/strings.xml").read_text(encoding="utf-8")
-        self.assertIn('name="status_session_error_message">%1$s: %2$s (non riavvio per %3$s', strings)
-        self.assertIn("errore dell\\'app (non riavvio per %2$s", strings)
         servizio = sorgente("MusicWatchdogService.kt")
         self.assertIn("R.string.status_session_error_message, selectedApp.label, message, leftText", servizio)
 
@@ -51,7 +50,6 @@ class RegistroTest(unittest.TestCase):
             if "log(" in riga:
                 self.assertNotIn("sessionErrorMessage", riga)
                 self.assertNotIn("errorMessage", riga)
-        self.assertIn('SESSION_ERROR("ERR")', sorgente("EventLog.kt"))
 
 
 if __name__ == "__main__":

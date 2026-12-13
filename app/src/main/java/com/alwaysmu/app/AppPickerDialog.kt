@@ -1,10 +1,12 @@
 package com.alwaysmu.app
 
+import android.app.Activity
 import android.app.Dialog
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.text.Editable
@@ -16,6 +18,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.BaseAdapter
@@ -29,6 +32,7 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Testo delle capacità dichiarate da un'app (Piano N° 42), nell'ordine
@@ -144,6 +148,22 @@ private fun sectionTitle(kind: AppPickerSectionKind): Int? = when (kind) {
     AppPickerSectionKind.OTHER -> R.string.app_picker_section_other
 }
 
+/**
+ * Intestazioni di sezione per TalkBack: la riga non è selezionabile
+ * (`isEnabled` false nell'adapter), ma va letta come intestazione e non
+ * come «disattivata». Il delegato proprio impedisce anche che l'elenco
+ * metta il suo, che la segnerebbe disattivata.
+ */
+private object SectionHeaderAccessibility : View.AccessibilityDelegate() {
+    override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(host, info)
+        info.isEnabled = true
+        info.isClickable = false
+        info.isFocusable = true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.isHeading = true
+    }
+}
+
 /** Righe da mostrare: intestazione (se la sezione ne ha una) seguita dalle sue voci. */
 private fun pickerRows(sections: List<AppPickerSection>): List<AppPickerRow> =
     sections.flatMap { section ->
@@ -213,7 +233,7 @@ fun showAppPicker(
     val list = view.findViewById<ListView>(R.id.appPickerList)
     val empty = view.findViewById<TextView>(R.id.appPickerEmpty)
     val skeleton = view.findViewById<View>(R.id.appPickerSkeleton)
-    val loading = view.findViewById<View>(R.id.appPickerLoading)
+    val loading = view.findViewById<TextView>(R.id.appPickerLoading)
     title.setText(titleRes)
     ViewCompat.setAccessibilityHeading(title, true)
 
@@ -240,6 +260,7 @@ fun showAppPicker(
                         ?: inflater.inflate(R.layout.item_app_picker_header, parent, false) as TextView
                     sectionTitle(row.kind)?.let { header.setText(it) }
                     ViewCompat.setAccessibilityHeading(header, true)
+                    header.accessibilityDelegate = SectionHeaderAccessibility
                     header
                 }
                 is AppPickerRow.Item -> itemView(row.entry, convertView, parent)
@@ -328,11 +349,27 @@ fun showAppPicker(
         WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN or
             WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE,
     )
+    // Chiusura vista da un ascoltatore interno, non dal listener di chiusura
+    // del pannello (chi lo apre può sostituirlo): la vista si stacca alla
+    // chiusura e quando l'Activity viene distrutta (anche alla rotazione).
+    // Il thread del pannello legge solo questo flag, mai lo stato del pannello.
+    val closed = AtomicBoolean(false)
+    view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(v: View) {}
+        override fun onViewDetachedFromWindow(v: View) {
+            closed.set(true)
+        }
+    })
+    fun gone(): Boolean = closed.get() || (context as? Activity)?.isDestroyed == true
+
     dialog.show()
+    // Testo impostato dopo show(): la regione live lo annuncia.
+    loading.setText(R.string.app_picker_loading)
 
     val main = Handler(Looper.getMainLooper())
     val pm = context.packageManager
     appPickerExecutor.execute {
+        if (closed.get()) return@execute
         val result = try {
             loadEntries()
         } catch (e: RuntimeException) {
@@ -342,7 +379,7 @@ fun showAppPicker(
             .filter { MusicApp.findKnown(it) != null }
             .toSet()
         main.post {
-            if (!dialog.isShowing) return@post
+            if (gone()) return@post
             entries = result
             catalogKeys = catalog
             loaded = true
@@ -351,17 +388,21 @@ fun showAppPicker(
             list.visibility = View.VISIBLE
             list.emptyView = empty
             refresh(search.text?.toString().orEmpty())
+            // Annuncio della comparsa dell'elenco (le sagome erano nascoste a TalkBack).
+            view.announceForAccessibility(
+                context.getString(R.string.app_picker_loaded, result.size),
+            )
         }
         // Icone dopo l'elenco, a gruppi, finché il pannello resta aperto.
         val batch = HashMap<AppPickerEntry, Drawable>()
         for ((index, entry) in result.withIndex()) {
-            if (!dialog.isShowing) return@execute
+            if (closed.get()) return@execute
             loadAppIcon(pm, entry)?.let { batch[entry] = it }
             if (batch.isNotEmpty() && (batch.size >= 8 || index == result.lastIndex)) {
                 val ready = HashMap(batch)
                 batch.clear()
                 main.post {
-                    if (!dialog.isShowing) return@post
+                    if (gone()) return@post
                     icons.putAll(ready)
                     adapter.notifyDataSetChanged()
                 }

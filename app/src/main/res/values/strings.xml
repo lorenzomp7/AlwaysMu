@@ -577,9 +577,12 @@
     <string name="app_picker_section_commandable">Comandabili senza aprirla</string>
     <string name="app_picker_section_other">Altre app</string>
     <string name="app_picker_loading">Carico le app…</string>
+    <string name="app_picker_loaded">Elenco pronto: %1$d app</string>
     <!-- Scorciatoie del launcher (Piano N° 64): Controlla ora · Pausa 1 ora · Ferma. -->
     <string name="shortcut_pausa_1h">Pausa 1 ora</string>
     <string name="shortcut_pausa_1h_long">Pausa di 1 ora</string>
     <string name="shortcut_disabled">Scorciatoia non più disponibile</string>
+    <!-- Diagnostica della ripresa del brano (Piano N° 22): frase invece del simbolo chiesto dall'Excel (regola della 61). -->
+    <string name="track_warnings_summary">Ripresa diversa: %1$d volte</string>
     <!-- ===== fine C ===== -->
 </resources>

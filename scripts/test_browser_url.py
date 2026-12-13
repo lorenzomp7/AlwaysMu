@@ -6,7 +6,12 @@ tetto di apertura, esclude Q, non entra nel metodo ricordato e non
 anticipa l'apertura. Indirizzo solo sul telefono (file `alwaysmu_urls`
 fuori da backup e trasferimento), mai in registro, stato, notifica,
 compatibilità o diagnostica. Logica pura nei test JVM
-UrlFallbackPolicyTest; qui le guardie sui sorgenti Android.
+UrlFallbackPolicyTest (anche budget, giudizio e costanti) e
+GuardieComportamentoTest (codici U); backup, manifest, layout e testi in
+test_manifest.py. Qui restano il cablaggio in Prefs, controller, servizio
+e MainActivity (zone A e B, senza policy pura) e le scansioni negative
+(nessuna classificazione dei browser, nessun indirizzo nel servizio o nel
+pannello di scelta app), che un test di comportamento non può provare.
 """
 
 import unittest
@@ -60,18 +65,6 @@ class PolicyTest(unittest.TestCase):
     def setUp(self):
         self.policy = sorgente("UrlFallbackPolicy.kt")
 
-    def test_policy_pura_senza_android(self):
-        self.assertNotIn("import android", self.policy)
-        for nome in ("EMPTY", "TOO_LONG", "SCHEME", "HOST", "CREDENTIALS", "PORT", "CHARACTERS"):
-            self.assertIn(nome, self.policy)
-        for nome in ("URL", "LAUNCH", "BLOCKED", "SKIP_OFFLINE"):
-            self.assertIn(nome, self.policy)
-        self.assertIn("const val MAX_URL_CHARS = 2_048", self.policy)
-        self.assertIn("const val MAX_PAGES = 32", self.policy)
-        self.assertIn('const val HEADER = "AMURL1"', self.policy)
-        self.assertIn("fun deferLaunchFirst(", self.policy)
-        self.assertIn("fun decide(", self.policy)
-
     def test_nessuna_classificazione_browser(self):
         for vietato in ("brave", "Brave", "isBrowser", "CATEGORY_APP_BROWSER"):
             self.assertNotIn(vietato, self.policy, vietato)
@@ -95,19 +88,6 @@ class PersistenzaTest(unittest.TestCase):
         self.assertIn(".commit()", salva)
         cancella = corpo(prefs, "fun clearBrowserUrl(")
         self.assertIn("BrowserUrlCodec.remove(current, appKey)", cancella)
-
-    def test_backup_e_trasferimento_escludono_url(self):
-        backup = (RES / "xml" / "backup_rules.xml").read_text(encoding="utf-8")
-        self.assertEqual(1, backup.count('path="alwaysmu_urls.xml"'))
-        extraction = (RES / "xml" / "data_extraction_rules.xml").read_text(encoding="utf-8")
-        # Cloud e trasferimento: entrambe le sezioni escludono il file.
-        self.assertEqual(2, extraction.count('path="alwaysmu_urls.xml"'))
-        root = ET.parse(RES / "xml" / "data_extraction_rules.xml").getroot()
-        for sezione in ("cloud-backup", "device-transfer"):
-            paths = {
-                el.get("path") for el in root.find(sezione).iter("exclude")
-            }
-            self.assertIn("alwaysmu_urls.xml", paths, sezione)
 
     def test_clear_diagnostics_non_cancella_pagine_e_first_run(self):
         prefs = sorgente("Prefs.kt")
@@ -152,30 +132,6 @@ class IntentTest(unittest.TestCase):
         self.assertIn("startActivityWithBalOptIn(intent, REQ_LAUNCH)", self.dispatch)
         self.assertNotIn("canLaunchFromBackground", self.dispatch)
         self.assertNotIn("canLaunchFromBackground", self.preflight)
-
-    def test_manifest_queries_view_https_nessun_permesso_o_componente(self):
-        root = ET.parse(MAIN / "AndroidManifest.xml").getroot()
-        permessi = {el.get(f"{AND}name") for el in root.iter("uses-permission")}
-        self.assertEqual(11, len(permessi))
-        trovata = False
-        for intent in root.find("queries").iter("intent"):
-            azioni = {el.get(f"{AND}name") for el in intent.iter("action")}
-            categorie = {el.get(f"{AND}name") for el in intent.iter("category")}
-            schemi = {el.get(f"{AND}scheme") for el in intent.iter("data")}
-            if azioni == {"android.intent.action.VIEW"}:
-                trovata = True
-                self.assertEqual({"android.intent.category.BROWSABLE"}, categorie)
-                self.assertEqual({"https"}, schemi)
-        self.assertTrue(trovata)
-        completa = (ROOT / "app" / "src" / "completa" / "AndroidManifest.xml").read_text(
-            encoding="utf-8"
-        )
-        self.assertNotIn("VIEW", completa)
-        self.assertNotIn("<uses-permission", completa)
-        baseline = (MAIN / "baseline-prof.txt").read_text(encoding="utf-8")
-        self.assertNotIn("UrlFallback", baseline)
-        self.assertNotIn("browserUrl", baseline)
-
 
 class ServizioTest(unittest.TestCase):
     def setUp(self):
@@ -264,81 +220,11 @@ class ServizioTest(unittest.TestCase):
         self.assertIn("StartCommand.SEARCH", search)
 
 
-class BudgetGiudiceTest(unittest.TestCase):
-    def test_url_non_classificata_ordine_invariato(self):
-        ranker = sorgente("MethodRanker.kt")
-        self.assertIn("StartCommand.URL ->", ranker)
-        self.assertIn("launched = true", ranker)
-        for codice in ("'S'", "'N'", "'R'", "'B'", "'K'", "'L'"):
-            self.assertIn(codice, ranker)
-        self.assertNotIn("URL_PAGE", ranker)
-        self.assertNotIn("StartMethod.URL", ranker)
-        budget = sorgente("AttemptBudget.kt")
-        self.assertIn("enum class StartCommand { PLAY, PLAY_PAUSE, LAUNCH, RESUME, SEARCH, URL }", budget)
-        self.assertIn("val urls: Int = 0", budget)
-
-
 class UiTest(unittest.TestCase):
     def setUp(self):
         self.main = layout("activity_main.xml")
         self.kt = sorgente("MainActivity.kt")
         self.testi = stringhe()
-
-    def test_campo_dopo_checkbox_prima_compatibilita(self):
-        ids = [
-            el.get(f"{AND}id").removeprefix("@+id/")
-            for el in self.main.iter()
-            if el.get(f"{AND}id")
-        ]
-        self.assertLess(ids.index("notificationPlay"), ids.index("browserUrlLayout"))
-        self.assertLess(ids.index("browserUrlLayout"), ids.index("browserUrlSave"))
-        self.assertLess(ids.index("browserUrlDelete"), ids.index("compatTryButton"))
-        layout_el = by_id(self.main, "browserUrlLayout")
-        self.assertEqual(
-            "@style/Widget.Material3.TextInputLayout.OutlinedBox",
-            layout_el.get("style"),
-        )
-        self.assertEqual("@string/browser_url_hint", layout_el.get(f"{AND}hint"))
-        self.assertEqual("true", layout_el.get(f"{APP}errorEnabled"))
-        campo = by_id(self.main, "browserUrlInput")
-        self.assertEqual("textUri", campo.get(f"{AND}inputType"))
-        self.assertEqual("true", campo.get(f"{AND}singleLine"))
-        self.assertEqual("actionDone", campo.get(f"{AND}imeOptions"))
-        self.assertEqual("no", campo.get(f"{AND}importantForAutofill"))
-        for view_id in ("browserUrlSave", "browserUrlDelete"):
-            pulsante = by_id(self.main, view_id)
-            self.assertGreaterEqual(float(pulsante.get(f"{AND}minHeight")[:-2]), 48)
-        self.assertEqual("false", by_id(self.main, "browserUrlDelete").get(f"{AND}enabled"))
-        self.assertEqual(
-            "polite", by_id(self.main, "browserUrlStatus").get(f"{AND}accessibilityLiveRegion")
-        )
-
-    def test_testi_nota_conferma_errori(self):
-        self.assertEqual("Pagina da aprire (facoltativa)", self.testi["browser_url_hint"])
-        self.assertIn("Solo indirizzi https", self.testi["browser_url_note"])
-        self.assertIn("radio web", self.testi["browser_url_note"])
-        self.assertIn("senza pagina apre", self.testi["browser_url_note"].lower())
-        self.assertEqual(
-            "Aprire questa pagina automaticamente?",
-            self.testi["browser_url_confirm_title"],
-        )
-        messaggio = self.testi["browser_url_confirm_message"]
-        for atteso in (
-            "sostituire o ricaricare la scheda", "perdere posizione",
-            "musica potrebbe comunque non partire", "solo su questo telefono",
-            "non finisce nel registro",
-        ):
-            self.assertIn(atteso, messaggio, atteso)
-        self.assertEqual("Annulla", self.testi["browser_url_confirm_cancel"])
-        self.assertEqual("Salva e attiva", self.testi["browser_url_confirm_save"])
-        self.assertIn("Cancella pagina", self.testi["browser_url_error_empty"])
-        self.assertIn("http", self.testi["browser_url_error_scheme"])
-        self.assertEqual(
-            "Nessuna musica: apro la pagina scelta in %1$s…",
-            self.testi["status_opening_chosen_page"],
-        )
-        # Nessuna interpolazione di indirizzo/host nei testi di stato/registro.
-        self.assertNotIn("%2$s", self.testi["status_opening_chosen_page"])
 
     def test_salvataggio_esplicito_conferma_cancellazione(self):
         salva = corpo(self.kt, "private fun saveBrowserUrl()")
@@ -373,11 +259,7 @@ class UiTest(unittest.TestCase):
 
 class CompatibilitaHomeRegistroTest(unittest.TestCase):
     def test_riga_u_query_solo_con_pagina_codici_chiusi(self):
-        policy = sorgente("CompatibilityPolicy.kt")
-        self.assertIn("URL_PAGE('U')", policy)
-        self.assertIn("PAGINA_NON_IMPOSTATA", policy)
-        self.assertIn("PAGINA_IMPOSTATA_GESTORE_DICHIARATO", policy)
-        self.assertIn("PAGINA_IMPOSTATA_NESSUN_GESTORE", policy)
+        # Codici della riga U: GuardieComportamentoTest; testi: test_manifest.py.
         controller = sorgente("MusicController.kt")
         probe = corpo(controller, "fun compatibilityProbe(")
         self.assertIn("urlPaginaScelta", probe)
@@ -385,17 +267,9 @@ class CompatibilitaHomeRegistroTest(unittest.TestCase):
         activity = sorgente("CompatibilityActivity.kt")
         self.assertIn("prefs.browserUrl(optInKey)", activity)
         self.assertIn("CompatibilityMethod.URL_PAGE", activity)
-        testi = stringhe()
-        self.assertIn("pagina da aprire per Brave", testi["compat_brave_note"])
-        self.assertIn("pagina non impostata", testi["compat_detail_url_page_not_set"])
 
-    def test_home_sent_u_registro_cmd_u_try_invariato(self):
-        home = sorgente("HomeReturnPolicy.kt")
-        self.assertIn("URL -> \"SENT_U\"", home)
-        log = sorgente("EventLog.kt")
-        self.assertIn('"U" -> "apertura della pagina scelta"', log)
-        self.assertIn('"SENT_U"', log)
-        self.assertIn("SNRBKL", log)
+    def test_nessun_indirizzo_nel_servizio(self):
+        # SENT_U, comando U e SNRBKL: GuardieComportamentoTest ed EventLogFormatTest.
         # Nessuna interpolazione URL/host in registro o stato del servizio.
         servizio = sorgente("MusicWatchdogService.kt")
         for vietato in ("$snapshot", "${snapshot}", "$url", "${url}"):

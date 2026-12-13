@@ -4,6 +4,17 @@ Dettagli spostati così come sono da `AGENTS.md` (sezione «Struttura», 13/12/2
 Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione diversa.
 
 - `MusicWatchdogService.kt`: servizio in primo piano, controllo periodico, tentativi di avvio.
+- `CallLikeLearnPolicy.kt` (Piano N° 24, pura e testata): se a musica partita l'audio esce come
+  una chiamata (Bluetooth HFP/SCO, `MusicController.isCallLikeAudio`) senza chiamata vera, sul
+  dispositivo Bluetooth attivo il profilo impara «apri prima l'app» (`openAppFirst` = true), solo
+  se l'utente non ha ancora scelto (null); una scelta manuale sì/no non si sovrascrive mai. Riga
+  di registro `LRN` (`LogType.LEARN`, dettaglio `OPEN_FIRST`, valore = codice del tipo d'uscita,
+  «Imparato: apro prima l'app su questo dispositivo (audio come una chiamata)»), notifica una
+  volta sola (canale `relaunch_failures`, id 5) col tipo d'uscita e mai il nome del dispositivo;
+  sostituisce l'avviso «⚠ audio in modalità chiamata».
+- `NoMusicStatus.kt` (Piano N° 61, pura e testata): testo di stato «Nessuna musica dopo il play
+  su %1$s» con l'azione da fare (`NoMusicHint`: concedi «Mostra sopra altre app», attiva
+  l'accesso alle notifiche); testi del servizio in `strings.xml` senza simboli.
 - `MusicController.kt`: rilevamento musica, volume, comandi play, apertura app (API Android).
 - `PlaybackUsagePolicy.kt`: usage dei player attivi (solo standard, `getActivePlaybackConfigurations`,
   che riporta anche i player in pausa o fermi): servono solo ad attribuire a media o giochi l'audio che
@@ -325,7 +336,11 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   `LaunchFallbackPolicyTest`/`EventLogFormatTest`, guardie in
   `scripts/test_launch_fallback.py` (anche Piano N° 23).
 - `HomeReturnPolicy.kt` (pura e testata): ritorno alla Home dopo l'avvio
-  (Piano N° 40), opt-in **globale** «Torna alla Home dopo l'avvio» nelle
+  (Piano N° 40). Aggiornamento del 13/12/2026: anche per dispositivo, `optInEnabled` =
+  `effectiveFor(attemptKey).homeReturn` (campo `home` di AMDEV8, riga a 3 stati «Torna alla Home
+  dopo l'avvio: %1$s» in «Dispositivi»), riletto ad armamento, programmazione, invio e righe
+  SKIP; la casella resta come «generale». Il rinvio della variante per dispositivo citato sotto
+  non vale più. Descrizione di partenza: opt-in **globale** «Torna alla Home dopo l'avvio» nelle
   opzioni avanzate del servizio dopo l'avviso di ripartenza (chiave
   `home_return_enabled`, spento di default e corrotto = spento,
   configurazione attiva che espande la sezione Piano N° 59; la variante

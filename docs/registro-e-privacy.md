@@ -29,62 +29,29 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   `NUDGE`/`NUDGE_FAILED` col target, skip non registrati), codici chiusi e
   indice/percentuale, mai dispositivi, e testi italiani delle righe
   (`EventLogFormat`); pura e testata.
-- `TrackResumePolicy.kt` (pura e testata, Piano N° 22, solo diagnostica): una riga `TRK` per
-  tentativo comandato riuscito, solo completa con accesso alle notifiche; standard bit-identica
-  (nessuna lettura di sessione/metadata) e completa senza accesso identica (nessuna riga).
-  Fuori perimetro: seek/skip/playFromMediaId, statistiche per app e `method_stats` invariati,
-  verdetto di successo invariato, SELF/STILL_STARTING non osservati (solo `finishPlaying` con
-  `budget.steps` non vuoto), nessuna preferenza/permesso/componente/manifest/stringa UI e nessun
-  opt-in dedicato (trasparenza in README). mediaId opzionale e non affidabile, mai unico:
-  incrociato col testo per misurarne la stabilità (ID_UNSTABLE/ID_REUSED), niente
-  `activeQueueItemId`. Snapshot puro senza android (`TrackSnapshot`: pkg, stato, istante
-  elapsed, epoca sale, hash mediaId/testo, hasArtist, durata/posizione effettive, ambiguous;
-  textHash «titolo» o «titolo:artista»); `MusicController.trackSnapshot` con guardie
-  `HAS_MEDIA_LISTENER && hasNotificationAccess` prima di qualunque lettura, filtro pacchetto
-  esatto, preferenza sessione seguita poi PLAYING locale > PLAYING > PAUSED locale > PAUSED >
-  altri, due pari grado con identità diverse = ambiguous; metadata solo lì (MEDIA_ID, TITLE
-  fallback DISPLAY_TITLE, ARTIST fallback ALBUM_ARTIST mai DISPLAY_SUBTITLE, DURATION getLong,
-  niente album), stato/posizione/ultimo aggiornamento/velocità, eccezioni = null/campi assenti
-  senza mai rompere il tentativo. Posizione effettiva pura: negativa ignota, PAUSED/STOPPED/
-  BUFFERING così com'è (STOPPED 0 ignota), PLAYING estrapolata velocità [0,25, 4] tetto durata,
-  aggiornamento >10 min ignota, velocità 0/anomala solo aggiornata ≤3 s, durata ≤0 ignota e
-  posizione oltre durata+30 s = durata inaffidabile ignota. Baseline PRE in `startPlayback`
-  dopo risoluzione pacchetto, prima di comandi e riga TRY, usabile con identità e vincente
-  anche se differisce da LAST; LAST = ultimo PLAYING/PAUSED della sessione seguita in
-  `MusicController`, aggiornato da `onMetadataChanged` (sola istantanea, nessun trigger) e
-  `onPlaybackStateChanged`/aggancio (semantica onState ed errore N° 41 intatti), mai
-  STOPPED/NONE/ERROR, valido stesso pacchetto, età ≤24 h, stessa generazione diagnostica ed
-  epoca sale, azzerato a «Ferma»/onDestroy/cambio app seguita/revoca accesso; nessuna baseline
-  = `NUNK_NOBASE` comunque. PRE e LAST-pausa confronto pieno sulla finestra tentativo +
-  osservazione, LAST-play grossolano (solo RST dopo ≤10 s/confronto ≥120 s, BACK delta <−120 s,
-  altrimenti UNKPOS, mai SAME_POS). Osservazione armata in `finishPlaying` solo comandato +
-  accesso, token dedicato con attemptSeq/pacchetto/baseline/istanti/generazione: stadio 1 +5 s
-  conclusivo solo stesso coerente/indietro/avanti (e NOBASE), stadio 2 +15 s per DIFF/RST/
-  sconosciuti/incompleti, solo esito finale in una riga; PAUSED dopo accettabile,
-  STOPPED/ERROR/assente finale UNK_NOAFTER, altra app in riproduzione OTHER_APP; annullamento
-  senza riga a nuovo tentativo/«Ferma»/onDestroy/chiamata/inizio quiet/perdita uscita/cambio
-  app/revoca/azzeramento diagnostica, nessun wake lock (solo postDelayed), `log` + `flushLog`
-  con generazione del buffer. Identità: id+testo uguali SAME_ID, id diverso/testo uguale
-  ID_UNSTABLE stesso, id uguale/testo diverso ID_REUSED non provata, entrambi diversi DIFF_ID
-  salvo fine naturale; solo id debole, solo testo titolo obbligatorio, artista entrambi deve
-  coincidere, artista da una parte titolo+durata, durate entrambe con scarto >max(2 s, 1%) =
-  UNK_DURDIFF, assente UNK_NOIDENT, ambigua UNK_AMBIG; normalizzazione NFKC, minuscolo
-  locale-indipendente, spazi compattati, trim, tetto scansione 1024/campo, senza rimuovere
-  feat/remaster/punteggiatura. Posizione stesso brano: SAME_POS delta in [−10 s, finestra+40 s],
-  RST dopo ≤10 s/confronto ≥60 s/delta ≤−50 s, BACK delta <−10 s non RST, FWD oltre
-  finestra+40 s; residuo confronto ≤finestra+15 s e altro brano = NEXT_ENDED, stesso brano con
-  residuo piccolo e dopo piccolo = SAME_POS repeat-one; live con durate entrambe ignote e
-  posizione ignota/>12 h = SAME_*_LIVE; testi «osservato», mai accusa. Privacy: titolo/artista/
-  mediaId mai persistiti, in log Android, registro, stato o notifica, solo input transitorio in
-  `MusicController`; in memoria solo SHA-256 con sale casuale di processo 16 byte SecureRandom
-  mai persistito e hash mai scritti, epoca nuova a controller ricreato (baseline non
-  confrontabili = UNK_NOIDENT), hash anche per mediaId; riga solo pacchetto, codice e fascia
-  (detail prefisso P/L/N + esito ≤16, AMLOG1 invariato; value fascia |delta| 1 ≤10 s, 2 ≤30 s,
-  3 ≤2 min, 4 ≤10 min, 5 ≤60 min, 6 oltre, altrimenti 0; RST fascia della posizione persa),
-  niente posizione assoluta. Test JVM `TrackResumePolicyTest` (posizione effettiva, matrice
-  identità/posizione, confini restart/repeat/fine naturale/LAST/live/baseline/codici/fasce) e
-  `EventLogFormatTest`; guardie in `scripts/test_track_resume.py` (chiavi metadata solo in
-  `MusicController`, nessun seek/skip/playFromMediaId, nessuna variabile titolo/artista/mediaId
-  in log/registro/prefs/stato, guardie HAS+accesso prima dell'istantanea, detail policy =
-  `EventLogFormat`, nessun manifest/prefs/stringhe). Resta prova su Pixel 9a e decisione di
-  Lorenzo su un'eventuale azione correttiva futura: punto non spuntato.
+- `TrackCheck.kt` (pura e testata, Piano N° 22, solo diagnostica; dal 13/12/2026 al posto di
+  `TrackResumePolicy.kt`, senza hash): `TrackInfo(title, artist, positionMs, durationMs)` solo in
+  memoria, mai su disco, nel log Android, nel registro, nello stato o in una notifica.
+  `compare(before, after, toleranceMs = 10_000)` → SAME, DIFFERENT_TRACK, RESTARTED, UNKNOWN:
+  titolo normalizzato (trim, minuscolo, spazi compattati) uguale = stesso brano (artista diverso,
+  se noto da entrambe le parti, = altro brano); senza titolo = UNKNOWN; RESTARTED solo per
+  contenuti lunghi (durata ≥ 10 min, o durata ignota con partenza ≥ 10 min) che erano oltre la
+  tolleranza e dopo la ripresa sono entro 10 s dall'inizio. `positionAt` porta la posizione
+  riportata all'istante della lettura. `evaluate` dà la riga `TRK` con i codici di prima (stessi
+  testi di `EventLogFormat`): prefisso P (letto prima del tentativo) o L (ultimo brano visto,
+  stesso pacchetto, ≤ 24 h, stessa generazione diagnostica) + `SAME_TX_POS`, `SAME_TX_RST`,
+  `DIFF_TX`, `UNK_NOIDENT`, `OTHER_APP`, `UNK_NOAFTER`, oppure `NUNK_NOBASE`; valore = fascia
+  dello scarto di posizione (0 ignoto, 1 ≤ 10 s … 6 oltre 60 min). Stadio 1 a +5 s conclusivo
+  solo con SAME, il resto allo stadio finale a +15 s. Una riga per tentativo comandato riuscito,
+  solo completa con accesso alle notifiche; standard e completa senza accesso non leggono nulla.
+  Lettura in `MusicController` (`trackSnapshot`/`trackRead`, `trackBaseline`, `updateLastTrack`):
+  metadata letti solo lì (titolo o display title, artista o album artist, durata), nessun
+  mediaId, sale o hash. Nel servizio cambiano solo i punti di chiamata (stadi, `evaluate`).
+- `TrackWarnings.kt` (Piano N° 22): contatore per app delle riprese diverse (DIFFERENT_TRACK o
+  RESTARTED a fine osservazione), chiave `track_warnings` nel file `alwaysmu_diag`, codec
+  `AMTRK1|generazione` + righe `pacchetto|conteggio` (solo pacchetti validi e numeri 1–9999, al
+  massimo 32 app); vale solo per la generazione diagnostica corrente, quindi «Azzera metodi
+  ricordati e registro» lo azzera senza toccare `Prefs`. Mostrato nella diagnostica sotto il
+  metodo ricordato come «Ripresa diversa: %1$d volte» (l'Excel chiede «⚠», ma la regola della
+  voce 61 vieta i simboli). Test JVM `TrackCheckTest`; guardie sul cablaggio in
+  `scripts/test_track_resume.py`.

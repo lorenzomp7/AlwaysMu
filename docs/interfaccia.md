@@ -3,7 +3,25 @@
 Dettagli spostati così come sono da `AGENTS.md` (sezione «Struttura», 13/12/2026): schermata principale, riquadro, scorciatoie, permessi, accessibilità, prima configurazione, sezioni, avvisi, scelta app, compatibilità e Baseline Profile.
 Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione diversa.
 
-- `IntervalPolicy.kt`: preset dell'intervallo di controllo (chip) e stepper −/+ verso il preset più vicino, limiti da `Prefs` (`const val`); pura e testata.
+- `IntervalSteps.kt` (Piano N° 58, dal 13/12/2026 al posto di `IntervalPolicy.kt`): 5 chip
+  `PRESETS_SECONDS` = 30 s, 1 min, 5 min, 15 min, 1 h più il chip «Personalizza»; contatore −/+
+  (`intervalMinus`, `intervalValue` in regione live polite, `intervalPlus`) visibile con
+  «Personalizza» o con un valore non preset; passi `next`/`prev` entro 10 s–1 h: sotto il minuto
+  a multipli di 10 s, da 1 min a multipli di 1 min, scendendo da sopra il minuto mai sotto 60 s in
+  un passo. Niente più campo numerico né pulsante «Imposta»: salvataggio immediato, riavvio del
+  servizio con un ritardo di 700 ms. Limiti da `Prefs` (`const val`); pura e testata
+  (`IntervalStepsTest`).
+- `CheckSchedule.kt` e `CheckTimesPolicy.kt` (Piano N° 55): il servizio scrive in memoria
+  l'istante dell'ultimo controllo e del prossimo programmato (`elapsedRealtime`, ascoltatori sul
+  thread di chi scrive); `CheckTimesPolicy.describe` (pura e testata) dà i secondi per la riga
+  `checkTimesText` sotto lo stato: «Ultimo controllo … fa · prossimo tra …», senza «prossimo»
+  quando il servizio è a riposo; aggiornata ogni secondo solo a schermata visibile e servizio
+  attivo.
+- `UiNotices.kt` (Piano N° 60): snackbar della schermata principale sulla radice, ancorate
+  sopra la barra fissa (`setAnchorView(R.id.bottomBar)`), una alla volta, chiuse in `onPause`,
+  niente CoordinatorLayout e colori di default; `showAction` con «Annulla»/«Riprova» e
+  `showInfo` (4 s) al posto dei Toast. `AttemptNotice.kt` (in memoria) porta all'interfaccia
+  gli esiti dei tentativi del servizio («%1$s non risponde» con «Riprova»).
 - `TilePolicy.kt` (pura e testata), `AlwaysMuTileService.kt`: riquadro delle impostazioni
   rapide (Piano N° 32), tile non attivo e `TOGGLEABLE_TILE`, esportato in
   `scripts/componenti-esportati.json` per entrambi i flavor ma protetto da
@@ -24,26 +42,31 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   forte, chiavi `enabled`/`snooze_*`/`quiet_hours_*`/`last_status`, aggiornamento sul thread
   principale), stato riletto fresco a ogni aggiornamento.
 - `ShortcutPolicy.kt` (pura e testata), `ShortcutPublisher.kt`, `ShortcutActivity.kt`:
-  scorciatoie dinamiche del launcher (Piano N° 64), solo dinamiche da `ShortcutManager`
-  (niente statiche né meta-data nel manifest): 4 azioni con id stabili `avvia`/`controlla_ora`/
-  `pausa_15`/`ferma` (rank 0–3, etichette italiane `shortcut_*`, icona `ic_launcher`, attività
-  associata `MainActivity`). Ogni azione ha un token segreto proprio (16 byte da `SecureRandom`,
-  32 esadecimali minuscoli) generato dall'app, mai mostrato né registrato, nel file
-  `alwaysmu_shortcuts` (`Prefs.shortcuts`, escluso da backup e trasferimento); rotazione solo se
-  un token manca o è corrotto o col pulsante «Rigenera le scorciatoie» in «Servizio», commit
-  sincrono prima di pubblicare e pubblicazione solo a commit riuscito (`updateShortcuts` per le
-  scorciatoie già sulla Home, poi `setDynamicShortcuts`, guardie manager assente/limite di
-  frequenza/massimo del launcher, eccezioni silenziose); pubblicazione a ogni `MainActivity.onCreate`.
-  Trampolino `ShortcutActivity` non esportato, traslucido, fuori dai recenti, `noHistory`, chiuso
-  subito, non `directBootAware`, dispatch solo con `savedInstanceState == null` (e `onNewIntent`
-  stesso handler): validazione prima di ogni effetto (formato rigido, token salvato per quell'azione,
-  confronto a tempo costante sui byte decodificati, extra rimossi subito; invalido = nessuna
-  azione, toast o log). «Avvia» = `clearSnooze` + avvio USER, «Controlla ora» = `ACTION_CHECK_NOW`,
-  «Pausa 15 min» = `ACTION_SNOOZE_15` solo a servizio attivo (da fermo no-op con toast «AlwaysMu è
-  fermo», non lo accende per metterlo in pausa), «Ferma» = `stop()`; avvio in primo piano negato:
-  «Avvia»/«Controlla ora» aprono `MainActivity` senza extra, la pausa avvisa con un toast.
-  `reportShortcutUsed` solo dopo un dispatch valido; guardie chiamata/silenzio/«chiedi» intatte,
-  nessun bypass, nessun permesso nuovo. Guardie in `scripts/test_shortcuts.py`.
+  scorciatoie dinamiche del launcher (Piano N° 64, rifatte il 13/12/2026), solo dinamiche da
+  `ShortcutManager` (niente statiche né meta-data nel manifest: deviazione dall'Excel, che le voleva
+  statiche in `shortcuts.xml`): 3 azioni con id stabili `controlla_ora`/`pausa_1h`/`ferma` (rank 0–2,
+  etichette «Controlla ora», «Pausa 1 ora», «Ferma» in `shortcut_*`, icona `ic_launcher`, attività
+  associata `MainActivity`). Nessun token: il trampolino non è esportato, quindi lo avviano solo
+  AlwaysMu e il launcher per le scorciatoie di AlwaysMu. Passaggio dalla versione con i token: il
+  vecchio file `alwaysmu_shortcuts` si cancella con `deleteSharedPreferences` una volta per
+  processo (le esclusioni da backup restano, innocue); le ritirate `avvia` e `pausa_15`
+  (`ShortcutPolicy.RETIRED_IDS`) si tolgono con `removeDynamicShortcuts` e, se salvate sulla Home,
+  si disattivano con `disableShortcuts` e «Scorciatoia non più disponibile»; le altre salvate sulla
+  Home ricevono l'intent nuovo con `updateShortcuts`, poi `setDynamicShortcuts` (guardie manager
+  assente/limite di frequenza/massimo del launcher, eccezioni silenziose); pubblicazione a ogni
+  `MainActivity.onCreate` e dopo un aggiornamento dell'app (`BootReceiver`). Il pulsante «Rigenera
+  le scorciatoie» non esiste più (tolto con la #60); `publish(context, regenerate = false)`: il
+  parametro è ignorato e sparirà dopo l'unione. Trampolino `ShortcutActivity` non esportato, traslucido,
+  fuori dai recenti, `noHistory`, chiuso subito, non `directBootAware`, dispatch solo con
+  `savedInstanceState == null` (e `onNewIntent` stesso handler), extra rimossi subito (anche il
+  vecchio token, mai letto). `ShortcutPolicy.decide(actionId, enabled)`: azione sconosciuta =
+  nessuna azione, toast o log; «Controlla ora» = `ACTION_CHECK_NOW` (anche da fermo, come il
+  pulsante dell'app), «Pausa 1 ora» = `ACTION_SNOOZE_60` solo a servizio attivo (da fermo no-op con
+  toast «AlwaysMu è fermo», non lo accende per metterlo in pausa), «Ferma» = `stop()`; avvio in
+  primo piano negato: «Controlla ora» apre `MainActivity` senza extra, la pausa avvisa con un toast.
+  `reportShortcutUsed` solo dopo un dispatch; guardie chiamata/silenzio/«chiedi» intatte, nessun
+  bypass, nessun permesso nuovo. Test JVM in `ShortcutPolicyTest`, manifest e testi in
+  `scripts/test_shortcuts.py`.
 - `PermissionRows.kt`: righe della sezione «Per funzionare bene» (stato, contatore, impostazioni con
   limitazioni dopo una richiesta, chiave `perm_asked`); pura e testata.
 - `StatusAnnounce.kt`: testo di stato per TalkBack (Piano N° 62), senza ●/○ iniziale e senza
@@ -129,8 +152,14 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   avanzate di «Servizio»), `scrollToChild` accumula `top` risalendo i genitori fino al
   contenuto dello ScrollView dentro `post`. Pura e testata, guardie in
   `scripts/test_collapsible_sections.py`.
-- `SnackbarPolicy.kt`: snackbar con annullamento/riprova (Piano N° 60), solo quattro casi e
-  nessun altro: «Annulla» su Dimentica/Ripristina in «Dispositivi» (snapshot esatto del profilo
+- `SnackbarPolicy.kt`: snackbar con annullamento/riprova (Piano N° 60). Aggiornamento del
+  13/12/2026: non più «solo quattro casi». Casi attuali: `DEVICE_FORGET`, `QUIET_HOURS_SAVE`,
+  `FIRST_RUN_SKIP`, `VOLUME_CHANGE` («Volume al %1$d%%» con «Annulla», solo se il valore è
+  cambiato), `SERVICE_STOP` («Controllo fermato» con «Annulla», che riavvia senza togliere le
+  pause), `APP_NOT_RESPONDING` («%1$s non risponde» con «Riprova» → controllo subito), più gli
+  avvisi senza azione (`INFO_DURATION_MS` 4 s); via `SHORTCUT_REGENERATE_FAILED` e il pulsante
+  «Rigenera». Presentazione nella schermata principale con `UiNotices`. Descrizione storica dei
+  casi di partenza: «Annulla» su Dimentica/Ripristina in «Dispositivi» (snapshot esatto del profilo
   prima della rimozione, conferma esistente intatta, mai il nome del dispositivo nel testo,
   altoparlante solo scelte del profilo con «Avvia la musica su» intatto, messaggi
   `device_forgotten`/`device_speaker_choices_reset`/`device_restored`), «Annulla» sul salvataggio
@@ -150,26 +179,44 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   con helper `showActionSnackbar` per attività: `Snackbar.make` su `root`/`devicesRoot`, niente
   CoordinatorLayout, una alla volta, `activeSnackbar` chiusa in `onPause`, colori Material di
   default, nessun annuncio TalkBack aggiuntivo; guardie in `scripts/test_snackbars.py`.
-- `AppSearchPolicy.kt` e `AppPickerDialog.kt`: dialogo di scelta app con ricerca (Piano N° 63),
-  solo nel dialogo condiviso `showAppPicker` («Altra app…» in `MainActivity` e pulsante app del
-  profilo in `DevicesActivity`, registrato in `openDialogs`); menù principale non modificabile
-  (`inputType="none"`). `AppSearchPolicy` pura e testata:
-  `AppPickerEntry(key, label, capabilities)` (capacità Piano N° 42 annotate all'apertura, mai
-  cercate), normalizzazione (spazi ridotti, minuscolo `Locale.ROOT`, NFD senza
-  segni Mn), filtro a parole in AND come sottostringa dell'etichetta (ricerca vuota = tutte in
-  ordine), `mergeKnownAndInstalled` con deduplica per pacchetto ed etichetta canonica delle note
-  installate (pacchetto reale), AlwaysMu esclusa, ordine per etichetta normalizzata con spareggio
-  etichetta originale e chiave. Dialogo: `TextInputLayout` OutlinedBox con `clear_text`, elenco a
-  scelta singola (`CheckedTextView` 48dp/16sp, spunta del tema, nessun colore hardcoded), testo
-  vuoto come `emptyView` in regione live polite, un solo adapter filtrato con clear/addAll/notify
-  e spunta che segue la voce selezionata se resta visibile (altrimenti `clearChoices`), scelta che
-  chiude, «Annulla» (`android.R.string.cancel`) con `onCancel` una volta sola e mai dopo la
-  scelta, tastiera chiusa all'apertura (`STATE_HIDDEN|ADJUST_RESIZE`) e «Cerca» che la chiude,
-  altezza elenco 360dp (200dp in `values-land`); in «Dispositivi» solo le scelte del profilo,
-  nessuna «Altra app…» per dispositivo; sottotitolo condizionale con le capacità dichiarate
-  (Piano N° 42, seconda riga più piccola nella stessa `CheckedTextView`, etichette italiane
-  `app_picker_commandable`/`app_capability_*` solo per le capacità presenti); guardie in
-  `scripts/test_app_picker.py`.
+- `AppSearchPolicy.kt` e `AppPickerDialog.kt`: pannello dal basso di scelta app con ricerca e
+  sezioni (Piano N° 63, rifatto il 13/12/2026), solo nel pannello condiviso `showAppPicker`
+  («Altra app…» in `MainActivity` e pulsante app del profilo in `DevicesActivity`, registrato in
+  `openDialogs`); menù principale non modificabile (`inputType="none"`). `AppSearchPolicy` pura e
+  testata: `AppPickerEntry(key, label, capabilities)` (capacità Piano N° 42 annotate all'apertura,
+  mai cercate), normalizzazione (spazi ridotti, minuscolo `Locale.ROOT`, NFD senza segni Mn),
+  filtro a parole in AND come sottostringa dell'etichetta (ricerca vuota = tutte in ordine),
+  `mergeKnownAndInstalled` con deduplica per pacchetto ed etichetta canonica delle note installate
+  (pacchetto reale), AlwaysMu esclusa, ordine per etichetta normalizzata con spareggio etichetta
+  originale e chiave; `sections(entries, query, catalogKeys)`: voci di testa (chiave null = come le
+  generali, «App musicale predefinita») in cima senza intestazione, poi «App del catalogo»,
+  «Comandabili senza aprirla» (capacità non vuote) e «Altre app» (tre sezioni come l'Excel; la
+  valutazione ne chiedeva due), ogni voce nella prima sezione utile e in una sola, ordine interno
+  invariato, sezioni vuote nascoste. Pannello: `BottomSheetDialog` aperto del tutto
+  (`STATE_EXPANDED`, `skipCollapsed`), titolo come intestazione con «Annulla», `TextInputLayout`
+  OutlinedBox con `clear_text`, elenco a scelta singola (`CheckedTextView` 48dp/16sp con icona
+  dell'app a 40dp, spunta del tema, nessun colore hardcoded), intestazioni di sezione non
+  selezionabili e lette come intestazioni da TalkBack, testo vuoto come `emptyView` in regione live
+  polite, spunta che segue la voce selezionata se resta visibile (altrimenti `clearChoices`),
+  scelta che chiude, annullamento («Annulla», indietro, tocco fuori, trascinamento in basso) con
+  `onCancel` una volta sola e mai dopo la scelta, tastiera chiusa all'apertura
+  (`STATE_HIDDEN|ADJUST_RESIZE`) e «Cerca» che la chiude, altezza elenco 360dp (200dp in
+  `values-land`). Caricamento: due firme di `showAppPicker`, entrambe con ritorno
+  `android.app.Dialog`; la nuova (`loadEntries`, `isChecked`) esegue `loadEntries` su un executor
+  a thread singolo e mostra il risultato sul thread principale solo se il pannello è ancora aperto
+  (flag atomico impostato al distacco della vista, che vale anche con l'Activity distrutta; mai il
+  listener di chiusura, che chi apre il pannello può sostituire) e annuncia «Elenco pronto: N app», poi
+  carica le icone a gruppi; intestazioni di sezione con un delegato di accessibilità che
+  le fa leggere come intestazioni e non come «disattivate»; «Carico le app…» impostato dopo
+  `show()` perché la regione live lo annunci; nel frattempo 6 righe-sagoma statiche
+  (`item_app_picker_skeleton.xml`, `?attr/colorSurfaceVariant`, nascoste a TalkBack) e «Carico le
+  app…» in regione live polite. La vecchia (elenco pronto, `checkedIndex`) chiama la nuova con
+  `{ entries }`. Catalogo = chiavi riconosciute da `MusicApp.findKnown`. In «Dispositivi» solo le
+  scelte del profilo, nessuna «Altra app…» per dispositivo; sottotitolo condizionale con le
+  capacità dichiarate (Piano N° 42, seconda riga più piccola nella stessa `CheckedTextView`,
+  etichette italiane `app_picker_commandable`/`app_capability_*` solo per le capacità presenti).
+  Baseline Profile: una sola regola `showAppPicker`, sulla firma nuova. Test JVM in
+  `AppSearchPolicyTest`, layout e stringhe in `scripts/test_app_picker.py`.
 - `CompatibilityPolicy.kt` (pura e testata) e `CompatibilityActivity.kt` (non esportata,
   parent `MainActivity`): controllo di compatibilità in sola lettura (Piano N° 21, Fase A),
   pulsante «Prova questa app» in «App musicale» sotto le checkbox per-app. Bersaglio congelato
@@ -213,24 +260,28 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
 - `Prefs.kt`, `MusicApp.kt`: impostazioni e catalogo app; la logica nel companion è testata.
 - `MainActivity.kt`: interfaccia e permessi. Interfaccia (Piano N° 66): predictive back
   dichiarato nel manifest (`enableOnBackInvokedCallback`, nessuna gestione personalizzata
-  dell'indietro); tema `DayNight` col verde `brand` invariato e `colorOnPrimary` nero
+  dell'indietro); tema `DayNight` col verde `brand` #1DB954 nel tema chiaro e #1ED760 nel
+  tema scuro (`values-night/colors.xml`, 13/12/2026; nel chiaro il verde su bianco è ≈ 2,6:1,
+  adatto ai pulsanti pieni, non al testo verde) e `colorOnPrimary` nero in entrambi
   (`on_brand`), «Collegato ora» in `colorOnSurface` grassetto (leggibile in chiaro e scuro,
   niente dynamic color né preferenza del tema); margini e titolo da `dimens.xml`
   (`page_padding` 20dp, 48dp da `values-w600dp`; intestazione 16/14dp e titolo 28sp,
   10/8dp e 22sp in `values-land`, stessi valori in `MainActivity` e «Dispositivi»,
   nessun `layout-land` né `configChanges`); insets con tastiera (`ime`) sul fondo
-  scorrevole di entrambe le schermate. Header fisso (Piano N° 55): titolo, stato
-  (`statusText`) e pulsante Avvia/Ferma (`toggleButton`) sempre visibili sopra lo
-  ScrollView, introduzione in cima allo scroll e «Controlla ora» nella sezione
-  «Servizio». Accessibilità (Piano N° 62): titolo e sezioni intestazioni
+  scorrevole di entrambe le schermate. Header fisso (Piano N° 55, rifatto il 13/12/2026):
+  titolo, stato (`statusText`) e sotto la riga dell'ultimo e del prossimo controllo
+  (`checkTimesText`, `CheckTimesPolicy`); Avvia/Ferma (`toggleButton`) e «Controlla ora»
+  (`checkNowButton`) non sono più nell'header né in «Servizio» ma nella barra fissa in basso
+  (`bottomBar`, fuori dallo ScrollView, almeno 48dp), sopra la quale si ancorano le snackbar. Accessibilità (Piano N° 62): titolo e sezioni intestazioni
   TalkBack (`setupHeadings`, anche «Giorni» nel dialogo ore di silenzio), `labelFor` su
   intervallo/pausa automatica/attesa, descrizione su slider volume e chip preset, figli
   delle righe permessi/dispositivi fuori dall'albero (descrizione sul genitore), regioni
   live polite per fascia invalida e avviso «chiedi» senza notifiche, bersagli di almeno
   48dp (pulsanti, slider, interruttore dispositivo, chip via `chipMinHeight`, campi
-  numerici anche larghi 64/56dp), focus riportato sul pulsante «Imposta» dopo la tastiera;
+  numerici anche larghi 64/56dp) (il pulsante «Imposta» dell'intervallo e il focus riportato su
+  di lui non esistono più dalla #58);
   controlli sui layout in `scripts/test_accessibility.py`. `BootReceiver.kt`: riavvio dopo
-  il boot o un aggiornamento, col motivo; avvia prima il servizio, poi ripristina il risveglio companion (ogni eccezione solo registrata).
+  il boot o un aggiornamento, col motivo; avvia prima il servizio, poi ripristina il risveglio companion (ogni eccezione solo registrata); dopo un aggiornamento ripubblica le scorciatoie (Piano N° 64), così le ritirate fissate sulla Home si disattivano anche senza aprire l'app.
 - `app/src/main/baseline-prof.txt`: Baseline Profile manuale (Piano N° 65), elenco curato
   a mano di 30–60 regole HRF (solo classi `com/alwaysmu/app`, niente wildcard, niente
   `MediaListenerService` o classi di flavor: vale per entrambi) sul percorso d'avvio

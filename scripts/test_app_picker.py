@@ -95,7 +95,22 @@ class PannelloTest(unittest.TestCase):
         self.assertIn("Executors.newSingleThreadExecutor()", self.dialogo)
         carica = self.dialogo[self.dialogo.index("appPickerExecutor.execute {"):]
         self.assertLess(carica.index("loadEntries()"), carica.index("main.post {"))
-        self.assertIn("if (!dialog.isShowing) return@post", carica)
+        # Chiusura da un flag atomico impostato al distacco della vista (non dal
+        # listener di chiusura, che DevicesActivity sostituisce), Activity
+        # distrutta compresa; mai isShowing dal thread del pannello.
+        self.assertIn("val closed = AtomicBoolean(false)", self.dialogo)
+        self.assertIn("onViewDetachedFromWindow", self.dialogo)
+        self.assertIn("(context as? Activity)?.isDestroyed == true", self.dialogo)
+        self.assertIn("if (gone()) return@post", carica)
+        self.assertIn("if (closed.get()) return@execute", carica)
+        self.assertNotIn("isShowing", self.dialogo)
+        self.assertNotIn("setOnDismissListener", self.dialogo)
+        # «Carico le app…» dopo show() e annuncio dell'elenco pronto.
+        self.assertLess(
+            self.dialogo.index("dialog.show()"),
+            self.dialogo.index("loading.setText(R.string.app_picker_loading)"),
+        )
+        self.assertIn("R.string.app_picker_loaded, result.size", carica)
         # Le sagome spariscono solo all'arrivo dell'elenco.
         self.assertIn("skeleton.visibility = View.GONE", carica)
         self.assertIn("loading.visibility = View.GONE", carica)
@@ -109,6 +124,10 @@ class PannelloTest(unittest.TestCase):
         self.assertIn("R.string.app_picker_section_commandable", self.dialogo)
         self.assertIn("R.string.app_picker_section_other", self.dialogo)
         self.assertIn("ViewCompat.setAccessibilityHeading(header, true)", self.dialogo)
+        # Intestazioni non selezionabili ma lette come intestazioni, non «disattivate».
+        self.assertIn("header.accessibilityDelegate = SectionHeaderAccessibility", self.dialogo)
+        self.assertIn("info.isEnabled = true", self.dialogo)
+        self.assertIn("info.isHeading = true", self.dialogo)
         self.assertIn("isEnabled(position: Int): Boolean = rows.getOrNull(position) is AppPickerRow.Item", self.dialogo)
 
     def test_scelta_annulla_una_volta_sola(self):
@@ -164,7 +183,7 @@ class LayoutTest(unittest.TestCase):
         incluse = [el.get("layout") for el in sagome if el.tag == "include"]
         self.assertEqual(["@layout/item_app_picker_skeleton"] * 6, incluse)
         carico = per_id(root, "appPickerLoading")
-        self.assertEqual("@string/app_picker_loading", carico.get(f"{ANDROID}text"))
+        self.assertIsNone(carico.get(f"{ANDROID}text"))
         self.assertEqual("polite", carico.get(f"{ANDROID}accessibilityLiveRegion"))
         riga = layout("item_app_picker_skeleton.xml")
         self.assertEqual("no", riga.get(f"{ANDROID}importantForAccessibility"))
@@ -200,6 +219,7 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual("Comandabili senza aprirla", stringhe["app_picker_section_commandable"])
         self.assertEqual("Altre app", stringhe["app_picker_section_other"])
         self.assertEqual("Carico le app…", stringhe["app_picker_loading"])
+        self.assertEqual("Elenco pronto: %1$d app", stringhe["app_picker_loaded"])
         self.assertEqual(
             "360dp", valori("values", "dimens.xml", "dimen")["app_picker_list_height"]
         )

@@ -3,9 +3,15 @@ python3 -m unittest discover -s scripts
 
 Solo osservazione, solo completa con accesso alle notifiche: una riga TRK
 per tentativo comandato riuscito, nessun comando correttivo (seek, skip,
-playFromMediaId), titolo/artista/mediaId solo input transitorio per hash
-salati in memoria, mai persistiti o in log/registro/stato/notifica.
-Logica pura nei test JVM TrackResumePolicyTest/EventLogFormatTest.
+playFromMediaId); confronto semplice TrackCheck, senza hash dal 13/12/2026:
+titolo e artista solo in memoria, mai persistiti o in log/registro/stato/
+notifica; sul disco solo il contatore per app AMTRK1 (pacchetti e numeri).
+Logica pura nei test JVM TrackCheckTest/EventLogFormatTest; dettagli TRK
+validi, testi mai accusatori e titolo mai nella riga TRK in
+GuardieComportamentoTest; manifest e testi in test_manifest.py. Qui resta il
+cablaggio in controller e servizio (chiavi metadata lette, guardie prima
+della lettura, punti di annullamento, niente log del testo), che non è una
+policy pura.
 """
 
 import re
@@ -28,7 +34,6 @@ def corpo(sorgente_testo: str, inizio: str, fine: str) -> str:
 class MetadataTest(unittest.TestCase):
     def test_chiavi_metadata_solo_music_controller(self):
         consentite = {
-            "METADATA_KEY_MEDIA_ID",
             "METADATA_KEY_TITLE",
             "METADATA_KEY_DISPLAY_TITLE",
             "METADATA_KEY_ARTIST",
@@ -59,18 +64,17 @@ class MetadataTest(unittest.TestCase):
 
     def test_guardie_prima_della_lettura(self):
         controller = sorgente("MusicController.kt")
-        snapshot = corpo(controller, "fun trackSnapshot(", "private fun trackRank")
-        guardia = snapshot.index(
+        lettura = corpo(controller, "private fun trackRead(", "private fun trackRank")
+        guardia = lettura.index(
             "if (!BuildConfig.HAS_MEDIA_LISTENER || !hasNotificationAccess()) return null"
         )
-        self.assertLess(guardia, snapshot.index("activeControllers()"))
-        self.assertLess(guardia, snapshot.index("trackSnapshotOf"))
-        # Aggiornamento dell'ultimo brano: stesse guardie prima dell'istantanea.
+        self.assertLess(guardia, lettura.index("activeControllers()"))
+        self.assertLess(guardia, lettura.index("trackInfoOf"))
+        # Istantanea e ultimo brano passano entrambi dalla lettura con le guardie.
+        self.assertIn("fun trackSnapshot(pkg: String): TrackInfo? = trackRead(pkg)?.second", controller)
         ultimo = corpo(controller, "private fun updateLastTrack", "fun clearLastTrack")
-        self.assertLess(
-            ultimo.index("BuildConfig.HAS_MEDIA_LISTENER"),
-            ultimo.index("trackSnapshot(pkg)"),
-        )
+        self.assertIn("trackRead(pkg)", ultimo)
+        self.assertNotIn("activeControllers()", ultimo)
         # Servizio: baseline e armamento solo completa con accesso.
         servizio = sorgente("MusicWatchdogService.kt")
         self.assertIn(
@@ -131,60 +135,25 @@ class PrivacyTest(unittest.TestCase):
             osservazione,
         )
         self.assertIn("flushLog()", osservazione)
-        # Policy pura: nessun import android, nessun log o preferenza.
-        policy = sorgente("TrackResumePolicy.kt")
-        self.assertFalse(any(r.startswith("import android") for r in policy.splitlines()))
-        for vietato in ("Log.", "SharedPreferences", "prefs"):
-            self.assertNotIn(vietato, policy, vietato)
-        # Istantanea: solo hash, mai campi in chiaro.
-        snapshot = corpo(policy, "data class TrackSnapshot", "enum class TrackBaselineSource")
-        for campo in ("val title", "val artist", "val mediaId:", "val album"):
-            self.assertNotIn(campo, snapshot, campo)
-        self.assertIn("val mediaIdHash: String?", snapshot)
-        self.assertIn("val textHash: String?", snapshot)
 
-    def test_sale_casuale_mai_persistito(self):
+    def test_titolo_solo_in_memoria_senza_hash(self):
+        # Piano N° 22 semplificato: niente hash né sale; titolo e artista solo
+        # in memoria (TrackInfo), mai nelle preferenze, nel log Android o nel
+        # contatore delle riprese diverse.
         controller = sorgente("MusicController.kt")
-        self.assertIn("ByteArray(16).also { SecureRandom().nextBytes(it) }", controller)
-        self.assertIn("nextTrackSaltEpoch.getAndIncrement()", controller)
+        for vietato in ("SecureRandom", "MessageDigest", "trackSalt", "Hash("):
+            self.assertNotIn(vietato, controller)
         for riga in controller.splitlines():
             if "prefs" in riga or "Log." in riga:
-                self.assertNotIn("trackSalt", riga)
-                self.assertNotIn("mediaIdHash", riga)
-                self.assertNotIn("textHash", riga)
+                self.assertNotIn("title", riga.lower())
+                self.assertNotIn("lastTrack", riga)
+        contatore = sorgente("TrackWarnings.kt")
+        self.assertNotIn("title", contatore.lower())
+        self.assertNotIn("TrackInfo", contatore)
 
 
 class RegistroTest(unittest.TestCase):
-    def test_detail_policy_uguali_a_event_log_format(self):
-        policy = sorgente("TrackResumePolicy.kt")
-        blocco = corpo(policy, "val OUTCOMES = listOf(", "val DETAILS")
-        esiti_policy = set(re.findall(r'"([A-Z_]+)"', blocco))
-        event_log = sorgente("EventLog.kt")
-        self.assertIn('TRACK("TRK")', event_log)
-        self.assertIn('const val HEADER = "AMLOG1"', event_log)
-        formato = corpo(event_log, "private fun trackText", "private fun browserOutcome")
-        blocco_esiti = corpo(formato, "val osservato = when (outcome)", "val fascia")
-        esiti_formato = set()
-        for riga in blocco_esiti.splitlines():
-            if "->" in riga:
-                esiti_formato.update(re.findall(r'"([A-Z_]+)"', riga.split("->")[0]))
-        self.assertEqual(esiti_policy, esiti_formato)
-        for esito in esiti_policy:
-            self.assertLessEqual(len("P" + esito), 16, esito)
-        # Testi «osservato», mai un'accusa.
-        self.assertIn("osservato", formato)
-        for accusa in ("ha riavviato", "ha saltato", "colpa"):
-            self.assertNotIn(accusa, formato)
-
-    def test_nessun_manifest_prefs_stringhe_nuovi(self):
-        for percorso in (
-            ROOT / "app/src/main/AndroidManifest.xml",
-            ROOT / "app/src/completa/AndroidManifest.xml",
-            ROOT / "app/src/main/res/values/strings.xml",
-        ):
-            testo = percorso.read_text(encoding="utf-8")
-            self.assertNotIn("TrackResume", testo, str(percorso))
-            self.assertNotIn("track_resume", testo, str(percorso))
+    def test_nessuna_preferenza_nuova(self):
         prefs = sorgente("Prefs.kt")
         self.assertNotIn("TrackResume", prefs)
         self.assertNotIn("track_resume", prefs)
@@ -193,8 +162,8 @@ class RegistroTest(unittest.TestCase):
     def test_annullamenti_e_token_dedicato(self):
         servizio = sorgente("MusicWatchdogService.kt")
         self.assertIn("private val TRACK_TOKEN = Any()", servizio)
-        self.assertIn("TrackResumePolicy.STAGE1_MS", servizio)
-        self.assertIn("TrackResumePolicy.STAGE2_MS - TrackResumePolicy.STAGE1_MS", servizio)
+        self.assertIn("TrackCheck.STAGE1_MS", servizio)
+        self.assertIn("TrackCheck.STAGE2_MS - TrackCheck.STAGE1_MS", servizio)
         # Annullamenti senza riga: nuovo tentativo, Ferma, distruzione,
         # chiamata, quiet, perdita uscita, cambio app, revoca accesso.
         self.assertGreaterEqual(servizio.count("clearTrackObservation()"), 8)

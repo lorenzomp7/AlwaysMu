@@ -9,8 +9,11 @@ MusicController sulle sole azioni già nelle <queries> del manifest
 (nessuna query o permesso nuovo, nessuna cache), sottotitolo condizionale
 nel dialogo di scelta app con le comandabili prima e ricerca invariata,
 suggerimento nella prima configurazione senza mai cambiare l'app scelta
-e senza default inventato. La logica è nei test JVM
-CommandableAppsPolicyTest.
+e senza default inventato. La logica (evidenze, capacità, punteggio,
+ordinamento, suggerimento) è nei test JVM CommandableAppsPolicyTest;
+<queries>, permessi e testi in test_manifest.py. Qui resta il cablaggio in
+MusicController, nel pannello di scelta app e in MainActivity/DevicesActivity
+(senza policy pura).
 """
 
 import unittest
@@ -48,80 +51,6 @@ def stringhe() -> dict:
     return {el.get("name"): (el.text or "") for el in root.iter("string")}
 
 
-class PolicyTest(unittest.TestCase):
-    def setUp(self):
-        self.policy = sorgente("CommandableAppsPolicy.kt")
-
-    def test_policy_pura_senza_android_ne_preferenze(self):
-        self.assertNotIn("import android", self.policy)
-        self.assertNotIn("import androidx", self.policy)
-        self.assertNotIn("Prefs", self.policy)
-        self.assertNotIn("selectedApp", self.policy)
-        for pezzo in (
-            "enum class CommandCapability",
-            "RESUME_WITHOUT_OPENING",
-            "DIRECT_BUTTON",
-            "EMPTY_SEARCH",
-            "data class CommandableEvidence(",
-            "val browser: Set<String>",
-            "val mediaButton: Set<String>",
-            "val playFromSearch: Set<String>",
-            "val launcher: Set<String>",
-        ):
-            self.assertIn(pezzo, self.policy)
-
-    def test_criteri_dei_picker_esportati_senza_permesso(self):
-        evidenze = corpo(self.policy, "fun evidenceFromCandidates(")
-        self.assertIn("BrowserPicker.pick(browserCandidates, it).isNotEmpty()", evidenze)
-        self.assertIn("ReceiverPicker.pick(mediaButtonCandidates, it) != null", evidenze)
-        self.assertIn(
-            "PlayFromSearchPolicy.pickTarget(playFromSearchCandidates, it) != null",
-            evidenze,
-        )
-        self.assertIn("pkg.isNotBlank() && pkg != ownPackage", evidenze)
-
-    def test_capacita_ordinate_e_launcher_richiesto(self):
-        capacita = corpo(self.policy, "fun capabilities(")
-        self.assertIn("pkg !in evidence.launcher", capacita)
-        self.assertIn("pkg == ownPackage", capacita)
-        # Eccezione solo predefinita risolta senza launcher, e la
-        # ricerca vuota resta legata al launcher (richiede apertura).
-        self.assertIn("allowWithoutLauncher: Boolean = false", self.policy)
-        self.assertIn("pkg in evidence.playFromSearch && pkg in evidence.launcher", capacita)
-        annota = corpo(self.policy, "fun annotate(")
-        self.assertIn("allowWithoutLauncher = isDefault && entry.resolvedWithoutLauncher", annota)
-        # Commento aggiornato: la predefinita è una scelta esplicita
-        # risolta via selettore, non un default inventato né un ruolo.
-        self.assertNotIn("nessun default inventato", self.policy)
-        self.assertIn("scelta", self.policy)
-        self.assertIn("esplicita dell'utente risolta", self.policy)
-        ordine = [
-            capacita.index("CommandCapability.RESUME_WITHOUT_OPENING"),
-            capacita.index("CommandCapability.DIRECT_BUTTON"),
-            capacita.index("CommandCapability.EMPTY_SEARCH"),
-        ]
-        self.assertEqual(ordine, sorted(ordine))
-
-    def test_punteggio_e_ordinamento_con_spareggi_ricerca(self):
-        punteggio = corpo(self.policy, "fun score(")
-        for peso in ("-> 4", "-> 2", "-> 1"):
-            self.assertIn(peso, punteggio)
-        annota = corpo(self.policy, "fun annotate(")
-        self.assertIn("it.key == null -> 2", annota)
-        self.assertIn("DefaultMusicAppPolicy.isDefaultKey(it.key) -> 1", annota)
-        self.assertIn(".thenByDescending { score(it.capabilities) }", annota)
-        self.assertIn(".thenBy { AppSearchPolicy.normalize(it.label) }", annota)
-        self.assertIn(".thenBy { it.label }", annota)
-        self.assertIn(".thenBy { it.key.orEmpty() }", annota)
-        self.assertIn("key.isBlank() || key == ownPackage", annota)
-        self.assertIn("if (!seen.add(key))", annota)
-
-    def test_suggerimento_esattamente_una(self):
-        singolo = corpo(self.policy, "fun singleKnownCommandable(")
-        self.assertIn("it.capabilities.isNotEmpty()", singolo)
-        self.assertIn("commandable.singleOrNull()", singolo)
-
-
 class QueryTest(unittest.TestCase):
     def setUp(self):
         self.controller = sorgente("MusicController.kt")
@@ -151,49 +80,6 @@ class QueryTest(unittest.TestCase):
         self.assertGreaterEqual(self.evidenze.count("catch (e: Exception)"), 4)
         self.assertIn("CommandableAppsPolicy.annotate(entries, commandableEvidence(), context.packageName)", self.voci)
 
-    def test_manifest_queries_e_permessi_invariati(self):
-        root = ET.parse(MAIN / "AndroidManifest.xml").getroot()
-        permessi = {
-            el.get(f"{ANDROID}name") for el in root.iter("uses-permission")
-        }
-        self.assertEqual(
-            {
-                "android.permission.FOREGROUND_SERVICE",
-                "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
-                "android.permission.POST_NOTIFICATIONS",
-                "android.permission.RECEIVE_BOOT_COMPLETED",
-                "android.permission.WAKE_LOCK",
-                "android.permission.SYSTEM_ALERT_WINDOW",
-                "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
-                "android.permission.MODIFY_AUDIO_SETTINGS",
-                "android.permission.ACCESS_NETWORK_STATE",
-                "android.permission.REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE",
-                "android.permission.REQUEST_COMPANION_START_FOREGROUND_SERVICES_FROM_BACKGROUND",
-            },
-            permessi,
-        )
-        queries = root.find("queries")
-        self.assertIsNotNone(queries)
-        azioni = {
-            el.get(f"{ANDROID}name")
-            for intent in queries.iter("intent")
-            for el in intent.iter("action")
-        }
-        self.assertEqual(
-            {
-                "android.intent.action.MEDIA_BUTTON",
-                "android.intent.action.MAIN",
-                "android.media.browse.MediaBrowserService",
-                "androidx.media3.session.MediaLibraryService",
-                "androidx.media3.session.MediaSessionService",
-                "android.media.action.MEDIA_PLAY_FROM_SEARCH",
-                # Piano N° 33: gestore https della pagina scelta (sola visibilità).
-                "android.intent.action.VIEW",
-            },
-            azioni,
-        )
-
-
 class UiTest(unittest.TestCase):
     def test_sottotitolo_condizionale_nel_dialogo(self):
         dialogo = sorgente("AppPickerDialog.kt")
@@ -209,23 +95,9 @@ class UiTest(unittest.TestCase):
         self.assertIn("commandCapabilityText(context, entry.capabilities, entry.emptySearchOptIn)", dialogo)
         self.assertIn("R.string.app_picker_commandable", dialogo)
         self.assertIn("RelativeSizeSpan(0.85f)", dialogo)
-        # Ricerca invariata: filtro sull'etichetta (dentro le sezioni del
-        # Piano N° 63), sottotitolo non cercabile.
+        # Ricerca invariata: filtro sull'etichetta dentro le sezioni (Piano
+        # N° 63, AppSearchPolicyTest), sottotitolo non cercabile.
         self.assertIn("AppSearchPolicy.sections(entries,", dialogo)
-        self.assertIn("for (entry in filter(entries, query))", sorgente("AppSearchPolicy.kt"))
-
-    def test_stringhe_italiane_condizionali(self):
-        testi = stringhe()
-        self.assertEqual("AlwaysMu può comandarla: %1$s", testi["app_picker_commandable"])
-        self.assertEqual(r"ripresa senza aprire l\'app", testi["app_capability_resume"])
-        self.assertEqual("tasto diretto", testi["app_capability_direct_button"])
-        self.assertEqual("ricerca vuota", testi["app_capability_empty_search"])
-        self.assertEqual(
-            "ricerca vuota (opzione spenta)", testi["app_capability_empty_search_off"]
-        )
-        self.assertIn("Unica app nota installata", testi["first_run_commandable_suggestion"])
-        self.assertIn("Non viene scelta da sola", testi["first_run_commandable_suggestion"])
-        self.assertIn(r"È già l\'app scelta", testi["first_run_commandable_selected"])
 
     def test_punti_duso_annotano_all_apertura(self):
         main = sorgente("MainActivity.kt")

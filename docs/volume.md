@@ -13,10 +13,16 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   riuscito della salita graduale (Piano N° 28) e `onRampRetryableStop` (atteso azzerato, nessun
   `userOverride`) quando un passo fallisce o l'opt-in si spegne a rampa in corso, così il
   prossimo controllo riprova come dopo un'applicazione immediata fallita; pura e testata.
-- `VolumeRampPolicy.kt`: salita graduale del volume (Piano N° 28), opt-in «Alza il volume
+- `VolumeRampPolicy.kt`: salita graduale del volume (Piano N° 28). Aggiornamento del 13/12/2026:
+  scelta per dispositivo, altrimenti generale (`EffectiveSettings.gradualVolume`, campo `ramp` di
+  AMDEV8, riga a 3 stati in «Dispositivi»; la casella resta come «generale»), riletta a ogni
+  passo; `START_BELOW_STEPS` = 2 e `STEP_DELAY_MS` = 500: `plan(from, to, max)` = da
+  max(from + 1, to − 2) a to, primo passo subito e poi uno ogni mezzo secondo (es.
+  plan(0,10,15) = 8,9,10); discesa e passo singolo immediati; la rampa del tentativo parte dopo
+  PLAYING. Descrizione di partenza: opt-in «Alza il volume
   gradualmente» nelle opzioni avanzate del servizio (chiave `gradual_volume_enabled`, spento di
-  default, corrotto = spento): `plan(from,to,max)` solo salita a passi di un indice circa al
-  secondo, monotona, mai sopra il target (già min(scelto, tetto N° 29)) né sopra il massimo del
+  default, corrotto = spento): `plan(from,to,max)` solo salita a passi di un indice (prima
+  circa al secondo, ora ogni 500 ms), monotona, mai sopra il target (già min(scelto, tetto N° 29)) né sopra il massimo del
   flusso; discesa e salto di un indice immediati; `shouldAbort` con tolleranza ±1 per il ritardo
   di riporto Bluetooth, oltre è un cambio a mano. Nel servizio solo da `applyVolumeWithOverride`
   (tentativo e «mantieni»; il tetto resta immediato) quando l'override applica e il target è
