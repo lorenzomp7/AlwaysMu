@@ -5655,11 +5655,12 @@ class MusicWatchdogService : Service() {
         } else status
         setStatus(finalStatus)
         // «%1$s non risponde · Riprova» nell'interfaccia (Piano N° 60): solo dopo almeno un
-        // comando e col nome dell'app risolta (startPlayback risolve la predefinita: mai il
+        // comando, mai dopo un fallimento senza rete (lo stato dice già che si riprende quando
+        // torna, N° 26) e col nome dell'app risolta (startPlayback risolve la predefinita: mai il
         // segnaposto @default_music_app, filtrato anche da failureLabel).
         val failedLabel = AttemptNotice.failureLabel(appLabel)
-        if (failedLabel != null && result == AttemptResult.NO_MUSIC &&
-            AttemptNotice.reports(result, budget.steps.isNotEmpty())
+        if (failedLabel != null &&
+            AttemptNotice.reportsFailure(result, budget.steps.isNotEmpty(), offline = offlineFailure)
         ) AttemptNotice.onFailure(failedLabel)
         val failureNoticeShown = if (retry.shouldNotify) notifyRelaunchFailures() else false
         onAttemptFinished(budget.outcome(result, SystemClock.elapsedRealtime()), closedKept)
