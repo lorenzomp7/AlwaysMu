@@ -5,7 +5,12 @@ Solo osservazione, solo completa con accesso alle notifiche: una riga TRK
 per tentativo comandato riuscito, nessun comando correttivo (seek, skip,
 playFromMediaId), titolo/artista/mediaId solo input transitorio per hash
 salati in memoria, mai persistiti o in log/registro/stato/notifica.
-Logica pura nei test JVM TrackResumePolicyTest/EventLogFormatTest.
+Logica pura nei test JVM TrackResumePolicyTest/EventLogFormatTest;
+dettagli TRK validi, testi mai accusatori e istantanea solo con hash in
+GuardieComportamentoTest; manifest e testi in test_manifest.py. Qui resta il
+cablaggio in controller e servizio (chiavi metadata lette, guardie prima
+della lettura, punti di annullamento, niente log del testo), che non è una
+policy pura.
 """
 
 import re
@@ -131,17 +136,6 @@ class PrivacyTest(unittest.TestCase):
             osservazione,
         )
         self.assertIn("flushLog()", osservazione)
-        # Policy pura: nessun import android, nessun log o preferenza.
-        policy = sorgente("TrackResumePolicy.kt")
-        self.assertFalse(any(r.startswith("import android") for r in policy.splitlines()))
-        for vietato in ("Log.", "SharedPreferences", "prefs"):
-            self.assertNotIn(vietato, policy, vietato)
-        # Istantanea: solo hash, mai campi in chiaro.
-        snapshot = corpo(policy, "data class TrackSnapshot", "enum class TrackBaselineSource")
-        for campo in ("val title", "val artist", "val mediaId:", "val album"):
-            self.assertNotIn(campo, snapshot, campo)
-        self.assertIn("val mediaIdHash: String?", snapshot)
-        self.assertIn("val textHash: String?", snapshot)
 
     def test_sale_casuale_mai_persistito(self):
         controller = sorgente("MusicController.kt")
@@ -155,36 +149,7 @@ class PrivacyTest(unittest.TestCase):
 
 
 class RegistroTest(unittest.TestCase):
-    def test_detail_policy_uguali_a_event_log_format(self):
-        policy = sorgente("TrackResumePolicy.kt")
-        blocco = corpo(policy, "val OUTCOMES = listOf(", "val DETAILS")
-        esiti_policy = set(re.findall(r'"([A-Z_]+)"', blocco))
-        event_log = sorgente("EventLog.kt")
-        self.assertIn('TRACK("TRK")', event_log)
-        self.assertIn('const val HEADER = "AMLOG1"', event_log)
-        formato = corpo(event_log, "private fun trackText", "private fun browserOutcome")
-        blocco_esiti = corpo(formato, "val osservato = when (outcome)", "val fascia")
-        esiti_formato = set()
-        for riga in blocco_esiti.splitlines():
-            if "->" in riga:
-                esiti_formato.update(re.findall(r'"([A-Z_]+)"', riga.split("->")[0]))
-        self.assertEqual(esiti_policy, esiti_formato)
-        for esito in esiti_policy:
-            self.assertLessEqual(len("P" + esito), 16, esito)
-        # Testi «osservato», mai un'accusa.
-        self.assertIn("osservato", formato)
-        for accusa in ("ha riavviato", "ha saltato", "colpa"):
-            self.assertNotIn(accusa, formato)
-
-    def test_nessun_manifest_prefs_stringhe_nuovi(self):
-        for percorso in (
-            ROOT / "app/src/main/AndroidManifest.xml",
-            ROOT / "app/src/completa/AndroidManifest.xml",
-            ROOT / "app/src/main/res/values/strings.xml",
-        ):
-            testo = percorso.read_text(encoding="utf-8")
-            self.assertNotIn("TrackResume", testo, str(percorso))
-            self.assertNotIn("track_resume", testo, str(percorso))
+    def test_nessuna_preferenza_nuova(self):
         prefs = sorgente("Prefs.kt")
         self.assertNotIn("TrackResume", prefs)
         self.assertNotIn("track_resume", prefs)

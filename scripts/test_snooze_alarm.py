@@ -5,18 +5,19 @@ elapsedRealtime della scadenza salvata, PendingIntent al servizio con motivo
 RESTART e request code suo, nessun permesso di allarme esatto, armamento
 idempotente da un unico punto e cancellazione a «Ferma»/distruzione. La logica
 (alarmAtMs/shouldRearm/isAlarmArmed, wake lock, eccezioni tetto/chiamata) è nei
-test JVM SnoozePolicyTest/WakePolicyTest/IdleCheckPolicyTest.
+test JVM SnoozePolicyTest/WakePolicyTest/IdleCheckPolicyTest; nessun permesso
+di allarme esatto in test_manifest.py. Qui resta solo il cablaggio nel
+servizio (AlarmManager, PendingIntent, punti di armamento e cancellazione),
+che non è una policy pura.
 """
 
 import re
 import unittest
-import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
 MAIN = ROOT / "app" / "src" / "main"
 KT = MAIN / "java" / "com" / "alwaysmu" / "app"
-AND = "{http://schemas.android.com/apk/res/android}"
 
 
 def sorgente(name: str) -> str:
@@ -49,16 +50,6 @@ class AllarmeTest(unittest.TestCase):
         )
         for vietato in ("setExact", "setAlarmClock", "setWindow"):
             self.assertNotIn(vietato, self.servizio)
-
-    def test_nessun_permesso_allarme_esatto_nei_manifest(self):
-        for path in (MAIN / "AndroidManifest.xml",
-                     ROOT / "app" / "src" / "completa" / "AndroidManifest.xml"):
-            with self.subTest(manifest=str(path)):
-                permessi = [el.get(f"{AND}name") or ""
-                            for el in ET.parse(path).getroot().iter(
-                                "uses-permission")]
-                self.assertFalse(
-                    any("EXACT_ALARM" in p for p in permessi), permessi)
 
     def test_pending_intent_servizio_restart_request_code_suo(self):
         pi = corpo(self.servizio, "private fun snoozePendingIntent()",

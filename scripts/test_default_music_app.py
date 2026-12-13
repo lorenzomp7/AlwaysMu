@@ -16,7 +16,11 @@ e apprendimento dei tempi attribuiti allo stesso pacchetto risolto
 chiavi con installedOrAllPackages), voce in testa nei picker
 main/dispositivi/prima configurazione con etichetta risolta se nota e capacità annotate se comandabile, e
 annotazione ricerca vuota che segnala l'opt-in spento. La logica pura è
-nei test JVM DefaultMusicAppPolicyTest e CommandableAppsPolicyTest.
+nei test JVM DefaultMusicAppPolicyTest, CommandableAppsPolicyTest,
+DeviceRowsTest e GuardieComportamentoTest (chiave stabile, salvabile nei
+profili, tenuta anche se non risolta); <queries> e testi in
+test_manifest.py. Qui resta il cablaggio in controller, servizio, Prefs,
+MainActivity e DevicesActivity (zone A e B, senza policy pura).
 """
 
 import unittest
@@ -64,27 +68,9 @@ class PolicyTest(unittest.TestCase):
     def setUp(self):
         self.policy = sorgente("DefaultMusicAppPolicy.kt")
 
-    def test_policy_pura_chiave_speciale_e_fallback(self):
-        self.assertNotIn("import android", self.policy)
-        self.assertNotIn("Prefs", self.policy)
-        for pezzo in (
-            'const val KEY = "@default_music_app"',
-            "enum class DefaultMusicAppFallback",
-            "NONE_SET",
-            "SELF",
-            "CHOOSER",
-            "ResolverActivity",
-            "ChooserActivity",
-            "fun decide(",
-            "val choiceKey: String",
-        ):
-            self.assertIn(pezzo, self.policy)
-
-    def test_compatibilita_preferenze_e_normalize_key(self):
-        music_app = sorgente("MusicApp.kt")
-        normalize = finestra(music_app, "fun normalizeKey(")
-        self.assertIn("DefaultMusicAppPolicy.isDefaultKey(key)", normalize)
-        self.assertIn("LEGACY[key]", normalize)
+    def test_compatibilita_preferenze(self):
+        # normalizeKey e chiave stabile: DefaultMusicAppPolicyTest e
+        # GuardieComportamentoTest.
         prefs = sorgente("Prefs.kt")
         self.assertIn("if (DefaultMusicAppPolicy.isDefaultKey(pkg)) return MusicApp.DEFAULT", prefs)
         self.assertIn("!v.isDefaultChoice", prefs)
@@ -100,24 +86,6 @@ class PolicyTest(unittest.TestCase):
             "listOf(null, DefaultMusicAppPolicy.KEY, ytm, spotify)[r.nextInt(4)]", qa
         )
 
-    def test_chiave_salvabile_nei_profili_dispositivo(self):
-        profiles = sorgente("DeviceProfiles.kt")
-        self.assertIn("fun isSavableAppKey(", profiles)
-        self.assertIn("DefaultMusicAppPolicy.isDefaultKey(key)", profiles)
-        self.assertIn("f[3].takeIf(::isSavableAppKey)", profiles)
-        self.assertIn("p.appKey?.takeIf(::isSavableAppKey)", profiles)
-        # La scelta predefinita del profilo non viene scartata per la globale.
-        resolve = finestra(profiles, "fun resolve(", 1600)
-        self.assertIn("DefaultMusicAppPolicy.isDefaultKey(it) || appInstalled(it)", resolve)
-        rows = sorgente("DeviceRows.kt")
-        choices = corpo(rows, "fun appChoices(")
-        self.assertIn("keys += DefaultMusicAppPolicy.KEY", choices)
-        self.assertLess(
-            choices.index("keys += DefaultMusicAppPolicy.KEY"),
-            choices.index("keys += installedKnown"),
-        )
-
-
 class RisoluzioneTest(unittest.TestCase):
     def test_query_android_e_queries_manifest(self):
         controller = sorgente("MusicController.kt")
@@ -132,19 +100,6 @@ class RisoluzioneTest(unittest.TestCase):
         # Nessuna cache della risoluzione.
         self.assertNotIn("defaultMusicAppCache", controller)
 
-        manifest = ET.parse(MAIN / "AndroidManifest.xml").getroot()
-        queries = manifest.find("queries")
-        coppie = []
-        for intent in queries.findall("intent"):
-            azioni = [a.get(f"{ANDROID}name") for a in intent.findall("action")]
-            categorie = [c.get(f"{ANDROID}name") for c in intent.findall("category")]
-            coppie.append((azioni, categorie))
-        self.assertIn(
-            (["android.intent.action.MAIN"], ["android.intent.category.APP_MUSIC"]),
-            coppie,
-        )
-        permessi = [p.get(f"{ANDROID}name") for p in manifest.findall("uses-permission")]
-        self.assertNotIn("android.permission.QUERY_ALL_PACKAGES", permessi)
 
     def test_risoluzione_a_ogni_tentativo_e_fallback_onesto(self):
         service = sorgente("MusicWatchdogService.kt")
@@ -276,14 +231,8 @@ class PickerTest(unittest.TestCase):
         entry = finestra(dialogo, "fun defaultMusicAppEntry(")
         self.assertIn("key = DefaultMusicAppPolicy.KEY", entry)
         self.assertIn("resolvedPackage = resolution.decision.packageName", entry)
-        policy = sorgente("CommandableAppsPolicy.kt")
-        annota = corpo(policy, "fun annotate(")
-        self.assertIn("entry.resolvedPackage", annota)
-        self.assertIn("DefaultMusicAppPolicy.isDefaultKey(it.key) -> 1", annota)
 
     def test_annotazione_ricerca_vuota_segnala_opt_in_spento(self):
-        policy = sorgente("CommandableAppsPolicy.kt")
-        self.assertIn("fun emptySearchNeedsOptInNote(", policy)
         dialogo = sorgente("AppPickerDialog.kt")
         testo = corpo(dialogo, "fun commandCapabilityText(")
         self.assertIn("emptySearchNeedsOptInNote(capabilities, emptySearchOptIn)", testo)
@@ -293,29 +242,6 @@ class PickerTest(unittest.TestCase):
         self.assertIn("emptySearchOptIn = prefs.playFromSearch(pkg)", main)
         devices = sorgente("DevicesActivity.kt")
         self.assertIn("emptySearchOptIn = prefs.playFromSearch(choice)", devices)
-
-    def test_stringhe_italiane(self):
-        testi = stringhe()
-        self.assertEqual("App musicale predefinita", testi["default_music_app"])
-        self.assertEqual(
-            "App musicale predefinita (%1$s)", testi["default_music_app_resolved"]
-        )
-        self.assertIn("nessuna impostata", testi["default_music_app_none"])
-        self.assertIn("AlwaysMu stessa", testi["default_music_app_self"])
-        self.assertIn("senza icona nel launcher", testi["default_music_app_resolved_no_launcher"])
-        self.assertIn("senza icona nel launcher", testi["default_music_app_no_launcher"])
-        self.assertIn("solo inviarle comandi senza aprirla", testi["status_default_music_app_no_launcher"])
-        self.assertNotIn("non è installata", testi["status_default_music_app_no_launcher"])
-        self.assertEqual(
-            "Come le impostazioni generali: %1$s", testi["device_app_global_default"]
-        )
-        for nome in (
-            "status_default_music_app_none",
-            "status_default_music_app_self",
-            "status_default_music_app_chooser",
-        ):
-            self.assertIn("non avvio nulla", testi[nome])
-
 
 if __name__ == "__main__":
     unittest.main()

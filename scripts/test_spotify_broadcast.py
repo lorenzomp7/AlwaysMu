@@ -9,7 +9,11 @@ restituisce un solo Intent sticky, o stato o titolo; la forma nuda senza
 flag con targetSdk 35 rischia SecurityException su Android 14+); nel registro solo righe SPOT con codice chiuso
 PLAY|PAUSE ai cambi, al massimo una ogni 30 s, mai il titolo. Suggerimento
 «Device Broadcast Status» visibile solo nello standard. Logica pura nei
-test JVM SpotifyBroadcastPolicyTest/FreeTextPolicyTest.
+test JVM SpotifyBroadcastPolicyTest/FreeTextPolicyTest; codice SPOT e
+registro senza titolo in GuardieComportamentoTest; testi e layout in
+test_manifest.py. Qui resta il cablaggio nel servizio, nel controller e in
+MainActivity (registrazione dei ricevitori, punti di log), che non è una
+policy pura.
 """
 
 import unittest
@@ -75,7 +79,6 @@ class BroadcastTest(unittest.TestCase):
         corpo = servizio[inizio:servizio.index("private val pauseConfirmRunnable", inizio)]
         self.assertIn("LogType.SPOTIFY", corpo)
         self.assertIn("SpotifyBroadcastPolicy.shouldLog", corpo)
-        self.assertIn('SPOTIFY("SPOT")', sorgente("EventLog.kt"))
         # Nessuna persistenza del titolo: solo campo in memoria del controller.
         controller = sorgente("MusicController.kt")
         self.assertIn("private var spotifyTrackTitle: String? = null", controller)
@@ -84,11 +87,6 @@ class BroadcastTest(unittest.TestCase):
 
 class SuggerimentoTest(unittest.TestCase):
     def test_nota_device_broadcast_solo_standard(self):
-        strings = (ROOT / "app/src/main/res/values/strings.xml").read_text(encoding="utf-8")
-        self.assertIn('name="spotify_broadcast_note"', strings)
-        self.assertIn("Device Broadcast Status", strings)
-        layout = (ROOT / "app/src/main/res/layout/activity_main.xml").read_text(encoding="utf-8")
-        self.assertIn("@+id/spotifyBroadcastNote", layout)
         main = sorgente("MainActivity.kt")
         self.assertIn("R.id.spotifyBroadcastNote", main)
         self.assertIn("if (BuildConfig.HAS_MEDIA_LISTENER) View.GONE else View.VISIBLE", main)

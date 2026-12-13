@@ -12,6 +12,8 @@ documento indicato. Prima di cambiare un gruppo leggi il suo documento.
 
 Avvio della musica e comandi → [docs/avvio-e-comandi.md](docs/avvio-e-comandi.md)
 - `MusicWatchdogService.kt`: servizio in primo piano, controllo periodico, tentativi di avvio.
+- `CheckSchedule.kt`, `AttemptNotice.kt`: ultimo/prossimo controllo ed esiti dei tentativi, in memoria per l'interfaccia.
+- `CallLikeLearnPolicy.kt`, `NoMusicStatus.kt`: impara «apri prima l'app» (audio come chiamata), testo «Nessuna musica».
 - `MusicController.kt`: rilevamento musica, volume, comandi play, apertura app (API Android).
 - `PlaybackUsagePolicy.kt`, `SpotifyBroadcastPolicy.kt`: attribuzione dell'audio (solo standard).
 - `NotificationSessionRegistry.kt`, `NotificationPlayPolicy.kt`: sessioni e Play dalla notifica (completa).
@@ -41,7 +43,8 @@ Regole e pause → [docs/regole-e-pause.md](docs/regole-e-pause.md)
 Interfaccia → [docs/interfaccia.md](docs/interfaccia.md) (scrittura dei testi: [docs/scrittura-ui.md](docs/scrittura-ui.md))
 - `MainActivity.kt`, `Prefs.kt`, `MusicApp.kt`: interfaccia, permessi, impostazioni e catalogo app;
   `BootReceiver.kt` (riavvio dopo boot o aggiornamento) è descritto con `MainActivity`.
-- `IntervalPolicy.kt`, `SectionCollapsePolicy.kt`, `FirstRunPolicy.kt`: intervallo, sezioni, prima configurazione.
+- `IntervalSteps.kt`, `SectionCollapsePolicy.kt`, `FirstRunPolicy.kt`: intervallo, sezioni, prima configurazione.
+- `CheckTimesPolicy.kt`, `UiNotices.kt`: ultimo e prossimo controllo sotto lo stato, snackbar sopra la barra fissa.
 - `PermissionRows.kt`, `StatusAnnounce.kt`, `FeedbackPolicy.kt`, `SnackbarPolicy.kt`: permessi, stato, avvisi.
 - `AppSearchPolicy.kt`, `AppPickerDialog.kt`: scelta dell'app con ricerca.
 - `TilePolicy.kt`, `AlwaysMuTileService.kt`, `ShortcutPolicy.kt`, `ShortcutPublisher.kt`, `ShortcutActivity.kt`.
@@ -76,11 +79,13 @@ dichiarare i test passati.
 
 ## Verifica senza Gradle
 
-Se l'SDK Android non si scarica (sessioni cloud senza `dl.google.com`):
-- compila con `kotlinc` entrambi i flavor contro `android.jar` 35 e gli stub delle librerie;
-- esegui i test JVM di `app/src/test/` contro le classi compilate;
-- esegui comunque `python3 -m unittest discover -s scripts`;
-- nel rapporto e nel commit scrivi «senza Gradle»: la verifica che conta resta la CI.
+Se l'SDK Android non si scarica (sessioni cloud senza `dl.google.com`), Gradle non gira:
+dillo all'utente invece di dichiarare i test passati (come chiede CLAUDE.md).
+- Una compilazione con `kotlinc` contro `android.jar` 35 e stub delle librerie, con i test JVM
+  eseguiti sulle classi compilate, è solo un controllo approssimato: quegli strumenti (stub e
+  script) non sono nella repo, vanno preparati a parte.
+- `python3 -m unittest discover -s scripts` gira sempre: eseguilo comunque.
+- Nel rapporto e nel commit scrivi «senza Gradle»: la verifica vera è la CI.
 
 ## Regole del progetto
 

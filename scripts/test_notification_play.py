@@ -6,10 +6,11 @@ notifica multimediale di quell'app, mai titolo o testo della notifica né
 delle altre app, una volta per tentativo e mai in chiamata. Fail-closed sulle
 eccezioni (mappatura vuota, invio falso) e guardia finale chiamata/fase
 immediatamente prima dell'invio. Logica pura in NotificationPlayPolicyTest;
-qui le guardie sui sorgenti Android.
+manifest, componenti esportati, layout e testi in test_manifest.py. Qui
+restano il cablaggio in controller, servizio e MainActivity (che non è una
+policy pura) e le guardie su README e docs/compatibilita.md.
 """
 
-import json
 import re
 import unittest
 from pathlib import Path
@@ -209,12 +210,6 @@ class ServizioTest(unittest.TestCase):
 
 class UiPrefsTest(unittest.TestCase):
     def test_checkbox_solo_completa_dopo_ricerca_vuota(self):
-        layout = (ROOT / "app/src/main/res/layout/activity_main.xml").read_text(encoding="utf-8")
-        self.assertLess(layout.index("@+id/playFromSearch"), layout.index("@+id/notificationPlay"))
-        blocco = layout[layout.index("@+id/notificationPlay"):]
-        blocco = blocco[:blocco.index("/>")]
-        self.assertIn('android:visibility="gone"', blocco)
-        self.assertIn("@string/notification_play", blocco)
         main = sorgente("MainActivity.kt")
         self.assertIn(
             "notificationPlay.visibility = if (BuildConfig.HAS_MEDIA_LISTENER) View.VISIBLE else View.GONE",
@@ -237,24 +232,7 @@ class UiPrefsTest(unittest.TestCase):
         self.assertIn("false", getter)
 
 
-class TestiManifestTest(unittest.TestCase):
-    def test_testi_permessi_e_metodo(self):
-        strings = (ROOT / "app/src/main/res/values/strings.xml").read_text(encoding="utf-8")
-        self.assertIn(
-            "Se la sessione non basta, premi Play sulla notifica multimediale di questa app "
-            "(solo versione completa: AlwaysMu guarda solo i pulsanti della notifica di questa "
-            "app, una volta per tentativo e mai durante una chiamata)",
-            strings,
-        )
-        self.assertIn('<string name="method_notification">Play dalla notifica</string>', strings)
-        self.assertIn(
-            "Così AlwaysMu vede le app musicali attive e preme play su quella giusta. "
-            "Solo se accendi l\\'opzione per un\\'app, guarda i pulsanti della sua notifica "
-            "multimediale; non legge il contenuto delle altre notifiche.",
-            strings,
-        )
-        self.assertNotIn("non legge le tue notifiche", strings)
-
+class DocumentiTest(unittest.TestCase):
     def test_readme_senza_affermazione_assoluta(self):
         readme = re.sub(r"\s+", " ", (ROOT / "README.md").read_text(encoding="utf-8"))
         self.assertNotIn("Le notifiche non vengono lette", readme)
@@ -283,32 +261,6 @@ class TestiManifestTest(unittest.TestCase):
             "dalla notifica**, prima della ripresa e dell'apertura",
             readme,
         )
-
-    def test_nessun_permesso_o_componente_nuovo(self):
-        completa = (ROOT / "app/src/completa/AndroidManifest.xml").read_text(encoding="utf-8")
-        self.assertNotIn("<uses-permission", completa)
-        self.assertEqual(completa.count("<service"), 1)
-        self.assertIn('android:name=".MediaListenerService"', completa)
-        self.assertIn("pulsanti della notifica", completa)
-        componenti = json.loads(
-            (ROOT / "scripts/componenti-esportati.json").read_text(encoding="utf-8")
-        )
-        self.assertEqual(
-            componenti["completa"],
-            [
-                "com.alwaysmu.app.MainActivity",
-                "com.alwaysmu.app.BootReceiver",
-                "com.alwaysmu.app.CompanionWakeService",
-                "com.alwaysmu.app.AlwaysMuTileService",
-                "com.alwaysmu.app.MediaListenerService",
-                "androidx.profileinstaller.ProfileInstallReceiver",
-            ],
-        )
-        self.assertNotIn("com.alwaysmu.app.MediaListenerService", componenti["standard"])
-        main_manifest = (ROOT / "app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
-        self.assertNotIn("MediaListenerService", main_manifest)
-        self.assertNotIn("BIND_NOTIFICATION_LISTENER_SERVICE", main_manifest)
-
 
 if __name__ == "__main__":
     unittest.main()

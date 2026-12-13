@@ -6,10 +6,13 @@ completa con accesso, notifiche guardate solo nella completa con accesso e
 opt-in per app acceso, standard senza accesso; tabella persistita solo con
 pacchetti e codici in `alwaysmu_diag`, azzerata con la diagnostica; manifest
 senza permessi o query nuovi e Activity non esportata. Logica pura nei test
-JVM CompatibilityPolicyTest; qui le guardie sui sorgenti Android.
+JVM CompatibilityPolicyTest (anche codec, intestazione AMCOMP1, tetto) e
+GuardieComportamentoTest (riga U, Brave); manifest, backup, layout e testi
+in test_manifest.py. Qui restano la sola lettura dell'Activity e del
+controller, Prefs e MainActivity (cablaggio senza policy pura) e le guardie
+su docs/compatibilita.md e README.md.
 """
 
-import json
 import re
 import unittest
 import xml.etree.ElementTree as ET
@@ -154,110 +157,14 @@ class PersistenzaTest(unittest.TestCase):
         clear = prefs[prefs.index("fun clearDiagnostics("):prefs.index("companion object")]
         self.assertIn(".remove(KEY_COMPAT_CHECKS)", clear)
         self.assertIn(".remove(KEY_METHOD_STATS)", clear)
-        testi = stringhe()
-        self.assertIn("controlli di compatibilità", testi["diag_reset_confirm"])
-        self.assertIn("controlli", testi["diag_reset"])
-
-    def test_codec_solo_pacchetti_e_codici(self):
-        policy = sorgente("CompatibilityPolicy.kt")
-        self.assertNotIn("import android", policy)
-        self.assertIn('const val HEADER = "AMCOMP1"', policy)
-        self.assertIn("const val MAX_CHECKS = 32", policy)
-        for vietato in ("label", "titolo del brano", "deviceName", "Build.MODEL"):
-            self.assertNotIn(vietato, corpo(policy, "object CompatibilityChecksCodec"), vietato)
-        # Enum chiuse con i nomi del piano.
-        for nome in (
-            "DICHIARATO", "NON_DICHIARATO", "PRESENTE_ORA", "ASSENTE_ORA",
-            "NON_VERIFICABILE", "PERMESSO_MANCANTE", "OPT_IN_SPENTO",
-            "SEMPRE_POSSIBILE", "NON_APPLICABILE",
-        ):
-            self.assertIn(nome, policy)
-
-    def test_backup_solo_url_esclusi_piano33(self):
-        for name in ("backup_rules.xml", "data_extraction_rules.xml"):
-            testo = (RES / "xml" / name).read_text(encoding="utf-8")
-            self.assertNotIn("compat", testo, name)
-            self.assertIn("alwaysmu_devices.xml", testo, name)
-            self.assertIn("alwaysmu_shortcuts.xml", testo, name)
-            # Piano N° 33: pagine scelte fuori da backup e trasferimento.
-            self.assertIn("alwaysmu_urls.xml", testo, name)
-
-
-class ManifestTest(unittest.TestCase):
-    def test_activity_non_esportata_parent_main(self):
-        root = ET.parse(MAIN / "AndroidManifest.xml").getroot()
-        activities = {
-            el.get(f"{AND}name"): el for el in root.iter("activity")
-        }
-        compat = activities[".CompatibilityActivity"]
-        self.assertEqual("false", compat.get(f"{AND}exported"))
-        self.assertEqual(".MainActivity", compat.get(f"{AND}parentActivityName"))
-        self.assertEqual([], list(compat.iter("intent-filter")))
-
-    def test_nessun_permesso_o_componente_nuovo_query_solo_view_https(self):
-        root = ET.parse(MAIN / "AndroidManifest.xml").getroot()
-        permessi = {el.get(f"{AND}name") for el in root.iter("uses-permission")}
-        self.assertEqual(11, len(permessi))
-        queries = root.find("queries")
-        azioni = {
-            el.get(f"{AND}name")
-            for intent in queries.iter("intent")
-            for el in intent.iter("action")
-        }
-        self.assertEqual(
-            {
-                "android.intent.action.MEDIA_BUTTON",
-                "android.intent.action.MAIN",
-                "android.media.browse.MediaBrowserService",
-                "androidx.media3.session.MediaLibraryService",
-                "androidx.media3.session.MediaSessionService",
-                "android.media.action.MEDIA_PLAY_FROM_SEARCH",
-                # Piano N° 33: gestore https della pagina scelta (sola visibilità).
-                "android.intent.action.VIEW",
-            },
-            azioni,
-        )
-        componenti = json.loads(
-            (ROOT / "scripts" / "componenti-esportati.json").read_text(encoding="utf-8")
-        )
-        for flavor in ("standard", "completa"):
-            self.assertNotIn("com.alwaysmu.app.CompatibilityActivity", componenti[flavor])
-        completa = (ROOT / "app" / "src" / "completa" / "AndroidManifest.xml").read_text(
-            encoding="utf-8"
-        )
-        self.assertNotIn("CompatibilityActivity", completa)
-        self.assertNotIn("<uses-permission", completa)
 
 
 class UiTest(unittest.TestCase):
-    def test_pulsante_in_app_musicale_sotto_checkbox(self):
-        main = layout("activity_main.xml")
-        ids = [
-            el.get(f"{AND}id").removeprefix("@+id/")
-            for el in main.iter()
-            if el.get(f"{AND}id")
-        ]
-        self.assertLess(ids.index("notificationPlay"), ids.index("compatTryButton"))
-        self.assertLess(ids.index("compatTryButton"), ids.index("sectionVolume"))
-        button = by_id(main, "compatTryButton")
-        self.assertEqual("@string/compat_try_button", button.get(f"{AND}text"))
-        self.assertGreaterEqual(float(button.get(f"{AND}minHeight")[:-2]), 48)
+    def test_pulsante_in_app_musicale_apre_la_schermata(self):
         main_kt = sorgente("MainActivity.kt")
         self.assertIn("Intent(this, CompatibilityActivity::class.java)", main_kt)
 
-    def test_schermata_sottotitolo_pulsante_e_sezioni(self):
-        root = layout("activity_compatibility.xml")
-        self.assertEqual(
-            "@string/compat_subtitle", by_id(root, "compatSubtitle").get(f"{AND}text")
-        )
-        button = by_id(root, "compatCheckButton")
-        self.assertEqual("@string/compat_check_button", button.get(f"{AND}text"))
-        self.assertGreaterEqual(float(button.get(f"{AND}minHeight")[:-2]), 48)
-        for view_id in (
-            "compatTitle", "compatSynthesisHeading", "compatMethodsHeading",
-            "compatPermissionsHeading", "compatNowHeading", "compatTableHeading",
-        ):
-            by_id(root, view_id)
+    def test_intestazioni_della_schermata(self):
         activity = sorgente("CompatibilityActivity.kt")
         headings = corpo(activity, "private fun setupHeadings()")
         for view_id in (
@@ -266,49 +173,15 @@ class UiTest(unittest.TestCase):
         ):
             self.assertIn(f"R.id.{view_id}", headings)
         self.assertIn("setAccessibilityHeading", headings)
-        # Sintesi in regione live polite.
-        self.assertEqual(
-            "polite",
-            by_id(root, "compatSynthesis").get(f"{AND}accessibilityLiveRegion"),
-        )
-        # Scroll per testo grande, niente troncamenti.
-        self.assertEqual("ScrollView", by_id(root, "compatScroll").tag)
-        for el in root.iter():
-            self.assertIsNone(el.get(f"{AND}maxLines"))
-            self.assertIsNone(el.get(f"{AND}ellipsize"))
-            size = el.get(f"{AND}textSize")
-            if size is not None and not size.startswith("@"):
-                self.assertTrue(size.endswith("sp"), size)
 
-    def test_riga_unico_focalizzabile_esito_a_parole(self):
-        root = layout("item_compatibility_row.xml")
-        self.assertEqual("true", root.get(f"{AND}focusable"))
-        self.assertGreaterEqual(float(root.get(f"{AND}minHeight")[:-2]), 48)
-        for child in ("compatRowTitle", "compatRowDetail"):
-            self.assertEqual(
-                "no", by_id(root, child).get(f"{AND}importantForAccessibility")
-            )
+    def test_riga_descrizione_unica_senza_colori(self):
         activity = sorgente("CompatibilityActivity.kt")
         add = corpo(activity, "private fun addRow(")
         self.assertIn("R.string.compat_row_cd, title, outcome, detail", add)
         self.assertNotIn("setTextColor", activity)
         self.assertNotIn("setImageResource", activity)
 
-    def test_stringhe_italiane_oneste_e_brave(self):
-        testi = stringhe()
-        self.assertEqual("Prova questa app", testi["compat_try_button"])
-        self.assertEqual(
-            "Controlla cosa dichiara l\\'app, senza avviare la musica e senza aprirla. "
-            "Dichiarato non vuol dire provato: l\\'esito vero si vede solo sul telefono.",
-            testi["compat_subtitle"],
-        )
-        self.assertEqual("Controlla compatibilità", testi["compat_check_button"])
-        self.assertIn("scheda con l\\'audio", testi["compat_brave_note"])
-        self.assertEqual(
-            "App aggiornata dopo il controllo: da ricontrollare", testi["compat_table_stale"]
-        )
-        self.assertIn("senza icona nel launcher", testi["compat_detail_no_launcher"])
-        self.assertIn("garantito", testi["compat_detail_system_key"])
+    def test_nomi_metodo_riusati(self):
         # Nomi metodo riusati da method_*.
         activity = sorgente("CompatibilityActivity.kt")
         for nome in (
@@ -316,7 +189,6 @@ class UiTest(unittest.TestCase):
             "method_app_button", "method_system_key", "method_launch",
         ):
             self.assertIn(f"R.string.{nome}", activity)
-        self.assertIn("com.brave.browser", sorgente("CompatibilityPolicy.kt"))
 
 
 class DocsTest(unittest.TestCase):
