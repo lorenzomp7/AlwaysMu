@@ -173,6 +173,7 @@ object DeviceRows {
         volumeNudge: Boolean = false,
         gradualVolume: Boolean? = p.gradualVolume,
         homeReturn: Boolean? = p.homeReturn,
+        ignoreQuietHours: Boolean = p.ignoreQuietHours,
     ): DeviceProfile =
         p.copy(
             appKey = appKey,
@@ -191,6 +192,7 @@ object DeviceRows {
             volumeNudge = volumeNudge && p.key.kind == DeviceKind.BLUETOOTH,
             gradualVolume = gradualVolume,
             homeReturn = homeReturn,
+            ignoreQuietHours = ignoreQuietHours,
         )
 
     /** Riassunto della riga: spento prima di tutto, poi le scelte proprie. */

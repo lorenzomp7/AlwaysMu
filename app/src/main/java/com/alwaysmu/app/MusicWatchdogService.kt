@@ -3986,9 +3986,17 @@ class MusicWatchdogService : Service() {
     private fun quietStateNow(): QuietState =
         QuietHoursPolicy.state(prefs.quietHours, System.currentTimeMillis(), ZoneId.systemDefault())
 
-    /** true se adesso è nella fascia (lettura fresca, come [quietStateNow]). */
-    private fun isQuietNow(): Boolean =
-        QuietHoursPolicy.isQuiet(prefs.quietHours, System.currentTimeMillis(), ZoneId.systemDefault())
+    /** true se adesso le ore di silenzio valgono sul dispositivo attivo (lettura fresca). */
+    private fun isQuietNow(): Boolean = isQuietFor(activeKey)
+
+    /**
+     * Ore di silenzio per [key] (Piano N° 16): nella fascia (lettura fresca, come
+     * [quietStateNow]) e il dispositivo non ha «Ignora le ore di silenzio» (AMDEV8).
+     */
+    private fun isQuietFor(key: DeviceKey?): Boolean = QuietHoursPolicy.appliesTo(
+        QuietHoursPolicy.isQuiet(prefs.quietHours, System.currentTimeMillis(), ZoneId.systemDefault()),
+        effectiveFor(key).ignoreQuietHours,
+    )
 
     /** Testo di stato nella fascia, con l'ora di fine se nota. */
     private fun quietStatus(state: QuietState = quietStateNow()): String {
@@ -4138,11 +4146,14 @@ class MusicWatchdogService : Service() {
         // lo cancellano subito, anche con un tentativo in corso o in finestra
         // di tolleranza: per questo sta prima dei ritorni qui sotto.
         syncLaunchFallback()
+        // Sul dispositivo attivo con «Ignora le ore di silenzio» (Piano N° 16) la fascia non
+        // blocca: riga QUIET e allarme qui sopra restano quelli della fascia.
+        val quietHere = QuietHoursPolicy.appliesTo(quietState.quiet, effectiveFor(activeKey).ignoreQuietHours)
         // Inizio ore di silenzio: osservazione del brano annullata senza riga (N° 22).
-        if (quietState.quiet) clearTrackObservation()
+        if (quietHere) clearTrackObservation()
         // Inizio ore di silenzio: candidato e pending Home azzerati (Piano N° 40).
-        if (quietState.quiet) clearHomeReturn()
-        if (quietState.quiet && attemptInProgress) cancelAttempt()
+        if (quietHere) clearHomeReturn()
+        if (quietHere && attemptInProgress) cancelAttempt()
         if (prefs.relaunchFailureCount >= RelaunchBackoff.MAX_FAILURES && !prefs.relaunchFailureNoticeSent) {
             notifyRelaunchFailures()
         }
@@ -4152,7 +4163,7 @@ class MusicWatchdogService : Service() {
         val now = SystemClock.elapsedRealtime()
         // Finestra dopo la connessione: nessun avvio, un solo controllo alla fine. Nella
         // fascia decide il ramo quiet più sotto (stato e inattività), la finestra resta.
-        if (!quietState.quiet && holdForConnectGrace(now)) return
+        if (!quietHere && holdForConnectGrace(now)) return
         // Chiamate (Piano N° 36): letta una volta; alla fine breve attesa, poi controllo.
         val inCall = music.isInCall()
         val wasInCall = lastSeenInCall

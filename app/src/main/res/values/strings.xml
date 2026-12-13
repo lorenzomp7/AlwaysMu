@@ -375,6 +375,9 @@
     <string name="device_summary_empty_nothing">senza niente da riprendere: niente</string>
     <string name="device_summary_empty_search">senza niente da riprendere: riproduci qualcosa</string>
     <string name="device_summary_empty_playlist">senza niente da riprendere: playlist</string>
+    <!-- Piano N° 16: ore di silenzio per dispositivo -->
+    <string name="device_ignore_quiet">Ignora le ore di silenzio</string>
+    <string name="device_ignore_quiet_note">Su questo dispositivo AlwaysMu avvia la musica anche nelle ore di silenzio. Chiamate e pause restano rispettate.</string>
     <!-- ===== fine B ===== -->
     <string name="auto_pause_label">Se metti in pausa tu, AlwaysMu aspetta: %1$s</string>
     <string name="auto_pause_off">non aspetta (riavvia al controllo successivo)</string>

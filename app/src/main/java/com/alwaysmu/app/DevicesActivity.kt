@@ -342,6 +342,9 @@ class DevicesActivity : AppCompatActivity() {
         val saveManual = view.findViewById<CheckBox>(R.id.profSaveManual)
         val disconnectButton = view.findViewById<Button>(R.id.profDisconnectVolume)
         val volumeNudge = view.findViewById<MaterialSwitch>(R.id.profVolumeNudge)
+        // «Ignora le ore di silenzio» (Piano N° 16): per tutti i tipi, spento di default.
+        val ignoreQuiet = view.findViewById<MaterialSwitch>(R.id.profIgnoreQuiet)
+        ignoreQuiet.isChecked = start.ignoreQuietHours
         val maxOwn = view.findViewById<CheckBox>(R.id.profMaxOwn)
         val maxLabel = view.findViewById<TextView>(R.id.profMaxLabel)
         val maxBar = view.findViewById<SeekBar>(R.id.profMax)
@@ -651,6 +654,7 @@ class DevicesActivity : AppCompatActivity() {
                         volumeNudge = volumeNudge.isChecked,
                         gradualVolume = DeviceRows.keptChoice(start.gradualVolume, chosenGradual, base.gradualVolume),
                         homeReturn = DeviceRows.keptChoice(start.homeReturn, chosenHome, base.homeReturn),
+                        ignoreQuietHours = DeviceRows.keptChoice(start.ignoreQuietHours, ignoreQuiet.isChecked, base.ignoreQuietHours),
                     )
                     prefs.deviceProfilesRaw = DeviceProfileCodec.write(DeviceProfiles.put(book, edited))
                     // Un solo Toast, senza nome del dispositivo (può finire nelle registrazioni dello schermo).
