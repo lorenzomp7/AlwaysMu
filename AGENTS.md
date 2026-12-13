@@ -46,13 +46,14 @@ Interfaccia → [docs/interfaccia.md](docs/interfaccia.md) (le 5 regole dei test
   `BootReceiver.kt` (riavvio dopo boot o aggiornamento) è descritto con `MainActivity`.
 - `IntervalSteps.kt`, `IntervalSection.kt`, `SectionCollapsePolicy.kt`, `FirstRunPolicy.kt`: intervallo (salvato e applicato subito), sezioni, prima configurazione.
 - `StatusPanel.kt`, `StatusIconPolicy.kt`, `CheckTimesPolicy.kt`: icona di stato sempre presente, spunta quando lo stato passa a «in riproduzione» (nessuna con le animazioni spente), riga ultimo/prossimo controllo.
-- `UiNotices.kt`, `SnackbarPolicy.kt`: snackbar sopra la barra fissa al posto dei Toast; i tre casi dell'Excel (volume, «Ferma» con `SnoozePolicy.restoreAfterUndo`, «non risponde · Riprova») e niente finestre di conferma: ogni azione distruttiva ha «Annulla» (o si compie alla chiusura se non si può disfare).
+- `UiNotices.kt`, `SnackbarPolicy.kt`, `PendingCommit.kt`: snackbar sopra la barra fissa al posto dei Toast; i tre casi dell'Excel (volume, «Ferma» con `SnoozePolicy.restoreAfterUndo`, «non risponde · Riprova») e niente finestre di conferma: ogni azione distruttiva ha «Annulla» (o si compie alla chiusura se non si può disfare).
 - `PermissionRows.kt`, `StatusAnnounce.kt`: righe dei permessi e testo di stato, letto da TalkBack tramite la regione live (nessun annuncio manuale).
 - `AppStatsText.kt`: statistiche dell'app in «Diagnostica» (metodo ricordato, «Ripresa diversa: N volte»).
 - `AppSearchPolicy.kt`, `AppPickerDialog.kt`: scelta dell'app con ricerca.
 - `TilePolicy.kt`, `AlwaysMuTileService.kt`, `ShortcutPolicy.kt`, `LegacyShortcuts.kt`, `res/xml/shortcuts.xml`: riquadro e scorciatoie statiche.
 - `CompatibilityPolicy.kt`, `CompatibilityActivity.kt`: controllo di compatibilità.
-- `app/src/main/baseline-prof.txt`: Baseline Profile manuale.
+- `app/src/main/baseline-prof.txt`: Baseline Profile manuale, finché non c'è quello generato dal modulo
+  `:baselineprofile` (generatore e Macrobenchmark dell'avvio, solo con un telefono: [baselineprofile/README.md](baselineprofile/README.md)).
 
 Profili per dispositivo → [docs/profili-dispositivo.md](docs/profili-dispositivo.md)
 - `DeviceProfiles.kt`, `DeviceRows.kt`, `DevicesActivity.kt`: formato AMDEV e schermata «Dispositivi».

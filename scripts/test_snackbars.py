@@ -137,7 +137,10 @@ class PresentazioneTest(unittest.TestCase):
         self.assertIn("AttemptNotice.removeListener(attemptNoticeListener)", on_pause)
         pausa = corpo(self.notices, "fun onPause()")
         # L'azione rinviata si compie subito, prima di chiudere: non dipende dall'animazione.
-        self.assertLess(pausa.index("flushPending()"), pausa.index("active?.dismiss()"))
+        self.assertLess(pausa.index("pending.flush()"), pausa.index("active?.dismiss()"))
+        # Prima delle snackbar la schermata non è più in primo piano: un errore dell'azione
+        # rinviata compiuta qui resta per la riapertura.
+        self.assertLess(on_pause.index("foreground = false"), on_pause.index("notices.onPause()"))
         self.assertIn("active = null", pausa)
         self.assertIn("notices.onPause()", corpo(self.devices, "override fun onPause()"))
 
@@ -148,15 +151,22 @@ class PresentazioneTest(unittest.TestCase):
                 self.assertNotIn("import android.widget.Toast", codice)
 
     def test_azioni_rinviate_una_volta_sola(self):
-        flush = corpo(self.notices, "private fun flushPending()")
-        self.assertLess(flush.index("pendingCommit = null"), flush.index("commit()"))
+        # Regola pura PendingCommit (test JVM PendingCommitTest): token per snackbar.
+        pending = sorgente("PendingCommit.kt")
+        flush = corpo(pending, "fun flush(): Boolean")
+        self.assertLess(flush.index("action = null"), flush.index("pending()"))
+        self.assertIn("this.token != token", corpo(pending, "fun cancel(token: Long): Boolean"))
+        self.assertIn("private val pending = PendingCommit()", self.notices)
         for firma in ("fun showAction(", "fun showInfo(message: CharSequence)"):
             helper = corpo(self.notices, firma)
-            self.assertLess(helper.index("flushPending()"), helper.index("active?.dismiss()"))
+            self.assertLess(helper.index("pending.flush()"), helper.index("active?.dismiss()"))
         azione = corpo(self.notices, "fun showAction(")
-        # «Annulla» la cancella; la chiusura senza azione la compie solo se è ancora la sua.
-        self.assertLess(azione.index("pendingCommit = null"), azione.index("onAction()"))
-        self.assertIn("event != DISMISS_EVENT_ACTION && pendingCommit === onDismissWithoutAction", azione)
+        # «Annulla» vale solo se l'azione è ancora quella di questa snackbar.
+        self.assertIn("val token = ++lastToken", azione)
+        self.assertIn("if (!deferred || pending.cancel(token)) onAction()", azione)
+        self.assertIn("pending.arm(token, onDismissWithoutAction)", azione)
+        self.assertIn("pending.onDismissed(token, byAction = event == DISMISS_EVENT_ACTION)", azione)
+        self.assertNotIn("pendingCommit = null", self.notices)
 
     def test_annulla_nei_casi_dell_excel_e_nelle_azioni_distruttive(self):
         self.assertIn("SnackbarCase.DEVICE_FORGET", self.devices)
@@ -175,6 +185,7 @@ class PresentazioneTest(unittest.TestCase):
         for path in KT.glob("*.kt"):
             if path.name not in (
                 "MainActivity.kt", "DevicesActivity.kt", "SnackbarPolicy.kt", "UiNotices.kt",
+                "PendingCommit.kt",
             ):
                 self.assertNotIn("Snackbar", path.read_text(encoding="utf-8"), path.name)
 
@@ -316,17 +327,41 @@ class OreSilenzioTest(unittest.TestCase):
         self.assertIn("showInfo(R.string.snackbar_undo_conflict)", elimina)
 
     def test_azzeramento_e_associazioni_alla_chiusura_senza_conferma(self):
+        # Rinviare o no lo decide SnackbarPolicy.commitsOnDismiss(plan.case).
+        distruttiva = corpo(self.code, "private fun showDestructive(")
+        self.assertIn("if (!SnackbarPolicy.commitsOnDismiss(plan.case)) {", distruttiva)
+        self.assertLess(distruttiva.index("preview()"), distruttiva.index("notices.showAction("))
+        self.assertIn("onDismissWithoutAction = commit) { restore() }", distruttiva)
         diag = self.code[self.code.index("findViewById<Button>(R.id.diagResetButton).setOnClickListener {"):]
-        diag = diag[:diag.index("refreshMethodSummary()") + 30]
+        diag = diag[:diag.index("    }\n\n")] if "    }\n\n" in diag else diag[:2000]
         self.assertIn("SnackbarCase.DIAG_RESET", diag)
-        self.assertIn("onDismissWithoutAction = {", diag)
-        self.assertLess(diag.index("onDismissWithoutAction = {"), diag.index("prefs.clearDiagnostics("))
+        self.assertIn("showDestructive(", diag)
+        ordine = [
+            diag.index("preview = {"), diag.index("diagResetPending = true"),
+            diag.index("commit = {"), diag.index("prefs.clearDiagnostics("),
+            diag.index("restore = {"),
+        ]
+        self.assertEqual(ordine, sorted(ordine))
         self.assertNotIn("AlertDialog", diag)
         companion = self.code[self.code.index("companionRemove.setOnClickListener {"):]
-        companion = companion[:companion.index("refreshCompanionWake()") + 30]
+        companion = companion[:companion.index("refreshCompanionWake()\n        }")]
         self.assertIn("SnackbarCase.COMPANION_REMOVE", companion)
-        self.assertIn("onDismissWithoutAction = { removeCompanionAssociations() }", companion)
+        self.assertIn("companionRemovePending = true", companion)
+        self.assertIn("removeCompanionAssociations()", companion)
         self.assertNotIn("AlertDialog", companion)
+        # Nell'attesa la schermata mostra già lo stato finale, senza scrivere nulla.
+        self.assertIn("MethodStatsCodec.parse(if (diagResetPending) null else prefs.methodStatsRaw)", self.code)
+        self.assertIn("if (diagResetPending) emptyList() else EventLog.parse(prefs.eventLogRaw)", self.code)
+        self.assertIn(
+            "val count = if (companionRemovePending) 0 else companionAssociationCount() ?: return",
+            corpo(self.code, "private fun refreshCompanionWake()"),
+        )
+        # Un errore con la schermata fuori dal primo piano si mostra alla riapertura.
+        errore = corpo(self.code, "private fun reportError(messageRes: Int)")
+        self.assertIn("if (foreground) showInfo(messageRes) else deferredErrorRes = messageRes", errore)
+        self.assertIn("reportError(R.string.companion_error)", corpo(self.code, "private fun showCompanionError()"))
+        resume = corpo(self.code, "override fun onResume()")
+        self.assertIn("deferredErrorRes?.let {", resume)
         # Il «fatto» lo dice la snackbar: nessun secondo avviso alla rimozione.
         self.assertNotIn("companion_removed", corpo(self.code, "private fun removeCompanionAssociations()"))
 

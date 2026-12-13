@@ -49,10 +49,15 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   nessun annuncio TalkBack in più. `showAction(plan, message, fromService, onDismissWithoutAction,
   onAction)` con «Annulla»/«Riprova» (un avviso dal servizio non sostituisce una snackbar con
   azione ancora visibile) e `showInfo` (4 s) al posto dei Toast. Azioni rinviate
-  (`onDismissWithoutAction`, solo per `SnackbarPolicy.commitsOnDismiss`): l'azione resta in
-  `pendingCommit` e si compie una volta sola alla chiusura senza «Annulla» (tempo, scorrimento,
-  avviso successivo) o subito in `onPause`, senza dipendere dall'animazione di chiusura;
-  «Annulla» la cancella. `AttemptNotice.kt` (in memoria) porta all'interfaccia gli esiti dei
+  (`onDismissWithoutAction`; `MainActivity.showDestructive` rinvia solo se
+  `SnackbarPolicy.commitsOnDismiss(plan.case)`): `PendingCommit.kt` (pura e testata) tiene
+  l'azione col numero della sua snackbar e la compie una volta sola alla chiusura senza
+  «Annulla» (tempo, scorrimento, avviso successivo) o subito in `onPause`, senza dipendere
+  dall'animazione di chiusura; «Annulla» la toglie solo se è ancora quella della sua snackbar
+  (una snackbar vecchia in uscita non tocca quella nuova). Nell'attesa la schermata mostra già
+  lo stato finale (riepilogo dei metodi e registro vuoti; nessuna associazione e risveglio
+  spento), «Annulla» la riporta com'era; un errore dell'azione compiuta in `onPause` si mostra
+  alla riapertura (`reportError`, `deferredErrorRes`). `AttemptNotice.kt` (in memoria) porta all'interfaccia gli esiti dei
   tentativi del servizio («%1$s non risponde» con «Riprova»; istantanea atomica
   `AttemptNotice.failure` con numero e nome dell'app).
 - `TilePolicy.kt` (pura e testata), `AlwaysMuTileService.kt`: riquadro delle impostazioni
@@ -93,7 +98,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   guardie del servizio restano quelle di sempre, nessun permesso nuovo. Tolti la pubblicazione
   dinamica (`ShortcutPublisher`), il trampolino non esportato (`ShortcutActivity`), i token e le
   stringhe che usavano. Passaggio: all'aggiornamento (`BootReceiver`, motivo UPDATE)
-  `LegacyShortcuts.retire` (anche a ogni `MainActivity.onCreate`, idempotente, se il broadcast
+  `LegacyShortcuts.retire` (anche in `MainActivity.onCreate` alla prima creazione, non a una rotazione, idempotente, se il broadcast
   di aggiornamento si perde) toglie le dinamiche delle versioni precedenti e disattiva quelle
   fissate sulla Home con «Scorciatoia non più disponibile» (`ShortcutPolicy.RETIRED_IDS`:
   `avvia`, `pausa_15`, `controlla_ora`, `pausa_1h`, `ferma`, mai uguali agli id statici) e
@@ -354,3 +359,17 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   connettore: il packaging di `baseline.prof`/`baseline.profm` non è verificato in CI
   finché Lorenzo non applica lo step manualmente o non concede il permesso workflows
   alla GitHub App, poi step e guardia vanno reintrodotti insieme.
+- Modulo `:baselineprofile` (Piano N° 65, 13/12/2026, come dice l'Excel): `com.android.test` +
+  `androidx.baselineprofile` 1.3.4 con `benchmark-macro-junit4` 1.3.4, `uiautomator` 2.3.0 e
+  `androidx.test.ext:junit` 1.2.1 (androidx, Apache-2.0), stessi flavor dell'app, minSdk 28,
+  tipo debug spento (`beforeVariants`) così i job della CI non lo compilano. Dentro:
+  `BaselineProfileGenerator` (avvio di MainActivity e `percorsoPrincipale`: scorrimento di
+  `scroll` fino a `devicesButton`, «Dispositivi», indietro) e `StartupBenchmark` (avvio a freddo,
+  10 ripetizioni, `CompilationMode.None()` e `Partial(BaselineProfileMode.Require)`). L'app
+  applica `androidx.baselineprofile` con `baselineProfile(project(":baselineprofile"))`,
+  `automaticGenerationDuringBuild = false` e `saveInSrc = true` per standard e completa: il
+  profilo generato va in `app/src/<flavor>Release/generated/baselineProfiles/` e si somma a
+  `src/main/baseline-prof.txt`, che resta finché non c'è un profilo generato. Il tipo release
+  è firmato con la chiave fissa `debug.keystore`, così `benchmarkRelease` e
+  `nonMinifiedRelease` si installano. Comandi sul telefono (prima, generazione, dopo) in
+  `baselineprofile/README.md`; guardie in `scripts/test_baselineprofile_module.py`.
