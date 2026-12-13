@@ -172,4 +172,8 @@ object SnackbarPolicy {
      */
     fun canUndoQuietHours(current: QuietHours, savedNew: QuietHours): Boolean =
         current == savedNew
+
+    /** Come [canUndoQuietHours], sull'elenco di fasce (Piano N° 16). */
+    fun canUndoQuietSchedule(current: QuietSchedule, savedNew: QuietSchedule): Boolean =
+        current == savedNew
 }

@@ -21,6 +21,22 @@
     <string name="snackbar_app_not_responding">%1$s non risponde</string>
     <!-- Per app (Piano N° 26): l'app suona anche senza rete. -->
     <string name="offline_content">Ha contenuti scaricati</string>
+    <!-- Ore di silenzio come elenco di fasce (Piano N° 16). -->
+    <string name="quiet_add">Aggiungi fascia</string>
+    <string name="quiet_edit">Modifica</string>
+    <string name="quiet_delete">Elimina</string>
+    <string name="quiet_window_edit_cd">Modifica la fascia %1$s</string>
+    <string name="quiet_window_delete_cd">Elimina la fascia %1$s</string>
+    <string name="quiet_windows_count">Fasce: %1$d di %2$d</string>
+    <string name="quiet_windows_none">Nessuna fascia: aggiungine una per usare le ore di silenzio.</string>
+    <string name="quiet_window_title">Fascia di silenzio</string>
+    <string name="quiet_day_short_mon">Lu</string>
+    <string name="quiet_day_short_tue">Ma</string>
+    <string name="quiet_day_short_wed">Me</string>
+    <string name="quiet_day_short_thu">Gi</string>
+    <string name="quiet_day_short_fri">Ve</string>
+    <string name="quiet_day_short_sat">Sa</string>
+    <string name="quiet_day_short_sun">Do</string>
     <!-- ===== fine A ===== -->
 
     <!-- Prima configurazione (Piano N° 57): carta inline in cima allo scroll, tre passi.

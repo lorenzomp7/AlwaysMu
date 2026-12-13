@@ -41,7 +41,7 @@ class BersagliTattiliTest(unittest.TestCase):
     def test_ogni_button_almeno_48dp(self):
         for name in (
             "activity_main.xml", "item_permission.xml", "dialog_device_profile.xml",
-            "activity_compatibility.xml",
+            "activity_compatibility.xml", "item_quiet_window.xml",
         ):
             for el in layout(name).iter("Button"):
                 with self.subTest(layout=name, id=el.get(f"{AND}id")):
@@ -112,6 +112,32 @@ class EtichetteTest(unittest.TestCase):
                     self.assertEqual(
                         by_id(root, child).get(f"{AND}importantForAccessibility"), "no"
                     )
+
+
+class FasceSilenzioTest(unittest.TestCase):
+    """Piano N° 16: elenco di fasce con «Aggiungi fascia», «Modifica» ed «Elimina»;
+    giorni come chip Lu…Do da 48dp con il nome intero del giorno per TalkBack."""
+
+    def test_chip_dei_giorni(self):
+        dialogo = layout("dialog_quiet_hours.xml")
+        giorni = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+        app = "{http://schemas.android.com/apk/res-auto}"
+        for i, giorno in enumerate(giorni):
+            with self.subTest(giorno=giorno):
+                chip = by_id(dialogo, f"quietDay{i}")
+                self.assertEqual(chip.tag, "com.google.android.material.chip.Chip")
+                self.assertEqual(chip.get(f"{AND}contentDescription"), f"@string/quiet_day_{giorno}")
+                self.assertEqual(chip.get(f"{AND}text"), f"@string/quiet_day_short_{giorno}")
+                self.assertGreaterEqual(dp(chip.get(f"{app}chipMinHeight")), 48)
+
+    def test_elenco_e_descrizioni(self):
+        main = layout("activity_main.xml")
+        by_id(main, "quietWindows")
+        self.assertEqual(by_id(main, "quietHoursButton").get(f"{AND}text"), "@string/quiet_add")
+        code = MAIN_KT.read_text(encoding="utf-8")
+        self.assertIn("getString(R.string.quiet_window_edit_cd, summary)", code)
+        self.assertIn("getString(R.string.quiet_window_delete_cd, summary)", code)
+        self.assertIn("schedule.windows.size < QuietHoursPolicy.MAX_WINDOWS", code)
 
 
 class IntervalloTest(unittest.TestCase):

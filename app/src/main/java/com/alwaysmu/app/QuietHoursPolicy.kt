@@ -21,6 +21,27 @@ data class QuietHours(
     val daysMask: Int = QuietHoursPolicy.ALL_DAYS,
 )
 
+/**
+ * Una fascia dell'elenco delle ore di silenzio (Piano N° 16): stesse regole di [QuietHours]
+ * (minuti dalla mezzanotte locale, [inizio, fine), notturna se la fine è prima dell'inizio,
+ * giorni del giorno d'inizio, bit 0 = lunedì … bit 6 = domenica), senza interruttore.
+ */
+data class QuietWindow(
+    val startMinute: Int = QuietHoursPolicy.DEFAULT_START_MINUTE,
+    val endMinute: Int = QuietHoursPolicy.DEFAULT_END_MINUTE,
+    val daysMask: Int = QuietHoursPolicy.ALL_DAYS,
+)
+
+/**
+ * Ore di silenzio come elenco di fasce (Piano N° 16, al massimo
+ * [QuietHoursPolicy.MAX_WINDOWS]): silenzio se almeno una fascia vale adesso. Un solo
+ * interruttore per tutto l'elenco; nessuna fascia = mai silenzio.
+ */
+data class QuietSchedule(
+    val enabled: Boolean = false,
+    val windows: List<QuietWindow> = listOf(QuietWindow()),
+)
+
 /** Silenzio adesso e prossimo cambio di stato (ora reale, null se spento o invalido). */
 data class QuietState(val quiet: Boolean, val nextTransitionMs: Long?)
 
@@ -36,6 +57,75 @@ object QuietHoursPolicy {
      * programmato): con lo stato sconosciuto il prossimo controllo riprogramma sempre.
      */
     const val ALARM_UNKNOWN_MS = -1L
+
+    /** Fasce al massimo nell'elenco delle ore di silenzio. */
+    const val MAX_WINDOWS = 6
+
+    /** La fascia come [QuietHours] accesa: le regole di una fascia sono quelle di sempre. */
+    fun asHours(w: QuietWindow): QuietHours = QuietHours(true, w.startMinute, w.endMinute, w.daysMask)
+
+    fun isValid(w: QuietWindow): Boolean = isValid(asHours(w))
+
+    /** Elenco salvabile: al massimo [MAX_WINDOWS] fasce, tutte valide (anche nessuna). */
+    fun isValid(s: QuietSchedule): Boolean =
+        s.windows.size <= MAX_WINDOWS && s.windows.all { isValid(it) }
+
+    /**
+     * Conversione dalla fascia singola delle versioni precedenti (chiavi
+     * quiet_hours_*): diventa la prima e unica fascia dell'elenco, con interruttore,
+     * orari e giorni com'erano (di default tutti i giorni).
+     */
+    fun fromLegacy(q: QuietHours): QuietSchedule = QuietSchedule(
+        enabled = q.enabled,
+        windows = listOf(QuietWindow(q.startMinute, q.endMinute, q.daysMask)),
+    )
+
+    /** true se [nowMs] cade in almeno una fascia dell'elenco acceso e valido. */
+    fun isQuiet(s: QuietSchedule, nowMs: Long, zone: ZoneId): Boolean =
+        s.enabled && isValid(s) && s.windows.any { isQuiet(asHours(it), nowMs, zone) }
+
+    /** Stato completo a [nowMs] sull'elenco: silenzio e prossimo cambio. */
+    fun state(s: QuietSchedule, nowMs: Long, zone: ZoneId): QuietState =
+        QuietState(isQuiet(s, nowMs, zone), nextTransitionMs(s, nowMs, zone))
+
+    /**
+     * Prossimo istante (> [nowMs]) in cui il silenzio dell'elenco cambia davvero: i confini
+     * di tutte le fasce e i salti del fuso come per la fascia singola; fasce che si toccano
+     * o si sovrappongono non danno un cambio nel mezzo. Null se spento, invalido o vuoto.
+     */
+    fun nextTransitionMs(s: QuietSchedule, nowMs: Long, zone: ZoneId): Long? {
+        if (!s.enabled || !isValid(s) || s.windows.isEmpty()) return null
+        val current = isQuiet(s, nowMs, zone)
+        val candidates = sortedSetOf<Long>()
+        val base = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+        for (w in s.windows) {
+            for (offset in -2..10) {
+                val date = base.plusDays(offset.toLong())
+                if (w.daysMask and (1 shl (date.dayOfWeek.value - 1)) == 0) continue
+                addBoundary(candidates, date, w.startMinute, zone)
+                val endDate = if (w.endMinute > w.startMinute) date else date.plusDays(1)
+                addBoundary(candidates, endDate, w.endMinute, zone)
+            }
+        }
+        val horizon = nowMs + 11L * 24 * 60 * 60 * 1000
+        var transition = zone.rules.nextTransition(Instant.ofEpochMilli(nowMs))
+        var guard = 0
+        while (transition != null && transition.instant.toEpochMilli() <= horizon && guard++ < 16) {
+            candidates += transition.instant.toEpochMilli()
+            transition = zone.rules.nextTransition(transition.instant)
+        }
+        return candidates.firstOrNull { it > nowMs && isQuiet(s, it, zone) != current }
+    }
+
+    /**
+     * Fine del silenzio in corso (per «Ore di silenzio fino alle HH:MM»), unendo le fasce
+     * che si toccano o si sovrappongono; null se ora non è silenzio.
+     */
+    fun quietUntilMs(s: QuietSchedule, nowMs: Long, zone: ZoneId): Long? =
+        if (isQuiet(s, nowMs, zone)) nextTransitionMs(s, nowMs, zone) else null
+
+    /** Riepilogo di una fascia per l'elenco: «23:00–07:00 · tutti i giorni». */
+    fun summary(w: QuietWindow): String = summary(asHours(w))
 
     /** Fascia salvabile: orari del giorno, inizio ≠ fine, almeno un giorno e solo bit lun–dom. */
     fun isValid(q: QuietHours): Boolean =

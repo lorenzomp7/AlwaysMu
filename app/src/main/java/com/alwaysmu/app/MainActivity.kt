@@ -1365,31 +1365,93 @@ class MainActivity : AppCompatActivity() {
     private fun setupQuietHours() {
         quietHoursCheck = findViewById(R.id.quietHours)
         quietHoursSummary = findViewById(R.id.quietHoursSummary)
-        findViewById<Button>(R.id.quietHoursButton).setOnClickListener { showQuietHoursDialog() }
+        findViewById<Button>(R.id.quietHoursButton).setOnClickListener { showQuietHoursDialog(null) }
         refreshQuietHours()
     }
 
-    /** Interruttore e riepilogo dai valori salvati, senza far scattare il listener. */
+    /**
+     * Interruttore, conteggio ed elenco delle fasce dai valori salvati (Piano N° 16), senza
+     * far scattare il listener. Una riga per fascia con «Modifica» ed «Elimina» (descrizioni
+     * con orari e giorni per TalkBack); «Aggiungi fascia» fino a [QuietHoursPolicy.MAX_WINDOWS].
+     */
     private fun refreshQuietHours() {
-        val q = prefs.quietHours
+        val schedule = prefs.quietSchedule
         quietHoursCheck.setOnCheckedChangeListener(null)
-        quietHoursCheck.isChecked = q.enabled
+        quietHoursCheck.isChecked = schedule.enabled
         quietHoursCheck.setOnCheckedChangeListener { _, checked ->
-            prefs.setQuietHours(prefs.quietHours.copy(enabled = checked))
+            prefs.setQuietSchedule(prefs.quietSchedule.copy(enabled = checked))
             refreshQuietHours()
             // Accesa o spenta, il servizio rivaluta subito fascia, allarme e stato.
             restartIfRunning()
         }
-        quietHoursSummary.text = getString(R.string.quiet_hours_summary, QuietHoursPolicy.summary(q))
+        quietHoursSummary.text = if (schedule.windows.isEmpty()) {
+            getString(R.string.quiet_windows_none)
+        } else {
+            getString(R.string.quiet_windows_count, schedule.windows.size, QuietHoursPolicy.MAX_WINDOWS)
+        }
+        val container = findViewById<LinearLayout>(R.id.quietWindows)
+        container.removeAllViews()
+        schedule.windows.forEachIndexed { index, window ->
+            val row = layoutInflater.inflate(R.layout.item_quiet_window, container, false)
+            val summary = QuietHoursPolicy.summary(window)
+            row.findViewById<TextView>(R.id.quietWindowText).text = summary
+            row.findViewById<Button>(R.id.quietWindowEdit).apply {
+                contentDescription = getString(R.string.quiet_window_edit_cd, summary)
+                setOnClickListener { showQuietHoursDialog(index) }
+            }
+            row.findViewById<Button>(R.id.quietWindowDelete).apply {
+                contentDescription = getString(R.string.quiet_window_delete_cd, summary)
+                setOnClickListener {
+                    val current = prefs.quietSchedule
+                    if (index < current.windows.size) {
+                        saveQuietSchedule(
+                            current.copy(windows = current.windows.filterIndexed { i, _ -> i != index }),
+                        )
+                    }
+                }
+            }
+            container.addView(row)
+        }
+        findViewById<Button>(R.id.quietHoursButton).isEnabled =
+            schedule.windows.size < QuietHoursPolicy.MAX_WINDOWS
     }
 
     /**
-     * Scelta di orari e giorni: due TimePicker (24 ore secondo il sistema) e sette caselle
-     * lun–dom. «Salva» è disabilitato con inizio uguale alla fine o nessun giorno scelto;
-     * il salvataggio conserva l'interruttore com'è e, a servizio attivo, ricontrolla subito.
+     * Salvataggio dell'elenco (aggiunta, modifica, eliminazione): interruttore com'è,
+     * ricontrollo immediato a servizio attivo e snackbar «Annulla» (Piano N° 60) solo se
+     * l'elenco è cambiato davvero; l'annullamento rimette lo snapshot solo se il salvato
+     * nuovo è ancora quello corrente.
      */
-    private fun showQuietHoursDialog() {
-        val saved = prefs.quietHours
+    private fun saveQuietSchedule(newValue: QuietSchedule) {
+        // Snapshot subito prima della scrittura: è il valore che «Annulla» ripristina.
+        val snapshot = prefs.quietSchedule
+        prefs.setQuietSchedule(newValue)
+        refreshQuietHours()
+        restartIfRunning()
+        val plan = SnackbarPolicy.decide(
+            SnackbarCase.QUIET_HOURS_SAVE, changed = snapshot != newValue,
+        ) ?: return
+        showActionSnackbar(plan, R.string.quiet_hours_saved) {
+            if (!SnackbarPolicy.canUndoQuietSchedule(prefs.quietSchedule, newValue)) {
+                showInfo(R.string.snackbar_undo_conflict)
+            } else {
+                prefs.setQuietSchedule(snapshot)
+                refreshQuietHours()
+                restartIfRunning()
+                showInfo(R.string.quiet_hours_restored)
+            }
+        }
+    }
+
+    /**
+     * Una fascia ([index] null = nuova): due TimePicker (24 ore secondo il sistema) e i
+     * giorni come chip Lu…Do. «Salva» è disabilitato con inizio uguale alla fine o nessun
+     * giorno scelto.
+     */
+    private fun showQuietHoursDialog(index: Int?) {
+        val schedule = prefs.quietSchedule
+        if (index == null && schedule.windows.size >= QuietHoursPolicy.MAX_WINDOWS) return
+        val saved = index?.let { schedule.windows.getOrNull(it) } ?: QuietWindow()
         val view = layoutInflater.inflate(R.layout.dialog_quiet_hours, null)
         val startPicker = view.findViewById<TimePicker>(R.id.quietStartPicker)
         val endPicker = view.findViewById<TimePicker>(R.id.quietEndPicker)
@@ -1409,8 +1471,7 @@ class MainActivity : AppCompatActivity() {
         endPicker.minute = saved.endMinute % 60
         dayChecks.forEachIndexed { day, check -> check.isChecked = saved.daysMask and (1 shl day) != 0 }
 
-        fun current(): QuietHours = QuietHours(
-            enabled = prefs.quietHours.enabled,
+        fun current(): QuietWindow = QuietWindow(
             startMinute = startPicker.hour * 60 + startPicker.minute,
             endMinute = endPicker.hour * 60 + endPicker.minute,
             daysMask = dayChecks.foldIndexed(0) { day, mask, check ->
@@ -1419,31 +1480,17 @@ class MainActivity : AppCompatActivity() {
         )
 
         val dialog = AlertDialog.Builder(this)
-            .setTitle(R.string.quiet_dialog_title)
+            .setTitle(R.string.quiet_window_title)
             .setView(view)
             .setPositiveButton(R.string.quiet_save) { _, _ ->
-                val newValue = current()
-                // Snapshot subito prima della scrittura (Piano N° 60): è il
-                // valore che «Annulla» ripristina, solo se è cambiato davvero.
-                val snapshot = prefs.quietHours
-                prefs.setQuietHours(newValue)
-                refreshQuietHours()
-                restartIfRunning()
-                val plan = SnackbarPolicy.decide(
-                    SnackbarCase.QUIET_HOURS_SAVE, changed = snapshot != newValue,
-                )
-                if (plan != null) {
-                    showActionSnackbar(plan, R.string.quiet_hours_saved) {
-                        if (!SnackbarPolicy.canUndoQuietHours(prefs.quietHours, newValue)) {
-                            showInfo(R.string.snackbar_undo_conflict)
-                        } else {
-                            prefs.setQuietHours(snapshot)
-                            refreshQuietHours()
-                            restartIfRunning()
-                            showInfo(R.string.quiet_hours_restored)
-                        }
-                    }
+                val window = current()
+                val now = prefs.quietSchedule
+                val windows = if (index != null && index < now.windows.size) {
+                    now.windows.mapIndexed { i, w -> if (i == index) window else w }
+                } else {
+                    now.windows + window
                 }
+                saveQuietSchedule(now.copy(windows = windows))
             }
             .setNegativeButton(R.string.device_cancel, null)
             .create()

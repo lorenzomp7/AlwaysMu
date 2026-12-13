@@ -269,7 +269,7 @@ class CompatibilityActivity : AppCompatActivity() {
             inCall = music.isInCall(),
             phase = music.playbackPhase(),
             quiet = QuietHoursPolicy.isQuiet(
-                prefs.quietHours, System.currentTimeMillis(), ZoneId.systemDefault(),
+                prefs.quietSchedule, System.currentTimeMillis(), ZoneId.systemDefault(),
             ),
             snooze = snooze,
         )

@@ -645,13 +645,21 @@
                 android:layout_height="wrap_content"
                 android:textSize="14sp" />
 
+            <!-- Elenco delle fasce (Piano N° 16): una riga per fascia (item_quiet_window.xml),
+                 creata da MainActivity, con «Modifica» ed «Elimina». -->
+            <LinearLayout
+                android:id="@+id/quietWindows"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+
             <Button
                 android:id="@+id/quietHoursButton"
                 style="@style/Widget.Material3.Button.OutlinedButton"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:minHeight="48dp"
-                android:text="@string/quiet_choose" />
+                android:text="@string/quiet_add" />
 
             <TextView
                 android:id="@+id/startOutputLabel"

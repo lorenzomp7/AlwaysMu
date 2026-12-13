@@ -3992,9 +3992,12 @@ class MusicWatchdogService : Service() {
     // Ore di silenzio (Piano N° 16)
     // ------------------------------------------------------------------
 
-    /** Stato fresco della fascia: ora reale e fuso di sistema riletti a ogni chiamata, mai in cache. */
+    /**
+     * Stato fresco dell'elenco di fasce: ora reale e fuso di sistema riletti a ogni chiamata,
+     * mai in cache; il prossimo cambio unisce le fasce che si toccano (fine e allarme).
+     */
     private fun quietStateNow(): QuietState =
-        QuietHoursPolicy.state(prefs.quietHours, System.currentTimeMillis(), ZoneId.systemDefault())
+        QuietHoursPolicy.state(prefs.quietSchedule, System.currentTimeMillis(), ZoneId.systemDefault())
 
     /** true se adesso le ore di silenzio valgono sul dispositivo attivo (lettura fresca). */
     private fun isQuietNow(): Boolean = isQuietFor(activeKey)
@@ -4004,7 +4007,7 @@ class MusicWatchdogService : Service() {
      * [quietStateNow]) e il dispositivo non ha «Ignora le ore di silenzio» (AMDEV8).
      */
     private fun isQuietFor(key: DeviceKey?): Boolean = QuietHoursPolicy.appliesTo(
-        QuietHoursPolicy.isQuiet(prefs.quietHours, System.currentTimeMillis(), ZoneId.systemDefault()),
+        QuietHoursPolicy.isQuiet(prefs.quietSchedule, System.currentTimeMillis(), ZoneId.systemDefault()),
         effectiveFor(key).ignoreQuietHours,
     )
 

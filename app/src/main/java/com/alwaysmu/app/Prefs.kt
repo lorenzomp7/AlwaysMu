@@ -229,6 +229,42 @@ class Prefs(context: Context) {
             .apply()
     }
 
+    /**
+     * Ore di silenzio come elenco di fasce (Piano N° 16). Interruttore nella chiave di sempre;
+     * fasce nella chiave [KEY_QUIET_HOURS_WINDOWS] (AMQH1). Se quella chiave manca o non si
+     * legge, la fascia singola delle versioni precedenti ([quietHours]) diventa la prima e
+     * unica fascia ([QuietHoursPolicy.fromLegacy]); le chiavi vecchie non si cancellano.
+     */
+    val quietSchedule: QuietSchedule
+        get() {
+            val legacy = quietHours
+            val raw = try {
+                sp.getString(KEY_QUIET_HOURS_WINDOWS, null)
+            } catch (_: ClassCastException) {
+                null
+            }
+            val windows = QuietScheduleCodec.read(raw) ?: return QuietHoursPolicy.fromLegacy(legacy)
+            return QuietSchedule(enabled = legacy.enabled, windows = windows)
+        }
+
+    /**
+     * Scrittura atomica dell'elenco: interruttore, fasce e, per chi torna a una versione
+     * precedente, la prima fascia anche nelle chiavi della fascia singola. Elenco invalido
+     * (oltre [QuietHoursPolicy.MAX_WINDOWS] fasce o una fascia invalida) non si salva.
+     */
+    fun setQuietSchedule(s: QuietSchedule) {
+        if (!QuietHoursPolicy.isValid(s)) return
+        val edit = sp.edit()
+            .putBoolean(KEY_QUIET_HOURS_ENABLED, s.enabled)
+            .putString(KEY_QUIET_HOURS_WINDOWS, QuietScheduleCodec.write(s.windows))
+        s.windows.firstOrNull()?.let {
+            edit.putInt(KEY_QUIET_HOURS_START, it.startMinute)
+                .putInt(KEY_QUIET_HOURS_END, it.endMinute)
+                .putInt(KEY_QUIET_HOURS_DAYS, it.daysMask)
+        }
+        edit.apply()
+    }
+
     /** Dove la musica può partire: solo Bluetooth e cuffie (predefinito) o anche l'altoparlante. */
     var startOutput: OutputSetting
         get() = OutputPolicy.parseSetting(sp.getString(KEY_START_OUTPUT, null))
@@ -534,6 +570,8 @@ class Prefs(context: Context) {
         const val KEY_QUIET_HOURS_START = "quiet_hours_start"
         const val KEY_QUIET_HOURS_END = "quiet_hours_end"
         const val KEY_QUIET_HOURS_DAYS = "quiet_hours_days"
+        /** Elenco delle fasce delle ore di silenzio (Piano N° 16), formato AMQH1 ([QuietScheduleCodec]). */
+        const val KEY_QUIET_HOURS_WINDOWS = "quiet_hours_windows"
         const val KEY_START_OUTPUT = "start_output"
         const val KEY_LAST_NOISY = "last_noisy_elapsed"
         const val KEY_LAST_NOISY_BOOT = "last_noisy_boot"

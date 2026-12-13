@@ -292,35 +292,44 @@ class DispositiviTest(unittest.TestCase):
 
 
 class OreSilenzioTest(unittest.TestCase):
+    """Elenco di fasce (Piano N° 16): aggiunta, modifica ed eliminazione passano tutte da
+    saveQuietSchedule, con snapshot e «Annulla» solo se l'elenco è cambiato."""
+
     def setUp(self):
         self.code = sorgente("MainActivity.kt")
-        self.dialogo = corpo(self.code, "private fun showQuietHoursDialog()")
+        self.salva = corpo(self.code, "private fun saveQuietSchedule(newValue: QuietSchedule)")
+        self.dialogo = corpo(self.code, "private fun showQuietHoursDialog(index: Int?)")
 
     def test_snapshot_subito_prima_del_salvataggio_solo_se_cambiato(self):
         ordine = [
-            self.dialogo.index("val newValue = current()"),
-            self.dialogo.index("val snapshot = prefs.quietHours"),
-            self.dialogo.index("prefs.setQuietHours(newValue)"),
-            self.dialogo.index("changed = snapshot != newValue"),
+            self.salva.index("val snapshot = prefs.quietSchedule"),
+            self.salva.index("prefs.setQuietSchedule(newValue)"),
+            self.salva.index("changed = snapshot != newValue"),
         ]
         self.assertEqual(ordine, sorted(ordine))
-        self.assertIn("SnackbarCase.QUIET_HOURS_SAVE", self.dialogo)
-        self.assertIn("R.string.quiet_hours_saved", self.dialogo)
+        self.assertIn("SnackbarCase.QUIET_HOURS_SAVE", self.salva)
+        self.assertIn("R.string.quiet_hours_saved", self.salva)
+        self.assertIn("saveQuietSchedule(now.copy(windows = windows))", self.dialogo)
+        refresh = corpo(self.code, "private fun refreshQuietHours()")
+        self.assertIn("saveQuietSchedule(", refresh)
 
     def test_annulla_solo_se_corrente_e_il_salvato(self):
         self.assertIn(
-            "SnackbarPolicy.canUndoQuietHours(prefs.quietHours, newValue)", self.dialogo
+            "SnackbarPolicy.canUndoQuietSchedule(prefs.quietSchedule, newValue)", self.salva
         )
-        self.assertIn("prefs.setQuietHours(snapshot)", self.dialogo)
-        self.assertIn("refreshQuietHours()", self.dialogo)
-        self.assertIn("restartIfRunning()", self.dialogo)
-        self.assertIn("R.string.quiet_hours_restored", self.dialogo)
-        self.assertIn("R.string.snackbar_undo_conflict", self.dialogo)
-        self.assertNotIn("announceForAccessibility", self.dialogo)
+        self.assertIn("prefs.setQuietSchedule(snapshot)", self.salva)
+        self.assertIn("refreshQuietHours()", self.salva)
+        self.assertIn("restartIfRunning()", self.salva)
+        self.assertIn("R.string.quiet_hours_restored", self.salva)
+        self.assertIn("R.string.snackbar_undo_conflict", self.salva)
+        self.assertNotIn("announceForAccessibility", self.salva)
 
     def test_interruttore_senza_snackbar(self):
         refresh = corpo(self.code, "private fun refreshQuietHours()")
-        self.assertNotIn("Snackbar", refresh)
+        interruttore = refresh[refresh.index("quietHoursCheck.setOnCheckedChangeListener { _, checked ->"):]
+        interruttore = interruttore[:interruttore.index("quietHoursSummary.text")]
+        self.assertNotIn("Snackbar", interruttore)
+        self.assertNotIn("saveQuietSchedule", interruttore)
 
 
 class PrimaConfigurazioneTest(unittest.TestCase):

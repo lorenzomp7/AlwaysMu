@@ -104,7 +104,7 @@ class AlwaysMuTileService : TileService() {
     /** Vista attuale da preferenze e orologi freschi, mai in cache. */
     private fun currentView(prefs: Prefs): TileView {
         val nowWall = System.currentTimeMillis()
-        val quiet = QuietHoursPolicy.state(prefs.quietHours, nowWall, ZoneId.systemDefault())
+        val quiet = QuietHoursPolicy.state(prefs.quietSchedule, nowWall, ZoneId.systemDefault())
         return TilePolicy.view(
             enabled = prefs.enabled,
             snoozeUntilElapsed = prefs.snoozeUntil,
