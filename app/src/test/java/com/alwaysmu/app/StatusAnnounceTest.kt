@@ -47,9 +47,11 @@ class StatusAnnounceTest {
     fun `titolo senza dettaglio stantio per la transizione enabled`() {
         // A un cambio di enabled il dettaglio è ancora quello vecchio: si annuncia
         // solo Attivo/Fermo, mai «Fermo» seguito dal dettaglio di quando era attivo.
-        assertEquals("Fermo", StatusAnnounce.heading("○ Fermo\n[12:34:56] Musica in riproduzione"))
-        assertEquals("Attivo", StatusAnnounce.heading("● Attivo\n[12:34:56] Servizio fermato"))
-        assertEquals("Attivo", StatusAnnounce.heading("● Attivo"))
+        // Formato su una riga del Piano N° 61: si taglia al separatore « · ».
+        assertEquals("Attivo", StatusAnnounce.heading("Attivo · Spotify in riproduzione"))
+        assertEquals("Fermo", StatusAnnounce.heading("Fermo · [12:34:56] Musica in riproduzione"))
+        assertEquals("Attivo", StatusAnnounce.heading("Attivo · Spotify: Uno · Due"))
+        assertEquals("Attivo", StatusAnnounce.heading("Attivo"))
         assertEquals("", StatusAnnounce.heading(""))
     }
 

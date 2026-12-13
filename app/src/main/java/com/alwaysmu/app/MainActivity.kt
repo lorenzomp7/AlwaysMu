@@ -2295,12 +2295,9 @@ class MainActivity : AppCompatActivity() {
      */
     private fun scheduleEnabledAnnounce() {
         cancelPendingEnabledAnnounce()
-        // Solo «Attivo»/«Fermo» dello stato appena mostrato: il dettaglio può essere stantio.
-        // Da Piano N° 61 stato e dettaglio stanno su una riga («Attivo · …»): si taglia al
-        // primo separatore, che in status_running/status_stopped segue sempre il titolo.
-        val heading = StatusAnnounce.heading(
-            lastShownStatus.orEmpty().substringBefore(STATUS_DETAIL_SEPARATOR)
-        )
+        // Solo «Attivo»/«Fermo» dello stato appena mostrato: il dettaglio può essere stantio
+        // (heading taglia al separatore « · », Piano N° 61).
+        val heading = StatusAnnounce.heading(lastShownStatus.orEmpty())
         val announce = Runnable {
             pendingEnabledAnnounce = null
             statusText.announceForAccessibility(heading)
@@ -2449,8 +2446,5 @@ class MainActivity : AppCompatActivity() {
 
         /** Attesa tra l'ultimo cambio d'intervallo e il controllo che lo applica (Piano N° 58). */
         const val INTERVAL_RESTART_DELAY_MS = 700L
-
-        /** Separatore tra «Attivo/Fermo» e dettaglio in status_running/status_stopped (Piano N° 61). */
-        const val STATUS_DETAIL_SEPARATOR = " · "
     }
 }

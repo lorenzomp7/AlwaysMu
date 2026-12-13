@@ -436,8 +436,10 @@ class AnnuncioStatoTest(unittest.TestCase):
         self.assertIn("StatusAnnounce.heading(", schedule.group(1))
         # Piano N° 61: stato su una riga «Attivo · …»; il titolo si taglia al
         # separatore, che deve seguire subito «Attivo»/«Fermo» nelle stringhe.
-        self.assertIn("substringBefore(STATUS_DETAIL_SEPARATOR)", schedule.group(1))
-        self.assertIn('STATUS_DETAIL_SEPARATOR = " · "', self.code)
+        self.assertIn("StatusAnnounce.heading(lastShownStatus.orEmpty())", schedule.group(1))
+        announce = ANNOUNCE_KT.read_text(encoding="utf-8")
+        self.assertIn('const val SEPARATOR = " · "', announce)
+        self.assertIn("cleaned(text).substringBefore(SEPARATOR)", announce)
         strings = ET.parse(RES / "values" / "strings.xml").getroot()
         values = {s.get("name"): s.text for s in strings.iter("string")}
         self.assertEqual(values["status_running"], "Attivo · %1$s")
