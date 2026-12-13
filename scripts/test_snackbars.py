@@ -118,17 +118,14 @@ class PresentazioneTest(unittest.TestCase):
 
     def test_una_alla_volta_colori_default_nessun_annuncio(self):
         for firma in (
-            "fun showAction(plan: SnackbarPlan, message: CharSequence, onAction: () -> Unit)",
+            "fun showAction(",
             "fun showInfo(message: CharSequence)",
         ):
             helper = corpo(self.notices, firma)
             self.assertLess(helper.index("active?.dismiss()"), helper.index("Snackbar.make"))
             self.assertIn("active = snackbar", helper)
             self.assertIn("snackbar.show()", helper)
-        azione = corpo(
-            self.notices,
-            "fun showAction(plan: SnackbarPlan, message: CharSequence, onAction: () -> Unit)",
-        )
+        azione = corpo(self.notices, "fun showAction(")
         self.assertIn("SnackbarActionKind.UNDO -> R.string.snackbar_undo", azione)
         self.assertIn("SnackbarActionKind.RETRY -> R.string.snackbar_retry", azione)
         info = corpo(self.notices, "fun showInfo(message: CharSequence)")
@@ -216,18 +213,27 @@ class TreCasiExcelTest(unittest.TestCase):
         self.assertIn("prefs.setTimedSnooze(restored.untilElapsedMs, restored.isAuto, restored.boot)", annulla)
         self.assertNotIn("clearSnooze", annulla)
 
-    def test_app_non_risponde_riprova_controlla_ora(self):
+    def test_app_non_risponde_solo_primo_della_serie(self):
         resume = corpo(self.code, "override fun onResume()")
         self.assertLess(
-            resume.index("lastSeenFailureSeq = AttemptNotice.failureSeq"),
+            resume.index("failureSeries = FailureSeries(AttemptNotice.failureSeq, AttemptNotice.successSeq)"),
             resume.index("AttemptNotice.addListener(attemptNoticeListener)"),
         )
         avviso = corpo(self.code, "private fun onAttemptNotice()")
-        self.assertIn("AttemptNotice.isNew(seq, lastSeenFailureSeq)", avviso)
+        self.assertIn("SnackbarPolicy.onAttemptSeqs(", avviso)
         self.assertIn("SnackbarCase.APP_NOT_RESPONDING", avviso)
-        self.assertIn("R.string.snackbar_app_not_responding, label", avviso)
-        self.assertIn(
-            "MusicWatchdogService.start(this, MusicWatchdogService.ACTION_CHECK_NOW)", avviso
+        self.assertIn("R.string.snackbar_app_not_responding, label), fromService = true", avviso)
+        self.assertIn("SnackbarPolicy.onRetry(failureSeries)", avviso)
+        self.assertIn("if (!shown) failureSeries = SnackbarPolicy.notDisplayed(failureSeries)", avviso)
+        policy = sorgente("SnackbarPolicy.kt")
+        self.assertIn("fun onAttemptSeqs(series: FailureSeries, failureSeq: Long, successSeq: Long): FailureNotice", policy)
+
+    def test_avviso_dal_servizio_non_sostituisce_azione_visibile(self):
+        notices = sorgente("UiNotices.kt")
+        azione = corpo(notices, "fun showAction(")
+        self.assertLess(
+            azione.index("if (fromService && activeHasAction && active?.isShownOrQueued == true) return false"),
+            azione.index("active?.dismiss()"),
         )
 
     def test_rigenerazione_scorciatoie_tolta(self):

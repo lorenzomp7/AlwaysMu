@@ -189,8 +189,8 @@ class MainActivity : AppCompatActivity() {
     /** Pannelli aperti (scelta app, Piano N° 63): chiusi in [onDestroy]. */
     private val openDialogs = mutableListOf<DialogInterface>()
 
-    /** Ultimo fallimento d'avvio già visto ([AttemptNotice.failureSeq], base letta in onResume). */
-    private var lastSeenFailureSeq = 0L
+    /** Serie di fallimenti d'avvio vista dall'interfaccia (base letta in onResume, Piano N° 60). */
+    private var failureSeries = FailureSeries(0L, 0L)
 
     /** Volume salvato prima del trascinamento dello slider, per «Annulla» (Piano N° 60). */
     private var volumeBeforeTouch: Int? = null
@@ -495,7 +495,7 @@ class MainActivity : AppCompatActivity() {
         CheckSchedule.addListener(checkScheduleListener)
         // Fallimenti d'avvio (Piano N° 60): base prima del listener, così quelli avvenuti in
         // secondo piano non compaiono alla riapertura.
-        lastSeenFailureSeq = AttemptNotice.failureSeq
+        failureSeries = FailureSeries(AttemptNotice.failureSeq, AttemptNotice.successSeq)
         AttemptNotice.addListener(attemptNoticeListener)
         refreshAppList()
         // «Avvia la musica su» cambia anche dall'interruttore dell'altoparlante in «Dispositivi».
@@ -2137,26 +2137,37 @@ class MainActivity : AppCompatActivity() {
      * Snackbar con azione (Piano N° 60) ancorata sopra la barra fissa ([UiNotices]):
      * una alla volta, chiusa in [onPause], nessun annuncio TalkBack aggiuntivo.
      */
-    private fun showActionSnackbar(plan: SnackbarPlan, messageRes: Int, onAction: () -> Unit) =
-        notices.showAction(plan, getString(messageRes), onAction)
+    private fun showActionSnackbar(plan: SnackbarPlan, messageRes: Int, onAction: () -> Unit) {
+        notices.showAction(plan, getString(messageRes), onAction = onAction)
+    }
 
     /** Avviso informativo (Piano N° 60) al posto di un Toast. */
     private fun showInfo(messageRes: Int) = notices.showInfo(getString(messageRes))
 
     /**
-     * Fallimento d'avvio nuovo ([AttemptNotice.isNew]) con la schermata in primo piano:
-     * «Spotify non risponde · Riprova», che esegue «Controlla ora» come il pulsante.
+     * Fallimento d'avvio con la schermata in primo piano: «Spotify non risponde · Riprova»,
+     * solo al primo fallimento di una serie ([SnackbarPolicy.onAttemptSeqs]: la chiude un
+     * successo o «Riprova») e senza togliere una snackbar con azione ancora visibile.
      */
     private fun onAttemptNotice() {
-        val seq = AttemptNotice.failureSeq
-        if (!AttemptNotice.isNew(seq, lastSeenFailureSeq)) return
-        lastSeenFailureSeq = seq
-        val label = AttemptNotice.failureAppLabel ?: return
-        if (!prefs.enabled) return
-        val plan = SnackbarPolicy.decide(SnackbarCase.APP_NOT_RESPONDING, changed = true) ?: return
-        notices.showAction(plan, getString(R.string.snackbar_app_not_responding, label)) {
+        val notice = SnackbarPolicy.onAttemptSeqs(
+            failureSeries, AttemptNotice.failureSeq, AttemptNotice.successSeq,
+        )
+        failureSeries = notice.series
+        if (!notice.show) return
+        val label = AttemptNotice.failureAppLabel
+        val plan = SnackbarPolicy.decide(SnackbarCase.APP_NOT_RESPONDING, changed = true)
+        if (label == null || plan == null || !prefs.enabled) {
+            failureSeries = SnackbarPolicy.notDisplayed(failureSeries)
+            return
+        }
+        val shown = notices.showAction(
+            plan, getString(R.string.snackbar_app_not_responding, label), fromService = true,
+        ) {
+            failureSeries = SnackbarPolicy.onRetry(failureSeries)
             MusicWatchdogService.start(this, MusicWatchdogService.ACTION_CHECK_NOW)
         }
+        if (!shown) failureSeries = SnackbarPolicy.notDisplayed(failureSeries)
     }
 
     /** Numero di boot del telefono (-1 = sconosciuto), come nel servizio. */
