@@ -89,7 +89,7 @@ object VolumeOverridePolicy {
     }
 
     fun onApplied(state: VolumeOverrideState): VolumeOverrideState =
-        state.copy(expectedIndex = state.targetIndex)
+        state.copy(expectedIndex = state.targetIndex, rampPending = false)
 
     /**
      * Volume corrente abbassato al tetto (Piano N° 29), da chiamare solo se l'applicazione è
@@ -98,7 +98,7 @@ object VolumeOverridePolicy {
      * (sopra il tetto lo riabbassa il tetto a ogni controllo). Il resto dello stato non cambia.
      */
     fun onCapped(state: VolumeOverrideState, capIndex: Int): VolumeOverrideState =
-        state.copy(expectedIndex = capIndex)
+        state.copy(expectedIndex = capIndex, rampPending = false)
 
     /**
      * Passo della salita graduale riuscito (Piano N° 28, [VolumeRampPolicy]):
@@ -129,7 +129,7 @@ object VolumeOverridePolicy {
      * lo osserva senza applicare. Il resto dello stato non cambia.
      */
     fun onRampRetryableStop(state: VolumeOverrideState): VolumeOverrideState =
-        state.copy(expectedIndex = null)
+        state.copy(expectedIndex = null, rampPending = false)
 
     /**
      * Stato dopo la cancellazione della ri-sincronizzazione Bluetooth

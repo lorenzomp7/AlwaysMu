@@ -300,4 +300,18 @@ class VolumeRampPolicyTest {
         assertFalse(atTarget.state.userOverride)
         assertEquals(10, atTarget.state.expectedIndex)
     }
+
+    @Test
+    fun `tetto, applicazione e stop riprovabile azzerano la salita in attesa`() {
+        val output = DeviceKey(DeviceKind.BLUETOOTH, "Cuffie", "AA:BB")
+        val first = VolumeOverridePolicy.plan(VolumeOverrideState(), output, 1L, 10, 2)
+        val pending = VolumeOverridePolicy.onRampPreStart(first.state, 8)
+        // Tentativo fallito (resta in attesa), l'utente alza a 14, il tetto (12) riporta giù.
+        val capped = VolumeOverridePolicy.onCapped(pending, 12)
+        assertFalse(capped.rampPending)
+        // Tentativo dopo: il volume al tetto è dell'utente, non scende al target 10.
+        assertFalse(VolumeOverridePolicy.plan(capped, output, 1L, 10, 12).shouldApply)
+        assertFalse(VolumeOverridePolicy.onApplied(pending).rampPending)
+        assertFalse(VolumeOverridePolicy.onRampRetryableStop(pending).rampPending)
+    }
 }

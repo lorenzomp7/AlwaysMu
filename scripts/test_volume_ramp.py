@@ -167,7 +167,7 @@ class ServizioTest(unittest.TestCase):
         self.assertNotIn("userOverride", stop)
         policy = sorgente("VolumeOverridePolicy.kt")
         blocco = policy[policy.index("fun onRampRetryableStop"):]
-        self.assertIn("state.copy(expectedIndex = null)", blocco)
+        self.assertIn("state.copy(expectedIndex = null, rampPending = false)", blocco)
         self.assertNotIn("userOverride = true", blocco)
 
     def test_controller_indice_e_massimo(self):
