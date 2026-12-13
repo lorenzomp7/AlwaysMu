@@ -111,6 +111,27 @@ class MethodTrialPolicyTest {
     }
 
     @Test
+    fun `codec dei risultati - 30 pacchetti lunghi restano sotto il tetto e si rileggono`() {
+        val all = MethodTrialPolicy.steps(hasMediaListener = true, sessionAvailable = true)
+            .map { TrialResult(it, TrialOutcome.PLAYING, 14_999L) }
+        var entries = emptyList<TrialResultCodec.Entry>()
+        for (i in 0 until 30) {
+            val pkg = "com.example." + "a".repeat(80) + ".n" + i.toString().padStart(2, '0')
+            assertTrue(MethodStatsCodec.isValidPackage(pkg))
+            entries = TrialResultCodec.put(entries, pkg, 1_700_000_000_000L + i, all)
+        }
+        val raw = TrialResultCodec.write(entries)
+        assertTrue(raw.length <= TrialResultCodec.MAX_RAW_CHARS)
+        val back = TrialResultCodec.parse(raw)
+        assertTrue(back.isNotEmpty())
+        // Restano le app più recenti, tutte intere; le più vecchie escono.
+        assertEquals(entries.last().pkg, back.last().pkg)
+        assertFalse(back.any { it.pkg == entries.first().pkg })
+        for (pkg in back.map { it.pkg }.distinct()) assertEquals(all.size, back.count { it.pkg == pkg })
+        assertEquals(TrialResultCodec.write(back), raw)
+    }
+
+    @Test
     fun `tabella per la documentazione senza parentesi`() {
         val entries = TrialResultCodec.put(
             emptyList(), spotify, 1L,

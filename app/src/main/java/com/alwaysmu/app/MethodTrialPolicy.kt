@@ -149,7 +149,23 @@ object TrialResultCodec {
         return Entry(pkg, at, TrialResult(TrialStep(phase, method), outcome, ms))
     }
 
+    /**
+     * Testo da salvare, sempre entro [MAX_RAW_CHARS] (altrimenti [parse] lo scarterebbe tutto):
+     * se serve si tolgono le app più vecchie, cioè le prime nell'elenco ([put] mette in coda
+     * l'ultima provata).
+     */
     fun write(entries: List<Entry>): String {
+        var kept = entries
+        var text = writeAll(kept)
+        while (text.length > MAX_RAW_CHARS && kept.isNotEmpty()) {
+            val oldest = kept.first().pkg
+            kept = kept.filter { it.pkg != oldest }
+            text = writeAll(kept)
+        }
+        return text
+    }
+
+    private fun writeAll(entries: List<Entry>): String {
         val sb = StringBuilder(HEADER)
         for (e in entries) {
             if (!MethodStatsCodec.isValidPackage(e.pkg)) continue
