@@ -31,6 +31,8 @@ class ServizioReteTest(unittest.TestCase):
         self.assertIn("NetworkPolicy.clearsOfflineWait(backoff.offlineUntilMs > 0L, state)", servizio)
         self.assertEqual(servizio.count("clearOfflineWaitIfOnline("), 3)  # def + callback + controllo
         self.assertNotIn("offlineBackoffArmed", servizio)
+        # Al ritorno della rete solo l'attesa per la rete, mai tutto il backoff.
+        self.assertIn("saveRelaunchBackoff(RelaunchBackoff.onNetworkOnline(backoff))", servizio)
 
     def test_prefs_chiave_per_app_e_vecchia_casella_tolta(self):
         prefs = sorgente("Prefs.kt")

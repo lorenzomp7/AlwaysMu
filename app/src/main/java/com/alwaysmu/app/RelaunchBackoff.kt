@@ -80,6 +80,13 @@ object RelaunchBackoff {
         state.copy(offlineUntilMs = nowMs + OFFLINE_WAIT_MS)
 
     /**
+     * Rete tornata (Piano N° 26): si toglie SOLO l'attesa per la rete. Il minimo di [MIN_GAP_MS]
+     * dall'ultima apertura e i fallimenti veri restano, così una rete che va e viene non fa
+     * riaprire l'app di continuo.
+     */
+    fun onNetworkOnline(state: State): State = state.copy(offlineUntilMs = 0L)
+
+    /**
      * Musica vista suonare fuori da un tentativo: azzera il backoff solo se suona l'app scelta.
      * Un video, un vocale o un'app sconosciuta (nello standard spesso nessun pacchetto) no.
      */

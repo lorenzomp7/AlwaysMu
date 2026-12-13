@@ -130,4 +130,26 @@ class RelaunchBackoffTest {
         // Orologio tornato indietro di molto: l'attesa non vale più.
         assertEquals(0L, RelaunchBackoff.offlineRemainingMs(zero, -10 * RelaunchBackoff.OFFLINE_WAIT_MS))
     }
+
+    @Test
+    fun `rete che va e viene - nessuna nuova apertura prima di 5 minuti`() {
+        val t0 = 1_000_000L
+        // Apertura dell'app, poi il tentativo fallisce senza rete.
+        var state = RelaunchBackoff.onLaunch(RelaunchBackoff.State(consecutiveFailures = 1), t0)
+        state = RelaunchBackoff.onOfflineFailure(state, t0 + 10_000L)
+        // Rete su dopo 30 s: via solo l'attesa per la rete.
+        state = RelaunchBackoff.onNetworkOnline(state)
+        assertEquals(0L, state.offlineUntilMs)
+        assertEquals(1, state.consecutiveFailures)
+        assertEquals(t0, state.lastAttemptAtMs)
+        // Prima di 5 min dall'apertura non si riapre, nemmeno con la rete tornata.
+        assertFalse(RelaunchBackoff.canLaunch(state, t0 + 40_000L))
+        assertFalse(RelaunchBackoff.canLaunch(state, t0 + RelaunchBackoff.MIN_GAP_MS - 1))
+        assertTrue(RelaunchBackoff.canLaunch(state, t0 + RelaunchBackoff.MIN_GAP_MS))
+        // Rete giù e su di nuovo: stesso risultato.
+        state = RelaunchBackoff.onNetworkOnline(RelaunchBackoff.onOfflineFailure(state, t0 + 60_000L))
+        assertFalse(RelaunchBackoff.canLaunch(state, t0 + 90_000L))
+        // Una connessione vera azzera tutto, attesa per la rete compresa.
+        assertEquals(RelaunchBackoff.State(), RelaunchBackoff.onConnection())
+    }
 }

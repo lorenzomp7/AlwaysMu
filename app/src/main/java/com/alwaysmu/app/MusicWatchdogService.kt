@@ -1465,7 +1465,8 @@ class MusicWatchdogService : Service() {
     private fun clearOfflineWaitIfOnline(state: NetworkState?): Boolean {
         val backoff = relaunchBackoffState()
         if (!NetworkPolicy.clearsOfflineWait(backoff.offlineUntilMs > 0L, state)) return false
-        clearRelaunchBackoff()
+        // Solo l'attesa per la rete: minimo di 5 min tra due aperture e fallimenti restano.
+        saveRelaunchBackoff(RelaunchBackoff.onNetworkOnline(backoff))
         return true
     }
 
@@ -5897,6 +5898,7 @@ class MusicWatchdogService : Service() {
         if (RelaunchBackoff.resetsOnMusicSeen(music.playingPackage(), selectedPackage)) clearRelaunchBackoff()
     }
 
+    /** Azzera tutto il backoff, compresa l'attesa per la rete (Piano N° 26). */
     private fun clearRelaunchBackoff() {
         if (relaunchBackoffState() == RelaunchBackoff.State()) return
         saveRelaunchBackoff(RelaunchBackoff.onConnection())
