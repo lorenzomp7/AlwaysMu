@@ -92,6 +92,14 @@ object MethodTrialPolicy {
     }
 
     /**
+     * Decisione al collegamento della ripresa senza aprire l'app (R) durante la prova: arriva
+     * dopo il comando, quindi chiamata e uscita si ricontrollano qui. Prova finita, chiamata o
+     * suoneria, uscita cambiata → [ConnectDecision.CLOSE], mai un play; altrimenti PLAY.
+     */
+    fun connectDecision(running: Boolean, inCall: Boolean, outputChanged: Boolean): ConnectDecision =
+        if (!running || inCall || outputChanged) ConnectDecision.CLOSE else ConnectDecision.PLAY
+
+    /**
      * Verdetti per le statistiche del punto 9 ([MethodRanker.update]): solo i passi con esito
      * chiaro (musica partita o no); metodi non disponibili e passi annullati non contano.
      */

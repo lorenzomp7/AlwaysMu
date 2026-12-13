@@ -216,7 +216,11 @@ class AppTrialActivity : AppCompatActivity() {
                 music.resumeViaBrowser(
                     browserTarget ?: return false,
                     BrowserResume.CONNECT_TIMEOUT_MS,
-                    decide = { ConnectDecision.PLAY },
+                    // Il collegamento arriva dopo: mai play se nel frattempo è arrivata una
+                    // chiamata, è cambiata l'uscita o la prova è finita.
+                    decide = {
+                        MethodTrialPolicy.connectDecision(running, music.isInCall(), outputNow() != startOutput)
+                    },
                     onResult = { outcome, _ ->
                         if (outcome != BrowserOutcome.PLAY_SENT && outcome != BrowserOutcome.NO_PLAY_NEEDED) {
                             stepFailed = true

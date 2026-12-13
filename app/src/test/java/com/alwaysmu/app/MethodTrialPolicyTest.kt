@@ -56,6 +56,14 @@ class MethodTrialPolicyTest {
     }
 
     @Test
+    fun `ripresa - al collegamento chiamata, uscita cambiata o prova finita chiudono`() {
+        assertEquals(ConnectDecision.PLAY, MethodTrialPolicy.connectDecision(running = true, inCall = false, outputChanged = false))
+        assertEquals(ConnectDecision.CLOSE, MethodTrialPolicy.connectDecision(running = true, inCall = true, outputChanged = false))
+        assertEquals(ConnectDecision.CLOSE, MethodTrialPolicy.connectDecision(running = true, inCall = false, outputChanged = true))
+        assertEquals(ConnectDecision.CLOSE, MethodTrialPolicy.connectDecision(running = false, inCall = false, outputChanged = false))
+    }
+
+    @Test
     fun `verdetti solo per esiti chiari e miglior metodo`() {
         val r = listOf(
             TrialResult(TrialStep(TrialPhase.CLOSED, StartMethod.SESSION), TrialOutcome.UNAVAILABLE),
