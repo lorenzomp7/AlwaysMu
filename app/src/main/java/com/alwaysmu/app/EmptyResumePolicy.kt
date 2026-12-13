@@ -30,16 +30,19 @@ object EmptyResumePolicy {
 
 /**
  * URI della playlist da aprire (Piano N° 13): https validato da [UrlFallbackPolicy], oppure lo
- * schema di un'app (`spotify:`, `deezer:`…, `^[a-z][a-z0-9+.-]{1,31}:`). Vietati gli schemi che
- * aprono altro che una pagina dell'app: intent, file, content, javascript, data, http,
- * android-app. Al massimo [MAX_CHARS] caratteri, niente spazi né caratteri di controllo.
- * L'URI non va mai nel registro.
+ * schema di un'app musicale nell'elenco chiuso [ALLOWED_SCHEMES]. Ogni altro schema è
+ * rifiutato (tel, sms, market, intent, file, content, javascript, data, http, android-app…).
+ * Al massimo [MAX_CHARS] caratteri, niente spazi né caratteri di controllo. L'URI non va mai
+ * nel registro.
  */
 object PlaylistUriPolicy {
     const val MAX_CHARS = 512
 
     private val APP_SCHEME = Regex("^[a-z][a-z0-9+.-]{1,31}:")
-    private val FORBIDDEN = setOf("intent", "file", "content", "javascript", "data", "http", "android-app")
+    /** Schemi delle app musicali ammessi, oltre a https. http e content restano esclusi. */
+    val ALLOWED_SCHEMES = setOf(
+        "spotify", "deezer", "tidal", "youtube", "vnd.youtube", "ytmusic", "soundcloud", "qobuz",
+    )
 
     /** URI accettato (https normalizzato, altrimenti com'è dopo il taglio degli spazi esterni) o null. */
     fun validate(raw: String?): String? {
@@ -48,7 +51,7 @@ object PlaylistUriPolicy {
         if (s.any { it.isWhitespace() || it.isISOControl() || it.code == 0x7F }) return null
         if (s.startsWith("https:", ignoreCase = true)) return UrlFallbackPolicy.normalizedOrNull(s)
         val scheme = APP_SCHEME.find(s)?.value?.dropLast(1) ?: return null
-        if (scheme in FORBIDDEN) return null
+        if (scheme !in ALLOWED_SCHEMES) return null
         if (s.length == scheme.length + 1) return null
         return s
     }
