@@ -126,7 +126,8 @@ class NetworkPolicyTest {
         assertFalse(NetworkPolicy.isOfflineFailure(true, true, NetworkState.UNKNOWN))
         assertFalse(NetworkPolicy.isOfflineFailure(true, true, null))
         val long = RelaunchBackoff.onOfflineFailure(RelaunchBackoff.State(), 1_000L)
-        assertEquals(RelaunchBackoff.MAX_FAILURES, long.consecutiveFailures)
+        // Attesa a parte: il contatore dei fallimenti non cambia (niente notifica né stato «dopo 5»).
+        assertEquals(0, long.consecutiveFailures)
         assertFalse(RelaunchBackoff.canLaunch(long, 1_000L + 29 * 60_000L))
         assertTrue(RelaunchBackoff.canLaunch(long, 1_000L + 30 * 60_000L))
         assertFalse(long.noticeSent)

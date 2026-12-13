@@ -322,10 +322,19 @@ class Prefs(context: Context) {
     val relaunchFailureNoticeSent: Boolean
         get() = sp.getBoolean(KEY_RELAUNCH_NOTICE_SENT, false)
 
-    fun setRelaunchBackoff(failures: Int, lastAttemptAtMs: Long, noticeSent: Boolean) = sp.edit()
+    /** Fine dell'attesa per la rete (Piano N° 26, ora reale; 0 = nessuna). */
+    val relaunchOfflineUntilMs: Long
+        get() = try {
+            sp.getLong(KEY_RELAUNCH_OFFLINE_UNTIL, 0L).coerceAtLeast(0L)
+        } catch (_: ClassCastException) {
+            0L
+        }
+
+    fun setRelaunchBackoff(failures: Int, lastAttemptAtMs: Long, noticeSent: Boolean, offlineUntilMs: Long = 0L) = sp.edit()
         .putInt(KEY_RELAUNCH_FAILURES, failures.coerceIn(0, RelaunchBackoff.MAX_FAILURES))
         .putLong(KEY_LAST_RELAUNCH_ATTEMPT, lastAttemptAtMs.coerceAtLeast(0L))
         .putBoolean(KEY_RELAUNCH_NOTICE_SENT, noticeSent)
+        .putLong(KEY_RELAUNCH_OFFLINE_UNTIL, offlineUntilMs.coerceAtLeast(0L))
         .apply()
 
     /**
@@ -607,6 +616,8 @@ class Prefs(context: Context) {
         const val KEY_RELAUNCH_FAILURES = "relaunch_failures"
         const val KEY_LAST_RELAUNCH_ATTEMPT = "last_relaunch_attempt_at"
         const val KEY_RELAUNCH_NOTICE_SENT = "relaunch_failure_notice_sent"
+        /** Attesa per la rete dopo un fallimento senza Internet (Piano N° 26). */
+        const val KEY_RELAUNCH_OFFLINE_UNTIL = "relaunch_offline_until_ms"
         const val KEY_SNOOZE_UNTIL = "snooze_until_elapsed"
         const val KEY_SNOOZE_RECONNECT = "snooze_until_reconnect"
         const val KEY_SNOOZE_AUTO = "snooze_is_auto"

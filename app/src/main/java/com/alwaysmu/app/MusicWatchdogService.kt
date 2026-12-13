@@ -5864,10 +5864,11 @@ class MusicWatchdogService : Service() {
         consecutiveFailures = prefs.relaunchFailureCount,
         lastAttemptAtMs = prefs.lastRelaunchAttemptAtMs,
         noticeSent = prefs.relaunchFailureNoticeSent,
+        offlineUntilMs = prefs.relaunchOfflineUntilMs,
     )
 
     private fun saveRelaunchBackoff(state: RelaunchBackoff.State) {
-        prefs.setRelaunchBackoff(state.consecutiveFailures, state.lastAttemptAtMs, state.noticeSent)
+        prefs.setRelaunchBackoff(state.consecutiveFailures, state.lastAttemptAtMs, state.noticeSent, state.offlineUntilMs)
     }
 
     /** Azzera il backoff solo se suona l'app scelta ([RelaunchBackoff.resetsOnMusicSeen]). */

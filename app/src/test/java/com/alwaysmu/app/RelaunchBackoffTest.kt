@@ -111,4 +111,23 @@ class RelaunchBackoffTest {
 
         assertTrue(RelaunchBackoff.canLaunch(state, 49_999L))
     }
+
+    @Test
+    fun `fallimento senza Internet - attesa per la rete a parte, mai la notifica dei fallimenti`() {
+        val before = RelaunchBackoff.State(consecutiveFailures = 2, lastAttemptAtMs = 500L, noticeSent = false)
+        val offline = RelaunchBackoff.onOfflineFailure(before, 1_000L)
+        assertEquals(2, offline.consecutiveFailures)
+        assertEquals(500L, offline.lastAttemptAtMs)
+        assertFalse(offline.noticeSent)
+        assertEquals(1_000L + RelaunchBackoff.OFFLINE_WAIT_MS, offline.offlineUntilMs)
+        // Come il servizio a ogni controllo: la notifica parte solo con MAX_FAILURES.
+        assertFalse(offline.consecutiveFailures >= RelaunchBackoff.MAX_FAILURES && !offline.noticeSent)
+        // Anche da zero fallimenti.
+        val zero = RelaunchBackoff.onOfflineFailure(RelaunchBackoff.State(), 1_000L)
+        assertFalse(zero.consecutiveFailures >= RelaunchBackoff.MAX_FAILURES)
+        assertFalse(RelaunchBackoff.canLaunch(zero, 2_000L))
+        assertEquals(RelaunchBackoff.OFFLINE_WAIT_MS - 1_000L, RelaunchBackoff.remainingMs(zero, 2_000L))
+        // Orologio tornato indietro di molto: l'attesa non vale più.
+        assertEquals(0L, RelaunchBackoff.offlineRemainingMs(zero, -10 * RelaunchBackoff.OFFLINE_WAIT_MS))
+    }
 }
