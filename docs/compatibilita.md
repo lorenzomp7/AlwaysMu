@@ -190,7 +190,9 @@ Chiusura dell'app prima dei passi «app chiusa»:
   passo «app chiusa» e chiede «Chiudi l'app: tocca Forza interruzione, poi torna qui», con un
   pulsante che apre le impostazioni dell'app e «Fatto» per proseguire. AlwaysMu non può
   verificare la chiusura: vale quello che fa l'utente. Durante l'attesa chiamata, cambio
-  d'uscita e «Annulla» fermano la prova come sempre.
+  d'uscita e «Annulla» fermano la prova come sempre; l'attesa ha un tetto di 3 minuti in tutto,
+  o di 60 s se la schermata della prova esce da davanti senza tornare, poi la prova si ferma e
+  il servizio riprende. Mentre aspetta, lo schermo può spegnersi.
 
 La colonna «Chiusura» dice come è stata chiusa l'app: «in automatico», «a mano con Forza
 interruzione» o «non chiusa» (passo fermato prima della chiusura).

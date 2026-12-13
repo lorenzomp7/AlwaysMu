@@ -258,6 +258,21 @@ class MethodTrialPolicyTest {
     }
 
     @Test
+    fun `attesa di Fatto con tetto - 3 minuti in tutto, 60 s fuori dalla schermata`() {
+        assertEquals(180_000L, MethodTrialPolicy.CLOSE_WAIT_MAX_MS)
+        assertEquals(60_000L, MethodTrialPolicy.CLOSE_WAIT_AWAY_MS)
+        assertEquals(1_000L, MethodTrialPolicy.CLOSE_WATCH_MS)
+        assertEquals(CloseWait.WAIT, MethodTrialPolicy.closeWait(waitedMs = 0L, resumed = true, pausedForMs = 0L))
+        assertEquals(CloseWait.WAIT, MethodTrialPolicy.closeWait(179_999L, resumed = true, pausedForMs = 0L))
+        assertEquals(CloseWait.STOP, MethodTrialPolicy.closeWait(180_000L, resumed = true, pausedForMs = 0L))
+        // Nelle impostazioni dell'app per Forza interruzione: fino a 60 s si aspetta.
+        assertEquals(CloseWait.WAIT, MethodTrialPolicy.closeWait(30_000L, resumed = false, pausedForMs = 59_999L))
+        // Alla Home senza tornare: dopo 60 s la prova si ferma, il servizio non resta in pausa per ore.
+        assertEquals(CloseWait.STOP, MethodTrialPolicy.closeWait(70_000L, resumed = false, pausedForMs = 60_000L))
+        assertEquals(CloseWait.STOP, MethodTrialPolicy.closeWait(4 * 3_600_000L, resumed = false, pausedForMs = 4 * 3_600_000L))
+    }
+
+    @Test
     fun `tabella per la documentazione senza parentesi`() {
         val entries = TrialResultCodec.put(
             emptyList(), spotify, 1L,

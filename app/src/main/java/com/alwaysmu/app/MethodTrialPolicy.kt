@@ -57,7 +57,12 @@ enum class TrialCancel {
     CALL, OUTPUT_CHANGED, USER,
     /** Dopo l'apertura dell'app la schermata della prova non è tornata davanti entro 5 s. */
     NOT_RETURNED,
+    /** Nessun «Fatto» per la chiusura a mano entro il tetto ([MethodTrialPolicy.closeWait]). */
+    CLOSE_TIMEOUT,
 }
+
+/** Attesa di «Fatto» per la chiusura a mano: si continua ad aspettare o la prova si ferma. */
+enum class CloseWait { WAIT, STOP }
 
 /** Dopo l'apertura dell'app (L): cosa fa la prova mentre aspetta di tornare davanti. */
 enum class AfterLaunch { CONTINUE, WAIT, STOP, FINISH }
@@ -111,6 +116,27 @@ object MethodTrialPolicy {
      * rifiutato da Android. Altrimenti basta togliere la pausa ([TrialGate.stop]).
      */
     fun checkNowAtEnd(serviceEnabled: Boolean, visible: Boolean): Boolean = serviceEnabled && visible
+
+    /** Attesa di «Fatto»: tetto in tutto. */
+    const val CLOSE_WAIT_MAX_MS = 3 * 60_000L
+
+    /** Attesa di «Fatto»: tetto dopo che la schermata è uscita da davanti senza tornare. */
+    const val CLOSE_WAIT_AWAY_MS = 60_000L
+
+    /** Durante l'attesa di «Fatto» annullamento e tetto si controllano ogni secondo. */
+    const val CLOSE_WATCH_MS = 1_000L
+
+    /**
+     * Attesa di «Fatto» dopo la richiesta di chiudere l'app a mano: STOP oltre
+     * [CLOSE_WAIT_MAX_MS] in tutto ([waitedMs]) oppure, con la schermata non davanti
+     * ([resumed] false), oltre [CLOSE_WAIT_AWAY_MS] dall'ultimo onPause ([pausedForMs]);
+     * altrimenti WAIT. Così il servizio non resta in pausa per ore se l'utente va altrove.
+     */
+    fun closeWait(waitedMs: Long, resumed: Boolean, pausedForMs: Long): CloseWait = when {
+        waitedMs >= CLOSE_WAIT_MAX_MS -> CloseWait.STOP
+        !resumed && pausedForMs >= CLOSE_WAIT_AWAY_MS -> CloseWait.STOP
+        else -> CloseWait.WAIT
+    }
 
     /** Come chiudere l'app prima di un passo «app chiusa» su [sdkInt]. */
     fun closeMode(sdkInt: Int): TrialClose =
