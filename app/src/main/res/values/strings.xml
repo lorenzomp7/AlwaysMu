@@ -330,6 +330,13 @@
     <string name="notif_open_first_title">Apro prima l\'app</string>
     <string name="notif_open_first_text">Per il dispositivo %1$s collegato apro prima l\'app: l\'audio usciva come una chiamata</string>
     <string name="status_started_learned">%1$s avviata. L\'audio usciva come una chiamata: la prossima volta apro prima l\'app</string>
+    <!-- Piano N° 61: testi del servizio prima scritti nel codice -->
+    <string name="status_playing">Musica in riproduzione</string>
+    <string name="status_playing_app">Musica in riproduzione (%1$s)</string>
+    <string name="status_started">%1$s avviata</string>
+    <string name="status_no_music">Nessuna musica dopo il play su %1$s</string>
+    <string name="status_no_music_overlay">Nessuna musica dopo il play su %1$s: concedi «Mostra sopra altre app»</string>
+    <string name="status_no_music_access">Nessuna musica dopo il play su %1$s: attiva l\'accesso alle notifiche</string>
     <!-- ===== fine B ===== -->
     <string name="auto_pause_label">Se metti in pausa tu, AlwaysMu aspetta: %1$s</string>
     <string name="auto_pause_off">non aspetta (riavvia al controllo successivo)</string>

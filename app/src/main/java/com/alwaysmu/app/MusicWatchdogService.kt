@@ -4034,7 +4034,7 @@ class MusicWatchdogService : Service() {
         playPauseLock.onMusicSeen(music.isLocalMusicActive())
         val whoPkg = music.playingPackage()
         val who = whoPkg?.let { MusicApp.labelFor(it) ?: it }
-        val generic = if (who != null) "Musica in riproduzione ($who)" else "Musica in riproduzione"
+        val generic = if (who != null) getString(R.string.status_playing_app, who) else getString(R.string.status_playing)
         // Standard col broadcast Spotify (Piano N° 27): «Spotify: <titolo>» sanificato solo
         // nello stato live in memoria e solo finché Spotify suona davvero; nel generico
         // persistito e nella notifica resta «Musica in riproduzione (Spotify)», mai il
@@ -4726,7 +4726,7 @@ class MusicWatchdogService : Service() {
             ""
         } else {
             val wait = RelaunchBackoff.remainingMs(backoff, nowMs)
-            " (${getString(R.string.status_relaunch_wait, app.label, Prefs.formatInterval(((wait + 999) / 1000).toInt()))})"
+            getString(R.string.status_relaunch_wait, app.label, Prefs.formatInterval(((wait + 999) / 1000).toInt()))
         }
         // Privilegio noto (overlay o dispositivo companion associato, Piano
         // N° 23) oppure finestra del tocco sull'avviso (Piano N° 39): solo così
@@ -5158,12 +5158,18 @@ class MusicWatchdogService : Service() {
                     )
                     return
                 }
-                val hint = when {
-                    !music.canLaunchFromBackground() -> " (concedi \"Mostra sopra altre app\")"
-                    BuildConfig.HAS_MEDIA_LISTENER && !music.hasNotificationAccess() -> " (attiva l'accesso alle notifiche)"
-                    else -> ""
+                // Piano N° 61: il testo dice cosa fare; l'attesa prima della prossima apertura
+                // ([extra], «Riprovo ad aprire … tra …») segue come seconda frase.
+                val main = when (
+                    NoMusicStatus.hint(
+                        music.canLaunchFromBackground(), BuildConfig.HAS_MEDIA_LISTENER, music.hasNotificationAccess(),
+                    )
+                ) {
+                    NoMusicHint.OVERLAY -> getString(R.string.status_no_music_overlay, app.label)
+                    NoMusicHint.ACCESS -> getString(R.string.status_no_music_access, app.label)
+                    NoMusicHint.NONE -> getString(R.string.status_no_music, app.label)
                 }
-                finishAttempt("Nessuna musica rilevata dopo il play su ${app.label}$hint$extra", AttemptResult.NO_MUSIC, app.label)
+                finishAttempt(NoMusicStatus.join(main, extra), AttemptResult.NO_MUSIC, app.label)
             }
         }
     }
@@ -5187,7 +5193,7 @@ class MusicWatchdogService : Service() {
         if (awaitingFirstNote) noteFirstMusic(FirstNote.who(budget.steps.isNotEmpty(), false), flush = false)
         val commanded = budget.steps.isNotEmpty()
         finishAttempt(
-            if (learnedOpenFirst) getString(R.string.status_started_learned, app.label) else "${app.label} avviata",
+            getString(if (learnedOpenFirst) R.string.status_started_learned else R.string.status_started, app.label),
             AttemptResult.PLAYING,
         )
         // Conferma per l'interfaccia (Piano N° 60 e 67): solo musica partita con un comando.
