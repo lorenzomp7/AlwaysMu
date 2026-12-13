@@ -653,4 +653,85 @@ class DeviceProfileCodecTest {
             assertTrue(bad, book.single().volumeNudge)
         }
     }
+
+    // ---------- AMDEV8 (Piano N° 13, 16, 28, 40) ----------
+
+    @Test
+    fun `AMDEV8 - andata e ritorno con barra verticale nell URI e campi nuovi`() {
+        val uri = "spotify:playlist:37i9|dQw4?x=1&y=è"
+        val book = listOf(
+            DeviceProfile(b("WH|1000", "12:34"), gradualVolume = true, homeReturn = false, ignoreQuietHours = true,
+                emptyAction = EmptyAction.PLAYLIST, playlistUri = uri),
+            DeviceProfile(DeviceKey.CAR, emptyAction = EmptyAction.PLAY_SOMETHING),
+            DeviceProfile(w2(), volumePercent = 40),
+            DeviceProfile(DeviceKey.SPEAKER, emptyAction = EmptyAction.NOTHING, homeReturn = true),
+        )
+        val raw = DeviceProfileCodec.write(book)
+        assertTrue(raw.startsWith("AMDEV8\n"))
+        assertEquals(4, raw.split('\n').size - 1)
+        assertFalse(raw.split('\n')[1].contains(uri))
+        assertEquals(book, DeviceProfileCodec.parse(raw))
+        assertEquals(raw, DeviceProfileCodec.write(DeviceProfileCodec.parse(raw)))
+        assertEquals("C||1|-|-|-|-|-|0|-|0|0|0|-|-|0|1|-|", raw.split('\n')[2])
+    }
+
+    @Test
+    fun `senza campi nuovi i formati precedenti restano identici`() {
+        val book = DeviceProfileCodec.parse(example)
+        assertEquals(example, DeviceProfileCodec.write(book))
+        val v7 = listOf(DeviceProfile(b("X", "12:34"), volumeNudge = true), DeviceProfile(DeviceKey.CAR, graceSec = 5))
+        val raw = DeviceProfileCodec.write(v7)
+        assertTrue(raw.startsWith("AMDEV7\n"))
+        // Un URI senza l'azione «playlist» non è una scelta: non fa salire il formato.
+        assertEquals(v7, DeviceProfileCodec.parse(raw))
+        assertFalse(DeviceProfileCodec.write(listOf(DeviceProfile(w2(), playlistUri = "x"))).startsWith("AMDEV8"))
+    }
+
+    @Test
+    fun `AMDEV8 - righe corrotte scartate e URI non valido toglie solo l azione`() {
+        val ok = "B|12:34|1|-|-|-|-|-|0|-|0|0|0|1|-|0|-|-|Cuffie"
+        assertEquals(1, DeviceProfileCodec.parse("AMDEV8\n$ok").size)
+        assertTrue(DeviceProfileCodec.parse("AMDEV8\nB|12:34|1|-|-|-|-|-|0|-|0|0|0|5|-|0|-|-|Cuffie").isEmpty())
+        assertTrue(DeviceProfileCodec.parse("AMDEV8\nB|12:34|1|-|-|-|-|-|0|-|0|0|0|1|x|0|-|-|Cuffie").isEmpty())
+        assertTrue(DeviceProfileCodec.parse("AMDEV8\nB|12:34|1|-|-|-|-|-|0|-|0|0|0|1|-|2|-|-|Cuffie").isEmpty())
+        assertTrue(DeviceProfileCodec.parse("AMDEV8\nB|12:34|1|-|-|-|-|-|0|-|0|0|0|1|-|0|3|-|Cuffie").isEmpty())
+        // Riga AMDEV7 con l'intestazione AMDEV8: campi mancanti, scartata.
+        assertTrue(DeviceProfileCodec.parse("AMDEV8\nB|12:34|1|-|-|-|-|-|0|-|0|0|0|Cuffie").isEmpty())
+        val badUri = DeviceProfileCodec.parse("AMDEV8\nB|12:34|1|-|-|-|-|-|0|-|0|0|0|1|-|0|2|%%%|Cuffie").single()
+        assertEquals(null, badUri.emptyAction)
+        assertEquals(null, badUri.playlistUri)
+        assertEquals(true, badUri.gradualVolume)
+        val noUri = DeviceProfileCodec.parse("AMDEV8\nB|12:34|1|-|-|-|-|-|0|-|0|0|0|-|-|0|2|-|Cuffie").single()
+        assertEquals(null, noUri.emptyAction)
+        val long = DeviceProfileCodec.encodeUri("u".repeat(1_000))
+        assertEquals(null, long)
+    }
+
+    @Test
+    fun `AMDEV8 - resolve per dispositivo altrimenti generali`() {
+        val g = GlobalSettings(spotify, 50, false, 0, true, false, gradualVolume = true, homeReturn = false)
+        val key = b("Cuffie", "12:34")
+        val none = DeviceProfiles.resolve(null, key, g)
+        assertTrue(none.gradualVolume)
+        assertFalse(none.homeReturn)
+        assertFalse(none.ignoreQuietHours)
+        assertEquals(null, none.emptyAction)
+        val inherit = DeviceProfiles.resolve(DeviceProfile(key), key, g)
+        assertTrue(inherit.gradualVolume)
+        assertFalse(inherit.homeReturn)
+        val own = DeviceProfiles.resolve(
+            DeviceProfile(key, gradualVolume = false, homeReturn = true, ignoreQuietHours = true,
+                emptyAction = EmptyAction.PLAYLIST, playlistUri = "spotify:x"),
+            key, g,
+        )
+        assertFalse(own.gradualVolume)
+        assertTrue(own.homeReturn)
+        assertTrue(own.ignoreQuietHours)
+        assertEquals(EmptyAction.PLAYLIST, own.emptyAction)
+        assertEquals("spotify:x", own.playlistUri)
+        val noPlaylist = DeviceProfiles.resolve(
+            DeviceProfile(key, emptyAction = EmptyAction.PLAY_SOMETHING, playlistUri = "spotify:x"), key, g,
+        )
+        assertEquals(null, noPlaylist.playlistUri)
+    }
 }

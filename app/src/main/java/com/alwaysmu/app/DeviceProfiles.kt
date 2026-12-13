@@ -81,18 +81,49 @@ data class DeviceProfile(
      * rilevazione automatica: vale solo se l'utente lo accende qui.
      */
     val volumeNudge: Boolean = false,
+    /** «Alza il volume gradualmente» su questo dispositivo (Piano N° 28), null = generali. */
+    val gradualVolume: Boolean? = null,
+    /** «Torna alla Home dopo l'avvio» su questo dispositivo (Piano N° 40), null = generali. */
+    val homeReturn: Boolean? = null,
+    /** «Ignora le ore di silenzio» su questo dispositivo (Piano N° 16), spento di default. */
+    val ignoreQuietHours: Boolean = false,
+    /** Cosa fare se non c'è niente da riprendere (Piano N° 13), null = generali. */
+    val emptyAction: EmptyAction? = null,
+    /** Playlist da aprire con [EmptyAction.PLAYLIST] (Piano N° 13); mai nel registro. */
+    val playlistUri: String? = null,
 ) {
     /** Nessuna scelta propria: il primo a essere tolto quando la rubrica è piena. */
     val isDefault: Boolean
         get() = enabled && appKey == null && volumePercent == null && enforceVolume == null &&
             graceSec == null && openAppFirst == null && !askOnConnect && maxVolumePercent == null &&
-            !saveManualVolume && disconnectVolumeMode == DisconnectVolumeMode.LEAVE && !volumeNudge
+            !saveManualVolume && disconnectVolumeMode == DisconnectVolumeMode.LEAVE && !volumeNudge &&
+            !hasAmdev8Choices
 
     /** Nessuna scelta salvabile, senza contare [enabled] (per l'altoparlante, che non lo usa). */
     internal val hasNoChoices: Boolean
         get() = appKey == null && volumePercent == null && enforceVolume == null &&
             graceSec == null && openAppFirst == null && !askOnConnect && maxVolumePercent == null &&
-            !saveManualVolume && disconnectVolumeMode == DisconnectVolumeMode.LEAVE && !volumeNudge
+            !saveManualVolume && disconnectVolumeMode == DisconnectVolumeMode.LEAVE && !volumeNudge &&
+            !hasAmdev8Choices
+
+    /**
+     * Usa almeno un campo del formato AMDEV8 (Piano N° 13, 16, 28, 40). Un [playlistUri] senza
+     * [EmptyAction.PLAYLIST] non è una scelta e non si scrive.
+     */
+    internal val hasAmdev8Choices: Boolean
+        get() = gradualVolume != null || homeReturn != null || ignoreQuietHours || emptyAction != null
+}
+
+/**
+ * Cosa fare quando non c'è niente da riprendere (Piano N° 13), per dispositivo: niente,
+ * «riproduci qualcosa» (ricerca vuota) o apri una playlist ([DeviceProfile.playlistUri]).
+ */
+enum class EmptyAction(val code: Char) {
+    NOTHING('0'), PLAY_SOMETHING('1'), PLAYLIST('2');
+
+    companion object {
+        fun fromCode(c: Char): EmptyAction? = entries.firstOrNull { it.code == c }
+    }
 }
 
 /** Impostazioni generali (schermata principale); [speakerEnabled] = «Avvia la musica su» anche l'altoparlante. */
@@ -103,6 +134,10 @@ data class GlobalSettings(
     val graceSeconds: Int,
     val speakerEnabled: Boolean,
     val openAppFirst: Boolean,
+    /** «Alza il volume gradualmente» generale (Piano N° 28). */
+    val gradualVolume: Boolean = false,
+    /** «Torna alla Home dopo l'avvio» generale (Piano N° 40). */
+    val homeReturn: Boolean = false,
 )
 
 /** Impostazioni che valgono per il dispositivo attivo: per dispositivo, altrimenti globali. */
@@ -124,6 +159,16 @@ data class EffectiveSettings(
     val disconnectVolumeMode: DisconnectVolumeMode = DisconnectVolumeMode.LEAVE,
     /** «Ri-sincronizza il volume alla connessione» del dispositivo attivo (Piano N° 43); solo Bluetooth. */
     val volumeNudge: Boolean = false,
+    /** Salita graduale del volume (Piano N° 28): per dispositivo, altrimenti generale. */
+    val gradualVolume: Boolean = false,
+    /** Ritorno alla Home dopo l'avvio (Piano N° 40): per dispositivo, altrimenti generale. */
+    val homeReturn: Boolean = false,
+    /** Ore di silenzio ignorate su questo dispositivo (Piano N° 16). */
+    val ignoreQuietHours: Boolean = false,
+    /** Azione senza niente da riprendere (Piano N° 13); null = scelta generale per app. */
+    val emptyAction: EmptyAction? = null,
+    /** Playlist della [EmptyAction.PLAYLIST]; null con le altre azioni. */
+    val playlistUri: String? = null,
 )
 
 /** Uscita a cui Android instrada l'audio multimediale (da Android 13), senza API Android. */
@@ -336,6 +381,12 @@ object DeviceProfiles {
                 p?.disconnectVolumeMode ?: DisconnectVolumeMode.LEAVE
             },
             volumeNudge = p?.volumeNudge == true && key?.kind == DeviceKind.BLUETOOTH,
+            // AMDEV8 (Piano N° 13, 16, 28, 40): per dispositivo, altrimenti generali.
+            gradualVolume = p?.gradualVolume ?: g.gradualVolume,
+            homeReturn = p?.homeReturn ?: g.homeReturn,
+            ignoreQuietHours = p?.ignoreQuietHours == true,
+            emptyAction = p?.emptyAction,
+            playlistUri = p?.playlistUri?.takeIf { p.emptyAction == EmptyAction.PLAYLIST },
         )
     }
 
@@ -426,6 +477,14 @@ object DeviceProfiles {
  * altri tipi si scrive sempre `0` e in lettura un `1` si normalizza a
  * spento senza scartare la riga; un valore fuori da 0/1 la scarta. Righe non valide si scartano da sole; chiavi doppie: vince
  * l'ultima nella sua posizione; al massimo [DeviceProfiles.MAX_DEVICES] righe (le ultime).
+ * `AMDEV8` (Piano N° 13, 16, 28, 40) aggiunge dopo `nudge`: `ramp` e `home` (`-`/`0`/`1`,
+ * salita graduale e ritorno alla Home, `-` = generali), `quiet` (`0`/`1`, «ignora le ore di
+ * silenzio»), `empty` (`-`/`0`/`1`/`2` = generali/niente/riproduci qualcosa/playlist) ed
+ * `euri` (`-` o URI della playlist in base64url senza padding, al massimo
+ * [MAX_EURI_CHARS] caratteri): `kind|addr|en|app|vol|enf|grace|open|ask|max|save|disc|nudge|
+ * ramp|home|quiet|empty|euri|name`. Si scrive solo se un profilo usa questi campi, altrimenti
+ * i formati precedenti restano byte identici. Un valore fuori intervallo scarta la riga; un
+ * `euri` non valido (o assente con `empty` = 2) toglie solo l'azione (empty null).
  */
 object DeviceProfileCodec {
     const val HEADER = "AMDEV1"
@@ -435,7 +494,11 @@ object DeviceProfileCodec {
     const val HEADER_V5 = "AMDEV5"
     const val HEADER_V6 = "AMDEV6"
     const val HEADER_V7 = "AMDEV7"
-    const val MAX_RAW_CHARS = 4_000
+    const val HEADER_V8 = "AMDEV8"
+    /** Da AMDEV8 una riga può portare un URI di playlist: 20 profili restano sotto. */
+    const val MAX_RAW_CHARS = 16_000
+    /** Campo euri di AMDEV8 (URI in base64url senza padding): al massimo questi caratteri. */
+    const val MAX_EURI_CHARS = 512
 
     private val ADDR = Regex("^[0-9A-F]{2}:[0-9A-F]{2}$")
     private val DIGITS = Regex("^[0-9]{1,3}$")
@@ -455,6 +518,7 @@ object DeviceProfileCodec {
             HEADER_V5 -> 5
             HEADER_V6 -> 6
             HEADER_V7 -> 7
+            HEADER_V8 -> 8
             else -> return emptyList()
         }
         val book = LinkedHashMap<DeviceKey, DeviceProfile>()
@@ -469,6 +533,7 @@ object DeviceProfileCodec {
 
     private fun parseLine(line: String, version: Int): DeviceProfile? {
         val fields = when (version) {
+            8 -> 19
             7 -> 14
             6 -> 13
             5 -> 12
@@ -534,6 +599,27 @@ object DeviceProfileCodec {
             else -> return null
         } else false
         val nudge = nudgeRaw && kind == DeviceKind.BLUETOOTH
+        // AMDEV8 (Piano N° 13, 16, 28, 40): ramp e home -/0/1, quiet 0/1, empty -/0/1/2, euri
+        // - o base64url. Fuori intervallo scarta la riga; euri non valido (o assente con la
+        // playlist) toglie solo l'azione: empty = null, nessun URI.
+        val ramp = if (version >= 8) optBool(f[13]) ?: return null else Opt(null)
+        val home = if (version >= 8) optBool(f[14]) ?: return null else Opt(null)
+        val quiet = if (version >= 8) when (f[15]) {
+            "1" -> true
+            "0" -> false
+            else -> return null
+        } else false
+        val emptyRaw = if (version >= 8 && f[16] != "-") {
+            f[16].singleOrNull()?.let(EmptyAction::fromCode) ?: return null
+        } else null
+        val euri = if (version >= 8) decodeUri(f[17]) else null
+        val euriValid = version < 8 || f[17] == "-" || euri != null
+        val empty = when {
+            !euriValid -> null
+            emptyRaw == EmptyAction.PLAYLIST && euri == null -> null
+            else -> emptyRaw
+        }
+        val playlist = euri?.takeIf { empty == EmptyAction.PLAYLIST }
         val rawName = f[fields - 1]
         val name = if (kind == DeviceKind.CAR || kind == DeviceKind.SPEAKER) {
             if (rawName.isNotEmpty()) return null
@@ -541,7 +627,27 @@ object DeviceProfileCodec {
         } else DeviceProfiles.sanitizeName(rawName)
         return DeviceProfile(
             DeviceKey(kind, name, addr), enabled, app, vol.v, enforce.v, grace.v, open.v, ask, max.v, save, disc, nudge,
+            ramp.v, home.v, quiet, empty, playlist,
         )
+    }
+
+    /** URI della playlist → base64url senza padding; null se vuoto o troppo lungo. */
+    fun encodeUri(uri: String?): String? {
+        if (uri.isNullOrEmpty()) return null
+        val enc = java.util.Base64.getUrlEncoder().withoutPadding()
+            .encodeToString(uri.toByteArray(Charsets.UTF_8))
+        return enc.takeIf { it.length <= MAX_EURI_CHARS }
+    }
+
+    /** Campo euri → URI; null se `-`, troppo lungo o non base64url valido. */
+    fun decodeUri(s: String): String? {
+        if (s == "-" || s.isEmpty() || s.length > MAX_EURI_CHARS) return null
+        if (!s.all { it.isLetterOrDigit() && it.code < 128 || it == '-' || it == '_' }) return null
+        return try {
+            String(java.util.Base64.getUrlDecoder().decode(s), Charsets.UTF_8).takeIf { it.isNotEmpty() }
+        } catch (_: IllegalArgumentException) {
+            null
+        }
     }
 
     /** Valore facoltativo letto: [v] null = `-`. */
@@ -580,7 +686,9 @@ object DeviceProfileCodec {
      */
     fun write(book: List<DeviceProfile>): String {
         val written = book.takeLast(DeviceProfiles.MAX_DEVICES)
-        val v7 = written.any { it.volumeNudge && it.key.kind == DeviceKind.BLUETOOTH }
+        // AMDEV8 solo se un profilo usa i campi nuovi; v7 qui sotto vale allora «almeno AMDEV7».
+        val v8 = written.any { it.hasAmdev8Choices }
+        val v7 = v8 || written.any { it.volumeNudge && it.key.kind == DeviceKind.BLUETOOTH }
         val v6 = !v7 && written.any {
             it.disconnectVolumeMode != DisconnectVolumeMode.LEAVE && it.key.kind != DeviceKind.SPEAKER
         }
@@ -589,7 +697,7 @@ object DeviceProfileCodec {
         val v3 = !v7 && !v6 && !v5 && !v4 && written.any { it.askOnConnect && it.key.kind != DeviceKind.SPEAKER }
         val v2 = !v7 && !v6 && !v5 && !v4 && !v3 && written.any { it.openAppFirst != null }
         val sb = StringBuilder(
-            if (v7) HEADER_V7 else if (v6) HEADER_V6 else if (v5) HEADER_V5 else if (v4) HEADER_V4
+            if (v8) HEADER_V8 else if (v7) HEADER_V7 else if (v6) HEADER_V6 else if (v5) HEADER_V5 else if (v4) HEADER_V4
             else if (v3) HEADER_V3 else if (v2) HEADER_V2 else HEADER
         )
         for (p in written) {
@@ -631,6 +739,15 @@ object DeviceProfileCodec {
                 sb.append('|').append(
                     if (p.volumeNudge && k.kind == DeviceKind.BLUETOOTH) '1' else '0'
                 )
+            }
+            if (v8) {
+                val euri = encodeUri(p.playlistUri.takeIf { p.emptyAction == EmptyAction.PLAYLIST })
+                val empty = if (p.emptyAction == EmptyAction.PLAYLIST && euri == null) null else p.emptyAction
+                sb.append('|').append(p.gradualVolume?.let { if (it) "1" else "0" } ?: "-")
+                    .append('|').append(p.homeReturn?.let { if (it) "1" else "0" } ?: "-")
+                    .append('|').append(if (p.ignoreQuietHours) '1' else '0')
+                    .append('|').append(empty?.code?.toString() ?: "-")
+                    .append('|').append(euri ?: "-")
             }
             sb.append('|').append(name)
         }
