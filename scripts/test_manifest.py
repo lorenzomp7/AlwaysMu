@@ -10,6 +10,7 @@ test_compatibility). Il comportamento delle policy è nei test JVM; qui solo
 ciò che vive fuori dal codice Kotlin.
 """
 
+import json
 import re
 import unittest
 import xml.etree.ElementTree as ET
@@ -149,8 +150,6 @@ class PlayDallaNotificaTest(unittest.TestCase):
         self.assertNotIn("BIND_NOTIFICATION_LISTENER_SERVICE", main_manifest)
 
     def test_componenti_esportati(self):
-        import json
-
         componenti = json.loads(testo(ROOT / "scripts" / "componenti-esportati.json"))
         self.assertEqual(
             componenti["completa"],
@@ -189,3 +188,345 @@ class PlayDallaNotificaTest(unittest.TestCase):
             s,
         )
         self.assertNotIn("non legge le tue notifiche", s)
+
+
+def by_id(root: ET.Element, view_id: str) -> ET.Element:
+    for el in root.iter():
+        if el.get(f"{AND}id") in (f"@+id/{view_id}", f"@id/{view_id}"):
+            return el
+    raise AssertionError(f"id {view_id} non trovato nel layout")
+
+
+ANDROID = AND
+
+
+class PaginaSceltaTest(unittest.TestCase):
+    """Piano N° 33: pagina scelta (backup, <queries> VIEW https, campo, testi)."""
+
+    def setUp(self):
+        self.main = layout("activity_main.xml")
+        self.testi = stringhe()
+
+    def test_backup_e_trasferimento_escludono_url(self):
+        backup = (RES / "xml" / "backup_rules.xml").read_text(encoding="utf-8")
+        self.assertEqual(1, backup.count('path="alwaysmu_urls.xml"'))
+        extraction = (RES / "xml" / "data_extraction_rules.xml").read_text(encoding="utf-8")
+        # Cloud e trasferimento: entrambe le sezioni escludono il file.
+        self.assertEqual(2, extraction.count('path="alwaysmu_urls.xml"'))
+        root = ET.parse(RES / "xml" / "data_extraction_rules.xml").getroot()
+        for sezione in ("cloud-backup", "device-transfer"):
+            paths = {
+                el.get("path") for el in root.find(sezione).iter("exclude")
+            }
+            self.assertIn("alwaysmu_urls.xml", paths, sezione)
+
+    def test_manifest_queries_view_https_nessun_permesso_o_componente(self):
+        root = ET.parse(MAIN / "AndroidManifest.xml").getroot()
+        permessi = {el.get(f"{AND}name") for el in root.iter("uses-permission")}
+        self.assertEqual(11, len(permessi))
+        trovata = False
+        for intent in root.find("queries").iter("intent"):
+            azioni = {el.get(f"{AND}name") for el in intent.iter("action")}
+            categorie = {el.get(f"{AND}name") for el in intent.iter("category")}
+            schemi = {el.get(f"{AND}scheme") for el in intent.iter("data")}
+            if azioni == {"android.intent.action.VIEW"}:
+                trovata = True
+                self.assertEqual({"android.intent.category.BROWSABLE"}, categorie)
+                self.assertEqual({"https"}, schemi)
+        self.assertTrue(trovata)
+        completa = (ROOT / "app" / "src" / "completa" / "AndroidManifest.xml").read_text(
+            encoding="utf-8"
+        )
+        self.assertNotIn("VIEW", completa)
+        self.assertNotIn("<uses-permission", completa)
+        baseline = (MAIN / "baseline-prof.txt").read_text(encoding="utf-8")
+        self.assertNotIn("UrlFallback", baseline)
+        self.assertNotIn("browserUrl", baseline)
+
+    def test_campo_dopo_checkbox_prima_compatibilita(self):
+        ids = [
+            el.get(f"{AND}id").removeprefix("@+id/")
+            for el in self.main.iter()
+            if el.get(f"{AND}id")
+        ]
+        self.assertLess(ids.index("notificationPlay"), ids.index("browserUrlLayout"))
+        self.assertLess(ids.index("browserUrlLayout"), ids.index("browserUrlSave"))
+        self.assertLess(ids.index("browserUrlDelete"), ids.index("compatTryButton"))
+        layout_el = by_id(self.main, "browserUrlLayout")
+        self.assertEqual(
+            "@style/Widget.Material3.TextInputLayout.OutlinedBox",
+            layout_el.get("style"),
+        )
+        self.assertEqual("@string/browser_url_hint", layout_el.get(f"{AND}hint"))
+        self.assertEqual("true", layout_el.get(f"{APP}errorEnabled"))
+        campo = by_id(self.main, "browserUrlInput")
+        self.assertEqual("textUri", campo.get(f"{AND}inputType"))
+        self.assertEqual("true", campo.get(f"{AND}singleLine"))
+        self.assertEqual("actionDone", campo.get(f"{AND}imeOptions"))
+        self.assertEqual("no", campo.get(f"{AND}importantForAutofill"))
+        for view_id in ("browserUrlSave", "browserUrlDelete"):
+            pulsante = by_id(self.main, view_id)
+            self.assertGreaterEqual(float(pulsante.get(f"{AND}minHeight")[:-2]), 48)
+        self.assertEqual("false", by_id(self.main, "browserUrlDelete").get(f"{AND}enabled"))
+        self.assertEqual(
+            "polite", by_id(self.main, "browserUrlStatus").get(f"{AND}accessibilityLiveRegion")
+        )
+    def test_testi_nota_conferma_errori(self):
+        self.assertEqual("Pagina da aprire (facoltativa)", self.testi["browser_url_hint"])
+        self.assertIn("Solo indirizzi https", self.testi["browser_url_note"])
+        self.assertIn("radio web", self.testi["browser_url_note"])
+        self.assertIn("senza pagina apre", self.testi["browser_url_note"].lower())
+        self.assertEqual(
+            "Aprire questa pagina automaticamente?",
+            self.testi["browser_url_confirm_title"],
+        )
+        messaggio = self.testi["browser_url_confirm_message"]
+        for atteso in (
+            "sostituire o ricaricare la scheda", "perdere posizione",
+            "musica potrebbe comunque non partire", "solo su questo telefono",
+            "non finisce nel registro",
+        ):
+            self.assertIn(atteso, messaggio, atteso)
+        self.assertEqual("Annulla", self.testi["browser_url_confirm_cancel"])
+        self.assertEqual("Salva e attiva", self.testi["browser_url_confirm_save"])
+        self.assertIn("Cancella pagina", self.testi["browser_url_error_empty"])
+        self.assertIn("http", self.testi["browser_url_error_scheme"])
+        self.assertEqual(
+            "Nessuna musica: apro la pagina scelta in %1$s…",
+            self.testi["status_opening_chosen_page"],
+        )
+        # Nessuna interpolazione di indirizzo/host nei testi di stato/registro.
+        self.assertNotIn("%2$s", self.testi["status_opening_chosen_page"])
+
+    def test_testi_riga_u_e_brave(self):
+        self.assertIn("pagina da aprire per Brave", self.testi["compat_brave_note"])
+        self.assertIn("pagina non impostata", self.testi["compat_detail_url_page_not_set"])
+
+
+class AppMusicalePredefinitaTest(unittest.TestCase):
+    """Piano N° 42: <queries> MAIN + APP_MUSIC senza QUERY_ALL_PACKAGES, testi."""
+
+    def test_queries_app_music_senza_query_all_packages(self):
+        manifest = ET.parse(MAIN / "AndroidManifest.xml").getroot()
+        queries = manifest.find("queries")
+        coppie = []
+        for intent in queries.findall("intent"):
+            azioni = [a.get(f"{ANDROID}name") for a in intent.findall("action")]
+            categorie = [c.get(f"{ANDROID}name") for c in intent.findall("category")]
+            coppie.append((azioni, categorie))
+        self.assertIn(
+            (["android.intent.action.MAIN"], ["android.intent.category.APP_MUSIC"]),
+            coppie,
+        )
+        permessi = [p.get(f"{ANDROID}name") for p in manifest.findall("uses-permission")]
+        self.assertNotIn("android.permission.QUERY_ALL_PACKAGES", permessi)
+
+    def test_stringhe_italiane(self):
+        testi = stringhe()
+        self.assertEqual("App musicale predefinita", testi["default_music_app"])
+        self.assertEqual(
+            "App musicale predefinita (%1$s)", testi["default_music_app_resolved"]
+        )
+        self.assertIn("nessuna impostata", testi["default_music_app_none"])
+        self.assertIn("AlwaysMu stessa", testi["default_music_app_self"])
+        self.assertIn("senza icona nel launcher", testi["default_music_app_resolved_no_launcher"])
+        self.assertIn("senza icona nel launcher", testi["default_music_app_no_launcher"])
+        self.assertIn("solo inviarle comandi senza aprirla", testi["status_default_music_app_no_launcher"])
+        self.assertNotIn("non è installata", testi["status_default_music_app_no_launcher"])
+        self.assertEqual(
+            "Come le impostazioni generali: %1$s", testi["device_app_global_default"]
+        )
+        for nome in (
+            "status_default_music_app_none",
+            "status_default_music_app_self",
+            "status_default_music_app_chooser",
+        ):
+            self.assertIn("non avvio nulla", testi[nome])
+
+
+
+class AppComandabiliTest(unittest.TestCase):
+    """Piano N° 42: <queries> e permessi invariati, testi del sottotitolo."""
+
+    def test_manifest_queries_e_permessi_invariati(self):
+        root = ET.parse(MAIN / "AndroidManifest.xml").getroot()
+        permessi = {
+            el.get(f"{ANDROID}name") for el in root.iter("uses-permission")
+        }
+        self.assertEqual(
+            {
+                "android.permission.FOREGROUND_SERVICE",
+                "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
+                "android.permission.POST_NOTIFICATIONS",
+                "android.permission.RECEIVE_BOOT_COMPLETED",
+                "android.permission.WAKE_LOCK",
+                "android.permission.SYSTEM_ALERT_WINDOW",
+                "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
+                "android.permission.MODIFY_AUDIO_SETTINGS",
+                "android.permission.ACCESS_NETWORK_STATE",
+                "android.permission.REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE",
+                "android.permission.REQUEST_COMPANION_START_FOREGROUND_SERVICES_FROM_BACKGROUND",
+            },
+            permessi,
+        )
+        queries = root.find("queries")
+        self.assertIsNotNone(queries)
+        azioni = {
+            el.get(f"{ANDROID}name")
+            for intent in queries.iter("intent")
+            for el in intent.iter("action")
+        }
+        self.assertEqual(
+            {
+                "android.intent.action.MEDIA_BUTTON",
+                "android.intent.action.MAIN",
+                "android.media.browse.MediaBrowserService",
+                "androidx.media3.session.MediaLibraryService",
+                "androidx.media3.session.MediaSessionService",
+                "android.media.action.MEDIA_PLAY_FROM_SEARCH",
+                # Piano N° 33: gestore https della pagina scelta (sola visibilità).
+                "android.intent.action.VIEW",
+            },
+            azioni,
+        )
+
+    def test_stringhe_italiane_condizionali(self):
+        testi = stringhe()
+        self.assertEqual("AlwaysMu può comandarla: %1$s", testi["app_picker_commandable"])
+        self.assertEqual(r"ripresa senza aprire l\'app", testi["app_capability_resume"])
+        self.assertEqual("tasto diretto", testi["app_capability_direct_button"])
+        self.assertEqual("ricerca vuota", testi["app_capability_empty_search"])
+        self.assertEqual(
+            "ricerca vuota (opzione spenta)", testi["app_capability_empty_search_off"]
+        )
+        self.assertIn("Unica app nota installata", testi["first_run_commandable_suggestion"])
+        self.assertIn("Non viene scelta da sola", testi["first_run_commandable_suggestion"])
+        self.assertIn(r"È già l\'app scelta", testi["first_run_commandable_selected"])
+
+
+
+class CompatibilitaTest(unittest.TestCase):
+    """Piano N° 21: Activity non esportata, backup, layout e testi."""
+
+    def test_backup_solo_url_esclusi_piano33(self):
+        for name in ("backup_rules.xml", "data_extraction_rules.xml"):
+            testo = (RES / "xml" / name).read_text(encoding="utf-8")
+            self.assertNotIn("compat", testo, name)
+            self.assertIn("alwaysmu_devices.xml", testo, name)
+            self.assertIn("alwaysmu_shortcuts.xml", testo, name)
+            # Piano N° 33: pagine scelte fuori da backup e trasferimento.
+            self.assertIn("alwaysmu_urls.xml", testo, name)
+
+    def test_activity_non_esportata_parent_main(self):
+        root = ET.parse(MAIN / "AndroidManifest.xml").getroot()
+        activities = {
+            el.get(f"{AND}name"): el for el in root.iter("activity")
+        }
+        compat = activities[".CompatibilityActivity"]
+        self.assertEqual("false", compat.get(f"{AND}exported"))
+        self.assertEqual(".MainActivity", compat.get(f"{AND}parentActivityName"))
+        self.assertEqual([], list(compat.iter("intent-filter")))
+
+    def test_nessun_permesso_o_componente_nuovo_query_solo_view_https(self):
+        root = ET.parse(MAIN / "AndroidManifest.xml").getroot()
+        permessi = {el.get(f"{AND}name") for el in root.iter("uses-permission")}
+        self.assertEqual(11, len(permessi))
+        queries = root.find("queries")
+        azioni = {
+            el.get(f"{AND}name")
+            for intent in queries.iter("intent")
+            for el in intent.iter("action")
+        }
+        self.assertEqual(
+            {
+                "android.intent.action.MEDIA_BUTTON",
+                "android.intent.action.MAIN",
+                "android.media.browse.MediaBrowserService",
+                "androidx.media3.session.MediaLibraryService",
+                "androidx.media3.session.MediaSessionService",
+                "android.media.action.MEDIA_PLAY_FROM_SEARCH",
+                # Piano N° 33: gestore https della pagina scelta (sola visibilità).
+                "android.intent.action.VIEW",
+            },
+            azioni,
+        )
+        componenti = json.loads(
+            (ROOT / "scripts" / "componenti-esportati.json").read_text(encoding="utf-8")
+        )
+        for flavor in ("standard", "completa"):
+            self.assertNotIn("com.alwaysmu.app.CompatibilityActivity", componenti[flavor])
+        completa = (ROOT / "app" / "src" / "completa" / "AndroidManifest.xml").read_text(
+            encoding="utf-8"
+        )
+        self.assertNotIn("CompatibilityActivity", completa)
+        self.assertNotIn("<uses-permission", completa)
+
+    def test_pulsante_in_app_musicale_sotto_checkbox(self):
+        main = layout("activity_main.xml")
+        ids = [
+            el.get(f"{AND}id").removeprefix("@+id/")
+            for el in main.iter()
+            if el.get(f"{AND}id")
+        ]
+        self.assertLess(ids.index("notificationPlay"), ids.index("compatTryButton"))
+        self.assertLess(ids.index("compatTryButton"), ids.index("sectionVolume"))
+        button = by_id(main, "compatTryButton")
+        self.assertEqual("@string/compat_try_button", button.get(f"{AND}text"))
+        self.assertGreaterEqual(float(button.get(f"{AND}minHeight")[:-2]), 48)
+
+    def test_schermata_sottotitolo_pulsante_e_sezioni(self):
+        root = layout("activity_compatibility.xml")
+        self.assertEqual(
+            "@string/compat_subtitle", by_id(root, "compatSubtitle").get(f"{AND}text")
+        )
+        button = by_id(root, "compatCheckButton")
+        self.assertEqual("@string/compat_check_button", button.get(f"{AND}text"))
+        self.assertGreaterEqual(float(button.get(f"{AND}minHeight")[:-2]), 48)
+        for view_id in (
+            "compatTitle", "compatSynthesisHeading", "compatMethodsHeading",
+            "compatPermissionsHeading", "compatNowHeading", "compatTableHeading",
+        ):
+            by_id(root, view_id)
+        # Sintesi in regione live polite.
+        self.assertEqual(
+            "polite",
+            by_id(root, "compatSynthesis").get(f"{AND}accessibilityLiveRegion"),
+        )
+        # Scroll per testo grande, niente troncamenti.
+        self.assertEqual("ScrollView", by_id(root, "compatScroll").tag)
+        for el in root.iter():
+            self.assertIsNone(el.get(f"{AND}maxLines"))
+            self.assertIsNone(el.get(f"{AND}ellipsize"))
+            size = el.get(f"{AND}textSize")
+            if size is not None and not size.startswith("@"):
+                self.assertTrue(size.endswith("sp"), size)
+
+    def test_riga_unico_focalizzabile_esito_a_parole(self):
+        root = layout("item_compatibility_row.xml")
+        self.assertEqual("true", root.get(f"{AND}focusable"))
+        self.assertGreaterEqual(float(root.get(f"{AND}minHeight")[:-2]), 48)
+        for child in ("compatRowTitle", "compatRowDetail"):
+            self.assertEqual(
+                "no", by_id(root, child).get(f"{AND}importantForAccessibility")
+            )
+
+    def test_stringhe_italiane_oneste_e_brave(self):
+        testi = stringhe()
+        self.assertEqual("Prova questa app", testi["compat_try_button"])
+        self.assertEqual(
+            "Controlla cosa dichiara l\\'app, senza avviare la musica e senza aprirla. "
+            "Dichiarato non vuol dire provato: l\\'esito vero si vede solo sul telefono.",
+            testi["compat_subtitle"],
+        )
+        self.assertEqual("Controlla compatibilità", testi["compat_check_button"])
+        self.assertIn("scheda con l\\'audio", testi["compat_brave_note"])
+        self.assertEqual(
+            "App aggiornata dopo il controllo: da ricontrollare", testi["compat_table_stale"]
+        )
+        self.assertIn("senza icona nel launcher", testi["compat_detail_no_launcher"])
+        self.assertIn("garantito", testi["compat_detail_system_key"])
+
+    def test_testi_azzeramento_diagnostica(self):
+        testi = stringhe()
+        self.assertIn("controlli di compatibilità", testi["diag_reset_confirm"])
+        self.assertIn("controlli", testi["diag_reset"])
