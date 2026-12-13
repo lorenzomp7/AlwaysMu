@@ -751,10 +751,11 @@ class MusicWatchdogService : Service() {
         }
         lastSeenInCall = music.isInCall()
         modeListener = music.addModeListener(::onModeChanged)
-        // Rete (Piano N° 26): stato iniziale letto prima di registrare il callback, così il primo
-        // evento non sembra un ritorno della connessione; il callback si registra sempre, anche
-        // con l'opt-in spento (il ricontrollo lo decide onNetworkStateChanged).
-        lastNetworkState = music.networkState()
+        // Rete (Piano N° 26): stato iniziale letto prima di registrare il callback, con la stessa
+        // transizione del callback e del controllo ([onNetworkSeen]): un OFFLINE letto qui resta
+        // «assente vista», così il ritorno della rete ricontrolla. Il ricontrollo qui non serve
+        // (il servizio controlla comunque all'avvio). Il callback si registra sempre.
+        onNetworkSeen(music.networkState())
         networkCallback = music.registerNetworkCallback(handler, ::onNetworkStateChanged)
         log(LogType.SERVICE_ON)
         // Telefono appena acceso con cuffie o auto già collegate (prima che partisse AlwaysMu):
@@ -1435,41 +1436,34 @@ class MusicWatchdogService : Service() {
     }
 
     /**
-     * La rete predefinita è cambiata (Piano N° 26): si ricorda lo stato e, solo con l'opt-in
-     * acceso e il ritorno della connessione (OFFLINE → ONLINE, [NetworkPolicy.shouldRecheck]), si
-     * ricontrolla subito. Mai azzerare il backoff delle aperture e mai scrivere lo stato da qui:
-     * lo scrive il controllo, che decide anche se avviare davvero.
+     * La rete predefinita è cambiata (Piano N° 26): transizione in [onNetworkSeen] e ricontrollo
+     * subito quando la rete torna dopo un'assenza vista (anche OFFLINE → UNKNOWN → ONLINE) o
+     * quando si toglie l'attesa per la rete. Mai azzerare tutto il backoff delle aperture: solo
+     * l'attesa per la rete; lo stato lo scrive il controllo, che decide anche se avviare davvero.
      */
     private fun onNetworkStateChanged(state: NetworkState) {
         if (destroyed) return
-        val previous = lastNetworkState
-        if (previous == state) return
-        lastNetworkState = state
-        if (state == NetworkState.OFFLINE) offlineSeenSinceOnline = true
-        // Rete tornata (Piano N° 26): via l'attesa per la rete messa da un fallimento senza
-        // Internet, a ogni ONLINE e qualunque sia lo stato prima (OFFLINE → UNKNOWN → ONLINE).
-        val clearedWait = clearOfflineWaitIfOnline(state)
-        val recheck = NetworkPolicy.recheckOnOnline(offlineSeenSinceOnline || clearedWait, state) ||
-            NetworkPolicy.shouldRecheck(previous, state)
-        if (state == NetworkState.ONLINE) offlineSeenSinceOnline = false
-        if ((clearedWait || NetworkPolicy.waitsForNetwork(prefs.hasOfflineContent(appFor(effective().appKey).key))) &&
-            recheck && prefs.enabled
+        val t = onNetworkSeen(state)
+        if ((t.clear || NetworkPolicy.waitsForNetwork(prefs.hasOfflineContent(appFor(effective().appKey).key))) &&
+            t.recheck && prefs.enabled
         ) {
             postCheck()
         }
     }
 
     /**
-     * Toglie l'attesa per la rete (Piano N° 26) se la rete [state] è ONLINE e l'attesa è attiva
-     * ([NetworkPolicy.clearsOfflineWait]); persistente, quindi vale anche dopo la morte del
-     * processo. true se l'ha tolta.
+     * Stato della rete visto da callback, lettura iniziale o controllo (Piano N° 26): una sola
+     * transizione pura ([NetworkPolicy.onNetworkState]). Ricorda stato e «assente vista» e toglie
+     * l'attesa per la rete (persistente, vale anche dopo la morte del processo) se la rete è
+     * ONLINE: minimo di 5 min tra due aperture e fallimenti restano.
      */
-    private fun clearOfflineWaitIfOnline(state: NetworkState?): Boolean {
+    private fun onNetworkSeen(state: NetworkState): NetworkTransition {
         val backoff = relaunchBackoffState()
-        if (!NetworkPolicy.clearsOfflineWait(backoff.offlineUntilMs > 0L, state)) return false
-        // Solo l'attesa per la rete: minimo di 5 min tra due aperture e fallimenti restano.
-        saveRelaunchBackoff(RelaunchBackoff.onNetworkOnline(backoff))
-        return true
+        val t = NetworkPolicy.onNetworkState(offlineSeenSinceOnline, lastNetworkState, state, backoff.offlineUntilMs > 0L)
+        lastNetworkState = state
+        offlineSeenSinceOnline = t.seen
+        if (t.clear) saveRelaunchBackoff(RelaunchBackoff.onNetworkOnline(backoff))
+        return t
     }
 
     /**
@@ -4399,9 +4393,9 @@ class MusicWatchdogService : Service() {
                                 } else {
                                     null
                                 }
-                                if (networkState != null) lastNetworkState = networkState
-                                // Rete tornata vista dal controllo: via l'attesa per la rete (N° 26).
-                                clearOfflineWaitIfOnline(networkState)
+                                // Stessa transizione del callback (N° 26): OFFLINE letto qui resta
+                                // «assente vista»; ONLINE toglie l'attesa per la rete.
+                                if (networkState != null) onNetworkSeen(networkState)
                                 if (selectedPackage != null && networkState != null &&
                                     NetworkPolicy.blocksStart(networkAware, networkState)
                                 ) {
