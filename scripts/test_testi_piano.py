@@ -1,6 +1,7 @@
 """Testi richiesti alla lettera dalla colonna «Cosa fare» del Piano: python3 -m unittest discover -s scripts
 
-16: «Fascia di silenzio fino alle HH:MM» (stato e riquadro rapido); 26: «Nessuna rete: riprendo
+16: «Fascia di silenzio fino alle HH:MM» (stato e riquadro rapido), «Fasce di silenzio» la sezione e
+«Fascia di silenzio» la singola fascia in tutta l'interfaccia, mai «ore di silenzio»; 26: «Nessuna rete: riprendo
 quando torna»; 24: «Per le cuffie X apro prima l'app: l'audio usciva come chiamata».
 """
 
@@ -10,6 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
 STRINGS = ROOT / "app" / "src" / "main" / "res" / "values" / "strings.xml"
+EVENT_LOG = ROOT / "app" / "src" / "main" / "java" / "com" / "alwaysmu" / "app" / "EventLog.kt"
 
 
 def testi() -> dict:
@@ -24,6 +26,19 @@ class TestiPianoTest(unittest.TestCase):
     def test_16_fascia_di_silenzio(self):
         self.assertEqual(self.t["status_quiet_until"], "Fascia di silenzio fino alle %1$s")
         self.assertEqual(self.t["tile_subtitle_quiet_until"], "Fascia di silenzio fino alle %1$s")
+
+    def test_16_nomi_uniformi(self):
+        # Sezione al plurale, singola fascia al singolare.
+        self.assertTrue(self.t["quiet_hours"].startswith("Fasce di silenzio: "))
+        self.assertEqual(self.t["quiet_window_title"], "Fascia di silenzio")
+        self.assertEqual(self.t["quiet_hours_saved"], "Fascia di silenzio salvata")
+        self.assertEqual(self.t["device_ignore_quiet"], "Ignora le fasce di silenzio")
+        # Il vecchio nome non compare in nessun testo dell'interfaccia né del registro.
+        for nome, testo in self.t.items():
+            self.assertNotIn("ore di silenzio", testo.lower(), nome)
+        registro = EVENT_LOG.read_text(encoding="utf-8")
+        self.assertNotIn("ore di silenzio", registro.lower())
+        self.assertIn('"Fascia di silenzio: inizio, non avvio la musica"', registro)
 
     def test_26_nessuna_rete(self):
         self.assertEqual(self.t["status_no_network"], "Nessuna rete: riprendo quando torna")

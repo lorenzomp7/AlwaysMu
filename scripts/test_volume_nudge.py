@@ -543,16 +543,16 @@ class UiTest(unittest.TestCase):
         self.assertIn("row.key.kind != DeviceKind.BLUETOOTH", activity)
         self.assertIn("volumeNudge = volumeNudge.isChecked", activity)
         self.assertIn("R.string.device_summary_volume_nudge", activity)
-        # Summary ed edited allineati.
+        # Summary, edited e «Annulla» di Dimentica allineati.
         rows = sorgente("DeviceRows.kt")
         self.assertIn("volumeNudge = volumeNudge && p.key.kind == DeviceKind.BLUETOOTH", rows)
         self.assertIn(
             "volumeNudge = row.key.kind == DeviceKind.BLUETOOTH && p?.volumeNudge == true",
             rows,
         )
-        # L'«Annulla» di Dimentica non c'è più (Piano N° 60 alla lettera: azione solo nei
-        # tre casi dell'Excel), quindi nessun confronto delle scelte in SnackbarPolicy.
-        self.assertNotIn("restoreDevice", sorgente("SnackbarPolicy.kt"))
+        snackbar = sorgente("SnackbarPolicy.kt")
+        self.assertIn("a.volumeNudge == b.volumeNudge", snackbar)
+        self.assertIn("fun restoreDevice(", snackbar)
 
 
 if __name__ == "__main__":

@@ -46,8 +46,9 @@ class DevicesActivity : AppCompatActivity() {
     private val openDialogs = mutableListOf<DialogInterface>()
 
     /**
-     * Avvisi brevi (Piano N° 60): snackbar senza azione al posto dei Toast, una alla volta,
-     * chiuse in [onPause] ([UiNotices], senza ancora: qui non c'è la barra in basso).
+     * Avvisi brevi (Piano N° 60): snackbar al posto dei Toast, con «Annulla» per Dimentica e
+     * Ripristina, una alla volta, chiuse in [onPause] ([UiNotices], senza ancora: qui non c'è
+     * la barra in basso).
      */
     private lateinit var notices: UiNotices
 
@@ -712,7 +713,8 @@ class DevicesActivity : AppCompatActivity() {
                 }
                 .setNegativeButton(R.string.device_cancel, null)
                 .setNeutralButton(getString(if (speaker) R.string.device_reset else R.string.device_forget)) { _, _ ->
-                    if (speaker) forget(row.key) else confirmForget(row.key, name)
+                    // Niente finestra di conferma: c'è «Annulla» (Piano N° 60).
+                    forget(row.key)
                 }
         )
     }
@@ -749,21 +751,12 @@ class DevicesActivity : AppCompatActivity() {
         openDialogs += dialog
     }
 
-    private fun confirmForget(key: DeviceKey, name: String) {
-        track(
-            AlertDialog.Builder(this)
-                .setMessage(getString(R.string.device_forget_confirm, name))
-                .setPositiveButton(R.string.device_forget) { _, _ -> forget(key) }
-                .setNegativeButton(R.string.device_cancel, null)
-        )
-    }
-
     /**
      * «Dimentica» (o «Ripristina» per l'altoparlante): la riga esce dal file, scelte come le
      * generali. Per l'altoparlante si tolgono solo le scelte del profilo: «Avvia la musica su»
-     * ([Prefs.startOutput]) resta intatto. Se un profilo c'era davvero, una snackbar senza
-     * azione lo dice (Piano N° 60); il testo non contiene mai il nome del dispositivo. La
-     * conferma esistente resta prima di qui.
+     * ([Prefs.startOutput]) resta intatto. Nessuna finestra di conferma: se un profilo c'era
+     * davvero, una snackbar offre «Annulla» (Piano N° 60) con lo snapshot esatto preso prima
+     * della rimozione; il testo non contiene mai il nome del dispositivo.
      */
     private fun forget(key: DeviceKey) {
         val book = readBook()
@@ -771,16 +764,31 @@ class DevicesActivity : AppCompatActivity() {
         val stored = snapshot?.key ?: key
         prefs.deviceProfilesRaw = DeviceProfileCodec.write(DeviceProfiles.remove(book, stored))
         checkNowIfRunning()
-        // Avviso senza azione (Piano N° 60: «Annulla» solo nei tre casi dell'Excel); la
-        // conferma prima di «Dimentica» resta. Mai il nome del dispositivo nel testo.
-        if (snapshot != null) {
-            showInfo(
-                if (key.kind == DeviceKind.SPEAKER) {
-                    R.string.device_speaker_choices_reset
+        // Subito, senza finestra di conferma: c'è «Annulla» (Piano N° 60), con lo snapshot
+        // esatto preso prima della rimozione. Mai il nome del dispositivo nel testo.
+        val plan = SnackbarPolicy.decide(SnackbarCase.DEVICE_FORGET, changed = snapshot != null)
+        if (plan != null && snapshot != null) {
+            notices.showAction(
+                plan,
+                getString(
+                    if (key.kind == DeviceKind.SPEAKER) {
+                        R.string.device_speaker_choices_reset
+                    } else {
+                        R.string.device_forgotten
+                    },
+                ),
+            ) {
+                // Rubrica riletta al tocco: il servizio può aver ricreato il
+                // profilo di default o l'utente può averlo modificato.
+                val restored = SnackbarPolicy.restoreDevice(readBook(), snapshot)
+                if (restored == null) {
+                    showInfo(R.string.snackbar_undo_conflict)
                 } else {
-                    R.string.device_forgotten
-                },
-            )
+                    prefs.deviceProfilesRaw = DeviceProfileCodec.write(restored)
+                    checkNowIfRunning()
+                    showInfo(R.string.device_restored)
+                }
+            }
         }
     }
 

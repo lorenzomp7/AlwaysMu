@@ -1216,21 +1216,38 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Cancellazione immediata della pagina (Piano N° 33): disattiva
-     * l'opt-in, campo svuotato, nessuna conferma e nessuna snackbar nuova.
+     * Cancellazione immediata della pagina (Piano N° 33): disattiva l'opt-in e svuota il
+     * campo, senza finestra di conferma: c'è «Annulla» (Piano N° 60), che rimette la pagina
+     * salvata solo se nel frattempo non ne è stata salvata un'altra
+     * ([SnackbarPolicy.canUndoBrowserUrlDelete]).
      */
     private fun deleteBrowserUrl() {
         val key = browserUrlKey ?: return
-        if (browserUrlSaved == null) return
+        val saved = browserUrlSaved ?: return
         val label = browserUrlLabel
         if (prefs.clearBrowserUrl(key)) {
             browserUrlSaved = null
             browserUrlLayout.error = null
             browserUrlInput.setText("")
             refreshBrowserUrl(key, label)
-            browserUrlStatus.announceForAccessibility(
-                getString(R.string.browser_url_deleted_announce, label),
-            )
+            val plan = SnackbarPolicy.decide(SnackbarCase.BROWSER_URL_DELETE, changed = true) ?: return
+            // La snackbar dice cosa è successo (TalkBack la legge): nessun annuncio in più.
+            notices.showAction(plan, getString(R.string.browser_url_deleted_announce, label)) {
+                if (!SnackbarPolicy.canUndoBrowserUrlDelete(prefs.browserUrl(key)) ||
+                    !prefs.setBrowserUrl(key, saved)
+                ) {
+                    showInfo(R.string.snackbar_undo_conflict)
+                    return@showAction
+                }
+                // Campo e stato aggiornati solo se il pannello mostra ancora quell'app.
+                if (browserUrlKey == key) {
+                    browserUrlSaved = saved
+                    browserUrlLayout.error = null
+                    browserUrlInput.setText(saved)
+                    refreshBrowserUrl(key, label)
+                }
+                showInfo(R.string.browser_url_restored)
+            }
         } else {
             showBrowserUrlError(R.string.browser_url_error_save_failed)
         }
@@ -1397,9 +1414,9 @@ class MainActivity : AppCompatActivity() {
                 setOnClickListener {
                     val current = prefs.quietSchedule
                     if (index < current.windows.size) {
-                        saveQuietSchedule(
+                        deleteQuietWindow(
+                            current,
                             current.copy(windows = current.windows.filterIndexed { i, _ -> i != index }),
-                            R.string.quiet_window_deleted,
                         )
                     }
                 }
@@ -1411,7 +1428,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Salvataggio dell'elenco (aggiunta, modifica, eliminazione): interruttore com'è,
+     * Salvataggio dell'elenco (aggiunta, modifica; l'eliminazione è [deleteQuietWindow]): interruttore com'è,
      * ricontrollo immediato a servizio attivo e conferma in una snackbar senza azione
      * (Piano N° 60) solo se il salvataggio è avvenuto e l'elenco è cambiato davvero.
      */
@@ -1430,6 +1447,34 @@ class MainActivity : AppCompatActivity() {
         // Conferma senza azione (Piano N° 60: «Annulla» solo nei tre casi dell'Excel), solo
         // se l'elenco è cambiato davvero.
         if (before != newValue) showInfo(messageRes)
+    }
+
+    /**
+     * «Elimina» di una fascia (Piano N° 60): subito, senza finestra di conferma, con
+     * «Fascia eliminata · Annulla». L'annullamento rimette l'elenco di prima ([snapshot]) solo
+     * se il salvato è ancora quello scritto qui ([SnackbarPolicy.canUndoQuietSchedule]).
+     */
+    private fun deleteQuietWindow(snapshot: QuietSchedule, newValue: QuietSchedule) {
+        if (!prefs.setQuietSchedule(newValue)) {
+            refreshQuietHours()
+            return
+        }
+        refreshQuietHours()
+        restartIfRunning()
+        val plan = SnackbarPolicy.decide(
+            SnackbarCase.QUIET_WINDOW_DELETE, changed = snapshot != newValue,
+        ) ?: return
+        showActionSnackbar(plan, R.string.quiet_window_deleted) {
+            if (!SnackbarPolicy.canUndoQuietSchedule(prefs.quietSchedule, newValue) ||
+                !prefs.setQuietSchedule(snapshot)
+            ) {
+                showInfo(R.string.snackbar_undo_conflict)
+            } else {
+                refreshQuietHours()
+                restartIfRunning()
+                showInfo(R.string.quiet_window_restored)
+            }
+        }
     }
 
     /**
@@ -1520,13 +1565,17 @@ class MainActivity : AppCompatActivity() {
             if (!updatingCompanionControls) setCompanionWake(checked)
         }
         companionAssociate.setOnClickListener { requestCompanionAssociation() }
+        // Niente finestra di conferma: c'è «Annulla» (Piano N° 60). Le associazioni del
+        // sistema non si possono ricreare senza l'utente, quindi la rimozione si compie alla
+        // chiusura della snackbar senza «Annulla» (SnackbarPolicy.commitsOnDismiss).
         companionRemove.setOnClickListener {
-            AlertDialog.Builder(this)
-                .setTitle(R.string.companion_remove)
-                .setMessage(R.string.companion_remove_confirm)
-                .setNegativeButton(R.string.device_cancel, null)
-                .setPositiveButton(android.R.string.ok) { _, _ -> removeCompanionAssociations() }
-                .show()
+            val plan = SnackbarPolicy.decide(SnackbarCase.COMPANION_REMOVE, changed = true)
+                ?: return@setOnClickListener
+            notices.showAction(
+                plan,
+                getString(R.string.companion_removed),
+                onDismissWithoutAction = { removeCompanionAssociations() },
+            ) { refreshCompanionWake() }
         }
         refreshCompanionWake()
     }
@@ -1591,7 +1640,7 @@ class MainActivity : AppCompatActivity() {
         try {
             CompanionWakeManager.removeAll(this)
             restoredCompanionObservation = false
-            showInfo(R.string.companion_removed)
+            // Il «fatto» l'ha già detto la snackbar con «Annulla» (Piano N° 60).
         } catch (_: SecurityException) {
             showCompanionError()
         } catch (_: IllegalArgumentException) {
@@ -1748,16 +1797,20 @@ class MainActivity : AppCompatActivity() {
             }
         }
         findViewById<Button>(R.id.logButton).setOnClickListener { showLog() }
+        // Niente finestra di conferma: c'è «Annulla» (Piano N° 60). L'azzeramento cambia la
+        // generazione letta dal servizio e non si può disfare, quindi si compie alla chiusura
+        // della snackbar senza «Annulla» (SnackbarPolicy.commitsOnDismiss).
         findViewById<Button>(R.id.diagResetButton).setOnClickListener {
-            AlertDialog.Builder(this)
-                .setMessage(R.string.diag_reset_confirm)
-                .setPositiveButton(R.string.diag_reset_ok) { _, _ ->
+            val plan = SnackbarPolicy.decide(SnackbarCase.DIAG_RESET, changed = true)
+                ?: return@setOnClickListener
+            notices.showAction(
+                plan,
+                getString(R.string.diag_reset_done),
+                onDismissWithoutAction = {
                     prefs.clearDiagnostics(System.currentTimeMillis())
-                    showInfo(R.string.diag_reset_done)
                     refreshMethodSummary()
-                }
-                .setNegativeButton(R.string.diag_reset_cancel, null)
-                .show()
+                },
+            ) {}
         }
     }
 

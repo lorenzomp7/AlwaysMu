@@ -238,8 +238,12 @@ class UiTest(unittest.TestCase):
         cancella = corpo(self.kt, "private fun deleteBrowserUrl()")
         self.assertIn("prefs.clearBrowserUrl(key)", cancella)
         self.assertIn('browserUrlInput.setText("")', cancella)
-        self.assertNotIn("Snackbar", cancella)
+        # Subito, senza finestra di conferma: c'è «Annulla» (Piano N° 60, numero più alto
+        # del 33), che rimette la pagina solo se non ne è stata salvata un'altra.
         self.assertNotIn("AlertDialog", cancella)
+        self.assertIn("SnackbarCase.BROWSER_URL_DELETE", cancella)
+        self.assertIn("SnackbarPolicy.canUndoBrowserUrlDelete(prefs.browserUrl(key))", cancella)
+        self.assertIn("prefs.setBrowserUrl(key, saved)", cancella)
 
     def test_caricamento_chiave_predefinita_bozza_rotazione(self):
         refresh = corpo(self.kt, "private fun refreshBrowserUrl(")

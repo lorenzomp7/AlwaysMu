@@ -185,4 +185,12 @@ class QuietScheduleTest {
         assertEquals(listOf(a, b), QuietHoursPolicy.reconcile(QuietWindow(60, 60, 1), listOf(a, b)))
         assertEquals(emptyList<QuietWindow>(), QuietHoursPolicy.reconcile(QuietHoursPolicy.LEGACY_NEVER, emptyList()))
     }
+
+    @Test
+    fun `annulla l'eliminazione solo se il salvato e ancora quello corrente`() {
+        val saved = schedule(QuietWindow(23 * 60, 7 * 60, QuietHoursPolicy.ALL_DAYS))
+        assertTrue(SnackbarPolicy.canUndoQuietSchedule(saved, saved))
+        assertFalse(SnackbarPolicy.canUndoQuietSchedule(saved.copy(enabled = false), saved))
+        assertFalse(SnackbarPolicy.canUndoQuietSchedule(saved.copy(windows = emptyList()), saved))
+    }
 }

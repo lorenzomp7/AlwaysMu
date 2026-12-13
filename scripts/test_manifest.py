@@ -123,7 +123,7 @@ class AvvisoRipartenzaTest(unittest.TestCase):
         self.assertIn("Avvisami se non posso aprire l\\'app musicale", s)
         self.assertIn(
             "Se l\\'apertura in background è bloccata, mostro una notifica: "
-            "toccandola riprovo subito. In pausa, in chiamata o nelle ore di "
+            "toccandola riprovo subito. In pausa, in chiamata o in una fascia di "
             "silenzio il tocco non avvia la musica.",
             s,
         )
@@ -528,8 +528,11 @@ class CompatibilitaTest(unittest.TestCase):
 
     def test_testi_azzeramento_diagnostica(self):
         testi = stringhe()
-        self.assertIn("controlli di compatibilità", testi["diag_reset_confirm"])
+        # Niente finestra di conferma (Piano N° 60): il pulsante e la snackbar con «Annulla»
+        # nominano i controlli di compatibilità.
+        self.assertNotIn("diag_reset_confirm", testi)
         self.assertIn("controlli", testi["diag_reset"])
+        self.assertIn("controlli", testi["diag_reset_done"])
 
 
 class ScorciatoieTest(unittest.TestCase):
