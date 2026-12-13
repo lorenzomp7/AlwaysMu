@@ -12,8 +12,8 @@ import com.google.android.material.chip.ChipGroup
 /**
  * Sezione «Intervallo» della schermata principale (Piano N° 58), spostata da MainActivity
  * senza cambiare comportamento: 5 chip di [IntervalSteps] più «Personalizza», contatore
- * −/+ a passi, salvataggio immediato e riavvio del controllo ritardato di
- * [INTERVAL_RESTART_DELAY_MS] ([restartIfRunning] dell'attività).
+ * −/+ a passi (10 s fino a 1 min, poi 1 min), salvataggio immediato e controllo subito a
+ * servizio attivo ([restartIfRunning] dell'attività).
  */
 class IntervalSection(
     private val activity: Activity,
@@ -23,9 +23,6 @@ class IntervalSection(
 
     /** «Personalizza» scelta, anche su un valore che è una chip. */
     private var customMode = false
-
-    /** Riavvio del controllo in attesa dopo un cambio d'intervallo. */
-    private var pendingRestart: Runnable? = null
 
     fun setup(savedInstanceState: Bundle?) {
         val label = activity.findViewById<TextView>(R.id.intervalLabel)
@@ -80,7 +77,9 @@ class IntervalSection(
             val changed = v != prefs.intervalSeconds
             prefs.intervalSeconds = v
             show()
-            if (changed) scheduleRestart()
+            // Salvataggio immediato (Excel): a servizio attivo il controllo riparte subito
+            // col nuovo intervallo.
+            if (changed) restartIfRunning()
         }
         chipListener = ChipGroup.OnCheckedStateChangeListener { group, checkedIds ->
             val chip = checkedIds.firstOrNull()?.let { group.findViewById<Chip>(it) }
@@ -108,34 +107,8 @@ class IntervalSection(
         outState.putBoolean(KEY_CUSTOM, customMode)
     }
 
-    /**
-     * Riavvio del controllo dopo un cambio d'intervallo, ritardato di
-     * [INTERVAL_RESTART_DELAY_MS]: una raffica di −/+ dà un solo controllo, col valore
-     * finale. Chi lascia la schermata prima lo fa partire subito ([flushRestart]).
-     */
-    private fun scheduleRestart() {
-        val root = activity.findViewById<View>(R.id.root)
-        pendingRestart?.let { root.removeCallbacks(it) }
-        val restart = Runnable {
-            pendingRestart = null
-            restartIfRunning()
-        }
-        pendingRestart = restart
-        root.postDelayed(restart, INTERVAL_RESTART_DELAY_MS)
-    }
-
-    /** Intervallo cambiato da poco: il servizio lo usa comunque (da onPause). */
-    fun flushRestart() {
-        val pending = pendingRestart ?: return
-        activity.findViewById<View>(R.id.root).removeCallbacks(pending)
-        pending.run()
-    }
-
     companion object {
         /** «Personalizza» dell'intervallo in savedInstanceState (stessa chiave di prima). */
         const val KEY_CUSTOM = "interval_custom"
-
-        /** Attesa tra l'ultimo cambio d'intervallo e il controllo che lo applica. */
-        const val INTERVAL_RESTART_DELAY_MS = 700L
     }
 }

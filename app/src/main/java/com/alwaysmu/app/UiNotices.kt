@@ -4,14 +4,15 @@ import android.view.View
 import com.google.android.material.snackbar.Snackbar
 
 /**
- * Avvisi brevi della schermata principale (Piano N° 60): snackbar Material sulla radice,
- * ancorate sopra la barra fissa in basso ([anchorId], Piano N° 55), così non la coprono mai.
+ * Avvisi brevi (Piano N° 60): snackbar Material sulla radice della schermata. Nella
+ * principale ancorate sopra la barra fissa in basso ([anchorId], Piano N° 55), così non la
+ * coprono mai; in «Dispositivi», che non ha barra, senza ancora ([anchorId] null).
  * Niente CoordinatorLayout, colori Material di default, una alla volta (la nuova chiude la
  * precedente) e nessun annuncio TalkBack aggiuntivo oltre alla snackbar stessa; chiuse
  * uscendo dalla schermata ([onPause]). Sostituiscono i Toast: con azione «Annulla»/«Riprova»
  * ([showAction], durata del [SnackbarPlan]) o solo informative ([showInfo], 4 s).
  */
-class UiNotices(private val root: View, private val anchorId: Int) {
+class UiNotices(private val root: View, private val anchorId: Int? = null) {
 
     private var active: Snackbar? = null
     private var activeHasAction = false
@@ -30,7 +31,7 @@ class UiNotices(private val root: View, private val anchorId: Int) {
         if (fromService && activeHasAction && active?.isShownOrQueued == true) return false
         active?.dismiss()
         val snackbar = Snackbar.make(root, message, plan.durationMs)
-            .setAnchorView(anchorId)
+            .apply { anchorId?.let { setAnchorView(it) } }
             .setAction(
                 when (plan.action) {
                     SnackbarActionKind.UNDO -> R.string.snackbar_undo
@@ -47,7 +48,7 @@ class UiNotices(private val root: View, private val anchorId: Int) {
     fun showInfo(message: CharSequence) {
         active?.dismiss()
         val snackbar = Snackbar.make(root, message, SnackbarPolicy.INFO_DURATION_MS)
-            .setAnchorView(anchorId)
+            .apply { anchorId?.let { setAnchorView(it) } }
         active = snackbar
         activeHasAction = false
         snackbar.show()

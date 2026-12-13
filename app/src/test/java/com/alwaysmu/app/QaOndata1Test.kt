@@ -431,49 +431,6 @@ class QaOndata1Test {
         )
     }
 
-    @Test
-    fun `60 restoreDevice - rubrica piena rifiuta, profilo assente si rimette`() {
-        val snap = DeviceProfile(DeviceKey(DeviceKind.BLUETOOTH, "Cuffie", "AB:CD"), appKey = spotify)
-        assertEquals(listOf(snap), SnackbarPolicy.restoreDevice(emptyList(), snap))
-        val full = (0 until DeviceProfiles.MAX_DEVICES).map {
-            DeviceProfile(DeviceKey(DeviceKind.WIRED, "W$it", ""), appKey = ytm)
-        }
-        assertNull(SnackbarPolicy.restoreDevice(full, snap))
-    }
-
-    @Test
-    fun `AMDEV8 Annulla di Dimentica rimette rampa e Home anche se il servizio ha ricreato il profilo`() {
-        val key = DeviceKey(DeviceKind.BLUETOOTH, "Cuffie", "AB:CD")
-        // Scelte solo dei campi AMDEV8 (rampa e Home per questo dispositivo).
-        val snapshot = DeviceProfile(key, gradualVolume = true, homeReturn = false)
-        // «Dimentica», poi il servizio rivede le cuffie e ricrea il profilo di default.
-        val recreated = DeviceProfiles.touch(emptyList(), key).first
-        assertTrue(recreated.single().isDefault)
-        val restored = SnackbarPolicy.restoreDevice(recreated, snapshot)
-        assertNotNull(restored)
-        // «Annulla» rimette le scelte di prima: sameChoices confronta anche i campi AMDEV8.
-        assertEquals(snapshot, DeviceProfiles.find(restored!!, key))
-    }
-
-    @Test
-    fun `AMDEV8 Annulla di Dimentica rimette ore di silenzio e azione senza niente da riprendere`() {
-        val key = DeviceKey(DeviceKind.WIRED, "USB", "")
-        val snapshot = DeviceProfile(
-            key, ignoreQuietHours = true, emptyAction = EmptyAction.PLAYLIST, playlistUri = "spotify:playlist:x",
-        )
-        val recreated = DeviceProfiles.touch(emptyList(), key).first
-        val restored = SnackbarPolicy.restoreDevice(recreated, snapshot)
-        assertEquals(snapshot, restored?.let { DeviceProfiles.find(it, key) })
-    }
-
-    @Test
-    fun `60 canUndoQuietHours solo se il valore e ancora quello salvato`() {
-        val a = QuietHours(true, 22 * 60, 7 * 60)
-        val b = QuietHours(true, 23 * 60, 7 * 60)
-        assertTrue(SnackbarPolicy.canUndoQuietHours(a, a))
-        assertFalse(SnackbarPolicy.canUndoQuietHours(b, a))
-    }
-
     // ------------------------------------------------------------------
     // 24 CallLikeLearnPolicy
     // ------------------------------------------------------------------

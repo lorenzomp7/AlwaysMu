@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icona di stato «Fermo» nel riquadro in alto (Piano N° 55): cerchio vuoto col quadrato
+     di stop, colore del contorno del tema. Decorativa: lo stato è già nel testo accanto. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:strokeColor="?attr/colorOutline"
+        android:strokeWidth="2"
+        android:pathData="M12,3A9,9 0 1,0 12,21A9,9 0 1,0 12,3z" />
+    <path
+        android:fillColor="?attr/colorOutline"
+        android:pathData="M9,9h6v6h-6z" />
+</vector>

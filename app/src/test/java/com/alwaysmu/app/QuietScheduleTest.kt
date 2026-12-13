@@ -155,14 +155,6 @@ class QuietScheduleTest {
     }
 
     @Test
-    fun `annulla il salvataggio dell'elenco solo se il salvato e ancora quello corrente`() {
-        val saved = schedule(QuietWindow(23 * 60, 7 * 60, QuietHoursPolicy.ALL_DAYS))
-        assertTrue(SnackbarPolicy.canUndoQuietSchedule(saved, saved))
-        assertFalse(SnackbarPolicy.canUndoQuietSchedule(saved.copy(enabled = false), saved))
-        assertFalse(SnackbarPolicy.canUndoQuietSchedule(saved.copy(windows = emptyList()), saved))
-    }
-
-    @Test
     fun `chiavi vecchie coerenti con quanto scritto lasciano l'elenco com'e`() {
         val a = QuietWindow(23 * 60, 7 * 60, QuietHoursPolicy.ALL_DAYS)
         val b = QuietWindow(13 * 60, 15 * 60, 0b0011111)

@@ -259,7 +259,7 @@ class FlussiTest(unittest.TestCase):
         self.assertIn("prefs.firstRunSetupDone = true", self.finish)
         self.assertIn("firstRunVisible = false", self.finish)
         self.assertIn("firstRunCard.visibility = View.GONE", self.finish)
-        # Salta a ogni passo: il listener salta con snackbar «Annulla»
+        # Salta a ogni passo: il listener salta con una snackbar senza azione
         # (Piano N° 60), il testo di salto sta nella snackbar senza
         # annuncio duplicato (guardie in test_snackbars.py).
         self.assertIn(

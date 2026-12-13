@@ -1,8 +1,9 @@
 """Guardie sulla conferma di successo (Piano N° 67): python3 -m unittest discover -s scripts
 
 Verifica senza telefono: spunta animata avd_check (trimPathEnd 0 → 1 in
-400 ms, colore dal tema) in statusIcon a un AttemptNotice.successSeq nuovo
-visto in primo piano, ferma con le animazioni di sistema spente;
+400 ms, colore dal tema) nell'icona del riquadro di stato quando lo stato
+passa a «in riproduzione», nessuna spunta con le animazioni di sistema
+spente;
 vibrazione di conferma al tocco di Avvia/Ferma (CONFIRM da API 30,
 VIRTUAL_KEY prima) senza forzature; niente più opt-in «Feedback quando la
 musica parte» (casella, nota, regola delle sezioni); nessun permesso di
@@ -82,38 +83,37 @@ class SpuntaTest(unittest.TestCase):
         self.assertEqual(anim.get(f"{AND}valueTo"), "1")
         self.assertEqual(anim.get(f"{AND}duration"), "400")
 
-    def test_spunta_a_success_seq_nuovo_in_primo_piano(self):
-        # Spunta spostata in StatusPanel.kt; MainActivity la chiama dal listener.
+    def test_spunta_quando_lo_stato_passa_a_in_riproduzione(self):
+        # Excel: «Spunta animata nel riquadro di stato (punto 55) quando lo stato passa a
+        # «in riproduzione» … Tutto spento se Android ha le animazioni disattivate».
         panel = sorgente("StatusPanel.kt")
-        successo = corpo(panel, "fun onAttemptSuccess()")
-        self.assertIn("AttemptNotice.isNew(seq, lastSeenSuccessSeq)", successo)
-        self.assertIn("if (!isForeground()) return", successo)
-        self.assertIn("R.drawable.avd_check", successo)
-        # Fuori dall'albero accessibile: niente descrizione da leggere.
-        self.assertNotIn("contentDescription", successo)
-        self.assertIn("if (animatorDurationScale() > 0f) (check as? Animatable)?.start()", successo)
-        self.assertNotIn("announceForAccessibility", successo)
+        icona = corpo(panel, "fun refreshIcon()")
+        self.assertIn("StatusIconPolicy.isPlayingStatus(StatusAnnounce.cleaned(prefs.lastStatus), playingFormats)", icona)
+        self.assertIn("val animationsOn = animatorDurationScale() > 0f", icona)
+        self.assertIn("StatusIconPolicy.animateCheck(lastPlaying, playing, animationsOn)", icona)
+        self.assertIn("StatusIconPolicy.icon(prefs.enabled, playing, animationsOn)", icona)
+        self.assertIn("R.drawable.avd_check", icona)
+        self.assertIn("if (animate) (check as? Animatable)?.start()", icona)
+        self.assertNotIn("contentDescription", icona)
+        self.assertNotIn("announceForAccessibility", icona)
         self.assertIn("Settings.Global.ANIMATOR_DURATION_SCALE", panel)
-        self.assertIn("lastSeenSuccessSeq = AttemptNotice.successSeq", corpo(panel, "fun resetSuccessBaseline()"))
+        for testo in ("status_playing", "status_playing_app", "status_started"):
+            self.assertIn(f"R.string.{testo}", panel)
+        # Non più legata al solo successo di un tentativo.
+        for vecchio in ("successSeq", "onAttemptSuccess", "SUCCESS_CHECK_VISIBLE_MS"):
+            self.assertNotIn(vecchio, panel)
+            self.assertNotIn(vecchio.replace("successSeq", "statusPanel.onAttemptSuccess"), self.main)
+        policy = sorgente("StatusIconPolicy.kt")
+        # Animazioni spente: nessuna spunta, nemmeno ferma.
+        self.assertIn("playing && animationsOn -> StatusIcon.PLAYING", policy)
         pausa = corpo(panel, "fun onPause()")
-        self.assertIn("statusIcon.visibility = View.INVISIBLE", pausa)
-        # Mai GONE: lo stato accanto non deve spostarsi.
-        self.assertNotIn("View.GONE", panel[panel.index("private val hideSuccessCheck"):panel.index("fun resetSuccessBaseline")])
-        self.assertNotIn("statusIcon.visibility = View.GONE", panel)
+        self.assertIn("lastPlaying = null", pausa)
+        # Icona sempre presente (Piano N° 55): mai GONE né INVISIBLE, lo stato non si sposta.
+        self.assertNotIn("statusIcon.visibility", panel)
         layout = ET.parse(RES / "layout" / "activity_main.xml").getroot()
-        icona = next(el for el in layout.iter() if el.get(f"{AND}id") == "@+id/statusIcon")
-        self.assertEqual(icona.get(f"{AND}visibility"), "invisible")
-        self.assertEqual(icona.get(f"{AND}importantForAccessibility"), "no")
-        # Base prima del listener: i successi in secondo piano non si rigiocano.
-        resume = corpo(self.main, "override fun onResume()")
-        self.assertLess(
-            resume.index("statusPanel.resetSuccessBaseline()"),
-            resume.index("AttemptNotice.addListener(attemptNoticeListener)"),
-        )
-        self.assertIn(
-            "statusPanel.onAttemptSuccess()",
-            self.main[self.main.index("private val attemptNoticeListener"):],
-        )
+        icona_xml = next(el for el in layout.iter() if el.get(f"{AND}id") == "@+id/statusIcon")
+        self.assertIsNone(icona_xml.get(f"{AND}visibility"))
+        self.assertEqual(icona_xml.get(f"{AND}importantForAccessibility"), "no")
 
     def test_vibrazione_al_tocco_di_avvia_ferma(self):
         toggle = self.main[self.main.index("toggleButton.setOnClickListener {"):]

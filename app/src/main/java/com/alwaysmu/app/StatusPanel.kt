@@ -10,9 +10,9 @@ import android.widget.TextView
 import androidx.core.content.ContextCompat
 
 /**
- * Parti dello stato in alto spostate da MainActivity senza cambiare comportamento:
- * riga «Ultimo controllo … fa · prossimo tra …» (Piano N° 55) e spunta di successo
- * accanto allo stato (Piano N° 67). Testo di stato, annunci TalkBack e pulsante
+ * Parti del riquadro di stato in alto: icona di stato sempre presente e riga «Ultimo
+ * controllo … fa · prossimo tra …» (Piano N° 55), spunta animata quando lo stato passa a
+ * «in riproduzione» (Piano N° 67). Testo di stato, annunci TalkBack e pulsante
  * Avvia/Ferma restano in MainActivity. [isForeground]: schermata tra onResume e onPause.
  */
 class StatusPanel(
@@ -23,14 +23,25 @@ class StatusPanel(
     private val checkTimesText: TextView = activity.findViewById(R.id.checkTimesText)
     private val statusIcon: ImageView = activity.findViewById(R.id.statusIcon)
 
-    /** Ultimo [AttemptNotice.successSeq] visto ([resetSuccessBaseline] a ogni onResume). */
-    private var lastSeenSuccessSeq = 0L
     /**
-     * Spunta nascosta con INVISIBLE, mai GONE: lo spazio resta riservato, così «Attivo · …»
-     * non si sposta e il focus di TalkBack non salta. L'icona è fuori dall'albero
-     * accessibile (importantForAccessibility="no"): lo stato nuovo è già annunciato.
+     * Icona di stato sempre presente (Piano N° 55), mai GONE né INVISIBLE: «Attivo · …» non
+     * si sposta e il focus di TalkBack non salta. Fuori dall'albero accessibile
+     * (importantForAccessibility="no"): lo stato è già nel testo accanto.
      */
-    private val hideSuccessCheck = Runnable { statusIcon.visibility = View.INVISIBLE }
+    private var shownIcon: StatusIcon? = null
+
+    /**
+     * Musica in riproduzione all'ultimo stato visto (Piano N° 67), null dopo l'apertura: il
+     * primo stato visto non anima la spunta, solo il passaggio da «non in riproduzione».
+     */
+    private var lastPlaying: Boolean? = null
+
+    /** Testi di strings.xml che dicono «in riproduzione» (formati, segnaposto compresi). */
+    private val playingFormats: List<String> = listOf(
+        R.string.status_playing, R.string.status_playing_app,
+        R.string.status_playing_snoozed_until, R.string.status_playing_snoozed_reconnect,
+        R.string.status_started, R.string.status_started_learned,
+    ).map { activity.getString(it) }
 
     /**
      * Ascoltatore di [CheckSchedule] (chiamato sul thread del servizio): sempre in coda al
@@ -47,11 +58,6 @@ class StatusPanel(
         }
     }
 
-    /** Base dei successi: quelli avvenuti in secondo piano non si rigiocano. */
-    fun resetSuccessBaseline() {
-        lastSeenSuccessSeq = AttemptNotice.successSeq
-    }
-
     fun onResume() {
         CheckSchedule.addListener(checkScheduleListener)
         updateCheckTimesTicker()
@@ -60,9 +66,8 @@ class StatusPanel(
     fun onPause() {
         CheckSchedule.removeListener(checkScheduleListener)
         checkTimesText.removeCallbacks(checkTimesTicker)
-        // Niente spunta rimasta a metà quando si torna (Piano N° 67).
-        statusIcon.removeCallbacks(hideSuccessCheck)
-        statusIcon.visibility = View.INVISIBLE
+        // Al ritorno il primo stato visto non anima la spunta (Piano N° 67).
+        lastPlaying = null
     }
 
     /**
@@ -115,22 +120,32 @@ class StatusPanel(
     }
 
     /**
-     * Musica ripartita dopo un tentativo ([AttemptNotice.successSeq] nuovo, in primo
-     * piano): spunta animata accanto allo stato, poi nascosta. Con le animazioni di
-     * sistema spente (ANIMATOR_DURATION_SCALE 0) la spunta compare ferma. Nessun
-     * annuncio TalkBack extra: lo stato nuovo è già annunciato da `KEY_STATUS`.
+     * Icona del riquadro (Piano N° 55 e 67): fermo, attivo o spunta in riproduzione. Quando lo
+     * stato passa a «in riproduzione» con le animazioni di sistema accese, la spunta
+     * (AnimatedVectorDrawable avd_check) si disegna; con le animazioni spente nessuna spunta,
+     * nemmeno ferma. Riscritta solo se cambia, così un'animazione in corso non si interrompe.
      */
-    fun onAttemptSuccess() {
-        val seq = AttemptNotice.successSeq
-        if (!AttemptNotice.isNew(seq, lastSeenSuccessSeq)) return
-        lastSeenSuccessSeq = seq
-        if (!isForeground()) return
-        val check = ContextCompat.getDrawable(activity, R.drawable.avd_check) ?: return
-        statusIcon.setImageDrawable(check)
-        statusIcon.visibility = View.VISIBLE
-        if (animatorDurationScale() > 0f) (check as? Animatable)?.start()
-        statusIcon.removeCallbacks(hideSuccessCheck)
-        statusIcon.postDelayed(hideSuccessCheck, SUCCESS_CHECK_VISIBLE_MS)
+    fun refreshIcon() {
+        val playing = prefs.enabled &&
+            StatusIconPolicy.isPlayingStatus(StatusAnnounce.cleaned(prefs.lastStatus), playingFormats)
+        val animationsOn = animatorDurationScale() > 0f
+        val animate = isForeground() && StatusIconPolicy.animateCheck(lastPlaying, playing, animationsOn)
+        // A controllo fermo si riparte da «sconosciuto»: all'avvio lo stato salvato è ancora
+        // quello vecchio e non deve far animare la spunta.
+        lastPlaying = if (prefs.enabled) playing else null
+        val icon = StatusIconPolicy.icon(prefs.enabled, playing, animationsOn)
+        if (!animate && icon == shownIcon) return
+        shownIcon = icon
+        when (icon) {
+            StatusIcon.PLAYING -> {
+                // Fermo, avd_check mostra la spunta intera; si anima solo al passaggio.
+                val check = ContextCompat.getDrawable(activity, R.drawable.avd_check) ?: return
+                statusIcon.setImageDrawable(check)
+                if (animate) (check as? Animatable)?.start()
+            }
+            StatusIcon.ACTIVE -> statusIcon.setImageResource(R.drawable.ic_status_active)
+            StatusIcon.STOPPED -> statusIcon.setImageResource(R.drawable.ic_status_stopped)
+        }
     }
 
     /** Scala delle animazioni di sistema (0 = animazioni spente, spunta ferma). */
@@ -145,8 +160,5 @@ class StatusPanel(
     private companion object {
         /** Aggiornamento della riga ultimo/prossimo controllo (Piano N° 55). */
         const val CHECK_TIMES_TICK_MS = 1_000L
-
-        /** Per quanto resta la spunta di successo accanto allo stato (Piano N° 67). */
-        const val SUCCESS_CHECK_VISIBLE_MS = 4_000L
     }
 }

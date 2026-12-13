@@ -70,7 +70,6 @@
     <string name="first_run_skip">Salta</string>
     <string name="first_run_finished_announce">Prima configurazione completata</string>
     <string name="first_run_skipped_announce">Prima configurazione saltata</string>
-    <string name="first_run_restored">Prima configurazione ripristinata</string>
 
     <string name="section_app">App musicale</string>
     <string name="app_menu_hint">App da avviare</string>
@@ -238,9 +237,9 @@
     <string name="perm_progress">%1$d di %2$d fatti</string>
     <string name="perm_progress_required">%1$d di %2$d fatti: manca solo il facoltativo</string>
     <string name="perm_progress_all">Tutto fatto: %1$d di %2$d</string>
-    <string name="perm_state_done">Fatto</string>
-    <string name="perm_state_todo">Da fare</string>
-    <string name="perm_state_optional">Facoltativo</string>
+    <string name="perm_state_done">concesso</string>
+    <string name="perm_state_todo">da concedere</string>
+    <string name="perm_state_optional">da concedere, facoltativo</string>
     <string name="perm_grant">Concedi</string>
     <string name="perm_grant_cd">Concedi: %1$s</string>
     <string name="perm_row_cd">%1$s, %2$s. %3$s</string>
@@ -292,7 +291,6 @@
     <string name="quiet_save">Salva</string>
     <!-- Snackbar con annullamento (Piano N° 60): salvataggio ore di silenzio -->
     <string name="quiet_hours_saved">Ore di silenzio salvate</string>
-    <string name="quiet_hours_restored">Ore di silenzio ripristinate</string>
     <string name="status_quiet_until">Fascia di silenzio fino alle %1$s</string>
     <string name="status_quiet">Fascia di silenzio: non avvio la musica</string>
     <!-- Riquadro delle impostazioni rapide (Piano N° 32): sottotitolo e descrizione per
@@ -358,7 +356,7 @@
     <string name="status_started_learned">%1$s avviata. Per le cuffie %2$s apro prima l\'app: l\'audio usciva come chiamata</string>
     <!-- Piano N° 61: testi del servizio prima scritti nel codice -->
     <string name="status_playing">Musica in riproduzione</string>
-    <string name="status_playing_app">Musica in riproduzione: %1$s</string>
+    <string name="status_playing_app">%1$s in riproduzione</string>
     <string name="status_started">%1$s avviata</string>
     <string name="status_no_music">Nessuna musica dopo il play su %1$s</string>
     <string name="status_no_music_overlay">Nessuna musica dopo il play su %1$s: concedi «Mostra sopra altre app»</string>
@@ -473,7 +471,6 @@
          Mai il nome del dispositivo in questi testi. -->
     <string name="snackbar_undo">Annulla</string>
     <string name="snackbar_retry">Riprova</string>
-    <string name="snackbar_undo_conflict">Impossibile annullare: le impostazioni sono cambiate nel frattempo</string>
     <string name="status_running">Attivo · %1$s</string>
     <string name="status_stopped">Fermo · %1$s</string>
     <string name="no_status">Nessun controllo ancora eseguito</string>
@@ -594,7 +591,6 @@
     <!-- Snackbar con annullamento (Piano N° 60): mai il nome del dispositivo -->
     <string name="device_forgotten">Dispositivo dimenticato</string>
     <string name="device_speaker_choices_reset">Scelte dell\'altoparlante ripristinate</string>
-    <string name="device_restored">Dispositivo ripristinato</string>
     <!-- ===== Pacchetto C (documentazione e file separati) ===== -->
     <!-- Pannello di scelta app (Piano N° 63): intestazioni delle sezioni e caricamento. -->
     <string name="app_picker_section_catalog">App del catalogo</string>

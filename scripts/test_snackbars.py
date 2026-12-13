@@ -1,18 +1,15 @@
-"""Guardie sulle snackbar con annullamento/riprova (Piano N° 60):
-python3 -m unittest discover -s scripts
+"""Guardie sulle snackbar (Piano N° 60): python3 -m unittest discover -s scripts
 
-Verifica senza telefono i tre casi dell'Excel: «Volume al 60% · Annulla»
-(rimette il valore di prima, solo se cambiato), «Controllo fermato ·
-Annulla» (riavvia senza togliere pause) e «Spotify non risponde · Riprova»
-(esegue «Controlla ora», solo per un fallimento nuovo visto in primo
-piano); restano «Annulla» su Dimentica/Ripristina in «Dispositivi», sulle
-ore di silenzio e sul salto della prima configurazione. Via la
-rigenerazione delle scorciatoie e il suo pulsante. In MainActivity niente
-Toast: avvisi informativi da 4 s con UiNotices. Presentazione: snackbar
-ancorate sopra la barra fissa (Piano N° 55), niente CoordinatorLayout,
-una alla volta, dismiss in onPause, colori Material di default, nessun
-annuncio TalkBack aggiuntivo. La logica (decide, restoreDevice,
-canUndoQuietHours, AttemptNotice.isNew) è nei test JVM.
+Alla lettera dell'Excel: «Annulla»/«Riprova» solo nei tre casi «Volume al 60%
+· Annulla» (rimette il valore di prima, solo se cambiato), «Controllo fermato
+· Annulla» (riavvia rimettendo la pausa che c'era) e «Spotify non risponde ·
+Riprova» (controllo immediato a servizio attivo, solo al primo fallimento di
+una serie). Ogni altro avviso, anche in «Dispositivi», è una snackbar senza
+azione al posto dei Toast. Presentazione con UiNotices: sulla radice,
+ancorate sopra la barra fissa nella schermata principale, niente
+CoordinatorLayout, una alla volta, dismiss in onPause, colori Material di
+default, nessun annuncio TalkBack aggiuntivo. La logica (decide,
+onAttemptSeqs, restoreAfterUndo) è nei test JVM.
 """
 
 import unittest
@@ -58,39 +55,19 @@ class PolicyTest(unittest.TestCase):
         self.assertNotIn("import androidx", self.policy)
         self.assertNotIn("com.google.android.material", self.policy)
 
-    def test_casi_azioni_e_durata(self):
-        for caso in (
-            "DEVICE_FORGET",
-            "QUIET_HOURS_SAVE",
-            "FIRST_RUN_SKIP",
-            "VOLUME_CHANGE",
-            "SERVICE_STOP",
-            "APP_NOT_RESPONDING",
-        ):
-            self.assertIn(caso, self.policy)
-        self.assertNotIn("SHORTCUT_REGENERATE_FAILED", self.policy)
+    def test_solo_i_tre_casi_dell_excel(self):
+        enum = self.policy[self.policy.index("enum class SnackbarCase {"):]
+        enum = enum[:enum.index("}")]
+        casi = [r.strip().rstrip(",") for r in enum.splitlines()[1:] if r.strip()]
+        self.assertEqual(casi, ["VOLUME_CHANGE", "SERVICE_STOP", "APP_NOT_RESPONDING"])
+        for tolto in ("restoreDevice", "canUndoQuiet", "DEVICE_FORGET", "QUIET_HOURS_SAVE", "FIRST_RUN_SKIP"):
+            self.assertNotIn(tolto, self.policy)
         self.assertIn("enum class SnackbarActionKind { UNDO, RETRY }", self.policy)
         self.assertIn("durationMs: Int = 12_000", self.policy)
         self.assertIn("const val INFO_DURATION_MS = 4_000", self.policy)
         decide = corpo(self.policy, "fun decide(case: SnackbarCase, changed: Boolean): SnackbarPlan?")
         self.assertIn("if (!changed) return null", decide)
         self.assertIn("SnackbarCase.APP_NOT_RESPONDING -> SnackbarActionKind.RETRY", decide)
-
-    def test_restore_e_can_undo(self):
-        restore = corpo(
-            self.policy,
-            "fun restoreDevice(book: List<DeviceProfile>, snapshot: DeviceProfile): List<DeviceProfile>?",
-        )
-        # Assente ma rubrica piena: rifiuto, nessuno sfratto.
-        self.assertIn("book.size >= DeviceProfiles.MAX_DEVICES", restore)
-        self.assertIn("DeviceProfiles.put(book, snapshot)", restore)
-        # Ricreato di default: snapshot con la chiave corrente.
-        self.assertIn("snapshot.copy(key = current.key)", restore)
-        self.assertIn(
-            "fun canUndoQuietHours(current: QuietHours, savedNew: QuietHours): Boolean",
-            self.policy,
-        )
-        self.assertIn("current == savedNew", self.policy)
 
 
 class PresentazioneTest(unittest.TestCase):
@@ -101,12 +78,10 @@ class PresentazioneTest(unittest.TestCase):
 
     def test_make_sulla_radice_ancorata_sopra_la_barra(self):
         self.assertIn("notices = UiNotices(findViewById(R.id.root), R.id.bottomBar)", self.main)
+        # «Dispositivi» non ha barra in basso: radice, senza ancora.
+        self.assertIn("notices = UiNotices(findViewById(R.id.devicesRoot))", self.devices)
         self.assertEqual(self.notices.count("Snackbar.make(root, "), 2)
-        self.assertEqual(self.notices.count(".setAnchorView(anchorId)"), 2)
-        self.assertIn(
-            "Snackbar.make(findViewById(R.id.devicesRoot), messageRes, plan.durationMs)",
-            self.devices,
-        )
+        self.assertEqual(self.notices.count("anchorId?.let { setAnchorView(it) }"), 2)
         # Nessun CoordinatorLayout vero (la parola nei commenti non conta):
         # niente import/classe nel codice, niente tag nei layout.
         for path in KT.glob("*.kt"):
@@ -131,18 +106,16 @@ class PresentazioneTest(unittest.TestCase):
         info = corpo(self.notices, "fun showInfo(message: CharSequence)")
         self.assertIn("SnackbarPolicy.INFO_DURATION_MS", info)
         self.assertNotIn("setAction", info)
-        for codice in (self.notices, corpo(
-            self.devices,
-            "private fun showActionSnackbar(plan: SnackbarPlan, messageRes: Int, onAction: () -> Unit)",
-        )):
-            for vietato in (
-                "setBackgroundTint",
-                "setTextColor",
-                "setActionTextColor",
-                "announceForAccessibility",
-            ):
-                self.assertNotIn(vietato, codice)
-        self.assertIn("private var activeSnackbar: Snackbar? = null", self.devices)
+        for vietato in (
+            "setBackgroundTint",
+            "setTextColor",
+            "setActionTextColor",
+            "announceForAccessibility",
+        ):
+            self.assertNotIn(vietato, self.notices)
+        # «Dispositivi» passa da UiNotices: niente Snackbar diretta.
+        self.assertNotIn("Snackbar.make", self.devices)
+        self.assertNotIn("material.snackbar", self.devices)
 
     def test_dismiss_in_on_pause(self):
         on_pause = corpo(self.main, "override fun onPause()")
@@ -151,23 +124,20 @@ class PresentazioneTest(unittest.TestCase):
         pausa = corpo(self.notices, "fun onPause()")
         self.assertIn("active?.dismiss()", pausa)
         self.assertIn("active = null", pausa)
-        on_pause = corpo(self.devices, "override fun onPause()")
-        self.assertIn("activeSnackbar?.dismiss()", on_pause)
-        self.assertIn("activeSnackbar = null", on_pause)
+        self.assertIn("notices.onPause()", corpo(self.devices, "override fun onPause()"))
 
-    def test_niente_toast_in_main(self):
-        self.assertNotIn("Toast", self.main.replace("al posto dei Toast", "").replace(
-            "al posto di un Toast", ""))
+    def test_niente_toast_nelle_due_schermate(self):
+        for nome, codice in (("MainActivity", self.main), ("DevicesActivity", self.devices)):
+            with self.subTest(attivita=nome):
+                self.assertNotIn("Toast.makeText", codice)
+                self.assertNotIn("import android.widget.Toast", codice)
 
-    def test_casi_per_attivita(self):
-        self.assertEqual(self.devices.count("SnackbarPolicy.decide("), 1)
-        self.assertIn("SnackbarCase.DEVICE_FORGET", self.devices)
-        for caso in (
-            "QUIET_HOURS_SAVE", "FIRST_RUN_SKIP", "VOLUME_CHANGE", "SERVICE_STOP",
-            "APP_NOT_RESPONDING",
-        ):
+    def test_azione_solo_nei_tre_casi(self):
+        self.assertNotIn("SnackbarPolicy.decide(", self.devices)
+        self.assertNotIn("showActionSnackbar", self.devices)
+        for caso in ("VOLUME_CHANGE", "SERVICE_STOP", "APP_NOT_RESPONDING"):
             self.assertIn(f"SnackbarCase.{caso}", self.main)
-        self.assertEqual(self.main.count("SnackbarPolicy.decide("), 5)
+        self.assertEqual(self.main.count("SnackbarPolicy.decide("), 3)
         # Nessun'altra attività usa snackbar.
         for path in KT.glob("*.kt"):
             if path.name not in (
@@ -259,20 +229,13 @@ class DispositiviTest(unittest.TestCase):
         self.code = sorgente("DevicesActivity.kt")
         self.forget = corpo(self.code, "private fun forget(key: DeviceKey)")
 
-    def test_snapshot_esatto_prima_della_rimozione(self):
-        ordine = [
-            self.forget.index("val snapshot = DeviceProfiles.find(book, key)"),
-            self.forget.index("DeviceProfiles.remove(book, stored)"),
-            self.forget.index("SnackbarPolicy.decide(SnackbarCase.DEVICE_FORGET, changed = snapshot != null)"),
-        ]
-        self.assertEqual(ordine, sorted(ordine))
-
-    def test_messaggi_senza_nome_e_conferma_intatta(self):
+    def test_dimentica_avviso_senza_azione_ne_nome(self):
+        self.assertIn("showInfo(", self.forget)
         self.assertIn("R.string.device_speaker_choices_reset", self.forget)
         self.assertIn("R.string.device_forgotten", self.forget)
-        # Mai il nome del dispositivo nella snackbar o nel suo annullamento.
-        for vietato in ("labelText", "row.name", "key.name", "snapshot.key.name"):
+        for vietato in ("labelText", "row.name", "key.name", "snapshot.key.name", "restoreDevice"):
             self.assertNotIn(vietato, self.forget)
+        # La conferma prima di «Dimentica» resta.
         conferma = corpo(self.code, "private fun confirmForget(key: DeviceKey, name: String)")
         self.assertIn("R.string.device_forget_confirm", conferma)
         self.assertIn(".setPositiveButton(R.string.device_forget) { _, _ -> forget(key) }", conferma)
@@ -281,60 +244,31 @@ class DispositiviTest(unittest.TestCase):
         self.assertNotIn("startOutput", self.forget)
         self.assertNotIn("OutputSetting", self.forget)
 
-    def test_annulla_ripristina_o_conflitto(self):
-        self.assertIn("SnackbarPolicy.restoreDevice(readBook(), snapshot)", self.forget)
-        self.assertIn("prefs.deviceProfilesRaw = DeviceProfileCodec.write(restored)", self.forget)
-        self.assertIn("R.string.snackbar_undo_conflict", self.forget)
-        self.assertIn("R.string.device_restored", self.forget)
-        # checkNow dopo la rimozione e dopo il ripristino.
-        self.assertEqual(self.forget.count("checkNowIfRunning()"), 2)
+    def test_salvataggio_profilo_snackbar(self):
+        self.assertIn("showInfo(if (clamped) R.string.device_grace_clamped else R.string.device_saved)", self.code)
 
 
 class OreSilenzioTest(unittest.TestCase):
-    """Elenco di fasce (Piano N° 16): aggiunta, modifica ed eliminazione passano tutte da
-    saveQuietSchedule, con snapshot e «Annulla» solo se l'elenco è cambiato."""
-
     def setUp(self):
         self.code = sorgente("MainActivity.kt")
         self.salva = corpo(self.code, "private fun saveQuietSchedule(")
-        self.dialogo = corpo(self.code, "private fun showQuietHoursDialog(index: Int?)")
 
-    def test_snapshot_subito_prima_del_salvataggio_solo_se_cambiato(self):
+    def test_conferma_senza_azione_solo_se_salvato_e_cambiato(self):
         ordine = [
-            self.salva.index("val snapshot = prefs.quietSchedule"),
+            self.salva.index("val before = prefs.quietSchedule"),
             self.salva.index("if (!prefs.setQuietSchedule(newValue)) {"),
-            self.salva.index("changed = snapshot != newValue"),
+            self.salva.index("if (before != newValue) showInfo(messageRes)"),
         ]
         self.assertEqual(ordine, sorted(ordine))
-        self.assertIn("SnackbarCase.QUIET_HOURS_SAVE", self.salva)
+        self.assertNotIn("SnackbarPolicy", self.salva)
         self.assertIn("messageRes: Int = R.string.quiet_hours_saved", self.code)
-        self.assertIn("showActionSnackbar(plan, messageRes)", self.salva)
-        # Solo se salvato davvero; l'eliminazione ha il suo testo.
-        self.assertLess(
-            self.salva.index("if (!prefs.setQuietSchedule(newValue)) {"),
-            self.salva.index("SnackbarPolicy.decide("),
-        )
         self.assertIn("R.string.quiet_window_deleted", corpo(self.code, "private fun refreshQuietHours()"))
-        self.assertIn("saveQuietSchedule(now.copy(windows = windows))", self.dialogo)
-        refresh = corpo(self.code, "private fun refreshQuietHours()")
-        self.assertIn("saveQuietSchedule(", refresh)
-
-    def test_annulla_solo_se_corrente_e_il_salvato(self):
-        self.assertIn(
-            "SnackbarPolicy.canUndoQuietSchedule(prefs.quietSchedule, newValue)", self.salva
-        )
-        self.assertIn("prefs.setQuietSchedule(snapshot)", self.salva)
-        self.assertIn("refreshQuietHours()", self.salva)
-        self.assertIn("restartIfRunning()", self.salva)
-        self.assertIn("R.string.quiet_hours_restored", self.salva)
-        self.assertIn("R.string.snackbar_undo_conflict", self.salva)
-        self.assertNotIn("announceForAccessibility", self.salva)
 
     def test_interruttore_senza_snackbar(self):
         refresh = corpo(self.code, "private fun refreshQuietHours()")
         interruttore = refresh[refresh.index("quietHoursCheck.setOnCheckedChangeListener { _, checked ->"):]
         interruttore = interruttore[:interruttore.index("quietHoursSummary.text")]
-        self.assertNotIn("Snackbar", interruttore)
+        self.assertNotIn("showInfo", interruttore)
         self.assertNotIn("saveQuietSchedule", interruttore)
 
 
@@ -343,30 +277,17 @@ class PrimaConfigurazioneTest(unittest.TestCase):
         self.code = sorgente("MainActivity.kt")
         self.skip = corpo(self.code, "private fun skipFirstRun()")
 
-    def test_salto_snackbar_senza_annuncio_duplicato(self):
+    def test_salto_snackbar_senza_azione_ne_annuncio_duplicato(self):
         self.assertIn("firstRunSkip.setOnClickListener { skipFirstRun() }", self.code)
         self.assertIn("prefs.firstRunSetupDone = true", self.skip)
         self.assertIn("firstRunVisible = false", self.skip)
         self.assertIn("firstRunCard.visibility = View.GONE", self.skip)
-        self.assertIn("showActionSnackbar(plan, R.string.first_run_skipped_announce)", self.skip)
+        self.assertIn("showInfo(R.string.first_run_skipped_announce)", self.skip)
+        self.assertNotIn("showActionSnackbar", self.skip)
         self.assertNotIn("announceForAccessibility", self.skip)
         # La fine (non il salto) annuncia ancora come prima.
         finish = corpo(self.code, "private fun finishFirstRun(announceRes: Int?)")
         self.assertIn("title.announceForAccessibility(getString(announceRes))", finish)
-
-    def test_annulla_rimostra_stesso_passo_scroll_e_focus(self):
-        self.assertIn("val step = firstRunStep", self.skip)
-        self.assertIn("prefs.firstRunSetupDone = false", self.skip)
-        self.assertIn("firstRunVisible = true", self.skip)
-        self.assertIn("firstRunStep = step", self.skip)
-        ordine = [
-            self.skip.index("renderFirstRun()"),
-            self.skip.index("scrollToChild(firstRunCard)"),
-            self.skip.index("firstRunStepTitle.requestFocus()"),
-        ]
-        self.assertEqual(ordine, sorted(ordine))
-        self.assertIn("R.string.first_run_restored", self.skip)
-        self.assertIn("R.string.snackbar_undo_conflict", self.skip)
 
 
 class StringheTest(unittest.TestCase):
@@ -377,19 +298,16 @@ class StringheTest(unittest.TestCase):
             "snackbar_retry": "Riprova",
             "device_forgotten": "Dispositivo dimenticato",
             "device_speaker_choices_reset": r"Scelte dell\'altoparlante ripristinate",
-            "device_restored": "Dispositivo ripristinato",
             "quiet_hours_saved": "Ore di silenzio salvate",
-            "quiet_hours_restored": "Ore di silenzio ripristinate",
-            "first_run_restored": "Prima configurazione ripristinata",
             "snackbar_service_stopped": "Controllo fermato",
         }
         for nome, testo in attese.items():
             self.assertEqual(s.get(nome), testo, nome)
-        self.assertIn("snackbar_undo_conflict", s)
         # Nessun segnaposto: il nome del dispositivo non può entrarci.
         for nome in attese:
             self.assertNotIn("%", s[nome], nome)
-        self.assertNotIn("%", s["snackbar_undo_conflict"])
+        for tolta in ("snackbar_undo_conflict", "device_restored", "quiet_hours_restored", "first_run_restored"):
+            self.assertNotIn(tolta, s)
         self.assertEqual(s.get("snackbar_volume_changed"), "Volume al %1$d%%")
         # Solo il nome dell'app musicale, mai quello di un dispositivo.
         self.assertEqual(s.get("snackbar_app_not_responding"), "%1$s non risponde")
