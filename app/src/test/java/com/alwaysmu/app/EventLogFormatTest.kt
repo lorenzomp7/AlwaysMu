@@ -366,7 +366,7 @@ class EventLogFormatTest {
             text(LogType.TRACK, spotify, "POTHER_APP", 0),
         )
         // Ogni detail della policy ha un testo dedicato, mai il generico.
-        for (detail in TrackResumePolicy.DETAILS) {
+        for (detail in TrackCheck.DETAILS) {
             val line = text(LogType.TRACK, spotify, detail, 1)
             assertTrue(detail, line.startsWith("Brano osservato (Spotify, "))
             assertTrue(detail, line.contains("osservat") || line.contains("confrontabil"))

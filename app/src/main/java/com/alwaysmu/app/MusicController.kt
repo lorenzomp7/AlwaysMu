@@ -40,8 +40,6 @@ import android.service.notification.StatusBarNotification
 import android.view.KeyEvent
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.os.HandlerCompat
-import java.security.SecureRandom
-import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Tutte le operazioni "a basso livello": capire se c'è musica, impostare il volume,
@@ -412,19 +410,10 @@ class MusicController(
     /** Pacchetto della sessione seguita (per azzerare l'ultimo brano al cambio app, Piano N° 22). */
     private var watchedPkg: String? = null
 
-    /**
-     * Diagnostica di ripresa del brano (Piano N° 22, solo osservazione, solo
-     * completa con accesso alle notifiche): sale casuale di processo da 16
-     * byte, creato alla prima istantanea e mai persistito; [TrackSnapshot]
-     * conserva solo hash salati in memoria, mai scritti. L'epoca cambia a
-     * ogni controller ricreato: istantanee di epoche diverse non si confrontano.
-     */
-    private val trackSaltAndEpoch: Pair<ByteArray, Long> by lazy {
-        ByteArray(16).also { SecureRandom().nextBytes(it) } to nextTrackSaltEpoch.getAndIncrement()
-    }
-
-    /** Ultimo brano PLAYING/PAUSED della sessione seguita, solo in memoria. */
-    private var lastTrack: TrackSnapshot? = null
+    /** Ultimo brano PLAYING/PAUSED della sessione seguita (Piano N° 22), solo in memoria. */
+    private var lastTrack: TrackInfo? = null
+    private var lastTrackPkg: String? = null
+    private var lastTrackAtMs = 0L
     private var lastTrackDiagGeneration: Int? = null
 
     /**
@@ -435,51 +424,35 @@ class MusicController(
         set(value) {
             if (field != value) {
                 field = value
-                lastTrack = null
-                lastTrackDiagGeneration = null
+                clearLastTrack()
             }
         }
 
     /**
-     * Istantanea diagnostica del brano di [pkg] (Piano N° 22): guardie
-     * `HAS_MEDIA_LISTENER` e accesso alle notifiche prima di qualunque
-     * lettura di sessione o metadata, così nella standard e nella completa
-     * senza accesso non si legge nulla e il comportamento è identico.
-     * Sessioni filtrate sul pacchetto esatto; preferenza alla sessione
-     * seguita se è di [pkg], poi PLAYING locale, PLAYING, PAUSED locale,
-     * PAUSED, altri stati; due pari grado con identità diverse = ambigua.
-     * Metadata letti solo qui: mediaId, titolo (fallback display title),
-     * artista (fallback album artist, mai display subtitle), durata; niente
-     * album, niente `activeQueueItemId`. Titolo/artista/mediaId sono solo
-     * input transitorio per gli hash salati: mai persistiti, mai in log
-     * Android, registro, stato o notifica. Qualsiasi eccezione = null o
-     * campi assenti, mai un tentativo rotto.
+     * Brano di [pkg] per il confronto della ripresa (Piano N° 22, [TrackCheck]): guardie
+     * `HAS_MEDIA_LISTENER` e accesso alle notifiche prima di qualunque lettura, così nella
+     * standard e nella completa senza accesso non si legge nulla. Preferita la sessione
+     * seguita se è di [pkg], poi PLAYING locale, PLAYING, PAUSED locale, PAUSED, altri stati.
+     * Metadata letti solo qui: titolo (o display title), artista (o album artist), durata.
+     * Titolo e artista restano in memoria: mai su disco, in log, registro, stato o notifica.
+     * Qualsiasi eccezione = null.
      */
-    fun trackSnapshot(pkg: String): TrackSnapshot? {
+    fun trackSnapshot(pkg: String): TrackInfo? = trackRead(pkg)?.second
+
+    /** Stato della sessione scelta e brano letto; null senza sessione o accesso. */
+    private fun trackRead(pkg: String): Pair<Int, TrackInfo>? {
         if (!BuildConfig.HAS_MEDIA_LISTENER || !hasNotificationAccess()) return null
         return try {
             val candidates = activeControllers().filter { it.packageName == pkg }
-            if (candidates.isEmpty()) return null
-            val watched = watchedController?.takeIf { it.packageName == pkg }
-            val chosen = watched ?: candidates.minByOrNull { trackRank(it) } ?: return null
-            val snapshot = trackSnapshotOf(chosen)
-            if (watched == null) {
-                val rank = trackRank(chosen)
-                val tied = candidates.filter { it !== chosen && trackRank(it) == rank }
-                if (tied.any { trackSnapshotOf(it).let { other ->
-                        other.mediaIdHash != snapshot.mediaIdHash || other.textHash != snapshot.textHash
-                    } }
-                ) {
-                    return snapshot.copy(ambiguous = true)
-                }
-            }
-            snapshot
+            val chosen = watchedController?.takeIf { it.packageName == pkg }
+                ?: candidates.minByOrNull { trackRank(it) } ?: return null
+            trackInfoOf(chosen)
         } catch (_: Exception) {
             null
         }
     }
 
-    /** Grado di preferenza di una sessione per l'istantanea: più basso = preferita. */
+    /** Grado di preferenza di una sessione: più basso = preferita. */
     private fun trackRank(controller: MediaController): Int {
         val state = try {
             controller.playbackState?.state
@@ -500,9 +473,8 @@ class MusicController(
         }
     }
 
-    /** Istantanea da un controller già scelto; campi illeggibili = assenti. */
-    private fun trackSnapshotOf(controller: MediaController): TrackSnapshot {
-        val (salt, epoch) = trackSaltAndEpoch
+    /** Stato e brano da un controller già scelto; campi illeggibili = assenti. */
+    private fun trackInfoOf(controller: MediaController): Pair<Int, TrackInfo> {
         val state = try {
             controller.playbackState
         } catch (_: Exception) {
@@ -518,83 +490,69 @@ class MusicController(
         } catch (_: Exception) {
             null
         }
-        val rawMediaId = try {
-            metadata?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID)
-        } catch (_: Exception) {
-            null
-        }
-        val rawTitle = text(MediaMetadata.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }
+        val title = text(MediaMetadata.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }
             ?: text(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
-        val rawArtist = text(MediaMetadata.METADATA_KEY_ARTIST)?.takeIf { it.isNotBlank() }
+        val artist = text(MediaMetadata.METADATA_KEY_ARTIST)?.takeIf { it.isNotBlank() }
             ?: text(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
-        val rawDuration = try {
+        val duration = try {
             if (metadata?.containsKey(MediaMetadata.METADATA_KEY_DURATION) == true) {
-                metadata.getLong(MediaMetadata.METADATA_KEY_DURATION)
+                metadata.getLong(MediaMetadata.METADATA_KEY_DURATION).takeIf { it > 0 }
             } else {
                 null
             }
         } catch (_: Exception) {
             null
         }
-        return TrackResumePolicy.snapshot(
-            pkg = controller.packageName,
-            state = state?.state ?: TrackResumePolicy.STATE_NONE,
-            capturedAtElapsedMs = SystemClock.elapsedRealtime(),
-            saltEpoch = epoch,
-            mediaIdHash = TrackResumePolicy.mediaIdHash(salt, rawMediaId),
-            textHash = TrackResumePolicy.textHash(salt, rawTitle, rawArtist),
-            hasArtist = TrackResumePolicy.hasArtist(rawArtist),
-            rawDurationMs = rawDuration,
-            rawPositionMs = state?.position,
-            lastPositionUpdateMs = state?.lastPositionUpdateTime ?: 0L,
+        val code = state?.state ?: PlaybackState.STATE_NONE
+        val position = TrackCheck.positionAt(
+            rawMs = state?.position,
+            updatedAtMs = state?.lastPositionUpdateTime ?: 0L,
+            nowMs = SystemClock.elapsedRealtime(),
             speed = state?.playbackSpeed ?: 0f,
+            playing = code == PlaybackState.STATE_PLAYING,
         )
+        return code to TrackInfo(title, artist, position, duration)
     }
 
     /**
      * Aggiorna l'ultimo brano visto dalla sessione seguita (solo PLAYING o
-     * PAUSED, mai STOPPED/NONE/ERROR): sola istantanea, nessun trigger.
+     * PAUSED, mai STOPPED/NONE/ERROR): sola lettura, nessun trigger.
      * Guardie come [trackSnapshot]: senza completa e accesso non si legge nulla.
      */
     private fun updateLastTrack(pkg: String) {
-        if (!BuildConfig.HAS_MEDIA_LISTENER || !hasNotificationAccess()) return
-        val snapshot = try {
-            trackSnapshot(pkg)
+        val (state, info) = try {
+            trackRead(pkg)
         } catch (_: Exception) {
             null
         } ?: return
-        if (snapshot.state != TrackResumePolicy.STATE_PLAYING &&
-            snapshot.state != TrackResumePolicy.STATE_PAUSED
-        ) {
-            return
-        }
-        lastTrack = snapshot
+        if (state != PlaybackState.STATE_PLAYING && state != PlaybackState.STATE_PAUSED) return
+        lastTrack = info
+        lastTrackPkg = pkg
+        lastTrackAtMs = SystemClock.elapsedRealtime()
         lastTrackDiagGeneration = trackDiagGeneration
     }
 
     /** Azzera l'ultimo brano visto: «Ferma», distruzione, cambio app seguita, revoca accesso. */
     fun clearLastTrack() {
         lastTrack = null
+        lastTrackPkg = null
         lastTrackDiagGeneration = null
     }
 
     /**
-     * Brano di confronto del tentativo ([TrackResumePolicy.selectBaseline]):
-     * PRE con identità vince, altrimenti l'ultimo visto valido (stesso
-     * pacchetto, età ≤ 24 h, stessa generazione diagnostica ed epoca del sale).
+     * Brano di confronto del tentativo: quello letto prima del tentativo se ha un titolo,
+     * altrimenti l'ultimo visto valido (stesso pacchetto, età ≤ 24 h, stessa generazione).
      */
-    fun trackBaseline(pkg: String, pre: TrackSnapshot?, diagGeneration: Int): TrackBaseline? {
+    fun trackBaseline(pkg: String, pre: TrackInfo?, diagGeneration: Int): TrackBaseline? {
         trackDiagGeneration = diagGeneration
-        val epoch = pre?.saltEpoch ?: lastTrack?.saltEpoch ?: trackSaltAndEpoch.second
-        return TrackResumePolicy.selectBaseline(
-            pre = pre,
-            last = lastTrack,
-            pkg = pkg,
-            nowElapsedMs = SystemClock.elapsedRealtime(),
-            diagGeneration = diagGeneration,
-            lastDiagGeneration = lastTrackDiagGeneration,
-            saltEpoch = epoch,
-        )
+        if (TrackCheck.normalize(pre?.title) != null) return TrackBaseline('P', pre!!)
+        val last = lastTrack ?: return null
+        val fresh = SystemClock.elapsedRealtime() - lastTrackAtMs <= TrackCheck.LAST_MAX_AGE_MS
+        return if (lastTrackPkg == pkg && fresh && lastTrackDiagGeneration == diagGeneration) {
+            TrackBaseline('L', last)
+        } else {
+            null
+        }
     }
 
     /**
@@ -1559,9 +1517,6 @@ class MusicController(
 
         /** Request code del PendingIntent della richiesta Home (Piano N° 40). */
         const val REQ_HOME = 40
-
-        /** Epoca del sale diagnostico (Piano N° 22): nuova a ogni controller che lo crea. */
-        val nextTrackSaltEpoch = AtomicLong(1L)
 
         /** Segna timeout e tetto del collegamento della ripresa su [keyHandler]. */
         val RESUME_TOKEN = Any()
