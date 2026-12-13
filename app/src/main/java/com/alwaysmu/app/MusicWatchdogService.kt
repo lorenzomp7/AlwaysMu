@@ -180,8 +180,8 @@ class MusicWatchdogService : Service() {
         val connectionId: Long,
         /** Sorveglianza N° 11 da aprire a rampa finita (prima applicazione della connessione). */
         val armGuardOnComplete: Boolean = false,
-        /** Indici saliti dall'ultimo passo (il primo può essere un salto, Piano N° 28). */
-        var lastJump: Int = 0,
+        /** Volume da cui è partito l'ultimo passo, se era un salto di più indici (Piano N° 28). */
+        var jumpFromIndex: Int? = null,
     )
 
     private var volumeRamp: VolumeRamp? = null
@@ -3008,7 +3008,7 @@ class MusicWatchdogService : Service() {
             return
         }
         val currentIndex = music.currentVolumeIndex()
-        if (VolumeRampPolicy.shouldAbortAfterJump(ramp.expectedIndex, currentIndex, ramp.lastJump)) {
+        if (VolumeRampPolicy.shouldAbortAfterJump(ramp.expectedIndex, currentIndex, ramp.jumpFromIndex)) {
             // Cambio a mano durante la salita (oltre la tolleranza per il
             // ritardo Bluetooth): si lascia il volume com'è.
             abortVolumeRamp(ramp)
@@ -3035,7 +3035,7 @@ class MusicWatchdogService : Service() {
             stopVolumeRampForRetry(ramp)
             return
         }
-        ramp.lastJump = step - ramp.expectedIndex
+        ramp.jumpFromIndex = ramp.expectedIndex.takeIf { step - it > 1 }
         ramp.expectedIndex = step
         ramp.nextStep++
         volumeOverride = VolumeOverridePolicy.onRampStep(volumeOverride, step)
