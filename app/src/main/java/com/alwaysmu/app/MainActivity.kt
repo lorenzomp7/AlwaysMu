@@ -414,12 +414,27 @@ class MainActivity : AppCompatActivity() {
 
         toggleButton.setOnClickListener {
             if (prefs.enabled) {
+                // «Ferma» toglie la pausa: la si fotografa prima, per «Annulla».
+                val snooze = SnoozeSnapshot(
+                    prefs.snoozeUntil, prefs.snoozeUntilReconnect, prefs.snoozeIsAuto, prefs.snoozeBoot,
+                )
                 MusicWatchdogService.stop(this)
-                // «Controllo fermato · Annulla» (Piano N° 60): riavvia senza togliere
-                // pause (Ferma le ha già tolte) e senza chiedere permessi.
+                // «Controllo fermato · Annulla» (Piano N° 60): rimette la pausa di prima se
+                // vale ancora (SnoozePolicy.restoreAfterUndo) e riavvia, senza chiedere permessi.
                 SnackbarPolicy.decide(SnackbarCase.SERVICE_STOP, changed = true)?.let { plan ->
                     showActionSnackbar(plan, R.string.snackbar_service_stopped) {
-                        if (!prefs.enabled) MusicWatchdogService.start(this)
+                        if (!prefs.enabled) {
+                            SnoozePolicy.restoreAfterUndo(
+                                snooze, SystemClock.elapsedRealtime(), bootCount(),
+                            )?.let { restored ->
+                                if (restored.untilReconnect) {
+                                    prefs.setReconnectSnooze(restored.boot)
+                                } else {
+                                    prefs.setTimedSnooze(restored.untilElapsedMs, restored.isAuto, restored.boot)
+                                }
+                            }
+                            MusicWatchdogService.start(this)
+                        }
                     }
                 }
             } else {
@@ -2143,6 +2158,10 @@ class MainActivity : AppCompatActivity() {
             MusicWatchdogService.start(this, MusicWatchdogService.ACTION_CHECK_NOW)
         }
     }
+
+    /** Numero di boot del telefono (-1 = sconosciuto), come nel servizio. */
+    private fun bootCount(): Int =
+        Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, -1)
 
     private fun restartIfRunning() {
         if (prefs.enabled) MusicWatchdogService.start(this, MusicWatchdogService.ACTION_CHECK_NOW)

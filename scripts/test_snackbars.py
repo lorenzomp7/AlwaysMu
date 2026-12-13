@@ -199,15 +199,22 @@ class TreCasiExcelTest(unittest.TestCase):
         ):
             self.assertIn(atteso, annulla)
 
-    def test_ferma_annulla_riavvia_senza_clear_snooze(self):
+    def test_ferma_annulla_rimette_la_pausa_e_riavvia(self):
         toggle = self.code[self.code.index("toggleButton.setOnClickListener {"):]
-        toggle = toggle[:toggle.index("refreshStatus(announceChange = false)")]
-        ferma = toggle[toggle.index("MusicWatchdogService.stop(this)"):toggle.index("} else {")]
+        ferma = toggle[:toggle.index("startServiceFromUi()")]
+        # Pausa fotografata prima di stop(), che la toglie.
+        self.assertLess(ferma.index("val snooze = SnoozeSnapshot("), ferma.index("MusicWatchdogService.stop(this)"))
         self.assertIn("SnackbarCase.SERVICE_STOP", ferma)
         self.assertIn("R.string.snackbar_service_stopped", ferma)
-        self.assertIn("MusicWatchdogService.start(this)", ferma)
-        self.assertNotIn("clearSnooze", ferma)
-        self.assertNotIn("startServiceFromUi", ferma)
+        annulla = ferma[ferma.index("R.string.snackbar_service_stopped"):]
+        self.assertIn("if (!prefs.enabled)", annulla)
+        self.assertLess(
+            annulla.index("SnoozePolicy.restoreAfterUndo("),
+            annulla.index("MusicWatchdogService.start(this)"),
+        )
+        self.assertIn("prefs.setReconnectSnooze(restored.boot)", annulla)
+        self.assertIn("prefs.setTimedSnooze(restored.untilElapsedMs, restored.isAuto, restored.boot)", annulla)
+        self.assertNotIn("clearSnooze", annulla)
 
     def test_app_non_risponde_riprova_controlla_ora(self):
         resume = corpo(self.code, "override fun onResume()")
