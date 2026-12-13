@@ -8,7 +8,8 @@
     android:layout_height="match_parent"
     android:orientation="vertical">
 
-    <!-- Titolo, stato e azione principale (Piano N° 55), sempre in alto sotto la barra di stato -->
+    <!-- Titolo e stato (Piano N° 55), sempre in alto sotto la barra di stato:
+         icona (per il N° 67, gone), «Attivo · …» e riga ultimo/prossimo controllo. -->
     <LinearLayout
         android:id="@+id/header"
         android:layout_width="match_parent"
@@ -27,20 +28,37 @@
             android:textSize="@dimen/page_title_text_size"
             android:textStyle="bold" />
 
-        <TextView
-            android:id="@+id/statusText"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:textSize="14sp" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-        <Button
-            android:id="@+id/toggleButton"
+            <ImageView
+                android:id="@+id/statusIcon"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_marginTop="8dp"
+                android:layout_marginEnd="8dp"
+                android:importantForAccessibility="no"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/statusText"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:layout_weight="1"
+                android:textSize="14sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/checkTimesText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:minHeight="48dp"
-            android:textSize="17sp" />
+            android:layout_marginTop="2dp"
+            android:textSize="14sp"
+            android:visibility="gone" />
     </LinearLayout>
 
     <ScrollView
@@ -473,16 +491,30 @@
 
         <TextView
             android:id="@+id/intervalLabel"
-            android:labelFor="@+id/intervalInput"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:textSize="16sp" />
 
+        <!-- Intervallo (Piano N° 58): 5 chip pronte più «Personalizza», create da
+             MainActivity da IntervalSteps; salvataggio immediato, niente campo né
+             «Imposta». Le chip vanno a capo, così stanno anche col testo grande. -->
+        <com.google.android.material.chip.ChipGroup
+            android:id="@+id/intervalPresets"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:saveEnabled="false"
+            app:selectionRequired="false"
+            app:singleSelection="true" />
+
+        <!-- Contatore di «Personalizza»: passi di 10 s fino a 1 min, poi di 1 min.
+             Visibile con «Personalizza» scelta o con un valore che non è una chip. -->
         <LinearLayout
+            android:id="@+id/intervalStepper"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:visibility="gone">
 
             <Button
                 android:id="@+id/intervalMinus"
@@ -494,18 +526,15 @@
                 android:minHeight="48dp"
                 android:text="@string/interval_minus" />
 
-            <EditText
-                android:id="@+id/intervalInput"
+            <TextView
+                android:id="@+id/intervalValue"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:minWidth="64dp"
+                android:accessibilityLiveRegion="polite"
+                android:gravity="center"
                 android:minHeight="48dp"
-                android:hint="@string/interval_hint"
-                android:importantForAutofill="no"
-                android:imeOptions="actionDone"
-                android:inputType="number"
-                android:maxLength="4" />
+                android:textSize="16sp" />
 
             <Button
                 android:id="@+id/intervalPlus"
@@ -516,43 +545,9 @@
                 android:minWidth="48dp"
                 android:minHeight="48dp"
                 android:text="@string/interval_plus" />
-
-            <Button
-                android:id="@+id/intervalButton"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:minHeight="48dp"
-                android:text="@string/interval_set" />
         </LinearLayout>
 
-        <!-- Preset dell'intervallo (chip create da MainActivity da IntervalPolicy): scorrono
-             in orizzontale, così stanno anche sugli schermi piccoli. -->
-        <HorizontalScrollView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:scrollbars="none">
-
-            <com.google.android.material.chip.ChipGroup
-                xmlns:app="http://schemas.android.com/apk/res-auto"
-                android:id="@+id/intervalPresets"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:saveEnabled="false"
-                app:selectionRequired="false"
-                app:singleSelection="true" />
-        </HorizontalScrollView>
-
-        <Button
-            android:id="@+id/checkNowButton"
-            style="@style/Widget.Material3.Button.OutlinedButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:minHeight="48dp"
-            android:text="@string/check_now" />
-
-        <!-- Opzioni avanzate del servizio collassabili (Piano N° 59), dentro «Servizio» dopo intervallo e «Controlla ora» -->
+        <!-- Opzioni avanzate del servizio collassabili (Piano N° 59), dentro «Servizio» dopo l'intervallo -->
         <Button
             android:id="@+id/sectionServiceAdvanced"
             style="@style/Widget.Material3.Button.TextButton"
@@ -780,8 +775,8 @@
                 android:text="@string/grace_note"
                 android:textSize="12sp" />
 
-            <!-- Scorciatoie del launcher (Piano N° 64): spiegazione e rigenerazione
-                 manuale dei codici segreti; la pubblicazione avviene all'apertura. -->
+            <!-- Scorciatoie del launcher (Piano N° 64): spiegazione; la pubblicazione
+                 avviene all'apertura (il pulsante «Rigenera» è stato tolto, N° 60/64). -->
             <TextView
                 android:id="@+id/shortcutNote"
                 android:layout_width="match_parent"
@@ -789,14 +784,6 @@
                 android:layout_marginTop="12dp"
                 android:text="@string/shortcut_note"
                 android:textSize="14sp" />
-
-            <Button
-                android:id="@+id/shortcutRegenerateButton"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:minHeight="48dp"
-                android:text="@string/shortcut_regenerate" />
         </LinearLayout>
 
         <!-- Diagnostica: metodo ricordato (Piano N° 9) e registro «Ultimi comandi» (N° 7) -->
@@ -859,4 +846,36 @@
         </LinearLayout>
     </LinearLayout>
     </ScrollView>
+
+    <!-- Barra fissa in basso (Piano N° 55), fuori dallo scroll: azione principale
+         Avvia/Ferma e «Controlla ora»; le snackbar (N° 60) si ancorano sopra. -->
+    <LinearLayout
+        android:id="@+id/bottomBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="?attr/colorSurfaceContainer"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="@dimen/page_padding"
+        android:paddingVertical="8dp">
+
+        <Button
+            android:id="@+id/toggleButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:minHeight="48dp"
+            android:textSize="17sp" />
+
+        <Button
+            android:id="@+id/checkNowButton"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:minHeight="48dp"
+            android:text="@string/check_now"
+            android:textSize="17sp" />
+    </LinearLayout>
 </LinearLayout>

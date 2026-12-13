@@ -9,30 +9,27 @@ import org.junit.Test
 class VolumeRampPolicyTest {
 
     @Test
-    fun `salita ampia - un indice alla volta fino al target`() {
-        assertEquals(listOf(3, 4, 5, 6, 7, 8), VolumeRampPolicy.plan(2, 8, 15))
-        assertEquals(listOf(1, 2, 3), VolumeRampPolicy.plan(0, 3, 15))
-        assertTrue(VolumeRampPolicy.isGradual(2, 8, 15))
+    fun `salita ampia - parte 2 passi sotto il target`() {
+        assertEquals(listOf(8, 9, 10), VolumeRampPolicy.plan(0, 10, 15))
+        assertEquals(listOf(8, 9, 10), VolumeRampPolicy.plan(7, 10, 15))
+        assertEquals(listOf(9, 10), VolumeRampPolicy.plan(8, 10, 15))
+        assertEquals(listOf(6, 7, 8), VolumeRampPolicy.plan(2, 8, 15))
+        assertTrue(VolumeRampPolicy.isGradual(0, 10, 15))
+        assertTrue(VolumeRampPolicy.isGradual(8, 10, 15))
     }
 
     @Test
-    fun `salita di un solo indice immediata`() {
-        assertEquals(listOf(6), VolumeRampPolicy.plan(5, 6, 15))
-        assertFalse(VolumeRampPolicy.isGradual(5, 6, 15))
+    fun `salita di un solo indice immediata e non graduale`() {
+        assertEquals(listOf(10), VolumeRampPolicy.plan(9, 10, 15))
+        assertFalse(VolumeRampPolicy.isGradual(9, 10, 15))
     }
 
     @Test
-    fun `discesa immediata in un passo solo`() {
-        assertEquals(listOf(3), VolumeRampPolicy.plan(12, 3, 15))
-        assertEquals(listOf(0), VolumeRampPolicy.plan(15, 0, 15))
-        assertFalse(VolumeRampPolicy.isGradual(12, 3, 15))
-    }
-
-    @Test
-    fun `gia al target nessun passo`() {
+    fun `discesa e gia al target senza passi`() {
+        assertEquals(emptyList<Int>(), VolumeRampPolicy.plan(10, 5, 15))
+        assertEquals(emptyList<Int>(), VolumeRampPolicy.plan(15, 0, 15))
         assertEquals(emptyList<Int>(), VolumeRampPolicy.plan(7, 7, 15))
-        assertEquals(emptyList<Int>(), VolumeRampPolicy.plan(0, 0, 15))
-        assertFalse(VolumeRampPolicy.isGradual(7, 7, 15))
+        assertFalse(VolumeRampPolicy.isGradual(10, 5, 15))
     }
 
     @Test
@@ -45,7 +42,8 @@ class VolumeRampPolicyTest {
         assertEquals(target, steps.last())
         assertTrue(steps.all { it <= cap })
         // Target fuori scala limitato al massimo del flusso, partenza negativa a 0.
-        assertEquals(listOf(14, 15), VolumeRampPolicy.plan(13, 99, 15))
+        assertEquals(listOf(6, 7, 8), VolumeRampPolicy.plan(5, 10, 8))
+        assertEquals(listOf(13, 14, 15), VolumeRampPolicy.plan(12, 99, 15))
         assertEquals(listOf(1, 2, 3), VolumeRampPolicy.plan(-4, 3, 15))
     }
 
@@ -55,42 +53,33 @@ class VolumeRampPolicyTest {
         assertEquals(emptyList<Int>(), VolumeRampPolicy.plan(0, 5, 0))
         assertEquals(emptyList<Int>(), VolumeRampPolicy.plan(0, 5, -3))
         assertEquals(listOf(1), VolumeRampPolicy.plan(0, 1, 1))
-        assertEquals(listOf(0), VolumeRampPolicy.plan(1, 0, 1))
+        assertEquals(emptyList<Int>(), VolumeRampPolicy.plan(1, 0, 1))
         assertFalse(VolumeRampPolicy.isGradual(0, 1, 1))
     }
 
     @Test
-    fun `proprieta - monotona passi di uno e ultimo esattamente il target`() {
+    fun `proprieta - monotona al massimo tre passi e ultimo esattamente il target`() {
         for (max in listOf(1, 7, 15, 25, 30)) {
             for (from in 0..max) {
                 for (to in 0..max) {
                     val steps = VolumeRampPolicy.plan(from, to, max)
-                    if (from == to) {
+                    if (to <= from) {
                         assertTrue("max=$max from=$from to=$to", steps.isEmpty())
                         continue
                     }
                     assertEquals("max=$max from=$from to=$to", to, steps.last())
-                    assertTrue(steps.all { it in 0..max })
-                    if (to > from + 1) {
-                        // Salita graduale: ogni passo sale di esattamente un indice.
-                        assertEquals(to - from, steps.size)
-                        var previous = from
-                        for (step in steps) {
-                            assertEquals(previous + 1, step)
-                            previous = step
-                        }
-                    } else {
-                        // Discesa o un solo indice: immediato.
-                        assertEquals(listOf(to), steps)
-                    }
+                    assertTrue(steps.all { it in (from + 1)..max })
+                    assertEquals(minOf(to - from, VolumeRampPolicy.START_BELOW_STEPS + 1), steps.size)
+                    steps.zipWithNext().forEach { (a, b) -> assertEquals(a + 1, b) }
                 }
             }
         }
     }
 
     @Test
-    fun `passo circa un secondo`() {
-        assertEquals(1_000L, VolumeRampPolicy.STEP_DELAY_MS)
+    fun `passo ogni mezzo secondo e partenza due passi sotto`() {
+        assertEquals(500L, VolumeRampPolicy.STEP_DELAY_MS)
+        assertEquals(2, VolumeRampPolicy.START_BELOW_STEPS)
     }
 
     @Test
@@ -109,12 +98,12 @@ class VolumeRampPolicyTest {
     @Test
     fun `cambio manuale durante la salita - abort e nessuna ripresa nello stesso ambito`() {
         val output = DeviceKey(DeviceKind.BLUETOOTH, "Cuffie", "AA:BB")
-        // Rampa da 2 a 10: passi riusciti 3 e 4 sincronizzano l'indice atteso.
+        // Rampa da 2 a 10: passi riusciti 8 e 9 sincronizzano l'indice atteso.
         var state = VolumeOverridePolicy.plan(VolumeOverrideState(), output, 1L, 10, 2).state
         for (step in VolumeRampPolicy.plan(2, 10, 15).take(2)) {
             state = VolumeOverridePolicy.onRampStep(state, step)
         }
-        assertEquals(4, state.expectedIndex)
+        assertEquals(9, state.expectedIndex)
         // L'utente abbassa a 1: oltre la tolleranza, abort; il servizio segna
         // il cambio a mano e lascia il volume com'è.
         assertTrue(VolumeRampPolicy.shouldAbort(state.expectedIndex!!, 1))
@@ -129,7 +118,7 @@ class VolumeRampPolicyTest {
     @Test
     fun `passo fallito - nessun cambio manuale, il prossimo controllo riprova`() {
         val output = DeviceKey(DeviceKind.BLUETOOTH, "Cuffie", "AA:BB")
-        // Rampa da 2 a 10 con passi riusciti 3 e 4, poi il passo 5 rifiutato
+        // Rampa da 2 a 10 con passi riusciti 8 e 9, poi il passo 10 rifiutato
         // da Android: non è un cambio a mano, l'atteso si azzera.
         var state = VolumeOverridePolicy.plan(VolumeOverrideState(), output, 1L, 10, 2).state
         for (step in VolumeRampPolicy.plan(2, 10, 15).take(2)) {
@@ -160,7 +149,7 @@ class VolumeRampPolicyTest {
     @Test
     fun `opt-in spento a rampa in corso - stop riprovabile, poi immediato`() {
         val output = DeviceKey(DeviceKind.BLUETOOTH, "Cuffie", "AA:BB")
-        // Rampa da 2 a 10 fermata a metà (passi 3 e 4 riusciti) spegnendo
+        // Rampa da 2 a 10 fermata a metà (primi due passi riusciti) spegnendo
         // l'opt-in: stesso stop riprovabile del passo fallito, nessun
         // userOverride permanente col target non raggiunto.
         var state = VolumeOverridePolicy.plan(VolumeOverrideState(), output, 1L, 10, 2).state

@@ -373,6 +373,18 @@ class Prefs(context: Context) {
     }
 
     /**
+     * «Ha contenuti scaricati» (Piano N° 26), per app (chiave di [MusicApp.key]): spento di
+     * default; acceso, l'app può suonare anche senza rete e AlwaysMu non aspetta la connessione.
+     */
+    fun hasOfflineContent(appKey: String): Boolean =
+        appKey in (sp.getStringSet(KEY_OFFLINE_CONTENT, null) ?: emptySet())
+
+    fun setHasOfflineContent(appKey: String, on: Boolean) {
+        val saved = sp.getStringSet(KEY_OFFLINE_CONTENT, null) ?: emptySet()
+        sp.edit().putStringSet(KEY_OFFLINE_CONTENT, withPackage(saved, appKey, on)).apply()
+    }
+
+    /**
      * «Play dalla notifica multimediale» (Piano N° 12, [NotificationPlayPolicy]), per app
      * con la stessa chiave delle opzioni PLAY_PAUSE e ricerca vuota (app nota o pacchetto
      * risolto della predefinita, mai la chiave speciale `@default_music_app`): spento di
@@ -608,6 +620,7 @@ class Prefs(context: Context) {
         const val KEY_CONNECT_GRACE_S = "connect_grace_seconds"
         const val KEY_PLAY_PAUSE_FALLBACK = "play_pause_fallback_pkgs"
         const val KEY_PLAY_FROM_SEARCH = "play_from_search_pkgs"
+        const val KEY_OFFLINE_CONTENT = "offline_content_pkgs"
         const val KEY_NOTIFICATION_PLAY = "notification_play_pkgs"
         const val KEY_EVENT_LOG = "event_log"
         const val KEY_METHOD_STATS = "method_stats"

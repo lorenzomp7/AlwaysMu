@@ -526,4 +526,20 @@ class DeviceRowsTest {
         assertFalse(DeviceProfiles.resolve(e, w("USB"), global).volumeNudge)
         assertFalse(DeviceProfiles.resolve(e, null, global).volumeNudge)
     }
+
+    @Test
+    fun `edited - rampa e Home a 3 stati, altri campi AMDEV8 conservati`() {
+        val base = DeviceProfile(
+            DeviceKey(DeviceKind.BLUETOOTH, "Cuffie", "12:34"), gradualVolume = true,
+            ignoreQuietHours = true, emptyAction = EmptyAction.PLAY_SOMETHING,
+        )
+        val same = DeviceRows.edited(base, null, false, 0, false, null, null)
+        assertEquals(true, same.gradualVolume)
+        assertNull(same.homeReturn)
+        assertTrue(same.ignoreQuietHours)
+        assertEquals(EmptyAction.PLAY_SOMETHING, same.emptyAction)
+        val changed = DeviceRows.edited(base, null, false, 0, false, null, null, gradualVolume = null, homeReturn = false)
+        assertNull(changed.gradualVolume)
+        assertEquals(false, changed.homeReturn)
+    }
 }

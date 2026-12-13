@@ -300,7 +300,7 @@ class FlussiTest(unittest.TestCase):
         self.assertEqual(ordine, sorted(ordine))
         # Un solo clearSnooze in MainActivity: dentro startServiceFromUi.
         self.assertEqual(self.code.count("prefs.clearSnooze()"), 1)
-        # Toggle dell'header e primario della carta passano da lì.
+        # Toggle della barra in basso e primario della carta passano da lì.
         self.assertGreaterEqual(self.code.count("startServiceFromUi()"), 3)
 
     def test_gia_attivo_primario_fatto_senza_riavvio(self):

@@ -183,11 +183,12 @@ class QaProfiliTest {
     }
 
     @Test
-    fun `codec - 4000 caratteri esatti si leggono, 4001 no`() {
+    fun `codec - MAX_RAW_CHARS caratteri esatti si leggono, uno in più no`() {
         val line = "B|AB:CD|1|com.spotify.music|80|1|5|Autoradio VW"
         val base = DeviceProfileCodec.HEADER + "\n" + line
-        val exact = base + "\n".repeat(4_000 - base.length)
-        assertEquals(4_000, exact.length)
+        val max = DeviceProfileCodec.MAX_RAW_CHARS
+        val exact = base + "\n".repeat(max - base.length)
+        assertEquals(max, exact.length)
         assertEquals(1, DeviceProfileCodec.parse(exact).size)
         assertEquals(emptyList<DeviceProfile>(), DeviceProfileCodec.parse(exact + "\n"))
     }

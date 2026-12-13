@@ -1,16 +1,18 @@
 """Guardie sulle snackbar con annullamento/riprova (Piano N° 60):
 python3 -m unittest discover -s scripts
 
-Verifica senza telefono i quattro casi e nient'altro: «Annulla» su
-Dimentica/Ripristina in «Dispositivi» (snapshot esatto prima della
-rimozione, mai il nome del dispositivo, altoparlante solo scelte del
-profilo), «Annulla» sul salvataggio delle ore di silenzio solo se
-cambiato, «Annulla» sul salto della prima configurazione senza annuncio
-duplicato e «Riprova» sulla rigenerazione scorciatoie fallita, solo al
-tocco. Presentazione: Snackbar.make sulla radice, niente
-CoordinatorLayout, una alla volta, dismiss in onPause, colori Material
-di default, nessun annuncio TalkBack aggiuntivo. La logica (decide,
-restoreDevice, canUndoQuietHours) è nei test JVM SnackbarPolicyTest.
+Verifica senza telefono i tre casi dell'Excel: «Volume al 60% · Annulla»
+(rimette il valore di prima, solo se cambiato), «Controllo fermato ·
+Annulla» (riavvia senza togliere pause) e «Spotify non risponde · Riprova»
+(esegue «Controlla ora», solo per un fallimento nuovo visto in primo
+piano); restano «Annulla» su Dimentica/Ripristina in «Dispositivi», sulle
+ore di silenzio e sul salto della prima configurazione. Via la
+rigenerazione delle scorciatoie e il suo pulsante. In MainActivity niente
+Toast: avvisi informativi da 4 s con UiNotices. Presentazione: snackbar
+ancorate sopra la barra fissa (Piano N° 55), niente CoordinatorLayout,
+una alla volta, dismiss in onPause, colori Material di default, nessun
+annuncio TalkBack aggiuntivo. La logica (decide, restoreDevice,
+canUndoQuietHours, AttemptNotice.isNew) è nei test JVM.
 """
 
 import unittest
@@ -61,14 +63,18 @@ class PolicyTest(unittest.TestCase):
             "DEVICE_FORGET",
             "QUIET_HOURS_SAVE",
             "FIRST_RUN_SKIP",
-            "SHORTCUT_REGENERATE_FAILED",
+            "VOLUME_CHANGE",
+            "SERVICE_STOP",
+            "APP_NOT_RESPONDING",
         ):
             self.assertIn(caso, self.policy)
+        self.assertNotIn("SHORTCUT_REGENERATE_FAILED", self.policy)
         self.assertIn("enum class SnackbarActionKind { UNDO, RETRY }", self.policy)
         self.assertIn("durationMs: Int = 12_000", self.policy)
+        self.assertIn("const val INFO_DURATION_MS = 4_000", self.policy)
         decide = corpo(self.policy, "fun decide(case: SnackbarCase, changed: Boolean): SnackbarPlan?")
         self.assertIn("if (!changed) return null", decide)
-        self.assertIn("SnackbarCase.SHORTCUT_REGENERATE_FAILED -> SnackbarActionKind.RETRY", decide)
+        self.assertIn("SnackbarCase.APP_NOT_RESPONDING -> SnackbarActionKind.RETRY", decide)
 
     def test_restore_e_can_undo(self):
         restore = corpo(
@@ -91,9 +97,12 @@ class PresentazioneTest(unittest.TestCase):
     def setUp(self):
         self.main = sorgente("MainActivity.kt")
         self.devices = sorgente("DevicesActivity.kt")
+        self.notices = sorgente("UiNotices.kt")
 
-    def test_make_sulla_radice_senza_coordinator(self):
-        self.assertIn("Snackbar.make(findViewById(R.id.root), messageRes, plan.durationMs)", self.main)
+    def test_make_sulla_radice_ancorata_sopra_la_barra(self):
+        self.assertIn("notices = UiNotices(findViewById(R.id.root), R.id.bottomBar)", self.main)
+        self.assertEqual(self.notices.count("Snackbar.make(root, "), 2)
+        self.assertEqual(self.notices.count(".setAnchorView(anchorId)"), 2)
         self.assertIn(
             "Snackbar.make(findViewById(R.id.devicesRoot), messageRes, plan.durationMs)",
             self.devices,
@@ -107,44 +116,119 @@ class PresentazioneTest(unittest.TestCase):
         for path in (RES / "layout").glob("*.xml"):
             self.assertNotIn("CoordinatorLayout", path.read_text(encoding="utf-8"), path.name)
 
-    def test_helper_per_attivita_una_alla_volta_colori_default(self):
-        for code in (self.main, self.devices):
-            helper = corpo(
-                code,
-                "private fun showActionSnackbar(plan: SnackbarPlan, messageRes: Int, onAction: () -> Unit)",
-            )
-            # La precedente si chiude prima di crearne una nuova.
-            self.assertLess(helper.index("activeSnackbar?.dismiss()"), helper.index("Snackbar.make"))
-            self.assertIn("activeSnackbar = snackbar", helper)
+    def test_una_alla_volta_colori_default_nessun_annuncio(self):
+        for firma in (
+            "fun showAction(plan: SnackbarPlan, message: CharSequence, onAction: () -> Unit)",
+            "fun showInfo(message: CharSequence)",
+        ):
+            helper = corpo(self.notices, firma)
+            self.assertLess(helper.index("active?.dismiss()"), helper.index("Snackbar.make"))
+            self.assertIn("active = snackbar", helper)
             self.assertIn("snackbar.show()", helper)
-            self.assertIn("SnackbarActionKind.UNDO -> R.string.snackbar_undo", helper)
-            self.assertIn("SnackbarActionKind.RETRY -> R.string.snackbar_retry", helper)
-            # Colori Material di default, nessun annuncio aggiuntivo.
+        azione = corpo(
+            self.notices,
+            "fun showAction(plan: SnackbarPlan, message: CharSequence, onAction: () -> Unit)",
+        )
+        self.assertIn("SnackbarActionKind.UNDO -> R.string.snackbar_undo", azione)
+        self.assertIn("SnackbarActionKind.RETRY -> R.string.snackbar_retry", azione)
+        info = corpo(self.notices, "fun showInfo(message: CharSequence)")
+        self.assertIn("SnackbarPolicy.INFO_DURATION_MS", info)
+        self.assertNotIn("setAction", info)
+        for codice in (self.notices, corpo(
+            self.devices,
+            "private fun showActionSnackbar(plan: SnackbarPlan, messageRes: Int, onAction: () -> Unit)",
+        )):
             for vietato in (
                 "setBackgroundTint",
                 "setTextColor",
                 "setActionTextColor",
                 "announceForAccessibility",
             ):
-                self.assertNotIn(vietato, helper)
-            self.assertIn("private var activeSnackbar: Snackbar? = null", code)
+                self.assertNotIn(vietato, codice)
+        self.assertIn("private var activeSnackbar: Snackbar? = null", self.devices)
 
     def test_dismiss_in_on_pause(self):
-        for code in (self.main, self.devices):
-            on_pause = corpo(code, "override fun onPause()")
-            self.assertIn("activeSnackbar?.dismiss()", on_pause)
-            self.assertIn("activeSnackbar = null", on_pause)
+        on_pause = corpo(self.main, "override fun onPause()")
+        self.assertIn("notices.onPause()", on_pause)
+        self.assertIn("AttemptNotice.removeListener(attemptNoticeListener)", on_pause)
+        pausa = corpo(self.notices, "fun onPause()")
+        self.assertIn("active?.dismiss()", pausa)
+        self.assertIn("active = null", pausa)
+        on_pause = corpo(self.devices, "override fun onPause()")
+        self.assertIn("activeSnackbar?.dismiss()", on_pause)
+        self.assertIn("activeSnackbar = null", on_pause)
 
-    def test_solo_i_quattro_casi(self):
+    def test_niente_toast_in_main(self):
+        self.assertNotIn("Toast", self.main.replace("al posto dei Toast", "").replace(
+            "al posto di un Toast", ""))
+
+    def test_casi_per_attivita(self):
         self.assertEqual(self.devices.count("SnackbarPolicy.decide("), 1)
         self.assertIn("SnackbarCase.DEVICE_FORGET", self.devices)
-        self.assertEqual(self.main.count("SnackbarPolicy.decide("), 3)
-        for caso in ("QUIET_HOURS_SAVE", "FIRST_RUN_SKIP", "SHORTCUT_REGENERATE_FAILED"):
+        for caso in (
+            "QUIET_HOURS_SAVE", "FIRST_RUN_SKIP", "VOLUME_CHANGE", "SERVICE_STOP",
+            "APP_NOT_RESPONDING",
+        ):
             self.assertIn(f"SnackbarCase.{caso}", self.main)
+        self.assertEqual(self.main.count("SnackbarPolicy.decide("), 5)
         # Nessun'altra attività usa snackbar.
         for path in KT.glob("*.kt"):
-            if path.name not in ("MainActivity.kt", "DevicesActivity.kt", "SnackbarPolicy.kt"):
+            if path.name not in (
+                "MainActivity.kt", "DevicesActivity.kt", "SnackbarPolicy.kt", "UiNotices.kt",
+            ):
                 self.assertNotIn("Snackbar", path.read_text(encoding="utf-8"), path.name)
+
+
+class TreCasiExcelTest(unittest.TestCase):
+    def setUp(self):
+        self.code = sorgente("MainActivity.kt")
+
+    def test_volume_annulla_rimette_il_valore_di_prima(self):
+        volume = corpo(self.code, "private fun setupVolume()")
+        self.assertIn("volumeBeforeTouch = prefs.volumePercent", volume)
+        self.assertIn(
+            "SnackbarPolicy.decide(SnackbarCase.VOLUME_CHANGE, changed = chosen != before)", volume
+        )
+        self.assertIn("R.string.snackbar_volume_changed, chosen", volume)
+        annulla = volume[volume.index("R.string.snackbar_volume_changed"):]
+        for atteso in (
+            "prefs.volumePercent = before",
+            "volumeBar.progress = before",
+            "updateVolumeLabel(before)",
+            "restartIfRunning()",
+        ):
+            self.assertIn(atteso, annulla)
+
+    def test_ferma_annulla_riavvia_senza_clear_snooze(self):
+        toggle = self.code[self.code.index("toggleButton.setOnClickListener {"):]
+        toggle = toggle[:toggle.index("refreshStatus(announceChange = false)")]
+        ferma = toggle[toggle.index("MusicWatchdogService.stop(this)"):toggle.index("} else {")]
+        self.assertIn("SnackbarCase.SERVICE_STOP", ferma)
+        self.assertIn("R.string.snackbar_service_stopped", ferma)
+        self.assertIn("MusicWatchdogService.start(this)", ferma)
+        self.assertNotIn("clearSnooze", ferma)
+        self.assertNotIn("startServiceFromUi", ferma)
+
+    def test_app_non_risponde_riprova_controlla_ora(self):
+        resume = corpo(self.code, "override fun onResume()")
+        self.assertLess(
+            resume.index("lastSeenFailureSeq = AttemptNotice.failureSeq"),
+            resume.index("AttemptNotice.addListener(attemptNoticeListener)"),
+        )
+        avviso = corpo(self.code, "private fun onAttemptNotice()")
+        self.assertIn("AttemptNotice.isNew(seq, lastSeenFailureSeq)", avviso)
+        self.assertIn("SnackbarCase.APP_NOT_RESPONDING", avviso)
+        self.assertIn("R.string.snackbar_app_not_responding, label", avviso)
+        self.assertIn(
+            "MusicWatchdogService.start(this, MusicWatchdogService.ACTION_CHECK_NOW)", avviso
+        )
+
+    def test_rigenerazione_scorciatoie_tolta(self):
+        self.assertNotIn("regenerateShortcuts", self.code)
+        self.assertNotIn("regenerate = true", self.code)
+        self.assertIn("ShortcutPublisher.publish(this, regenerate = false)", self.code)
+        self.assertNotIn("shortcutRegenerateButton", (RES / "layout" / "activity_main.xml").read_text(
+            encoding="utf-8"))
 
 
 class DispositiviTest(unittest.TestCase):
@@ -246,27 +330,6 @@ class PrimaConfigurazioneTest(unittest.TestCase):
         self.assertIn("R.string.snackbar_undo_conflict", self.skip)
 
 
-class ScorciatoieTest(unittest.TestCase):
-    def setUp(self):
-        self.code = sorgente("MainActivity.kt")
-        self.regen = corpo(self.code, "private fun regenerateShortcuts()")
-
-    def test_successo_toast_invariato_fallimento_riprova_al_tocco(self):
-        self.assertIn("ShortcutPublisher.publish(this, regenerate = true)", self.regen)
-        self.assertIn("Toast.makeText(this, R.string.shortcut_regenerated, Toast.LENGTH_SHORT)", self.regen)
-        self.assertIn("SnackbarCase.SHORTCUT_REGENERATE_FAILED", self.regen)
-        self.assertIn(
-            "showActionSnackbar(plan, R.string.shortcut_regenerate_failed) { regenerateShortcuts() }",
-            self.regen,
-        )
-        self.assertNotIn("announceForAccessibility", self.regen)
-        # Una sola pubblicazione con rigenerazione: la riprova è il tocco,
-        # mai un ciclo automatico.
-        self.assertEqual(self.code.count("publish(this, regenerate = true)"), 1)
-        self.assertIn("ShortcutPublisher.publish(this, regenerate = false)", self.code)
-        self.assertIn("R.id.shortcutRegenerateButton", self.code)
-
-
 class StringheTest(unittest.TestCase):
     def test_testi_esatti_senza_segnaposto_nome(self):
         s = stringhe()
@@ -279,7 +342,7 @@ class StringheTest(unittest.TestCase):
             "quiet_hours_saved": "Ore di silenzio salvate",
             "quiet_hours_restored": "Ore di silenzio ripristinate",
             "first_run_restored": "Prima configurazione ripristinata",
-            "shortcut_regenerate_failed": "Impossibile rigenerare le scorciatoie",
+            "snackbar_service_stopped": "Controllo fermato",
         }
         for nome, testo in attese.items():
             self.assertEqual(s.get(nome), testo, nome)
@@ -288,8 +351,9 @@ class StringheTest(unittest.TestCase):
         for nome in attese:
             self.assertNotIn("%", s[nome], nome)
         self.assertNotIn("%", s["snackbar_undo_conflict"])
-        # Il fallimento non dice più «Riprova più tardi»: riprova è l'azione.
-        self.assertNotIn("Riprova più tardi", s["shortcut_regenerate_failed"])
+        self.assertEqual(s.get("snackbar_volume_changed"), "Volume al %1$d%%")
+        # Solo il nome dell'app musicale, mai quello di un dispositivo.
+        self.assertEqual(s.get("snackbar_app_not_responding"), "%1$s non risponde")
 
 
 if __name__ == "__main__":

@@ -3,7 +3,8 @@
 Solo regole non ambigue di docs/scrittura-ui.md: niente «...» né virgolette
 dritte nei valori, placeholder posizionali validi, niente spazi iniziali,
 finali, doppi o anomali (tab, NBSP), intervalli con lineetta (–) anche tra
-placeholder e unità spaziate. Tono, genere, terminologia e punto finale
+placeholder e unità spaziate, niente simboli da leggere (● ○ ⚠ ✓, Piano
+N° 61: lo stato va a parole o con un'icona descritta). Tono, genere, terminologia e punto finale
 restano decisioni di Lorenzo: qui non si guardano.
 
 L'allowlist dei setStatus hardcoded è decrescente: un nuovo setStatus("...")
@@ -39,6 +40,9 @@ LEFT_TOKEN = re.compile(r"(?:%\d+\$[sd]|\d+(?::\d{2})?)$")
 RIGHT_TOKEN = re.compile(r"(?:%\d+\$[sd]|\d+(?::\d{2})?)")
 # Whitespace anomalo in una stringa UI: tab, NBSP e altri spazi Unicode.
 ODD_WHITESPACE = re.compile("[\t\u00a0\u2000-\u200a\u202f\u205f\u3000]")
+# Simboli che TalkBack legge male o salta (Piano N° 61): lo stato va a parole
+# («Attivo · …») o con un'icona con contentDescription, mai nel testo.
+SIMBOLI_VIETATI = "●○⚠✓"
 
 
 def unescape(value: str) -> str:
@@ -94,6 +98,11 @@ def problemi_spazi(value: str) -> list[str]:
     if re.search(r"[(«] ", value):
         problemi.append("spazio dopo ( o «")
     return problemi
+
+
+def simboli_vietati(value: str) -> list[str]:
+    """Simboli di stato nel testo (● ○ ⚠ ✓), anche con varianti emoji."""
+    return [c for c in value if c in SIMBOLI_VIETATI]
 
 
 def problemi_intervalli(value: str) -> list[str]:
@@ -193,6 +202,11 @@ class ValoriTest(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertNotIn("...", value)
                 self.assertNotIn('"', value)
+
+    def test_niente_simboli_da_leggere(self):
+        for name, value in self.values.items():
+            with self.subTest(name=name):
+                self.assertEqual(simboli_vietati(value), [])
 
     def test_niente_spazi_iniziali_finali_o_doppi(self):
         for name, value in self.values.items():
@@ -319,6 +333,14 @@ class SondeTest(unittest.TestCase):
             ["nuovo", "con commento", "a capo", "doppio", "doppio",
              "dopo stringa"],
         )
+
+    def test_simboli_vietati(self):
+        for cattivo in ("● Attivo", "○ Fermo\n%1$s", "⚠ audio", "Fatto ✓", "\u26a0\ufe0f"):
+            with self.subTest(value=cattivo):
+                self.assertNotEqual(simboli_vietati(cattivo), [])
+        for buono in ("Attivo · %1$s", "Fermo · %1$s", "Piano N° 61", "…"):
+            with self.subTest(value=buono):
+                self.assertEqual(simboli_vietati(buono), [])
 
     def test_unescape_e_nomi_duplicati(self):
         # \\n nel file: backslash + n letterali, non newline.
