@@ -97,13 +97,13 @@ class MethodTrialPolicyTest {
         assertNull(MethodTrialPolicy.afterStopWait(musicActive = false))
         // Completa con sessioni visibili: conta solo la sessione dell'app provata.
         val target = spotify
-        assertEquals(TrialOutcome.PLAYING, MethodTrialPolicy.observe(800L, true, true, target, target))
-        assertEquals(TrialOutcome.NOT_ATTRIBUTABLE, MethodTrialPolicy.observe(800L, true, true, "com.other.app", target))
-        assertNull(MethodTrialPolicy.observe(800L, true, true, null, target))
-        assertEquals(TrialOutcome.NOT_ATTRIBUTABLE, MethodTrialPolicy.observe(15_000L, true, true, null, target))
-        assertEquals(TrialOutcome.NO_MUSIC, MethodTrialPolicy.observe(15_000L, false, true, null, target))
+        assertEquals(TrialOutcome.PLAYING, MethodTrialPolicy.observe(800L, true, true, setOf(target), target))
+        assertEquals(TrialOutcome.NOT_ATTRIBUTABLE, MethodTrialPolicy.observe(800L, true, true, setOf("com.other.app"), target))
+        assertNull(MethodTrialPolicy.observe(800L, true, true, emptySet(), target))
+        assertEquals(TrialOutcome.NOT_ATTRIBUTABLE, MethodTrialPolicy.observe(15_000L, true, true, emptySet(), target))
+        assertEquals(TrialOutcome.NO_MUSIC, MethodTrialPolicy.observe(15_000L, false, true, emptySet(), target))
         // Senza sessioni visibili decide il flusso audio.
-        assertEquals(TrialOutcome.PLAYING, MethodTrialPolicy.observe(800L, true, false, null, target))
+        assertEquals(TrialOutcome.PLAYING, MethodTrialPolicy.observe(800L, true, false, emptySet(), target))
         // Verdetti: mai i non attribuibili; nella standard mai il tasto di sistema.
         val r = listOf(
             TrialResult(TrialStep(TrialPhase.CLOSED, StartMethod.SYSTEM_KEY), TrialOutcome.PLAYING, 700L),
@@ -126,6 +126,20 @@ class MethodTrialPolicyTest {
         val md = TrialTable.markdown(entries, sessionsVisible = false) { "Spotify" }
         assertTrue(md.contains("| Spotify | tasto di sistema | partita in 700 ms | non chiusa | non provato | va all'ultima app"))
         assertTrue(md.contains("| Spotify | tasto all'app | non attribuibile | non chiusa | non provato |  |"))
+    }
+
+    @Test
+    fun `attribuzione con più sessioni in riproduzione - conta se c'è anche l'app provata`() {
+        val target = spotify
+        // Un'altra app elencata prima non nasconde l'app provata.
+        assertEquals(
+            TrialOutcome.PLAYING,
+            MethodTrialPolicy.observe(800L, true, true, linkedSetOf("com.other.app", target), target),
+        )
+        assertEquals(
+            TrialOutcome.NOT_ATTRIBUTABLE,
+            MethodTrialPolicy.observe(800L, true, true, setOf("com.other.app", "com.third.app"), target),
+        )
     }
 
     @Test

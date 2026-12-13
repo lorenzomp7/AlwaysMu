@@ -203,6 +203,16 @@ class MusicController(
     fun isLocalMusicActive(): Boolean = audio.isMusicActive
 
     /** Nome dell'app che suona, ricavato dalle sessioni o dal segnale Spotify nello standard. */
+    /**
+     * Tutte le app con una sessione in riproduzione (Piano N° 21, attribuzione della prova): più
+     * sessioni possono essere in PLAYING insieme; nello standard il segnale di Spotify.
+     */
+    fun playingPackages(): Set<String> = buildSet {
+        activeControllers().filter { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+            .forEach { add(it.packageName) }
+        if (spotifyPlaying()) add(SpotifyBroadcastPolicy.SPOTIFY_PACKAGE)
+    }
+
     fun playingPackage(): String? =
         activeControllers().firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
             ?.packageName

@@ -200,7 +200,9 @@ Esiti: «musica partita in N ms», «nessuna musica in 15 secondi» (anche subit
 nessun servizio di ripresa, nessun ricevitore, nessuna icona), «annullata», «non attribuibile»
 (la musica suonava ancora dopo la pausa, e allora il comando non parte, oppure nella completa
 con accesso alle notifiche suona la sessione di un'altra app o nessuna sessione si vede entro
-il tetto: nella completa conta solo la sessione dell'app provata). I non attribuibili non
+il tetto: nella completa conta solo la sessione dell'app provata, anche con più sessioni in
+riproduzione insieme). Nella completa con accesso alle notifiche un'app che suona senza una
+sessione visibile risulta quindi sempre «non attribuibile». I non attribuibili non
 entrano nelle statistiche. Nella standard il tasto di sistema va all'ultima sessione di
 qualunque app: il suo esito si mostra con una nota ma non entra nei metodi ricordati. La prova non
 parte in chiamata e si ferma subito con chiamata o suoneria (musica in pausa), al cambio

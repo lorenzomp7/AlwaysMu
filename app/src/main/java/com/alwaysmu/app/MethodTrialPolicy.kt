@@ -152,23 +152,25 @@ object MethodTrialPolicy {
 
     /**
      * Esito dell'attesa dopo il comando con l'attribuzione: se le sessioni si vedono
-     * ([sessionsVisible], completa con accesso alle notifiche) la musica conta solo se a suonare
-     * è la sessione dell'app provata ([playingPkg] uguale a [target]); un'altra app che suona
-     * rende il passo non attribuibile, una sessione non ancora vista si aspetta fino al tetto
-     * (poi non attribuibile). Senza sessioni visibili decide il flusso audio, come [outcomeAt].
+     * ([sessionsVisible], completa con accesso alle notifiche) la musica conta solo se tra le
+     * sessioni in riproduzione ([playingPkgs], anche più di una) c'è quella dell'app provata;
+     * solo altre app che suonano rendono il passo non attribuibile, nessuna sessione in
+     * riproduzione si aspetta fino al tetto (poi non attribuibile: un'app con sessione
+     * invisibile risulta sempre così). Senza sessioni visibili decide il flusso audio, come
+     * [outcomeAt].
      */
     fun observe(
         elapsedMs: Long,
         musicActive: Boolean,
         sessionsVisible: Boolean,
-        playingPkg: String?,
+        playingPkgs: Set<String>,
         target: String,
         failed: Boolean = false,
     ): TrialOutcome? {
         if (!musicActive || !sessionsVisible) return outcomeAt(elapsedMs, musicActive, failed)
         return when {
-            playingPkg == target -> TrialOutcome.PLAYING
-            playingPkg != null -> TrialOutcome.NOT_ATTRIBUTABLE
+            target in playingPkgs -> TrialOutcome.PLAYING
+            playingPkgs.isNotEmpty() -> TrialOutcome.NOT_ATTRIBUTABLE
             elapsedMs >= MAX_WAIT_MS -> TrialOutcome.NOT_ATTRIBUTABLE
             else -> null
         }

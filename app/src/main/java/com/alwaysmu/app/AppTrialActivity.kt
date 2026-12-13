@@ -337,7 +337,7 @@ class AppTrialActivity : AppCompatActivity() {
             elapsedMs = elapsed,
             musicActive = music.isLocalMusicActive(),
             sessionsVisible = sessionsVisible,
-            playingPkg = if (sessionsVisible) music.playingPackage() else null,
+            playingPkgs = if (sessionsVisible) music.playingPackages() else emptySet(),
             target = pkg ?: return,
             failed = stepFailed,
         )
