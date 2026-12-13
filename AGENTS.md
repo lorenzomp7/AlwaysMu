@@ -49,7 +49,7 @@ Interfaccia → [docs/interfaccia.md](docs/interfaccia.md) (scrittura dei testi:
 - `UiNotices.kt`, `SnackbarPolicy.kt`: snackbar sopra la barra fissa; «Annulla» di «Ferma» con `SnoozePolicy.restoreAfterUndo`.
 - `PermissionRows.kt`, `StatusAnnounce.kt`: righe dei permessi e testo di stato per TalkBack.
 - `AppSearchPolicy.kt`, `AppPickerDialog.kt`: scelta dell'app con ricerca.
-- `TilePolicy.kt`, `AlwaysMuTileService.kt`, `ShortcutPolicy.kt`, `ShortcutPublisher.kt`, `ShortcutActivity.kt`.
+- `TilePolicy.kt`, `AlwaysMuTileService.kt`, `ShortcutPolicy.kt`, `LegacyShortcuts.kt`, `res/xml/shortcuts.xml`: riquadro e scorciatoie statiche.
 - `CompatibilityPolicy.kt`, `CompatibilityActivity.kt`: controllo di compatibilità.
 - `app/src/main/baseline-prof.txt`: Baseline Profile manuale.
 

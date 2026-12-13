@@ -52,32 +52,26 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   Ascolto delle preferenze solo tra `onStartListening` e `onStopListening` (riferimento
   forte, chiavi `enabled`/`snooze_*`/`quiet_hours_*`/`last_status`, aggiornamento sul thread
   principale), stato riletto fresco a ogni aggiornamento.
-- `ShortcutPolicy.kt` (pura e testata), `ShortcutPublisher.kt`, `ShortcutActivity.kt`:
-  scorciatoie dinamiche del launcher (Piano N° 64, rifatte il 13/12/2026), solo dinamiche da
-  `ShortcutManager` (niente statiche né meta-data nel manifest: deviazione dall'Excel, che le voleva
-  statiche in `shortcuts.xml`): 3 azioni con id stabili `controlla_ora`/`pausa_1h`/`ferma` (rank 0–2,
-  etichette «Controlla ora», «Pausa 1 ora», «Ferma» in `shortcut_*`, icona `ic_launcher`, attività
-  associata `MainActivity`). Nessun token: il trampolino non è esportato, quindi lo avviano solo
-  AlwaysMu e il launcher per le scorciatoie di AlwaysMu. Passaggio dalla versione con i token: il
-  vecchio file `alwaysmu_shortcuts` si cancella con `deleteSharedPreferences` una volta per
-  processo (le esclusioni da backup restano, innocue); le ritirate `avvia` e `pausa_15`
-  (`ShortcutPolicy.RETIRED_IDS`) si tolgono con `removeDynamicShortcuts` e, se salvate sulla Home,
-  si disattivano con `disableShortcuts` e «Scorciatoia non più disponibile»; le altre salvate sulla
-  Home ricevono l'intent nuovo con `updateShortcuts`, poi `setDynamicShortcuts` (guardie manager
-  assente/limite di frequenza/massimo del launcher, eccezioni silenziose); pubblicazione a ogni
-  `MainActivity.onCreate` e dopo un aggiornamento dell'app (`BootReceiver`). Il pulsante «Rigenera
-  le scorciatoie» non esiste più (tolto con la #60); `publish(context)` (il parametro `regenerate`,
-  ignorato, è stato tolto nella pulizia dopo l'ondata 2). Trampolino `ShortcutActivity` non esportato, traslucido,
-  fuori dai recenti, `noHistory`, chiuso subito, non `directBootAware`, dispatch solo con
-  `savedInstanceState == null` (e `onNewIntent` stesso handler), extra rimossi subito (anche il
-  vecchio token, mai letto). `ShortcutPolicy.decide(actionId, enabled)`: azione sconosciuta =
-  nessuna azione, toast o log; «Controlla ora» = `ACTION_CHECK_NOW` (anche da fermo, come il
-  pulsante dell'app), «Pausa 1 ora» = `ACTION_SNOOZE_60` solo a servizio attivo (da fermo no-op con
-  toast «AlwaysMu è fermo», non lo accende per metterlo in pausa), «Ferma» = `stop()`; avvio in
-  primo piano negato: «Controlla ora» apre `MainActivity` senza extra, la pausa avvisa con un toast.
-  `reportShortcutUsed` solo dopo un dispatch; guardie chiamata/silenzio/«chiedi» intatte, nessun
-  bypass, nessun permesso nuovo. Test JVM in `ShortcutPolicyTest`, manifest e testi in
-  `scripts/test_shortcuts.py`.
+- `ShortcutPolicy.kt` (pura e testata), `res/xml/shortcuts.xml`, `LegacyShortcuts.kt`: scorciatoie
+  del launcher (Piano N° 64, rifatte il 13/12/2026 come dice l'Excel). Tre scorciatoie
+  **statiche** in `shortcuts.xml`, dichiarate con `<meta-data android.app.shortcuts>` su
+  `MainActivity`: «Controlla ora» (`check_now`), «Pausa 1 ora» (`pause_1h`) e «Ferma» (`stop`),
+  icona `ic_launcher`, testi `shortcut_*`. Ognuna apre `MainActivity` con l'azione
+  `com.alwaysmu.app.shortcut.CHECK_NOW`, `PAUSE_1H` o `STOP`. `MainActivity.handleShortcut`
+  (in `onCreate` solo alla prima creazione e in `onNewIntent`; ignorata un'apertura dai recenti)
+  decide con `ShortcutPolicy.decide(azione, enabled)` e consuma l'azione: «Controlla ora» =
+  `ACTION_CHECK_NOW` (anche da fermo, come la scorciatoia di prima), «Pausa 1 ora» =
+  `ACTION_SNOOZE_60`, la pausa temporanea di 1 ora, solo a servizio attivo (da fermo non fa
+  nulla), «Ferma» = `MusicWatchdogService.stop`; poi `reportShortcutUsed`. `MainActivity` è
+  esportata: anche un'altra app può mandarle queste azioni (scelta accettata da Lorenzo); le
+  guardie del servizio restano quelle di sempre, nessun permesso nuovo. Tolti la pubblicazione
+  dinamica (`ShortcutPublisher`), il trampolino non esportato (`ShortcutActivity`), i token e le
+  stringhe che usavano. Passaggio: all'aggiornamento (`BootReceiver`, motivo UPDATE)
+  `LegacyShortcuts.retire` toglie le dinamiche delle versioni precedenti e disattiva quelle
+  fissate sulla Home con «Scorciatoia non più disponibile» (`ShortcutPolicy.RETIRED_IDS`:
+  `avvia`, `pausa_15`, `controlla_ora`, `pausa_1h`, `ferma`, mai uguali agli id statici) e
+  cancella il vecchio file dei token `alwaysmu_shortcuts`. Test JVM `ShortcutPolicyTest`;
+  manifest, xml e testi in `scripts/test_manifest.py`; cablaggio in `scripts/test_shortcuts.py`.
 - `PermissionRows.kt`: righe della sezione «Per funzionare bene» (stato, contatore, impostazioni con
   limitazioni dopo una richiesta, chiave `perm_asked`); pura e testata.
 - `StatusAnnounce.kt`: testo di stato per TalkBack (Piano N° 62), senza ●/○ iniziale e senza
@@ -133,8 +127,8 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   `permissionProgressText` (`PermissionRows.build(currentPermStates())`, testi `perm_progress*`)
   e «Vai a «Per funzionare bene»» che scrolla alla sezione, riepilogo finale con nota sull'uscita
   Bluetooth/cuffie o altoparlante secondo «Avvia la musica su». Decisione da snapshot in
-  `onCreate` subito dopo `Prefs(this)`, prima di `setContentView`, dei setup e di
-  `ShortcutPublisher.publish` (che scrivono preferenze): chiave `first_run_setup_done` in `Prefs`
+  `onCreate` subito dopo `Prefs(this)`, prima di `setContentView` e dei setup
+  (che scrivono preferenze): chiave `first_run_setup_done` in `Prefs`
   (assente = null, tipo corrotto = true, scrittura con commit sincrono) e
   `hasAnySavedPreference()` su `sp`/`diag`/`devices` non vuoti, file `shortcuts` escluso perché
   i token li genera l'app da sola; true = nascosta, false = mostrata sempre, null senza
@@ -305,12 +299,12 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   numerici anche larghi 64/56dp) (il pulsante «Imposta» dell'intervallo e il focus riportato su
   di lui non esistono più dalla #58);
   controlli sui layout in `scripts/test_accessibility.py`. `BootReceiver.kt`: riavvio dopo
-  il boot o un aggiornamento, col motivo; avvia prima il servizio, poi ripristina il risveglio companion (ogni eccezione solo registrata); dopo un aggiornamento ripubblica le scorciatoie (Piano N° 64), così le ritirate fissate sulla Home si disattivano anche senza aprire l'app.
+  il boot o un aggiornamento, col motivo; avvia prima il servizio, poi ripristina il risveglio companion (ogni eccezione solo registrata); dopo un aggiornamento ritira le scorciatoie dinamiche delle versioni precedenti (Piano N° 64, `LegacyShortcuts`), così quelle fissate sulla Home si disattivano anche senza aprire l'app.
 - `app/src/main/baseline-prof.txt`: Baseline Profile manuale (Piano N° 65), elenco curato
   a mano di 30–60 regole HRF (solo classi `com/alwaysmu/app`, niente wildcard, niente
   `MediaListenerService` o classi di flavor: vale per entrambi) sul percorso d'avvio
   (`MainActivity.onCreate`/`onResume`, `Prefs`, policy di prima configurazione/intervallo/
-  ore di silenzio/sezioni/permessi, `MusicController`, `ShortcutPublisher`, `R` e classi
+  ore di silenzio/sezioni/permessi, `MusicController`, `ShortcutPolicy` e `MainActivity.handleShortcut`, `R` e classi
   interne; `DevicesActivity` e dialogo scelta app solo post-avvio). Limiti onesti: è
   manuale e **non misurato** (nessuna generazione da Macrobenchmark su telefono), quindi
   il beneficio è presunto, non dimostrato; è **inerte sugli APK debug distribuiti** finora

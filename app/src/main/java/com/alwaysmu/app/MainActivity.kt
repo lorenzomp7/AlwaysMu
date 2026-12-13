@@ -10,6 +10,7 @@ import android.content.DialogInterface
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.content.pm.ShortcutManager
 import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.net.Uri
@@ -285,7 +286,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
         // Prima configurazione (Piano N° 57): snapshot della decisione subito,
-        // prima di setContentView, dei setup e di ShortcutPublisher.publish,
+        // prima di setContentView e dei setup,
         // che scrivono preferenze (perm_asked, companion) e farebbero
         // sembrare «vecchia» anche una prima installazione. Chi la vede per la
         // prima volta la segna in corso (false); l'utente di una versione
@@ -432,15 +433,49 @@ class MainActivity : AppCompatActivity() {
         // (refreshStatus) e, per sicurezza, controllo immediato solo se attivo.
         findViewById<Button>(R.id.checkNowButton).setOnClickListener { restartIfRunning() }
 
-        // Scorciatoie dinamiche del launcher (Piano N° 64): pubblicate a ogni
-        // apertura. Il pulsante «Rigenera» non c'è più (Piano N° 60/64).
-        ShortcutPublisher.publish(this)
-
         setupDevices()
         setupCompanionWake()
         setupPermissionRows()
         setupDiagnostics()
         // Le notifiche non si chiedono più all'apertura (Piano N° 56): da «Concedi» o da «Avvia».
+
+        // Scorciatoie statiche del launcher (Piano N° 64): solo alla prima creazione, non a una
+        // ricreazione (rotazione) né da un'apertura dai recenti.
+        if (savedInstanceState == null) handleShortcut(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleShortcut(intent)
+    }
+
+    /**
+     * Azione di una scorciatoia statica (Piano N° 64, `res/xml/shortcuts.xml`), decisa da
+     * [ShortcutPolicy]: «Controlla ora» avvia un controllo subito, «Pausa 1 ora» la pausa
+     * temporanea di 1 ora solo a servizio attivo (da fermo non fa nulla), «Ferma» ferma il
+     * controllo. Gli effetti sono quelli dei comandi esistenti, guardie del servizio comprese.
+     * L'azione si consuma subito, così non si ripete; un'apertura dai recenti la ignora.
+     */
+    private fun handleShortcut(intent: Intent?) {
+        if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        val decision = ShortcutPolicy.decide(intent.action, prefs.enabled)
+        if (decision == ShortcutDecision.Reject) return
+        intent.action = Intent.ACTION_MAIN
+        if (decision !is ShortcutDecision.Execute) return
+        when (decision.effect) {
+            ShortcutEffect.CHECK_NOW ->
+                MusicWatchdogService.start(this, MusicWatchdogService.ACTION_CHECK_NOW)
+            ShortcutEffect.SNOOZE_60 ->
+                MusicWatchdogService.start(this, MusicWatchdogService.ACTION_SNOOZE_60)
+            ShortcutEffect.STOP_SERVICE -> MusicWatchdogService.stop(this)
+        }
+        try {
+            getSystemService(ShortcutManager::class.java)?.reportShortcutUsed(decision.action.id)
+        } catch (_: Exception) {
+            // Solo per l'ordine delle scorciatoie nel launcher: niente da fare.
+        }
+        refreshStatus(announceChange = false)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

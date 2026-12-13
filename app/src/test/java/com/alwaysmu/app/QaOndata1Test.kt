@@ -1047,43 +1047,38 @@ class QaOndata1Test {
     // ------------------------------------------------------------------
 
     @Test
-    fun `64 tre azioni nell ordine del piano, id stabili e unici`() {
-        assertEquals(listOf("controlla_ora", "pausa_1h", "ferma"), ShortcutAction.values().sortedBy { it.rank }.map { it.id })
+    fun `64 tre azioni nell ordine del piano, id e azioni stabili e unici`() {
+        assertEquals(listOf("check_now", "pause_1h", "stop"), ShortcutAction.values().sortedBy { it.rank }.map { it.id })
         assertEquals(listOf(0, 1, 2), ShortcutAction.values().map { it.rank }.sorted())
         assertEquals(ShortcutAction.values().size, ShortcutAction.values().map { it.id }.toSet().size)
-        // Le ritirate non coincidono con quelle attive.
+        assertEquals(ShortcutAction.values().size, ShortcutAction.values().map { it.action }.toSet().size)
+        // Le ritirate (dinamiche delle versioni precedenti) non coincidono con quelle statiche.
         assertTrue(ShortcutPolicy.RETIRED_IDS.none { id -> ShortcutAction.values().any { it.id == id } })
-        assertEquals(listOf("avvia", "pausa_15"), ShortcutPolicy.RETIRED_IDS)
+        assertEquals(listOf("avvia", "pausa_15", "controlla_ora", "pausa_1h", "ferma"), ShortcutPolicy.RETIRED_IDS)
     }
 
     @Test
-    fun `64 decide - ogni id per servizio acceso e spento`() {
-        val ids = listOf(
-            null, "", " ", "controlla_ora", "CONTROLLA_ORA", "pausa_1h", "ferma", " ferma", "ferma\n",
-            "avvia", "pausa_15", "pausa_60", "token", "controlla_ora\u0000",
+    fun `64 decide - ogni azione per servizio acceso e spento`() {
+        val check = "com.alwaysmu.app.shortcut.CHECK_NOW"
+        val pause = "com.alwaysmu.app.shortcut.PAUSE_1H"
+        val stop = "com.alwaysmu.app.shortcut.STOP"
+        val actions = listOf(
+            null, "", " ", check, check.lowercase(), pause, stop, " $stop", "$stop\n",
+            "android.intent.action.MAIN", "com.alwaysmu.app.CHECK_NOW", "controlla_ora", "ferma",
+            "$check\u0000",
         )
-        for (id in ids) for (enabled in listOf(false, true)) {
-            val d = ShortcutPolicy.decide(id, enabled)
-            when (id) {
-                "controlla_ora" -> assertEquals(ShortcutDecision.Execute(ShortcutAction.CONTROLLA_ORA, ShortcutEffect.CHECK_NOW), d)
-                "ferma" -> assertEquals(ShortcutDecision.Execute(ShortcutAction.FERMA, ShortcutEffect.STOP_SERVICE), d)
-                "pausa_1h" -> assertEquals(
-                    if (enabled) ShortcutDecision.Execute(ShortcutAction.PAUSA_1H, ShortcutEffect.SNOOZE_60)
-                    else ShortcutDecision.NoOp(ShortcutAction.PAUSA_1H),
+        for (action in actions) for (enabled in listOf(false, true)) {
+            val d = ShortcutPolicy.decide(action, enabled)
+            when (action) {
+                check -> assertEquals(ShortcutDecision.Execute(ShortcutAction.CHECK_NOW, ShortcutEffect.CHECK_NOW), d)
+                stop -> assertEquals(ShortcutDecision.Execute(ShortcutAction.STOP, ShortcutEffect.STOP_SERVICE), d)
+                pause -> assertEquals(
+                    if (enabled) ShortcutDecision.Execute(ShortcutAction.PAUSE_1H, ShortcutEffect.SNOOZE_60)
+                    else ShortcutDecision.NoOp(ShortcutAction.PAUSE_1H),
                     d,
                 )
-                else -> assertEquals("'$id'", ShortcutDecision.Reject, d)
+                else -> assertEquals("'$action'", ShortcutDecision.Reject, d)
             }
         }
-    }
-
-    @Test
-    fun `64 truncate - limiti del launcher`() {
-        val all = ShortcutAction.values().toList()
-        for (max in listOf(Int.MIN_VALUE, -1, 0)) assertTrue(ShortcutPolicy.truncate(all, max).isEmpty())
-        assertEquals(listOf(ShortcutAction.CONTROLLA_ORA), ShortcutPolicy.truncate(all.reversed(), 1))
-        assertEquals(listOf(ShortcutAction.CONTROLLA_ORA, ShortcutAction.PAUSA_1H), ShortcutPolicy.truncate(all.shuffled(Random(1)), 2))
-        assertEquals(all.sortedBy { it.rank }, ShortcutPolicy.truncate(all, Int.MAX_VALUE))
-        assertTrue(ShortcutPolicy.truncate(emptyList(), 5).isEmpty())
     }
 }

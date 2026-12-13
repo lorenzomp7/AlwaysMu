@@ -40,10 +40,10 @@ HSPLcom/alwaysmu/app/MusicController;->canLaunchFromBackground()Z
 HSPLcom/alwaysmu/app/MusicController;->hasNotificationAccess()Z
 HSPLcom/alwaysmu/app/MusicController;->currentOutputKind()Lcom/alwaysmu/app/OutputKind;
 Lcom/alwaysmu/app/MusicController;
-HSPLcom/alwaysmu/app/ShortcutPublisher;-><clinit>()V
-HSPLcom/alwaysmu/app/ShortcutPublisher;->publish(Landroid/content/Context;)Z
-PLcom/alwaysmu/app/ShortcutPublisher;->reportUsed(Landroid/content/Context;Lcom/alwaysmu/app/ShortcutAction;)V
-Lcom/alwaysmu/app/ShortcutPublisher;
+HSPLcom/alwaysmu/app/ShortcutPolicy;-><clinit>()V
+HSPLcom/alwaysmu/app/ShortcutPolicy;->decide(Ljava/lang/String;Z)Lcom/alwaysmu/app/ShortcutDecision;
+PLcom/alwaysmu/app/MainActivity;->handleShortcut(Landroid/content/Intent;)V
+Lcom/alwaysmu/app/ShortcutPolicy;
 Lcom/alwaysmu/app/R;
 Lcom/alwaysmu/app/R$id;
 Lcom/alwaysmu/app/R$layout;
