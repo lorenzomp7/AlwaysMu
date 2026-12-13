@@ -206,11 +206,13 @@ class UiTest(unittest.TestCase):
             "R.string.app_capability_empty_search_off",
         ):
             self.assertIn(stringa, testo)
-        self.assertIn("commandCapabilityText(context, it.capabilities, it.emptySearchOptIn)", dialogo)
+        self.assertIn("commandCapabilityText(context, entry.capabilities, entry.emptySearchOptIn)", dialogo)
         self.assertIn("R.string.app_picker_commandable", dialogo)
         self.assertIn("RelativeSizeSpan(0.85f)", dialogo)
-        # Ricerca invariata: filtro sull'etichetta, sottotitolo non cercabile.
-        self.assertIn("AppSearchPolicy.filter(entries,", dialogo)
+        # Ricerca invariata: filtro sull'etichetta (dentro le sezioni del
+        # Piano N° 63), sottotitolo non cercabile.
+        self.assertIn("AppSearchPolicy.sections(entries,", dialogo)
+        self.assertIn("for (entry in filter(entries, query))", sorgente("AppSearchPolicy.kt"))
 
     def test_stringhe_italiane_condizionali(self):
         testi = stringhe()

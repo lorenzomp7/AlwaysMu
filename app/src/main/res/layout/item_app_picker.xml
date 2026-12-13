@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Riga del dialogo di scelta app (Piano N° 63): spunta di scelta singola del
+<!-- Riga del pannello di scelta app (Piano N° 63): icona dell'app a sinistra
+     (40dp, caricata in background dal codice), spunta di scelta singola del
      tema, nessun colore hardcoded, bersaglio di almeno 48dp. Col sottotitolo
      delle capacità (Piano N° 42) la riga cresce in altezza: padding verticale. -->
 <CheckedTextView xmlns:android="http://schemas.android.com/apk/res/android"
@@ -7,6 +8,7 @@
     android:layout_height="wrap_content"
     android:background="?attr/selectableItemBackground"
     android:checkMark="?android:attr/listChoiceIndicatorSingle"
+    android:drawablePadding="16dp"
     android:gravity="center_vertical"
     android:minHeight="48dp"
     android:paddingStart="8dp"

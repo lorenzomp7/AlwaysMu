@@ -1,14 +1,13 @@
-"""Guardie sul dialogo di scelta app con ricerca (Piano N° 63):
+"""Guardie sul pannello di scelta app con ricerca (Piano N° 63):
 python3 -m unittest discover -s scripts
 
-Verifica senza telefono: ricerca solo nel dialogo condiviso (menù
-principale non modificabile e prima configurazione intatti), policy pura
-(normalizzazione, filtro AND, unione con deduplica ed esclusione di
-AlwaysMu), dialogo (campo con cancella, elenco a scelta singola, vuoto
-annunciato, spunta che segue il filtro, annulla una volta sola e mai dopo
-la scelta, tastiera chiusa all'apertura) e i due soli punti d'uso
-(«Altra app…» e pulsante app del profilo, senza «Altra app…» per
-dispositivo). La logica è nei test JVM AppSearchPolicyTest.
+Verifica senza telefono di ciò che i test JVM non vedono: manifest e
+risorse (layout del pannello, righe-sagoma, intestazioni, stringhe e
+dimensioni), il pannello dal basso (aperto del tutto, caricamento in
+background con risultato solo a pannello aperto, vecchia firma che chiama
+la nuova) e i due soli punti d'uso («Altra app…» e pulsante app del
+profilo). Le regole (normalizzazione, filtro, unione, sezioni) sono nei
+test JVM AppSearchPolicyTest.
 """
 
 import unittest
@@ -59,59 +58,80 @@ def valori(cartella: str, file: str, tag: str) -> dict:
 
 
 class PolicyTest(unittest.TestCase):
-    def setUp(self):
-        self.policy = sorgente("AppSearchPolicy.kt")
-
     def test_policy_pura_senza_android(self):
-        self.assertNotIn("import android", self.policy)
-        self.assertNotIn("import androidx", self.policy)
-        self.assertNotIn("com.google.android.material", self.policy)
-        self.assertIn("data class AppPickerEntry(", self.policy)
-        self.assertIn("val key: String?,", self.policy)
-        self.assertIn("val label: String,", self.policy)
-        # Capacità annotate all'apertura (Piano N° 42), mai cercate.
-        self.assertIn("val capabilities: List<CommandCapability> = emptyList()", self.policy)
-
-    def test_normalize(self):
-        normalize = corpo(self.policy, "fun normalize(text: String): String")
-        self.assertIn("trim()", normalize)
-        self.assertIn("lowercase(Locale.ROOT)", normalize)
-        self.assertIn("Normalizer.Form.NFD", normalize)
-        self.assertIn(r'Regex("\\p{Mn}+")', self.policy)
-        self.assertIn(r'Regex("\\s+")', self.policy)
-
-    def test_filter_and_sottostringa(self):
-        filtro = corpo(self.policy, "fun filter(entries: List<AppPickerEntry>, query: String)")
-        self.assertIn("if (normalizedQuery.isEmpty()) return entries.toList()", filtro)
-        self.assertIn("tokens.all { token -> token in label }", filtro)
-        self.assertIn("normalize(entry.label)", filtro)
-
-    def test_merge_dedupe_esclusione_ordine(self):
-        merge = corpo(self.policy, "fun mergeKnownAndInstalled(")
-        self.assertIn("for (entry in known + installed)", merge)
-        self.assertIn("pkg == ownPackage || pkg in byPackage", merge)
-        self.assertIn("compareBy<AppPickerEntry> { normalize(it.label) }", merge)
-        self.assertIn(".thenBy { it.label }", merge)
-        self.assertIn(".thenBy { it.key.orEmpty() }", merge)
+        policy = sorgente("AppSearchPolicy.kt")
+        self.assertNotIn("import android", policy)
+        self.assertNotIn("import androidx", policy)
+        self.assertNotIn("com.google.android.material", policy)
+        self.assertIn("fun sections(", policy)
 
 
-class DialogoTest(unittest.TestCase):
+class PannelloTest(unittest.TestCase):
     def setUp(self):
         self.dialogo = sorgente("AppPickerDialog.kt")
 
-    def test_firma_condivisa(self):
+    def test_due_firme_e_la_vecchia_chiama_la_nuova(self):
+        self.assertEqual(2, self.dialogo.count("fun showAppPicker("))
         for pezzo in (
-            "fun showAppPicker(",
-            "context: Context,",
-            "@StringRes titleRes: Int,",
             "entries: List<AppPickerEntry>,",
             "checkedIndex: Int,",
+            "loadEntries: () -> List<AppPickerEntry>,",
+            "isChecked: (AppPickerEntry) -> Boolean,",
             "onPick: (AppPickerEntry) -> Unit,",
             "onCancel: () -> Unit,",
-            "): AlertDialog {",
         ):
             self.assertIn(pezzo, self.dialogo)
+        self.assertEqual(2, self.dialogo.count("): Dialog {"))
+        self.assertIn("import android.app.Dialog", self.dialogo)
+        self.assertIn("loadEntries = { entries },", self.dialogo)
+        self.assertNotIn("androidx.appcompat.app.AlertDialog", self.dialogo)
 
+    def test_pannello_dal_basso_aperto_del_tutto(self):
+        self.assertIn("BottomSheetDialog(context)", self.dialogo)
+        self.assertIn("dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED", self.dialogo)
+        self.assertIn("dialog.behavior.skipCollapsed = true", self.dialogo)
+
+    def test_caricamento_in_background_solo_a_pannello_aperto(self):
+        self.assertIn("Executors.newSingleThreadExecutor()", self.dialogo)
+        carica = self.dialogo[self.dialogo.index("appPickerExecutor.execute {"):]
+        self.assertLess(carica.index("loadEntries()"), carica.index("main.post {"))
+        self.assertIn("if (!dialog.isShowing) return@post", carica)
+        # Le sagome spariscono solo all'arrivo dell'elenco.
+        self.assertIn("skeleton.visibility = View.GONE", carica)
+        self.assertIn("loading.visibility = View.GONE", carica)
+        self.assertIn("list.emptyView = empty", carica)
+        self.assertIn("loadAppIcon(pm, entry)", carica)
+        self.assertIn("getApplicationIcon(pkg)", self.dialogo)
+
+    def test_sezioni_con_intestazioni(self):
+        self.assertIn("AppSearchPolicy.sections(entries, query, catalogKeys)", self.dialogo)
+        self.assertIn("R.string.app_picker_section_catalog", self.dialogo)
+        self.assertIn("R.string.app_picker_section_commandable", self.dialogo)
+        self.assertIn("R.string.app_picker_section_other", self.dialogo)
+        self.assertIn("ViewCompat.setAccessibilityHeading(header, true)", self.dialogo)
+        self.assertIn("isEnabled(position: Int): Boolean = rows.getOrNull(position) is AppPickerRow.Item", self.dialogo)
+
+    def test_scelta_annulla_una_volta_sola(self):
+        self.assertIn("list.choiceMode = ListView.CHOICE_MODE_SINGLE", self.dialogo)
+        self.assertIn("picked = true", self.dialogo)
+        self.assertIn("onPick(entry)", self.dialogo)
+        self.assertIn("dialog.dismiss()", self.dialogo)
+        self.assertIn("cancelButton.setOnClickListener { dialog.cancel() }", self.dialogo)
+        self.assertIn("dialog.setOnCancelListener { cancelOnce() }", self.dialogo)
+        annulla = corpo(self.dialogo, "fun cancelOnce()")
+        self.assertIn("if (picked || cancelled) return", annulla)
+        self.assertIn("cancelled = true", annulla)
+        self.assertIn("onCancel()", annulla)
+
+    def test_tastiera_chiusa_e_cerca_la_chiude(self):
+        self.assertIn("SOFT_INPUT_STATE_HIDDEN", self.dialogo)
+        self.assertIn("SOFT_INPUT_ADJUST_RESIZE", self.dialogo)
+        self.assertNotIn("SOFT_INPUT_STATE_VISIBLE", self.dialogo)
+        self.assertIn("EditorInfo.IME_ACTION_SEARCH", self.dialogo)
+        self.assertIn("hideSoftInputFromWindow", self.dialogo)
+
+
+class LayoutTest(unittest.TestCase):
     def test_layout_campo_elenco_vuoto(self):
         root = layout("dialog_app_picker.xml")
         campo_layout = per_id(root, "appPickerSearchLayout")
@@ -135,16 +155,39 @@ class DialogoTest(unittest.TestCase):
         vuoto = per_id(root, "appPickerEmpty")
         self.assertEqual("@string/app_picker_empty", vuoto.get(f"{ANDROID}text"))
         self.assertEqual("polite", vuoto.get(f"{ANDROID}accessibilityLiveRegion"))
+        self.assertEqual("48dp", per_id(root, "appPickerCancel").get(f"{ANDROID}minHeight"))
+
+    def test_sei_sagome_statiche_nascoste_e_caricamento_annunciato(self):
+        root = layout("dialog_app_picker.xml")
+        sagome = per_id(root, "appPickerSkeleton")
+        self.assertEqual("noHideDescendants", sagome.get(f"{ANDROID}importantForAccessibility"))
+        incluse = [el.get("layout") for el in sagome if el.tag == "include"]
+        self.assertEqual(["@layout/item_app_picker_skeleton"] * 6, incluse)
+        carico = per_id(root, "appPickerLoading")
+        self.assertEqual("@string/app_picker_loading", carico.get(f"{ANDROID}text"))
+        self.assertEqual("polite", carico.get(f"{ANDROID}accessibilityLiveRegion"))
+        riga = layout("item_app_picker_skeleton.xml")
+        self.assertEqual("no", riga.get(f"{ANDROID}importantForAccessibility"))
+        blocchi = [el for el in riga.iter() if el.tag == "View"]
+        self.assertEqual(2, len(blocchi))
+        self.assertEqual("40dp", blocchi[0].get(f"{ANDROID}layout_width"))
+        for el in blocchi:
+            self.assertEqual("?attr/colorSurfaceVariant", el.get(f"{ANDROID}background"))
+        testo = (RES / "layout" / "item_app_picker_skeleton.xml").read_text(encoding="utf-8")
+        for animazione in ("animat", "shimmer", "Animat"):
+            self.assertNotIn(animazione, testo)
 
     def test_riga_scelta_singola_senza_colori_hardcoded(self):
+        for nome in ("item_app_picker.xml", "item_app_picker_header.xml"):
+            root = layout(nome)
+            self.assertEqual("48dp", root.get(f"{ANDROID}minHeight"), nome)
+            testo = (RES / "layout" / nome).read_text(encoding="utf-8")
+            self.assertNotIn("textColor", testo, nome)
+            self.assertNotIn("#", testo.split("-->")[-1], nome)
         root = layout("item_app_picker.xml")
         self.assertEqual("CheckedTextView", root.tag)
-        self.assertEqual("48dp", root.get(f"{ANDROID}minHeight"))
         self.assertEqual("16sp", root.get(f"{ANDROID}textSize"))
         self.assertEqual("?android:attr/listChoiceIndicatorSingle", root.get(f"{ANDROID}checkMark"))
-        testo = (RES / "layout" / "item_app_picker.xml").read_text(encoding="utf-8")
-        self.assertNotIn("textColor", testo)
-        self.assertNotIn("#", testo.split("-->")[-1])
 
     def test_stringhe_e_dimens(self):
         stringhe = valori("values", "strings.xml", "string")
@@ -153,6 +196,10 @@ class DialogoTest(unittest.TestCase):
             "Nessuna app corrisponde alla ricerca.", stringhe["app_picker_empty"]
         )
         self.assertTrue(stringhe["app_picker_clear_search"])
+        self.assertEqual("App del catalogo", stringhe["app_picker_section_catalog"])
+        self.assertEqual("Comandabili senza aprirla", stringhe["app_picker_section_commandable"])
+        self.assertEqual("Altre app", stringhe["app_picker_section_other"])
+        self.assertEqual("Carico le app…", stringhe["app_picker_loading"])
         self.assertEqual(
             "360dp", valori("values", "dimens.xml", "dimen")["app_picker_list_height"]
         )
@@ -162,39 +209,6 @@ class DialogoTest(unittest.TestCase):
         )
         testo = (RES / "layout" / "dialog_app_picker.xml").read_text(encoding="utf-8")
         self.assertIn("@dimen/app_picker_list_height", testo)
-
-    def test_filtro_spunta_e_vuoto(self):
-        self.assertIn("list.choiceMode = ListView.CHOICE_MODE_SINGLE", self.dialogo)
-        self.assertIn("list.emptyView = empty", self.dialogo)
-        self.assertIn("addTextChangedListener", self.dialogo)
-        self.assertIn("AppSearchPolicy.filter(entries,", self.dialogo)
-        self.assertIn("visible.clear()", self.dialogo)
-        self.assertIn("visible.addAll(filtered)", self.dialogo)
-        self.assertIn("adapter.notifyDataSetChanged()", self.dialogo)
-        self.assertIn("list.setItemChecked(checkedVisible, true)", self.dialogo)
-        self.assertIn("list.clearChoices()", self.dialogo)
-        # Un solo adapter per tutta la vita del dialogo.
-        self.assertEqual(1, self.dialogo.count("ArrayAdapter<AppPickerEntry>"))
-        self.assertEqual(1, self.dialogo.count("list.adapter = adapter"))
-
-    def test_scelta_annulla_una_volta_sola(self):
-        self.assertIn("setOnItemClickListener", self.dialogo)
-        self.assertIn("picked = true", self.dialogo)
-        self.assertIn("onPick(entry)", self.dialogo)
-        self.assertIn("dialog.dismiss()", self.dialogo)
-        self.assertIn("setNegativeButton(android.R.string.cancel)", self.dialogo)
-        self.assertIn("setOnCancelListener { cancelOnce() }", self.dialogo)
-        annulla = corpo(self.dialogo, "fun cancelOnce()")
-        self.assertIn("if (picked || cancelled) return", annulla)
-        self.assertIn("cancelled = true", annulla)
-        self.assertIn("onCancel()", annulla)
-
-    def test_tastiera_chiusa_e_cerca_la_chiude(self):
-        self.assertIn("SOFT_INPUT_STATE_HIDDEN", self.dialogo)
-        self.assertIn("SOFT_INPUT_ADJUST_RESIZE", self.dialogo)
-        self.assertNotIn("SOFT_INPUT_STATE_VISIBLE", self.dialogo)
-        self.assertIn("EditorInfo.IME_ACTION_SEARCH", self.dialogo)
-        self.assertIn("hideSoftInputFromWindow", self.dialogo)
 
 
 class PuntiDUsoTest(unittest.TestCase):
