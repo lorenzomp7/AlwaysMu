@@ -188,9 +188,13 @@ Chiusura dell'app prima dei passi «app chiusa»:
   resta viva, quindi «chiusa» vuol dire «chiusa se Android la lascia chiudere»;
 - **da Android 14** quella chiamata non chiude più le altre app: la prova si ferma prima di ogni
   passo «app chiusa» e chiede «Chiudi l'app: tocca Forza interruzione, poi torna qui», con un
-  pulsante che apre le impostazioni dell'app e «Fatto» per proseguire. AlwaysMu non può
+  pulsante che apre le impostazioni dell'app e «Fatto» per proseguire. Nella completa con
+  accesso alle notifiche, se la sessione dell'app c'è ancora, «Fatto» non basta: il pannello
+  resta con «L'app è ancora aperta: tocca Forza interruzione». Altrimenti AlwaysMu non può
   verificare la chiusura: vale quello che fa l'utente. Durante l'attesa chiamata, cambio
-  d'uscita e «Annulla» fermano la prova come sempre.
+  d'uscita e «Annulla» fermano la prova come sempre; l'attesa ha un tetto di 3 minuti in tutto,
+  o di 60 s se la schermata della prova esce da davanti senza tornare, poi la prova si ferma e
+  il servizio riprende. Mentre aspetta, lo schermo può spegnersi.
 
 La colonna «Chiusura» dice come è stata chiusa l'app: «in automatico», «a mano con Forza
 interruzione» o «non chiusa» (passo fermato prima della chiusura).
@@ -198,9 +202,12 @@ interruzione» o «non chiusa» (passo fermato prima della chiusura).
 Esiti: «musica partita in N ms», «nessuna musica in 15 secondi» (anche subito se la ripresa
 è rifiutata o scade o se Android respinge l'apertura), «non disponibile» (nessuna sessione,
 nessun servizio di ripresa, nessun ricevitore, nessuna icona), «annullata», «non attribuibile»
-(la musica suonava ancora dopo la pausa, e allora il comando non parte, oppure nella completa
+(la musica suonava ancora dopo la pausa o è partita durante l'attesa della chiusura, anche
+dopo «Fatto», e allora il comando non parte, oppure nella completa
 con accesso alle notifiche suona la sessione di un'altra app o nessuna sessione si vede entro
-il tetto: nella completa conta solo la sessione dell'app provata). I non attribuibili non
+il tetto: nella completa conta solo la sessione dell'app provata, anche con più sessioni in
+riproduzione insieme). Nella completa con accesso alle notifiche un'app che suona senza una
+sessione visibile risulta quindi sempre «non attribuibile». I non attribuibili non
 entrano nelle statistiche. Nella standard il tasto di sistema va all'ultima sessione di
 qualunque app: il suo esito si mostra con una nota ma non entra nei metodi ricordati. La prova non
 parte in chiamata e si ferma subito con chiamata o suoneria (musica in pausa), al cambio

@@ -68,12 +68,25 @@ class AppTrialActivity : AppCompatActivity() {
     /** Passo «app chiusa» in attesa che l'utente chiuda l'app a mano (da Android 14), -1 = nessuno. */
     private var waitingCloseIndex = -1
 
-    /** Durante l'attesa della chiusura a mano: annullamento e pausa del servizio restano controllati. */
+    /** Inizio della richiesta di chiusura a mano e ultimo onPause (elapsedRealtime, 0 = davanti). */
+    private var closeAskedAt = 0L
+    private var pausedAt = 0L
+
+    /**
+     * Durante l'attesa della chiusura a mano, ogni secondo: annullamento e tetto
+     * ([MethodTrialPolicy.closeWait]); la pausa del servizio si rinnova solo dentro il tetto.
+     */
     private val closeWatch = object : Runnable {
         override fun run() {
             if (!running || checkCancel()) return
-            TrialGate.start(SystemClock.elapsedRealtime())
-            handler.postDelayed(this, MethodTrialPolicy.POLL_MS)
+            val now = SystemClock.elapsedRealtime()
+            val away = if (resumed || pausedAt == 0L) 0L else now - pausedAt
+            if (MethodTrialPolicy.closeWait(now - closeAskedAt, resumed, away) == CloseWait.STOP) {
+                finishTrial(TrialCancel.CLOSE_TIMEOUT)
+                return
+            }
+            TrialGate.start(now)
+            handler.postDelayed(this, MethodTrialPolicy.CLOSE_WATCH_MS)
         }
     }
 
@@ -111,12 +124,14 @@ class AppTrialActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         resumed = true
+        pausedAt = 0L
         // Tornata davanti dopo l'apertura dell'app: la sequenza prosegue subito.
         if (running && awaitingReturnIndex >= 0) handler.post { awaitReturn() }
     }
 
     override fun onPause() {
         resumed = false
+        pausedAt = SystemClock.elapsedRealtime()
         super.onPause()
     }
 
@@ -245,8 +260,11 @@ class AppTrialActivity : AppCompatActivity() {
 
     private fun askClose(index: Int) {
         waitingCloseIndex = index
+        closeAskedAt = SystemClock.elapsedRealtime()
         status.text = getString(R.string.trial_close_prompt)
         closePanel.visibility = View.VISIBLE
+        // In attesa dell'utente lo schermo può spegnersi.
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         handler.post(closeWatch)
     }
 
@@ -262,8 +280,15 @@ class AppTrialActivity : AppCompatActivity() {
     /** «Fatto»: l'utente dice di aver chiuso l'app; la prova prosegue col passo in attesa. */
     private fun closeDone() {
         val index = waitingCloseIndex
-        hideClosePanel()
+        val p = pkg ?: return
         if (index < 0 || !running || checkCancel()) return
+        // Nella completa una sessione ancora presente vuol dire app non chiusa: il pannello resta.
+        if (!MethodTrialPolicy.doneAccepted(sessionsVisible, sessionsVisible && music.hasSessionFor(p))) {
+            status.text = getString(R.string.trial_close_still_open)
+            return
+        }
+        hideClosePanel()
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         handler.postDelayed({ send(index, TrialClose.MANUAL) }, MethodTrialPolicy.SETTLE_MS)
     }
 
@@ -279,6 +304,12 @@ class AppTrialActivity : AppCompatActivity() {
         if (!running || checkCancel()) return
         val step = steps[index]
         stepFailed = false
+        // Musica partita durante l'attesa di «Fatto» o della chiusura: non attribuibile, nessun comando.
+        val notAttributable = MethodTrialPolicy.beforeCommand(music.isLocalMusicActive())
+        if (notAttributable != null) {
+            record(index, TrialResult(step, notAttributable, close = close))
+            return
+        }
         val sent = dispatch(p, step.method)
         if (!sent) {
             record(index, TrialResult(step, TrialOutcome.UNAVAILABLE, close = close))
@@ -337,7 +368,7 @@ class AppTrialActivity : AppCompatActivity() {
             elapsedMs = elapsed,
             musicActive = music.isLocalMusicActive(),
             sessionsVisible = sessionsVisible,
-            playingPkg = if (sessionsVisible) music.playingPackage() else null,
+            playingPkgs = if (sessionsVisible) music.playingPackages() else emptySet(),
             target = pkg ?: return,
             failed = stepFailed,
         )
@@ -434,6 +465,7 @@ class AppTrialActivity : AppCompatActivity() {
                 TrialCancel.OUTPUT_CHANGED -> R.string.trial_cancelled_output
                 TrialCancel.USER -> R.string.trial_cancelled_user
                 TrialCancel.NOT_RETURNED -> R.string.trial_cancelled_not_returned
+                TrialCancel.CLOSE_TIMEOUT -> R.string.trial_cancelled_close_timeout
                 null -> if (all.any { it.outcome == TrialOutcome.PLAYING }) R.string.trial_done else R.string.trial_done_none
             },
         )
