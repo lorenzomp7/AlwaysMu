@@ -120,12 +120,14 @@ class IntervalloTest(unittest.TestCase):
 
     def setUp(self):
         self.main = layout("activity_main.xml")
-        self.code = MAIN_KT.read_text(encoding="utf-8")
-        setup = re.search(
-            r"private fun setupInterval\(.*?\n    \}\n", self.code, re.S
-        )
-        self.assertIsNotNone(setup, "setupInterval non trovata")
-        self.setup = setup.group(0)
+        # Sezione spostata in IntervalSection.kt (MainActivity la crea e la chiama).
+        self.code = (MAIN_KT.parent / "IntervalSection.kt").read_text(encoding="utf-8")
+        self.setup = self.code
+        main = MAIN_KT.read_text(encoding="utf-8")
+        self.assertIn("interval = IntervalSection(this, prefs) { restartIfRunning() }", main)
+        self.assertIn("interval.setup(savedInstanceState)", main)
+        self.assertIn("interval.flushRestart()", re.search(
+            r"override fun onPause\(\) \{(.*?)\n    \}", main, re.S).group(1))
 
     def test_niente_campo_ne_imposta(self):
         for view_id in ("intervalInput", "intervalButton"):
@@ -156,7 +158,7 @@ class IntervalloTest(unittest.TestCase):
         self.assertIn("R.string.interval_custom", self.setup)
         self.assertIn("IntervalSteps.prev(", self.setup)
         self.assertIn("IntervalSteps.next(", self.setup)
-        self.assertIn("scheduleIntervalRestart()", self.setup)
+        self.assertIn("scheduleRestart()", self.setup)
         self.assertIn("INTERVAL_RESTART_DELAY_MS = 700L", self.code)
 
 
@@ -334,21 +336,27 @@ class HeaderFissoTest(unittest.TestCase):
         self.assertIn("findViewById<View>(R.id.scroll).setPadding(0, 0, 0, 0)", insets.group(1))
 
     def test_orari_controllo_ascoltati_solo_in_primo_piano(self):
-        code = MAIN_KT.read_text(encoding="utf-8")
-        on_resume = re.search(r"override fun onResume\(\) \{(.*?)\n    \}", code, re.S)
-        on_pause = re.search(r"override fun onPause\(\) \{(.*?)\n    \}", code, re.S)
-        self.assertIn("CheckSchedule.addListener(checkScheduleListener)", on_resume.group(1))
-        self.assertIn("updateCheckTimesTicker()", on_resume.group(1))
-        self.assertIn("CheckSchedule.removeListener(checkScheduleListener)", on_pause.group(1))
-        self.assertIn("checkTimesText.removeCallbacks(checkTimesTicker)", on_pause.group(1))
-        ticker = re.search(r"private fun updateCheckTimesTicker\(\) \{(.*?)\n    \}", code, re.S)
+        main = MAIN_KT.read_text(encoding="utf-8")
+        on_resume = re.search(r"override fun onResume\(\) \{(.*?)\n    \}", main, re.S)
+        on_pause = re.search(r"override fun onPause\(\) \{(.*?)\n    \}", main, re.S)
+        self.assertIn("statusPanel.onResume()", on_resume.group(1))
+        self.assertIn("statusPanel.onPause()", on_pause.group(1))
+        # Riga ultimo/prossimo controllo spostata in StatusPanel.kt.
+        code = (MAIN_KT.parent / "StatusPanel.kt").read_text(encoding="utf-8")
+        resume = re.search(r"fun onResume\(\) \{(.*?)\n    \}", code, re.S)
+        pause = re.search(r"fun onPause\(\) \{(.*?)\n    \}", code, re.S)
+        self.assertIn("CheckSchedule.addListener(checkScheduleListener)", resume.group(1))
+        self.assertIn("updateCheckTimesTicker()", resume.group(1))
+        self.assertIn("CheckSchedule.removeListener(checkScheduleListener)", pause.group(1))
+        self.assertIn("checkTimesText.removeCallbacks(checkTimesTicker)", pause.group(1))
+        ticker = re.search(r"fun updateCheckTimesTicker\(\) \{(.*?)\n    \}", code, re.S)
         self.assertIsNotNone(ticker, "updateCheckTimesTicker non trovata")
-        self.assertIn("if (foreground && prefs.enabled)", ticker.group(1))
+        self.assertIn("if (isForeground() && prefs.enabled)", ticker.group(1))
         # Ascoltatori chiamati dal servizio: sempre view.post, mai runOnUiThread
         # (che sul thread principale esegue subito, dentro la chiamata del servizio).
-        for nome in ("checkScheduleListener", "attemptNoticeListener"):
+        for nome, sorgente in (("checkScheduleListener", code), ("attemptNoticeListener", main)):
             with self.subTest(listener=nome):
-                corpo = re.search(rf"private val {nome}.*?\n    \}}\n", code, re.S)
+                corpo = re.search(rf"private val {nome}.*?\n    \}}\n", sorgente, re.S)
                 self.assertIsNotNone(corpo, nome)
                 self.assertIn(".post {", corpo.group(0))
                 self.assertNotIn("runOnUiThread", corpo.group(0))

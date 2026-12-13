@@ -83,21 +83,29 @@ class SpuntaTest(unittest.TestCase):
         self.assertEqual(anim.get(f"{AND}duration"), "400")
 
     def test_spunta_a_success_seq_nuovo_in_primo_piano(self):
-        successo = corpo(self.main, "private fun onAttemptSuccess()")
+        # Spunta spostata in StatusPanel.kt; MainActivity la chiama dal listener.
+        panel = sorgente("StatusPanel.kt")
+        successo = corpo(panel, "fun onAttemptSuccess()")
         self.assertIn("AttemptNotice.isNew(seq, lastSeenSuccessSeq)", successo)
-        self.assertIn("if (!foreground) return", successo)
+        self.assertIn("if (!isForeground()) return", successo)
         self.assertIn("R.drawable.avd_check", successo)
-        self.assertIn("statusIcon.contentDescription = getString(R.string.success_check_cd)", successo)
+        self.assertIn("statusIcon.contentDescription = activity.getString(R.string.success_check_cd)", successo)
         self.assertIn("if (animatorDurationScale() > 0f) (check as? Animatable)?.start()", successo)
         self.assertNotIn("announceForAccessibility", successo)
-        self.assertIn("Settings.Global.ANIMATOR_DURATION_SCALE", self.main)
+        self.assertIn("Settings.Global.ANIMATOR_DURATION_SCALE", panel)
+        self.assertIn("lastSeenSuccessSeq = AttemptNotice.successSeq", corpo(panel, "fun resetSuccessBaseline()"))
+        pausa = corpo(panel, "fun onPause()")
+        self.assertIn("statusIcon.visibility = View.GONE", pausa)
         # Base prima del listener: i successi in secondo piano non si rigiocano.
         resume = corpo(self.main, "override fun onResume()")
         self.assertLess(
-            resume.index("lastSeenSuccessSeq = AttemptNotice.successSeq"),
+            resume.index("statusPanel.resetSuccessBaseline()"),
             resume.index("AttemptNotice.addListener(attemptNoticeListener)"),
         )
-        self.assertIn("onAttemptSuccess()", self.main[self.main.index("private val attemptNoticeListener"):])
+        self.assertIn(
+            "statusPanel.onAttemptSuccess()",
+            self.main[self.main.index("private val attemptNoticeListener"):],
+        )
         strings = ET.parse(RES / "values" / "strings.xml").getroot()
         valori = {el.get("name"): el.text for el in strings.iter("string")}
         self.assertEqual(valori["success_check_cd"], "Musica ripartita")
