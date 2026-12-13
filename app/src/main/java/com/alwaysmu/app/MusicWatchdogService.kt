@@ -1595,6 +1595,12 @@ class MusicWatchdogService : Service() {
         }
         // Durante un tentativo di avvio gli stati della sessione sono di AlwaysMu, non dell'utente.
         if (attemptInProgress) return
+        // Durante la prova reale dei metodi (Piano N° 21) play e pausa sono della prova: nessuna
+        // pausa dell'utente da riconoscere.
+        if (TrialGate.holds(SystemClock.elapsedRealtime())) {
+            pauseDetector.reset()
+            return
+        }
         // STOPPED, NONE, una pausa o un PLAYING seguono l'intervallo scelto (mai una ripartenza immediata).
         if (SessionCheckPolicy.shouldCheckImmediately(prefs.enabled, destroyed, attemptInProgress, state, sessionChanged)) {
             postCheck()
@@ -1630,6 +1636,11 @@ class MusicWatchdogService : Service() {
      */
     private fun probeStream() {
         if (attemptInProgress || !PauseArming.streamAllowed(music.hasWatchedSession(), pauseArming.armed)) return
+        // Prova reale dei metodi (Piano N° 21): le fermate sono della prova.
+        if (TrialGate.holds(SystemClock.elapsedRealtime())) {
+            pauseDetector.reset()
+            return
+        }
         // Mentre la musica sta partendo (caricamento, connessione) nessun segnale: un caricamento
         // mai partito che poi si ferma non è una pausa dell'utente (Piano N° 5).
         val phase = music.playbackPhase()
@@ -4163,6 +4174,14 @@ class MusicWatchdogService : Service() {
         if (!startCommandSeen) return
         // «Ultimo controllo» per l'interfaccia (Piano N° 55); il prossimo lo fissa postCheck/cancelCheck.
         CheckSchedule.onCheckStarted(SystemClock.elapsedRealtime())
+        // Prova reale dei metodi (Piano N° 21): il controllo resta in pausa e non interferisce;
+        // un tentativo in corso si annulla. Alla fine la prova chiede un controllo subito.
+        if (TrialGate.holds(SystemClock.elapsedRealtime())) {
+            if (attemptInProgress) cancelAttempt()
+            setStatus(getString(R.string.status_trial_running))
+            scheduleNext()
+            return
+        }
         // Ore di silenzio (Piano N° 16) in testa al controllo: stato fresco, riga QUIET solo
         // ai cambi osservati qui (il primo controllo dell'istanza inizializza lo stato senza
         // riga: riavvio già in fascia niente START duplicato, fuori niente END spurio),

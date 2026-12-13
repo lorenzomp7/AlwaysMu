@@ -399,6 +399,8 @@
     <string name="device_playlist_hint">Per esempio spotify:playlist:… oppure https://…</string>
     <string name="device_playlist_invalid">Indirizzo non valido: usa un link https o un indirizzo di Spotify, Deezer, Tidal, YouTube, SoundCloud o Qobuz, senza spazi</string>
     <string name="device_playlist_ok">Usa</string>
+    <!-- Piano N° 21, fase B: prova reale dei metodi -->
+    <string name="status_trial_running">Prova dell\'app in corso: il controllo riprende alla fine</string>
     <!-- ===== fine B ===== -->
     <string name="auto_pause_label">Se metti in pausa tu, AlwaysMu aspetta: %1$s</string>
     <string name="auto_pause_off">non aspetta (riavvia al controllo successivo)</string>
