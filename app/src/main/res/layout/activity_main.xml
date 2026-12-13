@@ -246,6 +246,14 @@
             android:text="@string/notification_play"
             android:visibility="gone" />
 
+        <!-- Contenuti scaricati (Piano N° 26): per app, spento di default; acceso, senza
+             rete AlwaysMu continua a provare quell'app invece di aspettare la connessione. -->
+        <CheckBox
+            android:id="@+id/offlineContent"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/offline_content" />
+
         <!-- Pagina scelta da aprire al posto dell'app (Piano N° 33): opt-in per
              app dopo le checkbox, salvataggio esplicito con conferma. -->
         <com.google.android.material.textfield.TextInputLayout
@@ -567,7 +575,7 @@
             android:textSize="18sp"
             android:textStyle="bold" />
 
-        <!-- Contenuto avanzato: apri prima, rete, silenzio, uscita, pause, attesa, scorciatoie -->
+        <!-- Contenuto avanzato: apri prima, silenzio, uscita, pause, attesa, scorciatoie -->
         <LinearLayout
             android:id="@+id/serviceAdvancedContent"
             android:layout_width="match_parent"
@@ -580,12 +588,6 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/open_app_first" />
-
-            <CheckBox
-                android:id="@+id/networkAwareRetry"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/network_aware_retry" />
 
             <!-- Volume graduale (Piano N° 28): opt-in, spento di default -->
             <CheckBox

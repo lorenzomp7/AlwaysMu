@@ -63,6 +63,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var playPauseFallback: CheckBox
     private lateinit var playFromSearch: CheckBox
     private lateinit var notificationPlay: CheckBox
+    private lateinit var offlineContent: CheckBox
     private lateinit var browserUrlLayout: TextInputLayout
     private lateinit var browserUrlInput: TextInputEditText
     private lateinit var browserUrlSave: Button
@@ -343,6 +344,7 @@ class MainActivity : AppCompatActivity() {
         playPauseFallback = findViewById(R.id.playPauseFallback)
         playFromSearch = findViewById(R.id.playFromSearch)
         notificationPlay = findViewById(R.id.notificationPlay)
+        offlineContent = findViewById(R.id.offlineContent)
         // Play dalla notifica (Piano N° 12): solo versione completa, nascosto nella standard.
         notificationPlay.visibility = if (BuildConfig.HAS_MEDIA_LISTENER) View.VISIBLE else View.GONE
         // Pagina scelta da aprire al posto dell'app (Piano N° 33): campo,
@@ -386,11 +388,6 @@ class MainActivity : AppCompatActivity() {
         findViewById<CheckBox>(R.id.openAppFirst).apply {
             isChecked = prefs.openAppFirst
             setOnCheckedChangeListener { _, checked -> prefs.openAppFirst = checked }
-        }
-
-        findViewById<CheckBox>(R.id.networkAwareRetry).apply {
-            isChecked = prefs.networkAwareRetry
-            setOnCheckedChangeListener { _, checked -> prefs.networkAwareRetry = checked }
         }
 
         findViewById<CheckBox>(R.id.gradualVolume).apply {
@@ -638,14 +635,14 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * Configurazione attiva dentro una sezione: espande di default solo
-     * senza stato salvato. Avanzate del servizio: apri prima, attesa rete,
+     * senza stato salvato. Avanzate del servizio: apri prima,
      * avviso di ripartenza, ritorno alla Home, ore di silenzio o uscita diversa da
      * solo esterni.
      * Companion: risveglio attivo. Diagnostica: mai attiva.
      */
     private fun hasActiveSectionConfig(section: CollapsibleSection): Boolean = when (section) {
         CollapsibleSection.SERVICE_ADVANCED ->
-            prefs.openAppFirst || prefs.networkAwareRetry ||
+            prefs.openAppFirst ||
                 prefs.launchFallbackNotificationEnabled || prefs.homeReturnEnabled ||
                 prefs.quietHours.enabled || prefs.startOutput != OutputSetting.EXTERNAL_ONLY
         CollapsibleSection.COMPANION -> prefs.companionWakeEnabled
@@ -1085,12 +1082,15 @@ class MainActivity : AppCompatActivity() {
         playPauseFallback.setOnCheckedChangeListener(null)
         playFromSearch.setOnCheckedChangeListener(null)
         notificationPlay.setOnCheckedChangeListener(null)
+        offlineContent.setOnCheckedChangeListener(null)
         playPauseFallback.isEnabled = key != null
         playFromSearch.isEnabled = key != null && canOpen
         notificationPlay.isEnabled = key != null
+        offlineContent.isEnabled = key != null
         playPauseFallback.isChecked = key != null && prefs.playPauseFallback(key)
         playFromSearch.isChecked = key != null && prefs.playFromSearch(key)
         notificationPlay.isChecked = key != null && prefs.notificationPlay(key)
+        offlineContent.isChecked = key != null && prefs.hasOfflineContent(key)
         if (key != null) {
             playPauseFallback.setOnCheckedChangeListener { _, checked ->
                 prefs.setPlayPauseFallback(key, checked)
@@ -1100,6 +1100,11 @@ class MainActivity : AppCompatActivity() {
             }
             notificationPlay.setOnCheckedChangeListener { _, checked ->
                 prefs.setNotificationPlay(key, checked)
+            }
+            // «Ha contenuti scaricati» (Piano N° 26): il servizio lo rilegge a ogni tentativo.
+            offlineContent.setOnCheckedChangeListener { _, checked ->
+                prefs.setHasOfflineContent(key, checked)
+                restartIfRunning()
             }
         }
         // Pagina scelta (Piano N° 33) della stessa chiave: predefinita non

@@ -21,6 +21,8 @@
     <string name="snackbar_app_not_responding">%1$s non risponde</string>
     <!-- Spunta animata accanto allo stato quando la musica riparte (Piano N° 67). -->
     <string name="success_check_cd">Musica ripartita</string>
+    <!-- Per app (Piano N° 26): l'app suona anche senza rete. -->
+    <string name="offline_content">Ha contenuti scaricati</string>
     <!-- ===== fine A ===== -->
 
     <!-- Prima configurazione (Piano N° 57): carta inline in cima allo scroll, tre passi.
