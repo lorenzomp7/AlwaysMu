@@ -438,14 +438,15 @@ class MusicController(
     private var watchedController: MediaController? = null
     private var watchedCallback: MediaController.Callback? = null
 
-    /** Pacchetto della sessione seguita (per azzerare l'ultimo brano al cambio app, Piano N° 22). */
+    /** Pacchetto della sessione seguita: lasciandolo, l'ultimo brano visto non è più aggiornato (N° 22). */
     private var watchedPkg: String? = null
 
     /** Ultimo brano PLAYING/PAUSED della sessione seguita (Piano N° 22), solo in memoria. */
-    private var lastTrack: TrackInfo? = null
-    private var lastTrackPkg: String? = null
-    private var lastTrackAtMs = 0L
-    private var lastTrackDiagGeneration: Int? = null
+    private var lastTrack: SavedTrack? = null
+
+    /** Ultimo brano visto in PAUSED: non lo sovrascrive il PLAYING di una ripresa (Piano N° 22). */
+    private var pausedTrack: SavedTrack? = null
+    private var lastTrackFollowed = true
 
     /**
      * Generazione diagnostica corrente, allineata dal servizio: se cambia
@@ -469,6 +470,9 @@ class MusicController(
      * Qualsiasi eccezione = null.
      */
     fun trackSnapshot(pkg: String): TrackInfo? = trackRead(pkg)?.second
+
+    /** La sessione dell'app [pkg] è in riproduzione (solo completa con accesso). */
+    fun isSessionPlaying(pkg: String): Boolean = trackRead(pkg)?.first == PlaybackState.STATE_PLAYING
 
     /** Stato della sessione scelta e brano letto; null senza sessione o accesso. */
     private fun trackRead(pkg: String): Pair<Int, TrackInfo>? {
@@ -557,33 +561,27 @@ class MusicController(
             null
         } ?: return
         if (state != PlaybackState.STATE_PLAYING && state != PlaybackState.STATE_PAUSED) return
-        lastTrack = info
-        lastTrackPkg = pkg
-        lastTrackAtMs = SystemClock.elapsedRealtime()
-        lastTrackDiagGeneration = trackDiagGeneration
+        val saved = SavedTrack(info, pkg, SystemClock.elapsedRealtime(), trackDiagGeneration, state == PlaybackState.STATE_PAUSED)
+        lastTrack = saved
+        if (saved.paused) pausedTrack = saved
+        lastTrackFollowed = true
     }
 
-    /** Azzera l'ultimo brano visto: «Ferma», distruzione, cambio app seguita, revoca accesso. */
+    /** Azzera l'ultimo brano visto: «Ferma», distruzione, revoca accesso. */
     fun clearLastTrack() {
         lastTrack = null
-        lastTrackPkg = null
-        lastTrackDiagGeneration = null
+        pausedTrack = null
     }
 
     /**
-     * Brano di confronto del tentativo: quello letto prima del tentativo se ha un titolo,
-     * altrimenti l'ultimo visto valido (stesso pacchetto, età ≤ 24 h, stessa generazione).
+     * Brano di confronto del tentativo ([TrackCheck.chooseBaseline]): l'ultimo visto valido
+     * (salvato alla pausa), altrimenti quello letto prima del tentativo.
      */
     fun trackBaseline(pkg: String, pre: TrackInfo?, diagGeneration: Int): TrackBaseline? {
         trackDiagGeneration = diagGeneration
-        if (TrackCheck.normalize(pre?.title) != null) return TrackBaseline('P', pre!!)
-        val last = lastTrack ?: return null
-        val fresh = SystemClock.elapsedRealtime() - lastTrackAtMs <= TrackCheck.LAST_MAX_AGE_MS
-        return if (lastTrackPkg == pkg && fresh && lastTrackDiagGeneration == diagGeneration) {
-            TrackBaseline('L', last)
-        } else {
-            null
-        }
+        return TrackCheck.chooseBaseline(
+            pre, pausedTrack, lastTrack, lastTrackFollowed, pkg, SystemClock.elapsedRealtime(), diagGeneration,
+        )
     }
 
     /**
@@ -607,10 +605,10 @@ class MusicController(
         handler: Handler,
         onState: (state: Int, attached: Boolean, errorMessage: CharSequence?) -> Unit,
     ) {
-        // Cambio dell'app seguita: l'ultimo brano visto (Piano N° 22) si azzera.
+        // Cambio dell'app seguita: l'ultimo brano resta, ma lasciando il suo pacchetto non è più aggiornato.
         if (pkg != watchedPkg) {
+            if (watchedPkg == lastTrack?.pkg) lastTrackFollowed = false
             watchedPkg = pkg
-            clearLastTrack()
         }
         val controller = pkg?.let { p -> activeControllers().firstOrNull { it.packageName == p } }
         if (controller == null) {

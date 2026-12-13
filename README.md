@@ -90,16 +90,15 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
   uscita, attesa dopo la connessione, chiamate, pause, comandi con il metodo usato, esiti e
   millisecondi dalla connessione alla prima nota), con *Copia* e *Condividi*. Non contiene nomi
   né indirizzi dei dispositivi. Nella versione completa con l'accesso alle notifiche concesso,
-  dopo un tentativo comandato riuscito il registro aggiunge una riga di diagnostica sul brano
-  osservato (stesso brano e posizione coerente, ripartito dall'inizio, indietro/avanti, brano
-  diverso, fine naturale possibile, altra app, o confronto non possibile): serve a capire se
-  l'app riprende da dove era, senza correggere nulla (nessun salto o ricerca del punto) e senza
-  cambiare esito o metodo ricordato. Per confrontare, AlwaysMu legge titolo, artista e
-  identificativo del brano della sola app scelta dalla sua sessione multimediale, solo in
-  memoria e solo per il confronto: li riduce subito a impronte con un sale casuale del processo
-  mai salvato, e titolo, artista, identificativo e impronte non finiscono mai nel registro,
-  nello stato, nella notifica o nei log; nella riga ci sono solo pacchetto dell'app, codice
-  dell'esito e fascia dello scarto di posizione, mai la posizione assoluta. Non c'è un'opzione
+  il registro aggiunge una riga di diagnostica sul brano osservato dopo un tentativo riuscito e dopo
+  la prima ripresa da sola dopo la connessione (stesso brano e posizione coerente, ripartito
+  dall'inizio, indietro o avanti, brano diverso, altra app, o confronto non possibile): serve a
+  capire se l'app riprende da dove era, senza correggere nulla e senza cambiare esito o metodo
+  ricordato. Il riferimento è il brano e la posizione salvati alla pausa. Per confrontare,
+  AlwaysMu legge titolo e artista della sola app scelta dalla sua sessione multimediale, solo in
+  memoria e solo per il confronto: non finiscono mai nel registro, nello stato, nella notifica o
+  nei log; nella riga ci sono solo pacchetto dell'app, codice dell'esito e posizione di ripresa
+  («ripreso a 45:02»). Non c'è un'opzione
   dedicata per questa diagnostica: nella versione standard, e nella completa senza accesso alle
   notifiche, non si legge nessun titolo o artista e la riga non viene scritta.
 - *Ricorda il metodo per app* (acceso di default): per ogni app prova per primo il metodo che ha
@@ -206,7 +205,7 @@ La sezione *«Per funzionare bene»* ha una riga per permesso, con lo stato (*Fa
 | Notifica di AlwaysMu | Mostrare la notifica del servizio (Android 13+). Si chiede da *«Concedi»* o da *«Avvia»*, non più all'apertura dell'app |
 | Mostra sopra altre app | Aprire l'app musicale mentre AlwaysMu è in background (senza, e senza un dispositivo companion associato, l'apertura in background non è possibile: il PendingIntent di Android 14+ non crea il privilegio) |
 | Batteria senza limitazioni | Evitare che Android chiuda AlwaysMu a schermo spento |
-| Accesso alle notifiche | Solo nella versione completa: vedere quali app stanno suonando e premere play. Solo se accendi l'opzione per un'app, AlwaysMu guarda i pulsanti della sua notifica multimediale; non legge il contenuto delle altre notifiche. Con l'accesso concesso, per la diagnostica del brano in *Ultimi comandi* legge anche titolo, artista e identificativo del brano della sola app scelta, solo in memoria per il confronto e mai salvati o mostrati (vedi *Ultimi comandi*). Facoltativo, ma contato nel totale |
+| Accesso alle notifiche | Solo nella versione completa: vedere quali app stanno suonando e premere play. Solo se accendi l'opzione per un'app, AlwaysMu guarda i pulsanti della sua notifica multimediale; non legge il contenuto delle altre notifiche. Con l'accesso concesso, per la diagnostica del brano in *Ultimi comandi* legge anche titolo e artista del brano della sola app scelta, solo in memoria per il confronto e mai salvati o mostrati (vedi *Ultimi comandi*). Facoltativo, ma contato nel totale |
 
 L'opzione *Controlla a schermo spento* (attiva di default) tiene sveglia la CPU,
 così il controllo resta regolare anche a schermo spento. Consuma più batteria, tranne quando
@@ -254,7 +253,7 @@ Ogni release contiene due APK:
   le sessioni multimediali e premere play direttamente sull'app scelta, anche senza aprirla.
   Solo con l'opzione accesa per un'app guarda anche i pulsanti della sua notifica
   multimediale per premere Play. Con l'accesso concesso scrive anche la riga di diagnostica
-  del brano osservato in *Ultimi comandi*, leggendo titolo, artista e identificativo del
+  del brano osservato in *Ultimi comandi*, leggendo titolo e artista del
   brano della sola app scelta solo in memoria per il confronto, mai salvati o mostrati e
   senza un'opzione dedicata. Play Protect può bloccarne l'installazione.
 

@@ -69,10 +69,10 @@ class BroadcastTest(unittest.TestCase):
                 self.assertNotIn("title", riga.lower())
                 self.assertNotIn("spotifytracktitle", riga.lower())
                 # L'unica riga con «track» è la TRK a codici chiusi (N° 22):
-                # pacchetto, codice e fascia, mai titolo o artista.
+                # pacchetto, codice e posizione, mai titolo o artista.
                 if "track" in riga.lower():
                     self.assertIn(
-                        "log(LogType.TRACK, observation.pkg, verdict.detail, verdict.bucket)",
+                        "log(LogType.TRACK, observation.pkg, verdict.detail, verdict.resumeAtMs)",
                         riga,
                     )
         inizio = servizio.index("private fun logSpotifyBroadcast")

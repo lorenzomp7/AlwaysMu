@@ -147,16 +147,12 @@ class MusicWatchdogService : Service() {
     private var attemptEff: EffectiveSettings? = null
 
     /**
-     * Diagnostica di ripresa del brano (Piano N° 22, solo osservazione): brano
-     * di confronto catturato a inizio tentativo (solo completa con accesso
-     * alle notifiche), istante di inizio e osservazione in corso dopo un
-     * tentativo comandato riuscito. Solo hash in memoria nel confronto; una
-     * sola riga TRK per tentativo, nessun comando correttivo, verdetto e
-     * statistiche invariati. SELF e STILL_STARTING non si osservano.
+     * Diagnostica di ripresa del brano (Piano N° 22, solo osservazione, solo completa con accesso
+     * alle notifiche): riferimento della pausa ([TrackReferenceStore]) e osservazione in corso dopo un
+     * tentativo riuscito o la prima ripresa da sola dopo la connessione. Titolo e artista solo in
+     * memoria; una sola riga TRK per osservazione, nessun comando correttivo.
      */
-    private var attemptTrackEligible = false
-    private var attemptTrackBaseline: TrackBaseline? = null
-    private var attemptTrackStartedAtMs = 0L
+    private val trackRef = TrackReferenceStore()
 
     private class TrackObservation(
         val seq: Int,
@@ -164,6 +160,7 @@ class MusicWatchdogService : Service() {
         val baseline: TrackBaseline?,
         val attemptStartedAtMs: Long,
         val diagGen: Int,
+        val armedAtMs: Long,
     )
 
     private var trackObservation: TrackObservation? = null
@@ -1357,6 +1354,10 @@ class MusicWatchdogService : Service() {
         }
         connectedAppKey = if (isDefault) resolvedPackage.orEmpty() else eff.appKey
         connectedAppPackages = packages
+        trackRef.capture(
+            music, if (isDefault) resolvedPackage else appFor(eff.appKey).installedPackage(packageManager),
+            prefs.diagGeneration,
+        )
         val timings = ConnectionTimingPolicy.timings(
             eff.graceSeconds, packages, connectedAppKey, EventLog.parse(prefs.eventLogRaw),
         )
@@ -4486,23 +4487,10 @@ class MusicWatchdogService : Service() {
             setStatus(getString(R.string.status_app_not_installed, app.label))
             return
         }
-        // Nuovo tentativo: l'osservazione del brano precedente si annulla
-        // senza riga (Piano N° 22). Brano di confronto catturato ora, dopo la
-        // risoluzione del pacchetto e prima di comandi e riga TRY: solo
-        // completa con accesso alle notifiche; nella standard e nella
-        // completa senza accesso nessuna lettura di sessione o metadata e
-        // nessuna riga TRK, comportamento identico. PRE con identità vince,
-        // altrimenti l'ultimo brano visto valido; nessuno = NUNK_NOBASE.
+        // Nuovo tentativo: l'osservazione del brano precedente si annulla senza riga (N° 22);
+        // riferimento letto ora, prima di comandi e riga TRY (solo completa con accesso).
         clearTrackObservation()
-        attemptGen = prefs.diagGeneration
-        if (BuildConfig.HAS_MEDIA_LISTENER) music.trackDiagGeneration = attemptGen
-        attemptTrackEligible = BuildConfig.HAS_MEDIA_LISTENER && music.hasNotificationAccess()
-        attemptTrackStartedAtMs = SystemClock.elapsedRealtime()
-        attemptTrackBaseline = if (attemptTrackEligible) {
-            music.trackBaseline(pkg, music.trackSnapshot(pkg), attemptGen)
-        } else {
-            null
-        }
+        trackRef.capture(music, pkg, prefs.diagGeneration)
         attemptCanOpenApp = defaultResolution?.decision?.canOpen ?: true
         attemptAppKey = app.key
         // Pagina scelta (Piano N° 33) dell'app efficace (profilo compreso:
@@ -5409,10 +5397,16 @@ class MusicWatchdogService : Service() {
         // programmato a +1,5 s senza wake lock; scaduto = riga SKIP_STALE.
         // Nessun testo di stato dichiara la Home richiesta o mostrata.
         scheduleHomeReturn(budget.pkg)
-        // Diagnostica del brano (Piano N° 22): osservazione armata solo per un
-        // tentativo comandato riuscito, solo completa con accesso alle
-        // notifiche; partita da sola (SELF, nessun comando) non si osserva.
-        if (commanded) armTrackObservation(budget.pkg) else clearAttemptTrack()
+        // Diagnostica del brano (N° 22): ogni tentativo riuscito, comandato o ripartito da solo.
+        if (TrackCheck.observes(
+                trackRef.eligible, budget.pkg, fromAttempt = true, commanded = commanded,
+                selectedMatches = music.playingPackage() == budget.pkg,
+            )
+        ) {
+            armTrackObservation(budget.pkg)
+        } else {
+            clearAttemptTrack()
+        }
         // Feedback di successo (Piano N° 67): lo dà AttemptNotice.onSuccess qui sopra;
         // la vecchia sequenza nelle preferenze non esiste più (chiave success_seq ignorata).
     }
@@ -5536,11 +5530,7 @@ class MusicWatchdogService : Service() {
     }
 
     /** Scarta il brano di confronto del tentativo senza osservazione (N° 22). */
-    private fun clearAttemptTrack() {
-        attemptTrackEligible = false
-        attemptTrackBaseline = null
-        attemptTrackStartedAtMs = 0L
-    }
+    private fun clearAttemptTrack() = trackRef.clear()
 
     /**
      * Annulla l'osservazione del brano senza riga (Piano N° 22): nuovo
@@ -5553,21 +5543,19 @@ class MusicWatchdogService : Service() {
     }
 
     /**
-     * Arma l'osservazione del brano dopo un tentativo comandato riuscito
-     * (Piano N° 22): solo completa con accesso alle notifiche, token
-     * dedicato, stadio 1 a +5 s. Nessun wake lock: solo `postDelayed`, se il
-     * telefono dorme lo stadio slitta e la finestra si misura sull'istante
-     * reale dell'istantanea. Il confronto del tentativo si consuma qui.
+     * Arma l'osservazione del brano (N° 22) dopo un tentativo riuscito o una ripresa da sola: token
+     * dedicato, stadio 1 a +5 s, senza wake lock (se il telefono dorme lo stadio slitta). Consuma il riferimento.
      */
     private fun armTrackObservation(pkg: String) {
         clearTrackObservation()
-        val eligible = attemptTrackEligible
-        val baseline = attemptTrackBaseline
-        val startedAtMs = attemptTrackStartedAtMs
+        val baseline = trackRef.baseline
+        val startedAtMs = trackRef.startedAtMs
+        val gen = trackRef.generation
         clearAttemptTrack()
-        if (!eligible || pkg.isEmpty()) return
         if (!BuildConfig.HAS_MEDIA_LISTENER || !music.hasNotificationAccess()) return
-        val observation = TrackObservation(attemptSeq, pkg, baseline, startedAtMs, attemptGen)
+        val observation = TrackObservation(
+            attemptSeq, pkg, baseline, startedAtMs, gen, SystemClock.elapsedRealtime(),
+        )
         trackObservation = observation
         HandlerCompat.postDelayed(
             handler, { checkTrackObservation(observation, finalStage = false) },
@@ -5576,15 +5564,12 @@ class MusicWatchdogService : Service() {
     }
 
     /**
-     * Stadio dell'osservazione del brano (Piano N° 22): a +5 s conclusivo
-     * solo stesso brano coerente/indietro/avanti (o nessun confronto); DIFF,
-     * ripartenza, sconosciuti e incompleti aspettano lo stadio finale a
-     * +15 s. Solo l'esito finale scrive una riga TRK (pacchetto, codice,
-     * fascia dello scarto; mai titolo/artista/mediaId/hash/posizione
-     * assoluta), con generazione diagnostica del tentativo: un azzeramento
-     * nel frattempo annulla senza riga. Annullamenti senza riga ricontrollati
-     * qui: chiamata, ore di silenzio, perdita dell'uscita, cambio app,
-     * revoca dell'accesso, nuovo tentativo.
+     * Stadio dell'osservazione del brano (Piano N° 22): a +5 s conclusivo solo SAME (o nessun
+     * confronto); il resto aspetta lo stadio finale a +15 s. La posizione osservata si confronta
+     * con quella attesa (pausa più riproduzione). Solo l'esito finale scrive una riga TRK (pacchetto,
+     * codice, posizione di ripresa; mai titolo/artista/mediaId/hash); un azzeramento della
+     * diagnostica nel frattempo annulla senza riga. Annullamenti senza riga come per lo stadio 1:
+     * chiamata, silenzio, perdita dell'uscita, cambio app, revoca dell'accesso, nuovo tentativo.
      */
     private fun checkTrackObservation(observation: TrackObservation, finalStage: Boolean) {
         if (trackObservation !== observation || destroyed || !prefs.enabled) return
@@ -5605,6 +5590,8 @@ class MusicWatchdogService : Service() {
             after = after,
             otherAppPlaying = playingPkg != null && playingPkg != observation.pkg,
             finalStage = finalStage,
+            playedMinMs = now - observation.armedAtMs,
+            playedMaxMs = now - observation.attemptStartedAtMs,
         )
         if (!verdict.conclusive && !finalStage) {
             HandlerCompat.postDelayed(
@@ -5615,7 +5602,7 @@ class MusicWatchdogService : Service() {
         }
         trackObservation = null
         handler.removeCallbacksAndMessages(TRACK_TOKEN)
-        log(LogType.TRACK, observation.pkg, verdict.detail, verdict.bucket)
+        log(LogType.TRACK, observation.pkg, verdict.detail, verdict.resumeAtMs)
         flushLog()
         if (verdict.warning) TrackWarningsStore.increment(this, observation.pkg)
     }
@@ -5629,7 +5616,7 @@ class MusicWatchdogService : Service() {
         attemptEndedAtMs = SystemClock.elapsedRealtime()
         // Snapshot pagina scelta azzerato a fine tentativo (Piano N° 33).
         attemptBrowserUrl = null
-        // Solo il tentativo comandato riuscito si osserva (N° 22): NO_MUSIC e
+        // Solo il tentativo riuscito si osserva (N° 22): NO_MUSIC e
         // STILL_STARTING scartano il brano di confronto senza riga TRK.
         if (result != AttemptResult.PLAYING) clearAttemptTrack()
         // Fine tentativo senza musica (STILL_STARTING compreso): candidato e
@@ -5770,6 +5757,17 @@ class MusicWatchdogService : Service() {
             pauseArming.onSelfResumeAfterConnect(connectedAt, now, pauseArmingGraceMs)
         if (timelySelfResume) showPlayingToDetector(now)
         val selectedPackageMatches = music.playingPackage()?.let { it in connectedAppPackages }
+        // Ripresa da sola (N° 22): app scelta ferma alla connessione, ripresa tempestiva, suona l'app scelta.
+        val trackPkg = effectivePackage().orEmpty()
+        if (TrackCheck.observes(
+                trackRef.eligible, trackPkg, fromAttempt = false, selfAfterConnect = who == "SELF",
+                alreadyObserved = trackObservation != null, pausedAtConnect = trackRef.pausedAtCapture,
+                selectedMatches = selectedPackageMatches == true, timely = timelySelfResume,
+                samePackage = trackRef.pkg == trackPkg,
+            )
+        ) {
+            armTrackObservation(trackPkg)
+        }
         val detail = ConnectionTimingPolicy.noteDetail(who == "CMD", timelySelfResume, selectedPackageMatches)
         log(LogType.FIRST_NOTE, pkg = connectedAppKey, detail = detail, value = elapsed)
         connectedAppKey = ""

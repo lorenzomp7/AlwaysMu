@@ -44,12 +44,12 @@ enum class LogType(val code: String) {
  *   con opt-in BAL o avvio diretto; non vuol dire app aperta) con value = API Android, oppure
  *   SHOWN|TAP|DISMISS|TIMEOUT|NONOTIF (avviso di ripartenza, Piano N° 39) con value = ms di
  *   presentazione per TAP e TIMEOUT; mai etichette dell'app né dispositivi.
- * - TRK: pkg = app comandata, detail = prefisso P (confronto col brano prima del tentativo),
+ * - TRK: pkg = app seguita, detail = prefisso P (confronto col brano prima del tentativo),
  *   L (ultimo brano visto) o N (nessun confronto) + esito di [TrackCheck.DETAILS]
  *   (diagnostica di ripresa, Piano N° 22, solo completa con accesso alle notifiche, una riga
- *   per tentativo comandato riuscito), value = fascia dello scarto di posizione osservato
- *   (0 = ignoto, 1 ≤10 s … 6 oltre 60 min; per RST la posizione persa osservata). Mai titolo,
- *   artista, mediaId, hash o posizione assoluta: solo pacchetto, codice e fascia.
+ *   per tentativo riuscito o per la prima ripresa da sola dopo la connessione), value = posizione di ripresa in ms (< 7 = nessuna;
+ *   le vecchie righe avevano una fascia 0-6). Mai titolo, artista, mediaId o hash:
+ *   solo pacchetto, codice e posizione.
  * - VOL: volume alla disconnessione (Piano N° 30), detail = RESTORE|LEARN|
  *   SKIP_USER|SKIP_CALL|SKIP_RAISE|SKIP_OUTPUT|SKIP_STALE|FAILED, value =
  *   indice ripristinato o percentuale imparata (0 per gli skip); al massimo
@@ -455,15 +455,13 @@ object EventLogFormat {
             else -> "senza brano di confronto"
         }
         val osservato = when (outcome) {
-            "SAME_ID_POS", "SAME_TX_POS" -> "stesso brano osservato, posizione coerente"
-            "SAME_ID_RST", "SAME_TX_RST" -> "stesso brano osservato, posizione vicino all'inizio"
-            "SAME_ID_BACK", "SAME_TX_BACK" -> "stesso brano osservato, posizione indietro"
-            "SAME_ID_FWD", "SAME_TX_FWD" -> "stesso brano osservato, posizione avanti"
-            "SAME_ID_UNKPOS", "SAME_TX_UNKPOS" -> "stesso brano osservato, posizione non confrontabile"
-            "SAME_ID_LIVE", "SAME_TX_LIVE" -> "stesso brano o flusso osservato, durata non nota"
-            "ID_UNSTABLE" -> "stesso brano osservato dal testo, identificativo cambiato"
-            "ID_REUSED" -> "identificativo uguale ma testo diverso osservato, brano non provato"
-            "DIFF_ID", "DIFF_TX" -> "brano diverso osservato"
+            "SAME_TX_POS" -> "stesso brano osservato, posizione coerente"
+            "SAME_TX_RST" -> "stesso brano osservato, posizione vicino all'inizio"
+            "SAME_TX_BACK" -> "stesso brano osservato, posizione indietro"
+            "SAME_TX_FWD" -> "stesso brano osservato, posizione avanti"
+            "SAME_TX_UNKPOS" -> "stesso brano osservato, posizione non confrontabile"
+            "SAME_TX_LIVE" -> "stesso brano o flusso osservato, durata non nota"
+            "DIFF_TX" -> "brano diverso osservato"
             "NEXT_ENDED" -> "altro brano osservato, fine naturale possibile"
             "OTHER_APP" -> "in riproduzione un'altra app osservata"
             "UNK_NOBASE" -> "nessun brano di confronto osservato"
@@ -473,24 +471,15 @@ object EventLogFormat {
             "UNK_AMBIG" -> "più sessioni ambigue osservate"
             else -> return "Brano osservato (${app(e.pkg)})"
         }
-        val fascia = when (e.value) {
-            1L -> "fino a 10 s"
-            2L -> "fino a 30 s"
-            3L -> "fino a 2 min"
-            4L -> "fino a 10 min"
-            5L -> "fino a 60 min"
-            6L -> "oltre 60 min"
-            else -> null
-        }
-        val scarto = when {
-            fascia == null -> ""
-            outcome.endsWith("_RST") -> " (posizione persa osservata: $fascia)"
-            outcome.endsWith("_POS") || outcome.endsWith("_BACK") ||
-                outcome.endsWith("_FWD") || outcome == "ID_UNSTABLE" ->
-                " (scarto osservato: $fascia)"
-            else -> ""
-        }
-        return "Brano osservato (${app(e.pkg)}, $confronto): $osservato$scarto"
+        val ripreso = if (e.value >= TrackCheck.MIN_RESUME_MS && outcome.startsWith("SAME_TX_")) ", ripreso a ${clock(e.value)}" else ""
+        val avviso = if (outcome in TrackCheck.WARNING_OUTCOMES) "Ripresa diversa · " else ""
+        return "${avviso}Brano osservato (${app(e.pkg)}, $confronto): $osservato$ripreso"
+    }
+
+    /** Minuti totali e secondi (MM:SS, anche oltre l'ora) di [ms]. */
+    private fun clock(ms: Long): String {
+        val total = ms / 1_000
+        return "${(total / 60).toString().padStart(2, '0')}:${(total % 60).toString().padStart(2, '0')}"
     }
 
     /**

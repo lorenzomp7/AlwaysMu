@@ -118,8 +118,8 @@ class GuardieComportamentoTest {
     fun `titolo del brano mai nella riga TRK salvata`() {
         val prima = TrackBaseline('P', TrackInfo("Bohemian Rhapsody", "Queen", 600_000L, 3_600_000L))
         val dopo = TrackInfo("Another One", "Queen", 1_000L, 3_600_000L)
-        val verdict = TrackCheck.evaluate(prima, dopo, otherAppPlaying = false, finalStage = true)
-        val raw = EventLog.write(listOf(LogEvent(1L, LogType.TRACK, spotify, verdict.detail, verdict.bucket)))
+        val verdict = TrackCheck.evaluate(prima, dopo, otherAppPlaying = false, finalStage = true, playedMinMs = 15_000L, playedMaxMs = 18_000L)
+        val raw = EventLog.write(listOf(LogEvent(1L, LogType.TRACK, spotify, verdict.detail, verdict.resumeAtMs)))
         for (testo in listOf("Bohemian", "bohemian", "Queen", "queen", "Another")) {
             assertFalse(testo, raw.contains(testo))
         }

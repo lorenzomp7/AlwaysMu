@@ -2,7 +2,7 @@
 python3 -m unittest discover -s scripts
 
 Solo osservazione, solo completa con accesso alle notifiche: una riga TRK
-per tentativo comandato riuscito, nessun comando correttivo (seek, skip,
+per tentativo riuscito o per la prima ripresa da sola dopo la connessione, nessun comando correttivo (seek, skip,
 playFromMediaId); confronto semplice TrackCheck, senza hash dal 13/12/2026:
 titolo e artista solo in memoria, mai persistiti o in log/registro/stato/
 notifica; sul disco solo il contatore per app AMTRK1 (pacchetti e numeri).
@@ -75,24 +75,16 @@ class MetadataTest(unittest.TestCase):
         ultimo = corpo(controller, "private fun updateLastTrack", "fun clearLastTrack")
         self.assertIn("trackRead(pkg)", ultimo)
         self.assertNotIn("activeControllers()", ultimo)
-        # Servizio: baseline e armamento solo completa con accesso.
+        # Servizio: armamento solo completa con accesso (la decisione «si osserva» è in TrackCheck.observes).
         servizio = sorgente("MusicWatchdogService.kt")
-        self.assertIn(
-            "attemptTrackEligible = BuildConfig.HAS_MEDIA_LISTENER && music.hasNotificationAccess()",
-            servizio,
-        )
+        # Riferimento letto prima della riga TRY in startPlayback.
+        avvio = corpo(servizio, "private fun startPlayback()", "private fun notificationPlayEnabled")
+        self.assertLess(avvio.index("trackRef.capture("), avvio.index("LogType.ATTEMPT"))
         armamento = corpo(servizio, "private fun armTrackObservation", "private fun checkTrackObservation")
         self.assertIn(
             "if (!BuildConfig.HAS_MEDIA_LISTENER || !music.hasNotificationAccess()) return",
             armamento,
         )
-        # Baseline prima di comandi e riga TRY in startPlayback.
-        avvio = corpo(servizio, "private fun startPlayback()", "private fun notificationPlayEnabled")
-        self.assertLess(avvio.index("music.trackSnapshot(pkg)"), avvio.index("LogType.ATTEMPT"))
-        self.assertLess(avvio.index("music.trackBaseline"), avvio.index("LogType.ATTEMPT"))
-        # Armamento solo tentativo comandato in finishPlaying.
-        fine = corpo(servizio, "private fun finishPlaying", "private fun clearAttemptTrack")
-        self.assertIn("if (commanded) armTrackObservation(budget.pkg)", fine)
 
     def test_callback_sola_istantanea_semantica_intatta(self):
         controller = sorgente("MusicController.kt")
@@ -128,10 +120,10 @@ class PrivacyTest(unittest.TestCase):
             self.assertNotIn(vietato, osservazione, vietato)
         # Preferenze solo lette (enabled, generazione), mai scritte da qui.
         self.assertIsNone(re.search(r"prefs\.[A-Za-z]+\s*=[^=]", osservazione))
-        # L'unica riga del registro è TRK con pacchetto, codice e fascia.
+        # L'unica riga del registro è TRK con pacchetto, codice e posizione di ripresa.
         self.assertEqual(osservazione.count("log(LogType.TRACK"), 1)
         self.assertIn(
-            "log(LogType.TRACK, observation.pkg, verdict.detail, verdict.bucket)",
+            "log(LogType.TRACK, observation.pkg, verdict.detail, verdict.resumeAtMs)",
             osservazione,
         )
         self.assertIn("flushLog()", osservazione)

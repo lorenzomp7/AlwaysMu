@@ -61,19 +61,32 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
 - `TrackCheck.kt` (pura e testata, Piano N° 22, solo diagnostica; dal 13/12/2026 al posto di
   `TrackResumePolicy.kt`, senza hash): `TrackInfo(title, artist, positionMs, durationMs)` solo in
   memoria, mai su disco, nel log Android, nel registro, nello stato o in una notifica.
-  `compare(before, after, toleranceMs = 10_000)` → SAME, DIFFERENT_TRACK, RESTARTED, UNKNOWN:
-  titolo normalizzato (trim, minuscolo, spazi compattati) uguale = stesso brano (artista diverso,
-  se noto da entrambe le parti, = altro brano); senza titolo = UNKNOWN; RESTARTED solo per
-  contenuti lunghi (durata ≥ 10 min, o durata ignota con partenza ≥ 10 min) che erano oltre la
-  tolleranza e dopo la ripresa sono entro 10 s dall'inizio. `positionAt` porta la posizione
-  riportata all'istante della lettura. `evaluate` dà la riga `TRK` con i codici di prima (stessi
-  testi di `EventLogFormat`): prefisso P (letto prima del tentativo) o L (ultimo brano visto,
-  stesso pacchetto, ≤ 24 h, stessa generazione diagnostica) + `SAME_TX_POS`, `SAME_TX_RST`,
-  `DIFF_TX`, `UNK_NOIDENT`, `OTHER_APP`, `UNK_NOAFTER`, oppure `NUNK_NOBASE`; valore = fascia
-  dello scarto di posizione (0 ignoto, 1 ≤ 10 s … 6 oltre 60 min). Stadio 1 a +5 s conclusivo
-  solo con SAME, il resto allo stadio finale a +15 s. Una riga per tentativo comandato riuscito,
-  solo completa con accesso alle notifiche; standard e completa senza accesso non leggono nulla.
-  Lettura in `MusicController` (`trackSnapshot`/`trackRead`, `trackBaseline`, `updateLastTrack`):
+  `compare(before, after, playedMinMs, playedMaxMs, toleranceMs = 10_000)` → SAME,
+  DIFFERENT_TRACK, RESTARTED, BACK, FORWARD, UNKNOWN: titolo normalizzato (trim, minuscolo,
+  spazi compattati) uguale = stesso brano (artista diverso, se noto da entrambe le parti, = altro
+  brano); senza titolo = UNKNOWN. La posizione osservata si confronta con quella attesa (posizione
+  alla pausa più la riproduzione dall'aggancio della musica, `playedMinMs`, e dall'inizio del
+  tentativo, `playedMaxMs`): entro 10 s = SAME; RESTARTED per contenuti lunghi (durata ≥ 10 min,
+  o ignota con pausa ≥ 10 min) pausati oltre 10 s e ripresi entro 10 s dall'inizio; altrimenti
+  BACK o FORWARD. `chooseBaseline` sceglie il riferimento
+  (pacchetto uguale, titolo noto, ≤ 24 h, stessa generazione diagnostica): il brano visto in
+  PAUSED, che una ripresa non sovrascrive, salvo che l'ultimo visto sia più recente e di un altro
+  brano (allora vale l'ultimo visto); altrimenti la lettura a inizio tentativo. Il riferimento cede
+  alla lettura se è lo stesso brano più avanti; se non era più seguito (l'app seguita è cambiata)
+  vale solo con lettura assente o lo stesso brano fermo a 0. `positionAt` porta la posizione riportata all'istante della lettura. `evaluate` dà
+  la riga `TRK`: prefisso P (letto prima del tentativo) o L (riferimento salvato: pausa o ultimo in riproduzione) + `SAME_TX_POS`,
+  `SAME_TX_RST`, `SAME_TX_BACK`, `SAME_TX_FWD`, `DIFF_TX`, `UNK_NOIDENT`, `OTHER_APP`,
+  `UNK_NOAFTER`, oppure `NUNK_NOBASE`; valore = posizione di ripresa in ms (< 7 = nessuna posizione; le righe
+  vecchie con fascia 0-6 si mostrano senza posizione). Nel registro «Ripresa diversa · »
+  precede solo `DIFF_TX` e `SAME_TX_RST` (`WARNING_OUTCOMES`, anche nel contatore); indietro e
+  avanti si registrano senza avviso; il testo aggiunge «ripreso a MM:SS» (anche oltre l'ora). Stadio 1 a +5 s
+  conclusivo solo con SAME, il resto allo stadio finale a +15 s. Una riga per tentativo
+  riuscito (comandato o ripartito da solo) e per la prima ripresa da sola dopo la connessione,
+  solo se l'app scelta era ferma alla connessione e la ripresa è tempestiva (riferimento letto
+  alla connessione per lo stesso pacchetto, `TrackReferenceStore`; `TrackCheck.observes`; un tentativo
+  partito da solo solo se suona l'app scelta), solo completa con accesso alle notifiche; standard e completa senza
+  accesso non leggono nulla.
+  Lettura in `MusicController` (`trackSnapshot`/`trackRead`, `isSessionPlaying`, `trackBaseline`, `updateLastTrack`):
   metadata letti solo lì (titolo o display title, artista o album artist, durata), nessun
   mediaId, sale o hash. Nel servizio cambiano solo i punti di chiamata (stadi, `evaluate`).
 - `TrackWarnings.kt` (Piano N° 22): contatore per app delle riprese diverse (DIFFERENT_TRACK o
