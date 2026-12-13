@@ -458,5 +458,6 @@ class EventLogFormatTest {
         assertEquals("Comando a Spotify: apertura della playlist scelta", text(LogType.COMMAND, spotify, "P"))
         assertEquals("Apertura della playlist non riuscita", text(LogType.LAUNCH, spotify, "P_FAILED"))
         assertEquals("Playlist non aperta: AlwaysMu non può aprire l'app da qui", text(LogType.LAUNCH, spotify, "P_BLOCKED"))
+        assertEquals("Playlist non aperta: l'app scelta non apre questo indirizzo", text(LogType.LAUNCH, spotify, "P_NOAPP"))
     }
 }

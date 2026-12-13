@@ -5166,6 +5166,11 @@ class MusicWatchdogService : Service() {
                 log(LogType.LAUNCH, pkg, "P_BLOCKED")
                 return false
             }
+            // L'app scelta non gestisce l'indirizzo (es. playlist spotify: e app YouTube Music).
+            EmptyCommand.PLAYLIST_NO_TARGET -> {
+                log(LogType.LAUNCH, pkg, "P_NOAPP")
+                return false
+            }
             EmptyCommand.SEARCH -> {
                 // Anche un intent rifiutato conta: una sola ricerca vuota per tentativo.
                 budget.record(StartCommand.SEARCH)
