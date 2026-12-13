@@ -186,6 +186,8 @@ class MusicWatchdogService : Service() {
         val connectionId: Long,
         /** Sorveglianza N° 11 da aprire a rampa finita (prima applicazione della connessione). */
         val armGuardOnComplete: Boolean = false,
+        /** Eco da tollerare alla sola prossima lettura, dopo un salto (Piano N° 28). */
+        var echoIndex: Int? = null,
     )
 
     private var volumeRamp: VolumeRamp? = null
@@ -3037,7 +3039,9 @@ class MusicWatchdogService : Service() {
         val currentIndex = music.currentVolumeIndex()
         // Piano N° 28, «interrompere se l'utente tocca il volume»: ogni cambio oltre ±1 (tolleranza
         // del Bluetooth), in su o in giù, ferma la salita e il volume dell'utente si rispetta.
-        if (VolumeRampPolicy.shouldAbort(ramp.expectedIndex, currentIndex)) {
+        val echo = ramp.echoIndex
+        ramp.echoIndex = null
+        if (VolumeRampPolicy.shouldAbortStep(ramp.expectedIndex, currentIndex, echo)) {
             // Cambio a mano durante la salita (oltre la tolleranza per il
             // ritardo Bluetooth): si lascia il volume com'è.
             abortVolumeRamp(ramp)
@@ -3064,6 +3068,7 @@ class MusicWatchdogService : Service() {
             stopVolumeRampForRetry(ramp)
             return
         }
+        ramp.echoIndex = VolumeRampPolicy.echoAfterStep(ramp.expectedIndex, step)
         ramp.expectedIndex = step
         ramp.nextStep++
         volumeOverride = VolumeOverridePolicy.onRampStep(volumeOverride, step)

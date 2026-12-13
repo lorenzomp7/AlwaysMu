@@ -125,4 +125,16 @@ object VolumeRampPolicy {
      */
     fun shouldAbort(expectedIndex: Int, currentIndex: Int): Boolean =
         abs(currentIndex - expectedIndex) > TOLERANCE
+
+    /**
+     * Controllo di ogni passo (Piano N° 28): come [shouldAbort], ma alla sola prima lettura dopo
+     * un salto di più indici ([echoIndex] = volume di prima del salto, null negli altri casi) si
+     * tollera esattamente quel valore: è l'eco di un Bluetooth che rimanda ancora il volume
+     * vecchio. Ogni altro cambio oltre ±1 resta un tocco dell'utente e ferma la rampa.
+     */
+    fun shouldAbortStep(expectedIndex: Int, currentIndex: Int, echoIndex: Int?): Boolean =
+        if (echoIndex != null && currentIndex == echoIndex) false else shouldAbort(expectedIndex, currentIndex)
+
+    /** Eco da tollerare alla lettura dopo il passo [stepIndex] partito da [fromIndex]: solo se è un salto. */
+    fun echoAfterStep(fromIndex: Int, stepIndex: Int): Int? = fromIndex.takeIf { stepIndex - it > 1 }
 }

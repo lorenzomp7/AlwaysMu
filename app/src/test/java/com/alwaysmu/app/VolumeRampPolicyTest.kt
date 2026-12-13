@@ -342,4 +342,48 @@ class VolumeRampPolicyTest {
         assertFalse(VolumeRampPolicy.samePendingScope(false, true, 10, 10))
         assertFalse(VolumeRampPolicy.samePendingScope(true, false, 10, 10))
     }
+
+    /** Salita senza punto di partenza (fuori dal tentativo), Bluetooth che rimanda una volta il volume vecchio. */
+    private fun simulateWithEcho(from: Int, target: Int, max: Int, touch: Int? = null): Pair<Boolean, Int> {
+        var volume = from
+        var echo: Int? = null
+        var expected = from
+        var pendingEchoRead: Int? = null
+        for ((i, step) in VolumeRampPolicy.plan(from, target, max).withIndex()) {
+            // Il tocco dell'utente (se c'è) arriva al posto della lettura dopo il salto.
+            val read = if (touch != null && i == 1) touch else pendingEchoRead ?: volume
+            pendingEchoRead = null
+            if (VolumeRampPolicy.shouldAbortStep(expected, read, echo)) return false to read
+            echo = VolumeRampPolicy.echoAfterStep(expected, step)
+            if (echo != null) pendingEchoRead = expected // l'eco: alla prima lettura il volume vecchio
+            volume = step
+            expected = step
+        }
+        return true to volume
+    }
+
+    @Test
+    fun `fuori dal tentativo - l eco del volume vecchio dopo il salto non ferma la salita`() {
+        for (from in 0..12) for (target in (from + 2)..15) {
+            val (ok, end) = simulateWithEcho(from, target, 15)
+            assertTrue("from=$from target=$target", ok)
+            assertEquals(target, end)
+        }
+        // Un tocco vero dopo il salto (valore diverso dall'eco, oltre ±1) la ferma.
+        assertFalse(simulateWithEcho(0, 10, 15, touch = 4).first)
+        assertFalse(simulateWithEcho(0, 10, 15, touch = 12).first)
+        // L'eco si tollera solo alla prima lettura e solo esattamente.
+        assertFalse(VolumeRampPolicy.shouldAbortStep(8, 0, 0))
+        assertTrue(VolumeRampPolicy.shouldAbortStep(8, 1, 0))
+        assertTrue(VolumeRampPolicy.shouldAbortStep(8, 0, null))
+        assertEquals(0, VolumeRampPolicy.echoAfterStep(0, 8))
+        assertEquals(null, VolumeRampPolicy.echoAfterStep(8, 9))
+    }
+
+    @Test
+    fun `la tolleranza larga dopo il salto non esiste piu`() {
+        // Se il servizio tornasse alla vecchia shouldAbortAfterJump non compilerebbe: la funzione
+        // non c'è più nella policy (Piano N° 28, ogni tocco oltre ±1 ferma la rampa).
+        assertTrue(VolumeRampPolicy::class.java.methods.none { it.name == "shouldAbortAfterJump" })
+    }
 }
