@@ -60,11 +60,19 @@ object NetworkPolicy {
         noMusic && waitsForNetwork && state == NetworkState.OFFLINE
 
     /**
-     * Al ritorno della rete (stesso passaggio di [shouldRecheck]) l'attesa lunga messa da un
-     * fallimento senza Internet ([offlineBackoffArmed]) si toglie, così si riprova subito.
+     * L'attesa per la rete ([offlineWaitActive], [RelaunchBackoff.State.offlineUntilMs]) si toglie
+     * a ogni stato [NetworkState.ONLINE] visto mentre è attiva, qualunque sia lo stato prima
+     * (la sequenza vera è quasi sempre OFFLINE → UNKNOWN → ONLINE): dal callback e dal controllo.
      */
-    fun clearsOfflineBackoff(offlineBackoffArmed: Boolean, previous: NetworkState?, current: NetworkState): Boolean =
-        offlineBackoffArmed && shouldRecheck(previous, current)
+    fun clearsOfflineWait(offlineWaitActive: Boolean, current: NetworkState?): Boolean =
+        offlineWaitActive && current == NetworkState.ONLINE
+
+    /**
+     * Ricontrollo subito alla rete tornata: [NetworkState.ONLINE] dopo che la rete è stata vista
+     * assente ([offlineSeenSinceOnline]), anche passando da UNKNOWN.
+     */
+    fun recheckOnOnline(offlineSeenSinceOnline: Boolean, current: NetworkState): Boolean =
+        offlineSeenSinceOnline && current == NetworkState.ONLINE
 
     /**
      * true se al ritorno della rete va ricontrollato subito: solo da [NetworkState.OFFLINE] a

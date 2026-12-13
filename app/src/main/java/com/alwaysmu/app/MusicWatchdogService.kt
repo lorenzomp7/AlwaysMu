@@ -117,8 +117,8 @@ class MusicWatchdogService : Service() {
     private var attemptVolume = 50
     /** Musica vista partire nel tentativo in corso: da qui la rampa del volume può salire (Piano N° 28). */
     private var attemptPlayingSeen = false
-    /** Attesa lunga messa da un fallimento senza Internet (Piano N° 26), solo in memoria. */
-    private var offlineBackoffArmed = false
+    /** Rete vista assente dall'ultima volta che era ONLINE (Piano N° 26), solo in memoria. */
+    private var offlineSeenSinceOnline = false
     /** Fine dell'ultimo tentativo (elapsedRealtime), 0 = nessuno: salita in attesa (Piano N° 28). */
     private var attemptEndedAtMs = 0L
     /** Scritture dello stato ([setStatus]), solo in memoria. */
@@ -1443,16 +1443,30 @@ class MusicWatchdogService : Service() {
         val previous = lastNetworkState
         if (previous == state) return
         lastNetworkState = state
-        // Rete tornata (Piano N° 26): via l'attesa lunga messa da un fallimento senza Internet.
-        if (NetworkPolicy.clearsOfflineBackoff(offlineBackoffArmed, previous, state)) {
-            offlineBackoffArmed = false
-            clearRelaunchBackoff()
-        }
-        if (NetworkPolicy.waitsForNetwork(prefs.hasOfflineContent(appFor(effective().appKey).key)) &&
-            NetworkPolicy.shouldRecheck(previous, state) && prefs.enabled
+        if (state == NetworkState.OFFLINE) offlineSeenSinceOnline = true
+        // Rete tornata (Piano N° 26): via l'attesa per la rete messa da un fallimento senza
+        // Internet, a ogni ONLINE e qualunque sia lo stato prima (OFFLINE → UNKNOWN → ONLINE).
+        val clearedWait = clearOfflineWaitIfOnline(state)
+        val recheck = NetworkPolicy.recheckOnOnline(offlineSeenSinceOnline || clearedWait, state) ||
+            NetworkPolicy.shouldRecheck(previous, state)
+        if (state == NetworkState.ONLINE) offlineSeenSinceOnline = false
+        if ((clearedWait || NetworkPolicy.waitsForNetwork(prefs.hasOfflineContent(appFor(effective().appKey).key))) &&
+            recheck && prefs.enabled
         ) {
             postCheck()
         }
+    }
+
+    /**
+     * Toglie l'attesa per la rete (Piano N° 26) se la rete [state] è ONLINE e l'attesa è attiva
+     * ([NetworkPolicy.clearsOfflineWait]); persistente, quindi vale anche dopo la morte del
+     * processo. true se l'ha tolta.
+     */
+    private fun clearOfflineWaitIfOnline(state: NetworkState?): Boolean {
+        val backoff = relaunchBackoffState()
+        if (!NetworkPolicy.clearsOfflineWait(backoff.offlineUntilMs > 0L, state)) return false
+        clearRelaunchBackoff()
+        return true
     }
 
     /**
@@ -4355,8 +4369,14 @@ class MusicWatchdogService : Service() {
                                 // ricontrolla, il controllo periodico resta), altrimenti si
                                 // avvia come sempre. UNKNOWN non blocca (fail-open).
                                 val networkAware = NetworkPolicy.waitsForNetwork(prefs.hasOfflineContent(selectedApp.key))
-                                val networkState = if (networkAware) music.networkState() else null
+                                val networkState = if (networkAware || prefs.relaunchOfflineUntilMs > 0L) {
+                                    music.networkState()
+                                } else {
+                                    null
+                                }
                                 if (networkState != null) lastNetworkState = networkState
+                                // Rete tornata vista dal controllo: via l'attesa per la rete (N° 26).
+                                clearOfflineWaitIfOnline(networkState)
                                 if (selectedPackage != null && networkState != null &&
                                     NetworkPolicy.blocksStart(networkAware, networkState)
                                 ) {
@@ -5571,7 +5591,6 @@ class MusicWatchdogService : Service() {
             state = if (result == AttemptResult.NO_MUSIC) music.networkState() else null,
         )
         val retry = if (offlineFailure) {
-            offlineBackoffArmed = true
             RelaunchBackoff.Update(RelaunchBackoff.onOfflineFailure(relaunchBackoffState(), System.currentTimeMillis()))
         } else {
             RelaunchBackoff.onAttemptFinished(relaunchBackoffState(), result, budget.launches + budget.urls)

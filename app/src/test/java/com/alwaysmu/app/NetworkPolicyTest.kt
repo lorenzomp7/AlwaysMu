@@ -131,8 +131,27 @@ class NetworkPolicyTest {
         assertFalse(RelaunchBackoff.canLaunch(long, 1_000L + 29 * 60_000L))
         assertTrue(RelaunchBackoff.canLaunch(long, 1_000L + 30 * 60_000L))
         assertFalse(long.noticeSent)
-        assertTrue(NetworkPolicy.clearsOfflineBackoff(true, NetworkState.OFFLINE, NetworkState.ONLINE))
-        assertFalse(NetworkPolicy.clearsOfflineBackoff(false, NetworkState.OFFLINE, NetworkState.ONLINE))
-        assertFalse(NetworkPolicy.clearsOfflineBackoff(true, NetworkState.UNKNOWN, NetworkState.ONLINE))
+        assertTrue(NetworkPolicy.clearsOfflineWait(true, NetworkState.ONLINE))
+        assertFalse(NetworkPolicy.clearsOfflineWait(false, NetworkState.ONLINE))
+        assertFalse(NetworkPolicy.clearsOfflineWait(true, NetworkState.UNKNOWN))
+        assertFalse(NetworkPolicy.clearsOfflineWait(true, null))
+    }
+
+    @Test
+    fun `sequenza vera OFFLINE, UNKNOWN, ONLINE - l attesa per la rete si toglie e si ricontrolla`() {
+        var state = RelaunchBackoff.onOfflineFailure(RelaunchBackoff.State(), 1_000L)
+        var offlineSeen = false
+        var rechecks = 0
+        for (net in listOf(NetworkState.OFFLINE, NetworkState.UNKNOWN, NetworkState.ONLINE)) {
+            if (net == NetworkState.OFFLINE) offlineSeen = true
+            val cleared = NetworkPolicy.clearsOfflineWait(state.offlineUntilMs > 0L, net)
+            if (cleared) state = state.copy(offlineUntilMs = 0L)
+            if (NetworkPolicy.recheckOnOnline(offlineSeen || cleared, net)) rechecks++
+            if (net == NetworkState.ONLINE) offlineSeen = false
+        }
+        assertEquals(0L, state.offlineUntilMs)
+        assertEquals(1, rechecks)
+        // Con il vecchio criterio (solo OFFLINE → ONLINE diretto) non si toglieva.
+        assertFalse(NetworkPolicy.shouldRecheck(NetworkState.UNKNOWN, NetworkState.ONLINE))
     }
 }
