@@ -11,8 +11,12 @@ enum class ShortcutAction(val id: String, val action: String, val rank: Int) {
     STOP("stop", "com.alwaysmu.app.shortcut.STOP", 2),
 }
 
-/** Effetto di una scorciatoia riconosciuta: cosa fa [MainActivity]. */
-enum class ShortcutEffect { CHECK_NOW, SNOOZE_60, STOP_SERVICE }
+/**
+ * Effetto di una scorciatoia riconosciuta: cosa fa [MainActivity]. [START_SERVICE] è «Controlla
+ * ora» a servizio fermo: passa dall'avvio dell'interfaccia (`startServiceFromUi`), che chiede il
+ * permesso delle notifiche come il pulsante Avvia.
+ */
+enum class ShortcutEffect { CHECK_NOW, START_SERVICE, SNOOZE_60, STOP_SERVICE }
 
 /** Esito della decisione su un'azione arrivata a [MainActivity] (Piano N° 64). */
 sealed interface ShortcutDecision {
@@ -23,7 +27,10 @@ sealed interface ShortcutDecision {
     /** Nessuna azione di scorciatoia (apertura normale o azione sconosciuta): nessun effetto. */
     data object Reject : ShortcutDecision
 
-    /** «Pausa 1 ora» con il servizio fermo: non fa nulla, non accende il servizio per metterlo in pausa. */
+    /**
+     * Scorciatoia riconosciuta che non fa nulla: prima configurazione non finita (qualunque
+     * azione), oppure «Pausa 1 ora» con il servizio fermo (non lo accende per metterlo in pausa).
+     */
     data class NoOp(val action: ShortcutAction) : ShortcutDecision
 }
 
@@ -54,13 +61,20 @@ object ShortcutPolicy {
     }
 
     /**
-     * Decisione prima di ogni effetto: «Pausa 1 ora» con il servizio fermo ([enabled] false) è un
-     * [ShortcutDecision.NoOp]; «Controlla ora» vale anche da fermo (avvia il controllo, come la
-     * scorciatoia di prima); «Ferma» lo lascia fermo.
+     * Decisione prima di ogni effetto. Le scorciatoie statiche esistono subito dopo
+     * l'installazione: finché la prima configurazione non è finita ([setupDone] false) nessuna fa
+     * nulla ([ShortcutDecision.NoOp]). Dopo: «Pausa 1 ora» con il servizio fermo ([enabled]
+     * false) non fa nulla; «Controlla ora» a servizio fermo avvia il controllo come il pulsante
+     * Avvia ([ShortcutEffect.START_SERVICE], con la richiesta del permesso delle notifiche), a
+     * servizio attivo controlla subito; «Ferma» ferma (da fermo resta fermo).
      */
-    fun decide(intentAction: String?, enabled: Boolean): ShortcutDecision {
+    fun decide(intentAction: String?, enabled: Boolean, setupDone: Boolean = true): ShortcutDecision {
         val action = parse(intentAction) ?: return ShortcutDecision.Reject
+        if (!setupDone) return ShortcutDecision.NoOp(action)
         if (action == ShortcutAction.PAUSE_1H && !enabled) return ShortcutDecision.NoOp(action)
+        if (action == ShortcutAction.CHECK_NOW && !enabled) {
+            return ShortcutDecision.Execute(action, ShortcutEffect.START_SERVICE)
+        }
         return ShortcutDecision.Execute(action, effectOf(action))
     }
 }

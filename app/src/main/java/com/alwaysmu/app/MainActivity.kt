@@ -402,6 +402,9 @@ class MainActivity : AppCompatActivity() {
         setupDiagnostics()
         // Le notifiche non si chiedono più all'apertura (Piano N° 56): da «Concedi» o da «Avvia».
 
+        // Rete di sicurezza se il broadcast di aggiornamento si è perso (Piano N° 64): ritiro
+        // idempotente delle vecchie scorciatoie dinamiche, come in BootReceiver.
+        LegacyShortcuts.retire(this)
         // Scorciatoie statiche del launcher (Piano N° 64): solo alla prima creazione, non a una
         // ricreazione (rotazione) né da un'apertura dai recenti.
         if (savedInstanceState == null) handleShortcut(intent)
@@ -415,23 +418,34 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * Azione di una scorciatoia statica (Piano N° 64, `res/xml/shortcuts.xml`), decisa da
-     * [ShortcutPolicy]: «Controlla ora» avvia un controllo subito, «Pausa 1 ora» la pausa
-     * temporanea di 1 ora solo a servizio attivo (da fermo non fa nulla), «Ferma» ferma il
-     * controllo. Gli effetti sono quelli dei comandi esistenti, guardie del servizio comprese.
+     * [ShortcutPolicy]: con la prima configurazione non finita nessuna fa nulla; poi «Controlla
+     * ora» controlla subito (a servizio fermo avvia come il pulsante Avvia, con la richiesta del
+     * permesso delle notifiche), «Pausa 1 ora» la pausa temporanea di 1 ora solo a servizio
+     * attivo (da fermo non fa nulla), «Ferma» ferma il controllo. Gli effetti sono quelli dei
+     * comandi esistenti, guardie del servizio comprese; un avvio negato non fa cadere l'app.
      * L'azione si consuma subito, così non si ripete; un'apertura dai recenti la ignora.
      */
     private fun handleShortcut(intent: Intent?) {
         if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
-        val decision = ShortcutPolicy.decide(intent.action, prefs.enabled)
+        val decision = ShortcutPolicy.decide(
+            intent.action, prefs.enabled, setupDone = prefs.firstRunSetupDone == true,
+        )
         if (decision == ShortcutDecision.Reject) return
         intent.action = Intent.ACTION_MAIN
         if (decision !is ShortcutDecision.Execute) return
-        when (decision.effect) {
-            ShortcutEffect.CHECK_NOW ->
-                MusicWatchdogService.start(this, MusicWatchdogService.ACTION_CHECK_NOW)
-            ShortcutEffect.SNOOZE_60 ->
-                MusicWatchdogService.start(this, MusicWatchdogService.ACTION_SNOOZE_60)
-            ShortcutEffect.STOP_SERVICE -> MusicWatchdogService.stop(this)
+        try {
+            when (decision.effect) {
+                ShortcutEffect.CHECK_NOW ->
+                    MusicWatchdogService.start(this, MusicWatchdogService.ACTION_CHECK_NOW)
+                // A servizio fermo come il pulsante Avvia: chiede il permesso delle notifiche.
+                ShortcutEffect.START_SERVICE -> startServiceFromUi()
+                ShortcutEffect.SNOOZE_60 ->
+                    MusicWatchdogService.start(this, MusicWatchdogService.ACTION_SNOOZE_60)
+                ShortcutEffect.STOP_SERVICE -> MusicWatchdogService.stop(this)
+            }
+        } catch (_: IllegalStateException) {
+            // Avvio in primo piano negato (anche ForegroundServiceStartNotAllowedException, che
+            // ne è una sottoclasse): l'app è aperta e lo stato a video resta quello vero.
         }
         try {
             getSystemService(ShortcutManager::class.java)?.reportShortcutUsed(decision.action.id)

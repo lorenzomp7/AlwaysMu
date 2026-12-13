@@ -42,6 +42,11 @@ class MainActivityTest(unittest.TestCase):
     def test_azione_in_on_create_e_on_new_intent(self):
         on_create = corpo(self.main, "override fun onCreate(savedInstanceState: Bundle?)")
         self.assertIn("if (savedInstanceState == null) handleShortcut(intent)", on_create)
+        # Rete di sicurezza del ritiro delle vecchie scorciatoie, prima dell'azione.
+        self.assertLess(
+            on_create.index("LegacyShortcuts.retire(this)"),
+            on_create.index("handleShortcut(intent)"),
+        )
         on_new = corpo(self.main, "override fun onNewIntent(intent: Intent)")
         self.assertIn("setIntent(intent)", on_new)
         self.assertIn("handleShortcut(intent)", on_new)
@@ -49,7 +54,13 @@ class MainActivityTest(unittest.TestCase):
     def test_decisione_pura_e_azione_consumata(self):
         handle = corpo(self.main, "private fun handleShortcut(intent: Intent?)")
         self.assertIn("FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY", handle)
-        self.assertIn("ShortcutPolicy.decide(intent.action, prefs.enabled)", handle)
+        self.assertIn("ShortcutPolicy.decide(", handle)
+        self.assertIn("setupDone = prefs.firstRunSetupDone == true", handle)
+        # A servizio fermo «Controlla ora» passa dall'avvio dell'interfaccia (permesso notifiche).
+        self.assertIn("ShortcutEffect.START_SERVICE -> startServiceFromUi()", handle)
+        # Avvio negato in primo piano: mai un crash.
+        self.assertLess(handle.index("try {"), handle.index("when (decision.effect)"))
+        self.assertIn("catch (_: IllegalStateException)", handle)
         self.assertLess(handle.index("intent.action = Intent.ACTION_MAIN"), handle.index("when (decision.effect)"))
         self.assertIn("MusicWatchdogService.ACTION_CHECK_NOW", handle)
         self.assertIn("MusicWatchdogService.ACTION_SNOOZE_60", handle)

@@ -1027,7 +1027,13 @@ class QaOndata1Test {
         for (action in actions) for (enabled in listOf(false, true)) {
             val d = ShortcutPolicy.decide(action, enabled)
             when (action) {
-                check -> assertEquals(ShortcutDecision.Execute(ShortcutAction.CHECK_NOW, ShortcutEffect.CHECK_NOW), d)
+                check -> assertEquals(
+                    ShortcutDecision.Execute(
+                        ShortcutAction.CHECK_NOW,
+                        if (enabled) ShortcutEffect.CHECK_NOW else ShortcutEffect.START_SERVICE,
+                    ),
+                    d,
+                )
                 stop -> assertEquals(ShortcutDecision.Execute(ShortcutAction.STOP, ShortcutEffect.STOP_SERVICE), d)
                 pause -> assertEquals(
                     if (enabled) ShortcutDecision.Execute(ShortcutAction.PAUSE_1H, ShortcutEffect.SNOOZE_60)

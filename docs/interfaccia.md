@@ -59,15 +59,20 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   icona `ic_launcher`, testi `shortcut_*`. Ognuna apre `MainActivity` con l'azione
   `com.alwaysmu.app.shortcut.CHECK_NOW`, `PAUSE_1H` o `STOP`. `MainActivity.handleShortcut`
   (in `onCreate` solo alla prima creazione e in `onNewIntent`; ignorata un'apertura dai recenti)
-  decide con `ShortcutPolicy.decide(azione, enabled)` e consuma l'azione: «Controlla ora» =
-  `ACTION_CHECK_NOW` (anche da fermo, come la scorciatoia di prima), «Pausa 1 ora» =
-  `ACTION_SNOOZE_60`, la pausa temporanea di 1 ora, solo a servizio attivo (da fermo non fa
-  nulla), «Ferma» = `MusicWatchdogService.stop`; poi `reportShortcutUsed`. `MainActivity` è
+  decide con `ShortcutPolicy.decide(azione, enabled, setupDone)` e consuma l'azione: con la prima
+  configurazione non finita nessuna scorciatoia fa nulla (le statiche esistono subito dopo
+  l'installazione); poi «Controlla ora» = `ACTION_CHECK_NOW` a servizio attivo e, a servizio
+  fermo, `startServiceFromUi()` come il pulsante Avvia (chiede il permesso delle notifiche),
+  «Pausa 1 ora» = `ACTION_SNOOZE_60`, la pausa temporanea di 1 ora, solo a servizio attivo (da
+  fermo non fa nulla), «Ferma» = `MusicWatchdogService.stop`; avvio/arresto in try/catch
+  (`IllegalStateException`, anche `ForegroundServiceStartNotAllowedException`); poi
+  `reportShortcutUsed`. `MainActivity` è
   esportata: anche un'altra app può mandarle queste azioni (scelta accettata da Lorenzo); le
   guardie del servizio restano quelle di sempre, nessun permesso nuovo. Tolti la pubblicazione
   dinamica (`ShortcutPublisher`), il trampolino non esportato (`ShortcutActivity`), i token e le
   stringhe che usavano. Passaggio: all'aggiornamento (`BootReceiver`, motivo UPDATE)
-  `LegacyShortcuts.retire` toglie le dinamiche delle versioni precedenti e disattiva quelle
+  `LegacyShortcuts.retire` (anche a ogni `MainActivity.onCreate`, idempotente, se il broadcast
+  di aggiornamento si perde) toglie le dinamiche delle versioni precedenti e disattiva quelle
   fissate sulla Home con «Scorciatoia non più disponibile» (`ShortcutPolicy.RETIRED_IDS`:
   `avvia`, `pausa_15`, `controlla_ora`, `pausa_1h`, `ferma`, mai uguali agli id statici) e
   cancella il vecchio file dei token `alwaysmu_shortcuts`. Test JVM `ShortcutPolicyTest`;

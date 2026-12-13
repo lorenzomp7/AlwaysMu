@@ -46,10 +46,10 @@ class ShortcutPolicyTest {
     }
 
     @Test
-    fun `a servizio fermo la pausa non fa nulla, controlla ora e ferma valgono`() {
+    fun `a servizio fermo la pausa non fa nulla, controlla ora avvia come il pulsante, ferma vale`() {
         assertEquals(ShortcutDecision.NoOp(ShortcutAction.PAUSE_1H), ShortcutPolicy.decide(pause, enabled = false))
         assertEquals(
-            ShortcutDecision.Execute(ShortcutAction.CHECK_NOW, ShortcutEffect.CHECK_NOW),
+            ShortcutDecision.Execute(ShortcutAction.CHECK_NOW, ShortcutEffect.START_SERVICE),
             ShortcutPolicy.decide(check, enabled = false),
         )
         assertEquals(
@@ -73,5 +73,44 @@ class ShortcutPolicyTest {
         assertTrue(ShortcutAction.entries.none { it.id in ShortcutPolicy.RETIRED_IDS })
         // Gli id vecchi come azione non fanno nulla.
         for (id in ShortcutPolicy.RETIRED_IDS) assertEquals(ShortcutDecision.Reject, ShortcutPolicy.decide(id, true))
+    }
+
+    @Test
+    fun `prima configurazione non finita nessuna scorciatoia fa nulla`() {
+        for (action in ShortcutAction.entries) for (enabled in listOf(false, true)) {
+            assertEquals(
+                ShortcutDecision.NoOp(action),
+                ShortcutPolicy.decide(action.action, enabled, setupDone = false),
+            )
+        }
+        // Azioni sconosciute restano «nessuna scorciatoia», anche prima della configurazione.
+        assertEquals(ShortcutDecision.Reject, ShortcutPolicy.decide(null, enabled = false, setupDone = false))
+        assertEquals(
+            ShortcutDecision.Reject,
+            ShortcutPolicy.decide("android.intent.action.MAIN", enabled = true, setupDone = false),
+        )
+    }
+
+    @Test
+    fun `configurazione finita tabella completa`() {
+        assertEquals(
+            ShortcutDecision.Execute(ShortcutAction.CHECK_NOW, ShortcutEffect.CHECK_NOW),
+            ShortcutPolicy.decide(check, enabled = true, setupDone = true),
+        )
+        assertEquals(
+            ShortcutDecision.Execute(ShortcutAction.CHECK_NOW, ShortcutEffect.START_SERVICE),
+            ShortcutPolicy.decide(check, enabled = false, setupDone = true),
+        )
+        assertEquals(
+            ShortcutDecision.Execute(ShortcutAction.PAUSE_1H, ShortcutEffect.SNOOZE_60),
+            ShortcutPolicy.decide(pause, enabled = true, setupDone = true),
+        )
+        assertEquals(ShortcutDecision.NoOp(ShortcutAction.PAUSE_1H), ShortcutPolicy.decide(pause, false, true))
+        for (enabled in listOf(false, true)) {
+            assertEquals(
+                ShortcutDecision.Execute(ShortcutAction.STOP, ShortcutEffect.STOP_SERVICE),
+                ShortcutPolicy.decide(stop, enabled, setupDone = true),
+            )
+        }
     }
 }
