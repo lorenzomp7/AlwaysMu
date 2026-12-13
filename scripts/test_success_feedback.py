@@ -64,24 +64,21 @@ class PrefsTest(unittest.TestCase):
 
 
 class EmissioneTest(unittest.TestCase):
-    def test_emissione_solo_dopo_finish_attempt_con_guardie_fresche(self):
+    def test_emissione_solo_da_attempt_notice_dopo_finish_attempt(self):
+        # Piano N° 67, ondata 2: il successo lo segnala AttemptNotice.onSuccess, solo dopo
+        # un comando e dopo finishAttempt (che scrive lo stato); il servizio non incrementa
+        # più la vecchia sequenza nelle preferenze (la chiave resta, ignorata).
         servizio = sorgente("MusicWatchdogService.kt")
         inizio = servizio.index("private fun finishPlaying")
         fine = servizio.index("private fun finishAttempt")
         corpo = servizio[inizio:fine]
-        # Solo musica partita con un comando, guardie rilette fresche.
         self.assertIn("val commanded = budget.steps.isNotEmpty()", corpo)
         self.assertIn(
-            "FeedbackPolicy.shouldEmit(commanded, prefs.successFeedbackEnabled, "
-            "music.isInCall(), isQuietNow())",
+            "if (AttemptNotice.reports(AttemptResult.PLAYING, commanded)) AttemptNotice.onSuccess()",
             corpo,
         )
-        # La sequenza si incrementa dopo finishAttempt (che scrive lo stato),
-        # così la presentazione trova già lo stato nuovo a video.
-        self.assertLess(corpo.index("finishAttempt("),
-                        corpo.index("prefs.incrementSuccessSeq()"))
-        # Un solo punto di emissione in tutto il servizio.
-        self.assertEqual(servizio.count("incrementSuccessSeq()"), 1)
+        self.assertLess(corpo.index("finishAttempt("), corpo.index("AttemptNotice.onSuccess()"))
+        self.assertEqual(servizio.count("incrementSuccessSeq()"), 0)
 
 
 class PresentazioneTest(unittest.TestCase):

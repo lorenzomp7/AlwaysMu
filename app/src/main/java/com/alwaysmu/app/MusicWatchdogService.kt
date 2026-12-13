@@ -5257,13 +5257,8 @@ class MusicWatchdogService : Service() {
         // tentativo comandato riuscito, solo completa con accesso alle
         // notifiche; partita da sola (SELF, nessun comando) non si osserva.
         if (commanded) armTrackObservation(budget.pkg) else clearAttemptTrack()
-        // Feedback di successo (Piano N° 67): solo musica partita con un comando,
-        // opt-in acceso e fuori da chiamata e ore di silenzio (guardie fresche).
-        // Il segnale è il solo incremento della sequenza, dopo lo stato nuovo:
-        // lo presenta MainActivity se è in primo piano, altrimenti si perde.
-        if (FeedbackPolicy.shouldEmit(commanded, prefs.successFeedbackEnabled, music.isInCall(), isQuietNow())) {
-            prefs.incrementSuccessSeq()
-        }
+        // Feedback di successo (Piano N° 67): lo dà AttemptNotice.onSuccess qui sopra;
+        // prefs.incrementSuccessSeq non si emette più (la chiave resta, ignorata).
     }
 
     /**
