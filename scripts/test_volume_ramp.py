@@ -1,6 +1,7 @@
 """Guardie sulla salita graduale del volume (Piano N° 28): python3 -m unittest discover -s scripts
 
 Verifica senza telefono: opt-in spento di default (valore corrotto = spento),
+per dispositivo con «come le generali» (AMDEV8, scelta a 3 stati in «Dispositivi»),
 policy pura senza Android, rampa avviata solo da applyVolumeWithOverride
 (unico punto che imposta il volume scelto; il tetto N° 29 resta immediato),
 passi con token dedicato cancellati a nuovo controllo/tentativo e ad
@@ -66,7 +67,8 @@ class PolicyTest(unittest.TestCase):
                       policy)
         self.assertIn("fun shouldAbort(expectedIndex: Int, currentIndex: Int)",
                       policy)
-        self.assertIn("STEP_DELAY_MS = 1_000L", policy)
+        self.assertIn("STEP_DELAY_MS = 500L", policy)
+        self.assertIn("START_BELOW_STEPS = 2", policy)
         self.assertIn("TOLERANCE = 1", policy)
 
 
@@ -76,10 +78,11 @@ class ServizioTest(unittest.TestCase):
 
     def test_rampa_solo_da_apply_volume_with_override(self):
         # Un solo punto di avvio rampa, dentro applyVolumeWithOverride, e
-        # solo con opt-in acceso, salita graduale e guardie già valide.
+        # solo con opt-in acceso (per dispositivo, altrimenti generale),
+        # salita graduale e guardie già valide.
         self.assertEqual(self.servizio.count("startVolumeRamp("), 2)  # def + chiamata
         applica = corpo(self.servizio, "private fun applyVolumeWithOverride")
-        self.assertIn("prefs.gradualVolumeEnabled", applica)
+        self.assertIn("effectiveFor(activeKey).gradualVolume", applica)
         self.assertIn("VolumeRampPolicy.isGradual(", applica)
         self.assertIn("volumeRampGuardsPass(", applica)
         self.assertIn("startVolumeRamp(", applica)
@@ -115,8 +118,9 @@ class ServizioTest(unittest.TestCase):
         self.assertIn("VolumeRampPolicy.shouldAbort(", passo)
         guardie = corpo(self.servizio, "private fun volumeRampGuardsPass")
         for attesa in (
-            # Opt-in riletto fresco: spegnerlo ferma la rampa al passo dopo.
-            "if (!prefs.gradualVolumeEnabled) return false",
+            # Opt-in riletto fresco (per dispositivo, altrimenti generale):
+            # spegnerlo ferma la rampa al passo dopo.
+            "if (!effectiveFor(outputKey).gradualVolume) return false",
             "music.isInCall()",
             "isQuietNow()",
             "SnoozePolicy.isActive(",
@@ -153,7 +157,7 @@ class ServizioTest(unittest.TestCase):
         # Opt-in spento a rampa in corso: si ferma al passo, stesso stop
         # riprovabile (prossimo controllo immediato), mai abort.
         spento = passo[:passo.index("volumeRampGuardsPass(")]
-        self.assertIn("if (!prefs.gradualVolumeEnabled)", spento)
+        self.assertIn("if (!effectiveFor(ramp.outputKey).gradualVolume)", spento)
         self.assertIn("stopVolumeRampForRetry(ramp)", spento)
         self.assertNotIn("abortVolumeRamp(ramp)", spento)
         # Lo stop riprovabile azzera l'atteso senza userOverride.
@@ -193,8 +197,14 @@ class InterfacciaTest(unittest.TestCase):
         valori = {el.get("name"): el.text or "" for el in strings.iter("string")}
         self.assertEqual(valori["gradual_volume"],
                          "Alza il volume gradualmente")
-        self.assertIn("un passo al secondo circa", valori["gradual_volume_note"])
-        self.assertIn("Abbassarlo resta immediato", valori["gradual_volume_note"])
+        self.assertIn("2 passi sotto il volume scelto", valori["gradual_volume_note"])
+        self.assertIn("ogni mezzo secondo", valori["gradual_volume_note"])
+        self.assertIn("Si ferma se tocchi il volume", valori["gradual_volume_note"])
+        # Scelta a 3 stati per dispositivo (Piano N° 28).
+        self.assertEqual(valori["device_gradual"], "Alza il volume gradualmente: %1$s")
+        devices = sorgente("DevicesActivity.kt")
+        self.assertIn("R.id.profGradual", devices)
+        self.assertIn("gradualVolume = chosenGradual", devices)
         main = sorgente("MainActivity.kt")
         self.assertIn("R.id.gradualVolume", main)
         self.assertIn("prefs.gradualVolumeEnabled", main)

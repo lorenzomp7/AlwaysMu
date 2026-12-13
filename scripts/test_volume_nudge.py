@@ -117,7 +117,7 @@ class CodecTest(unittest.TestCase):
         self.assertIn('HEADER_V7 = "AMDEV7"', profili)
         self.assertIn("val volumeNudge: Boolean = false", profili)
         self.assertIn(
-            "val v7 = written.any { it.volumeNudge && "
+            "val v7 = v8 || written.any { it.volumeNudge && "
             "it.key.kind == DeviceKind.BLUETOOTH }",
             profili,
         )

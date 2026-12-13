@@ -1,6 +1,7 @@
 """Guardie sul ritorno alla Home (Piano N° 40): python3 -m unittest discover -s scripts
 
-Verifica senza telefono: opt-in globale spento di default, nessun permesso
+Verifica senza telefono: opt-in globale e per dispositivo (AMDEV8, «come le
+generali» di default), globale spento di default, nessun permesso
 o componente nuovo, intent Home con solo FLAG_ACTIVITY_NEW_TASK e request
 code 40 nell'helper BAL parametrizzato, guardie fail-closed nel controller
 (schermo, keyguard, primo piano), armamento solo da apertura riuscita
@@ -28,14 +29,24 @@ def corpo(testo: str, inizio: str, fine: str) -> str:
 
 
 class PrefsTest(unittest.TestCase):
-    def test_opt_in_globale_spento_di_default_e_corrotto_spento(self):
+    def test_opt_in_globale_e_per_dispositivo_spento_di_default(self):
         prefs = sorgente("Prefs.kt")
         self.assertIn('KEY_HOME_RETURN_ENABLED = "home_return_enabled"', prefs)
         blocco = corpo(prefs, "var homeReturnEnabled", "var launchFallbackLastShownAt")
         self.assertIn("getBoolean(KEY_HOME_RETURN_ENABLED, false)", blocco)
         self.assertIn("ClassCastException", blocco)
-        # Globale, non per-dispositivo: nessuna chiave nei profili device.
-        self.assertNotIn("home_return", sorgente("DeviceProfiles.kt"))
+        # Globale e per dispositivo (Piano N° 40): campo home di AMDEV8, null = generali.
+        profili = sorgente("DeviceProfiles.kt")
+        self.assertIn("val homeReturn: Boolean? = null", profili)
+        self.assertIn("homeReturn = p?.homeReturn ?: g.homeReturn", profili)
+        servizio = sorgente("MusicWatchdogService.kt")
+        self.assertIn(
+            "private fun homeReturnEnabledForAttempt(): Boolean = "
+            "effectiveFor(attemptKey).homeReturn", servizio)
+        self.assertIn("homeReturn = prefs.homeReturnEnabled", servizio)
+        devices = sorgente("DevicesActivity.kt")
+        self.assertIn("R.id.profHome", devices)
+        self.assertIn("homeReturn = chosenHome", devices)
 
 
 class NessunPermessoTest(unittest.TestCase):
@@ -131,7 +142,7 @@ class ServizioTest(unittest.TestCase):
         fire = corpo(
             servizio, "private fun fireHomeReturn", "// Ore di silenzio (Piano N° 16)")
         for guardia in (
-            "prefs.homeReturnEnabled", "prefs.enabled", "destroyed",
+            "homeReturnEnabledForAttempt()", "prefs.enabled", "destroyed",
             "music.isInteractiveFailClosed()", "music.isKeyguardLocked()",
             "music.isInCall()", "music.isCallLikeAudio()", "isQuietNow()",
             "SnoozePolicy.isActive", "effectivePackage()", "OutputDecision.ALLOW",
