@@ -97,6 +97,15 @@ object VolumeRampPolicy {
         msSinceAttemptEnd != null && msSinceAttemptEnd in 0L..PENDING_RAMP_WINDOW_MS
 
     /**
+     * Stesso ambito della salita in attesa: stessa uscita, stessa connessione e target invariato
+     * ([pendingTargetIndex] dello stato del volume uguale all'indice del volume scelto ora, col
+     * tetto attuale). Se il volume scelto è cambiato non si riprende.
+     */
+    fun samePendingScope(
+        sameOutput: Boolean, sameConnection: Boolean, pendingTargetIndex: Int?, currentTargetIndex: Int,
+    ): Boolean = sameOutput && sameConnection && pendingTargetIndex == currentTargetIndex
+
+    /**
      * Suona di sicuro un'app diversa da quella scelta: solo con un pacchetto noto e diverso.
      * Versione permissiva (al contrario di [RelaunchBackoff.resetsOnMusicSeen]): nella standard,
      * senza pacchetto noto, vale false e la salita riprende come prima.

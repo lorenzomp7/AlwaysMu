@@ -4300,13 +4300,18 @@ class MusicWatchdogService : Service() {
                         rampPending = volumeOverride.rampPending,
                         playing = true,
                         attemptInProgress = attemptInProgress,
-                        sameScope = matchesKey(volumeOverride.outputKey, activeKey) &&
-                            volumeOverride.connectionId == volumeConnectionId,
+                        sameScope = VolumeRampPolicy.samePendingScope(
+                            sameOutput = matchesKey(volumeOverride.outputKey, activeKey),
+                            sameConnection = volumeOverride.connectionId == volumeConnectionId,
+                            pendingTargetIndex = volumeOverride.targetIndex,
+                            currentTargetIndex = music.volumeIndexFor(eff.volumePercent),
+                        ),
                         msSinceAttemptEnd = attemptEndedAtMs.takeIf { it > 0L }?.let { now - it },
                         otherAppPlaying = VolumeRampPolicy.otherAppPlaying(music.playingPackage(), selectedPackage),
                     )
                 ) {
-                    applyVolumeWithOverride(attemptVolume, enforce = false, tolerantPending = false)
+                    // Volume scelto attuale (col tetto attuale), non quello del tentativo finito.
+                    applyVolumeWithOverride(eff.volumePercent, enforce = false, tolerantPending = false)
                 }
             }
             sessionErrorStatus != null -> setStatus(sessionErrorStatus)

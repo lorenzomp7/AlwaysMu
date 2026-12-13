@@ -340,4 +340,13 @@ class VolumeRampPolicyTest {
         // Nel tentativo (finishPlaying) la tolleranza resta.
         assertTrue(VolumeOverridePolicy.plan(state, output, 1L, 10, 7).shouldApply)
     }
+
+    @Test
+    fun `ripresa solo nello stesso ambito e col volume scelto invariato`() {
+        assertTrue(VolumeRampPolicy.samePendingScope(true, true, 10, 10))
+        assertFalse(VolumeRampPolicy.samePendingScope(true, true, 10, 9))
+        assertFalse(VolumeRampPolicy.samePendingScope(true, true, null, 10))
+        assertFalse(VolumeRampPolicy.samePendingScope(false, true, 10, 10))
+        assertFalse(VolumeRampPolicy.samePendingScope(true, false, 10, 10))
+    }
 }
