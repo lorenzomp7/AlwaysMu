@@ -158,7 +158,7 @@ genere di AlwaysMu, scelta dei termini, tono, lunghezza delle spiegazioni.
   (`status_relaunch_wait` «Riprovo ad aprire», `notif_relaunch_title` «non
   riesce ad avviare»): è la forma eufonica già in uso, non un'incongruenza.
 - Citazioni della stessa etichetta allineate a «Mantieni questo volume a
-  ogni controllo» in `AGENTS.md`, `README.md` (anche la prosa «viene
+  ogni controllo» in `AGENTS.md` (ora in `docs/volume.md`), `README.md` (anche la prosa «viene
   reimpostato a ogni controllo») e nel commento in
   `VolumeOverridePolicy.kt`: in Kotlin è l'unico cambio, solo
   commento-citazione, nessuna logica.

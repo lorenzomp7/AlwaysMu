@@ -1,0 +1,76 @@
+# Regole e pause
+
+Dettagli spostati così come sono da `AGENTS.md` (sezione «Struttura», 13/12/2026): uscita audio, pause, tolleranza alla connessione, «chiedi alla connessione», wake lock, controlli a riposo, chiamate e ore di silenzio.
+Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione diversa.
+
+- `OutputPolicy.kt`: uscita audio (Bluetooth, cablata, modalità auto/Android Auto, altoparlante), quando avviare o mettere in pausa, sorveglianza di 20 s dopo la perdita di cuffie o auto; pura e testata.
+- `SnoozePolicy.kt`, `PauseDetector.kt`: pausa temporanea dalla notifica (15 min, 1 h, fino alla connessione) e riconoscimento della pausa dell'utente con pausa automatica (nella completa dalla sessione seguita; il flusso audio solo dopo un avvio di AlwaysMu o una ripartenza da sola dopo la connessione, `PauseArming`, con la prima fermata entro 15 s dall'avvio con un comando; una pausa dell'utente durante una pausa a tempo la allunga); allarme di fine pausa a tempo (Piano N° 18 residuo: `alarmAtMs` = scadenza elapsedRealtime, null se «fino alla connessione», scaduta o stantia oltre il massimo; `shouldRearm` con sentinella `ALARM_UNKNOWN_MS` come `QuietHoursPolicy`, `isAlarmArmed` solo alla scadenza attiva; nel servizio armamento idempotente unico punto `syncSnoozeAlarm` — pausa manuale, conferma automatica, «Riprendi», «fino alla connessione», fine pausa alla connessione (pausa manuale rimasta: allarme intatto), avvio del servizio con pausa valida dello stesso boot, ogni controllo con scarto stantia/altro boot — allarme inesatto `setAndAllowWhileIdle` ELAPSED_REALTIME_WAKEUP alla scadenza, PendingIntent al servizio `ACTION_SNOOZE_END` motivo RESTART request code 10 (quiet = 9), `FLAG_IMMUTABLE`, nessun permesso di allarme esatto, cancellato a «Ferma»/`onDestroy` e alla consegna a controllo fermo senza riaccenderlo; consegna = solo risveglio, controllo fresco con tutte le guardie e priorità invariata (chiamata > pausa dopo la perdita > pausa temporanea > silenzio > errore di sessione/conferma > uscita, attesa all'avvio, rete, domanda; nessun bypass quiet/chiamata/«chiedi»), se la pausa si è allungata il controllo riarma alla nuova scadenza e non avvia; formato preferenze invariato, nessuna chiave nuova; ritardo Doze possibile, mai anticipo sulla scadenza); pure e testate, guardie in `scripts/test_snooze_alarm.py`.
+- `ConnectGrace.kt`: finestra di tolleranza dopo la connessione di cuffie o auto (0–30 s, almeno 10 s con le app che riprendono da sole), filtro dei doppioni di connessione (3 s), ingresso in modalità auto come connessione, ricollegamento entro 5 s che non toglie la pausa (`AddedOutput`), avvio del servizio entro 5 min dal boot con un'uscita esterna come connessione di avvio (non azzera il backoff); una connessione vera azzera il backoff delle aperture; pura e testata.
+- `ConnectionTimingPolicy.kt`: apprendimento della finestra di connessione per app dalle ultime 3–5 ripartenze autonome tempestive, percentile 80° con margine di 1 s e tetto di 30 s; misura esclusa se la sessione identifica un'altra app o il pacchetto non è noto, senza allargare la soglia di armamento della pausa; attesa scelta dall'utente come minimo, app non auto-riprendenti invariate; pura e testata.
+- `AskOnConnectPolicy.kt`: «chiedi alla connessione» (Piano N° 25): episodio solo in memoria armato
+  solo a una connessione vera del dispositivo attivo (`AddedOutput.CONNECT`, ingresso in modalità auto solo se riapre la
+  finestra, `startupConnect` al boot; mai blip, doppione, companion o dispositivo disattivato); un
+  secondo dispositivo che si collega mentre un altro è attivo non tocca mai l'episodio corrente
+  (ARMED/PRESENTED/DECLINED): con l'opt-in acceso la domanda resta in attesa in memoria e si arma
+  quando diventa attivo, prima del primo avvio su di lui, anche se l'instradamento ci arriva senza
+  una nuova connessione (durante un lampo del precedente l'attesa resta finché quello si chiude),
+  senza opt-in si ignora e l'opt-in spento vince sempre (connessione, attivazione, episodio in corso:
+  spegnerlo in «Dispositivi» risveglia con `ACTION_CHECK_NOW` e il controllo chiude subito
+  l'episodio), domanda presentata al primo controllo che altrimenti avvierebbe (dopo
+  finestra, chiamata, pausa, errore di sessione, attesa all'avvio e rete; STARTING rimanda, la musica
+  partita da sola chiude); «Avvia» chiude e ricontrolla, «Non ora»/swipe/timeout 120 s sopprimono gli
+  avvii finché il dispositivo resta collegato (uscite: «Riprendi», scollegamento vero, opzione spenta,
+  musica a mano); uno scollegamento breve (rimozione/noisy, ricollegamento entro 5 s `RECONNECT_BLIP`)
+  conserva episodio, notifica e scadenza originale senza avviare sull'uscita di ripiego, anche dopo un
+  «Non ora» (oltre la finestra chiude e ricontrolla; CPU sveglia durante il lampo); audio spostato su
+  altoparlante/altro già collegato senza evento recente (cambio instradamento visto in `refreshOutput`)
+  chiude subito l'episodio e ricontrolla; notifiche o canale disattivati = fail-closed; mai il nome del dispositivo, solo
+  tipo d'uscita e app; pura e testata. Notifica sul canale `ask_on_connect` (id 3), azioni
+  `ACTION_ASK_PLAY`/`ACTION_ASK_SKIP` con id episodio, `deleteIntent` = «Non ora».
+- `WakePolicy.kt`: quando tenere il wake lock (rilasciato in attesa di cuffie o auto, con la pausa
+  «fino alla connessione», in attesa di risposta a «chiedi alla connessione» o dopo un «Non ora»
+  (`askHold`), nelle ore di silenzio (`quietHold`, Piano N° 16) e con la pausa a tempo il cui
+  allarme di fine pausa è armato (`timedSnoozeHold`, Piano N° 18; il servizio lo passa solo
+  senza tetto al volume attivo sul dispositivo), salvo lavoro in corso — tentativo, sorveglianza
+  dopo una perdita, conferma di pausa, chiamata; senza allarme armato la pausa a tempo lo tiene
+  come prima); pura e testata.
+- `IdleCheckPolicy.kt`: prossimo controllo a riposo: nessuno nelle ore di silenzio (`quietHold`,
+  Piano N° 16, priorità massima anche su tetto e chiamata: risveglia l'allarme di fine fascia),
+  con la pausa «fino alla connessione» o con `askHold` (Piano N° 25; lo risveglia l'evento di
+  sistema: connessione, risposta, scollegamento, scadenza) e con la pausa a tempo con allarme
+  armato (`timedSnoozeAlarmArmed`, Piano N° 18: risveglia l'allarme alla scadenza); eccezioni
+  periodiche in pausa a tempo alla cadenza pianificata attuale (ogni intervallo, l'ultimo alla
+  scadenza: `SnoozePolicy.nextCheckDelayMs`): tetto al volume attivo sul dispositivo
+  (`capPollNeeded`, Piano N° 29) e chiamata sotto Android 12 senza listener
+  (`callRequiresPolling`); senza allarme armato la pausa a tempo segue la cadenza pianificata
+  come prima, controllo lento (60 s) in attesa d'uscita o con `DEVICE_OFF`; pura e testata.
+- `AfterCall.kt`: chiamate (modi audio, attesa di 4 s dopo la fine, controllo ogni 5 s in chiamata
+  sotto Android 12); pura e testata.
+- `QuietHoursPolicy.kt`: ore di silenzio (Piano N° 16), una fascia opt-in spenta di default
+  (23:00–07:00, tutti i giorni; chiavi `quiet_hours_enabled`/`_start`/`_end`/`_days` in `Prefs`,
+  lettura validata e scrittura atomica, valori corrotti o fascia invalida fail-open): fascia
+  [inizio, fine) in ora locale, notturna con giorni dell'inizio, inizio = fine o nessun giorno
+  non salvabile dal dialogo (`dialog_quiet_hours`, TimePicker secondo le 24 ore di sistema, 7
+  caselle lun–dom); `nextTransitionMs` dai confini delle date −2…+10 con offset validi del fuso
+  (buco e ora ripetuta dell'ora legale) più le transizioni del fuso, prima variazione reale di
+  `isQuiet`; pura e testata (DST Europe/Rome e altri fusi). Nel servizio stato fresco
+  (`currentTimeMillis` + `ZoneId.systemDefault`, mai in cache), allarme inesatto
+  `setAndAllowWhileIdle` RTC_WAKEUP alla prossima transizione (PendingIntent al servizio,
+  `ACTION_QUIET_TRANSITION`, motivo RESTART, request code 9; a controllo fermo `stopSelf`,
+  riprogrammato solo se l'istante cambia o lo stato è sconosciuto — alla consegna l'allarme è
+  consumato e lo stato si azzera a `ALARM_UNKNOWN_MS`, così con l'orologio tornato indietro prima
+  della stessa transizione il controllo da `TIME_CHANGED` la riprogramma — cancellato a
+  «Ferma»/`onDestroy`, nessun permesso di allarme esatto), ricevitore
+  `TIME_CHANGED`/`TIMEZONE_CHANGED`; nessun bypass («Controlla ora»,
+  «Riprendi», «Avvia» di «chiedi alla connessione» non avviano nella fascia e la domanda non si
+  presenta mai lì: ARMED/DECLINED restano, il consenso parte a fine fascia), musica in
+  riproduzione mai fermata (contabilità e stato come sempre), pausa dopo la perdita attiva, tetto
+  al volume (N° 29) applicato solo ai controlli innescati da eventi nella fascia (nessun controllo
+  periodico lì: un volume alzato a mano sopra il tetto può restare così fino al prossimo controllo
+  o alla fine della fascia), «mantieni volume» sospeso, pausa automatica dell'utente soppressa
+  (`confirmAutoSnooze(quiet)`) e pause manuali possibili, tentativo a cavallo annullato al primo
+  passo (guardie in `runCheck`, `postAttempt`, `decide`/`onBrowserResult` della ripresa e
+  all'ingresso di `startPlayback`/`askGateThenStart`); priorità del controllo: chiamata > pausa
+  dopo la perdita > pausa temporanea > silenzio > errore di sessione/conferma di pausa > uscita,
+  attesa all'avvio, rete, domanda. Ogni salvataggio o interruttore in «Servizio» (dopo «Aspetta
+  la connessione») ricontrolla subito a servizio attivo.
