@@ -177,6 +177,31 @@ class ServizioTest(unittest.TestCase):
         self.assertIn("index.coerceIn(0, maxVolumeIndex())", controller)
 
 
+class RipresaDopoIlTentativoTest(unittest.TestCase):
+    """Piano N° 28: salita in attesa ripresa se la musica parte dopo la fine del tentativo."""
+
+    def setUp(self):
+        self.servizio = sorgente("MusicWatchdogService.kt")
+
+    def test_ramo_playing_chiama_resumes_pending_ramp(self):
+        inizio = self.servizio.index("            playing -> {")
+        ramo = self.servizio[inizio:self.servizio.index("sessionErrorStatus != null ->", inizio)]
+        self.assertIn("VolumeRampPolicy.resumesPendingRamp(", ramo)
+        self.assertIn("VolumeRampPolicy.otherAppPlaying(music.playingPackage(), selectedPackage)", ramo)
+        self.assertIn("VolumeRampPolicy.samePendingScope(", ramo)
+        self.assertIn(
+            "applyVolumeWithOverride(eff.volumePercent, enforce = false, tolerantPending = false)", ramo)
+
+    def test_finestra_aperta_solo_da_finish_attempt(self):
+        fine = corpo(self.servizio, "private fun finishAttempt(")
+        self.assertIn("attemptEndedAtMs = SystemClock.elapsedRealtime()", fine)
+        # Azzerata a inizio tentativo; cancelAttempt non la apre.
+        self.assertIn("attemptPlayingSeen = false\n        // La finestra", self.servizio)
+        self.assertIn("attemptEndedAtMs = 0L", self.servizio)
+        annulla = corpo(self.servizio, "private fun cancelAttempt")
+        self.assertNotIn("attemptEndedAtMs", annulla)
+
+
 class InterfacciaTest(unittest.TestCase):
     def test_checkbox_nelle_opzioni_avanzate_del_servizio(self):
         layout = ET.parse(MAIN / "res" / "layout" / "activity_main.xml").getroot()
