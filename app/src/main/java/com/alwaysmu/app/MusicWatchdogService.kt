@@ -427,8 +427,7 @@ class MusicWatchdogService : Service() {
                 UiModeManager.ACTION_ENTER_CAR_MODE -> refreshOutput()
                 Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> {
                     if (prefs.enabled) {
-                        handler.removeCallbacks(checkRunnable)
-                        handler.post(checkRunnable)
+                        postCheck()
                     }
                 }
             }
@@ -597,8 +596,7 @@ class MusicWatchdogService : Service() {
             // Scartata per la finestra: controllo subito (se è ancora aperta, rimandato alla fine),
             // non dopo un intero intervallo.
             if (inGrace) {
-                handler.removeCallbacks(checkRunnable)
-                handler.post(checkRunnable)
+                postCheck()
             }
             // Conferma finita: in silenzio nessun controllo periodico la rilascerebbe.
             updateWakeLock()
@@ -633,7 +631,7 @@ class MusicWatchdogService : Service() {
             ),
             capPollNeeded = DeviceProfiles.capsVolume(decision, effective(), music.isInCall()),
         )
-        if (idleCheckDelay == null) handler.removeCallbacks(checkRunnable)
+        if (idleCheckDelay == null) cancelCheck()
         else scheduleNext(idleCheckDelay)
         updateWakeLock()
     }
@@ -721,8 +719,7 @@ class MusicWatchdogService : Service() {
                         cancelPauseConfirm()
                         pauseDetector.reset()
                     }
-                    handler.removeCallbacks(checkRunnable)
-                    handler.post(checkRunnable)
+                    postCheck()
                 }
                 // Senza listener (sotto Android 12): una chiamata iniziata tra due controlli.
                 // Solo la prima volta, così i cambi successivi non rimandano all'infinito il controllo.
@@ -827,6 +824,7 @@ class MusicWatchdogService : Service() {
             music.clearSpotifyBroadcastState()
             lastSpotifyLogDetail = null
             lastSpotifyLogAtMs = null
+            CheckSchedule.clear()
             setStatus(getString(R.string.status_service_stopped))
             // Niente più comandi, controlli né wake lock dopo «Ferma», neanche prima di onDestroy.
             cancelAttempt()
@@ -918,8 +916,7 @@ class MusicWatchdogService : Service() {
         prefs.enabled = true
 
         // Avvio, riavvio (START_STICKY → intent null) o "Controlla ora": controllo subito.
-        handler.removeCallbacks(checkRunnable)
-        handler.post(checkRunnable)
+        postCheck()
         return START_STICKY
     }
 
@@ -970,6 +967,8 @@ class MusicWatchdogService : Service() {
         // Nessun collegamento della ripresa resta aperto (nessuna ServiceConnection persa).
         music.closeBrowser()
         handler.removeCallbacksAndMessages(null)
+        // Né ultimo né prossimo controllo con il servizio distrutto (Piano N° 55).
+        CheckSchedule.clear()
         releaseWakeLock()
         super.onDestroy()
     }
@@ -1350,8 +1349,7 @@ class MusicWatchdogService : Service() {
                 scheduleAskBlipExpiry(now)
             }
         }
-        handler.removeCallbacks(checkRunnable)
-        handler.post(checkRunnable)
+        postCheck()
         updateWakeLock()
     }
 
@@ -1363,8 +1361,7 @@ class MusicWatchdogService : Service() {
     private fun holdForConnectGrace(now: Long): Boolean {
         val left = ConnectGrace.remainingMs(connectedAt, now, graceMs)
         if (left <= 0L) return false
-        handler.removeCallbacks(checkRunnable)
-        handler.postDelayed(checkRunnable, left)
+        postCheck(left)
         if (SnoozePolicy.isActive(prefs.snoozeUntil, prefs.snoozeUntilReconnect, now)) {
             // La pausa scelta dall'utente resta: lo stato dice quella, non l'attesa.
             setStatus(snoozeStatus(now))
@@ -1394,8 +1391,7 @@ class MusicWatchdogService : Service() {
     private fun holdAfterCall(now: Long): Boolean {
         val left = AfterCall.settleRemainingMs(callEndedAt, now)
         if (left <= 0L) return false
-        handler.removeCallbacks(checkRunnable)
-        handler.postDelayed(checkRunnable, left)
+        postCheck(left)
         if (SnoozePolicy.isActive(prefs.snoozeUntil, prefs.snoozeUntilReconnect, now)) {
             setStatus(snoozeStatus(now))
         } else {
@@ -1421,8 +1417,7 @@ class MusicWatchdogService : Service() {
             log(LogType.CALL_END)
             callEndedAt = SystemClock.elapsedRealtime()
             lastSeenInCall = false
-            handler.removeCallbacks(checkRunnable)
-            handler.post(checkRunnable)
+            postCheck()
         }
         flushLog()
     }
@@ -1439,8 +1434,7 @@ class MusicWatchdogService : Service() {
         if (previous == state) return
         lastNetworkState = state
         if (prefs.networkAwareRetry && NetworkPolicy.shouldRecheck(previous, state) && prefs.enabled) {
-            handler.removeCallbacks(checkRunnable)
-            handler.post(checkRunnable)
+            postCheck()
         }
     }
 
@@ -1459,8 +1453,7 @@ class MusicWatchdogService : Service() {
         clearHomeReturn()
         cancelAttempt(getString(R.string.status_in_call))
         if (modeListener == null) {
-            handler.removeCallbacks(checkRunnable)
-            handler.postDelayed(checkRunnable, AfterCall.pollDuringCallMs(nextCheckDelay(SystemClock.elapsedRealtime())))
+            postCheck(AfterCall.pollDuringCallMs(nextCheckDelay(SystemClock.elapsedRealtime())))
         }
     }
 
@@ -1570,8 +1563,7 @@ class MusicWatchdogService : Service() {
         if (attemptInProgress) return
         // STOPPED, NONE, una pausa o un PLAYING seguono l'intervallo scelto (mai una ripartenza immediata).
         if (SessionCheckPolicy.shouldCheckImmediately(prefs.enabled, destroyed, attemptInProgress, state, sessionChanged)) {
-            handler.removeCallbacks(checkRunnable)
-            handler.post(checkRunnable)
+            postCheck()
         }
         val playing = when (PauseDetector.sessionEvent(state)) {
             SessionPauseEvent.RESET -> {
@@ -1688,6 +1680,8 @@ class MusicWatchdogService : Service() {
         graceSeconds = prefs.connectGraceSeconds,
         speakerEnabled = prefs.startOutput == OutputSetting.ALSO_SPEAKER,
         openAppFirst = prefs.openAppFirst,
+        gradualVolume = prefs.gradualVolumeEnabled,
+        homeReturn = prefs.homeReturnEnabled,
     )
 
     /** Regola «per dispositivo, altrimenti globale» per [key]; rubrica riletta dal file (≤ 4 KB). */
@@ -2104,8 +2098,23 @@ class MusicWatchdogService : Service() {
     // ------------------------------------------------------------------
 
     private fun scheduleNext(delayMs: Long = prefs.intervalSeconds * 1000L) {
+        postCheck(delayMs)
+    }
+
+    /**
+     * Unico punto che programma il controllo (Piano N° 55): toglie quello in attesa, lo
+     * riprogramma (0 = subito) e aggiorna [CheckSchedule] per «prossimo controllo».
+     */
+    private fun postCheck(delayMs: Long = 0L) {
         handler.removeCallbacks(checkRunnable)
-        handler.postDelayed(checkRunnable, delayMs)
+        if (delayMs <= 0L) handler.post(checkRunnable) else handler.postDelayed(checkRunnable, delayMs)
+        CheckSchedule.onScheduled(SystemClock.elapsedRealtime(), delayMs)
+    }
+
+    /** Nessun controllo programmato (Piano N° 55): il servizio aspetta un evento. */
+    private fun cancelCheck() {
+        handler.removeCallbacks(checkRunnable)
+        CheckSchedule.onCancelled()
     }
 
     /**
@@ -2218,7 +2227,7 @@ class MusicWatchdogService : Service() {
         // rampa precedente non valgono più, si ridecide dal volume corrente.
         cancelVolumeRamp()
         val maxIndex = music.maxVolumeIndex()
-        if (prefs.gradualVolumeEnabled &&
+        if (effectiveFor(activeKey).gradualVolume &&
             VolumeRampPolicy.isGradual(currentIndex, targetIndex, maxIndex) &&
             volumeRampGuardsPass(activeKey, volumeConnectionId, targetIndex)
         ) {
@@ -2694,8 +2703,7 @@ class MusicWatchdogService : Service() {
         refreshOutput()
         if (pending.connectionId != volumeConnectionId || !matchesKey(pending.key, activeKey)) return
         if (!volumeGuardGuardsPass(pending.key, pending.connectionId)) {
-            handler.removeCallbacks(checkRunnable)
-            handler.post(checkRunnable)
+            postCheck()
             return
         }
         val eff = effective()
@@ -2922,7 +2930,8 @@ class MusicWatchdogService : Service() {
         connectionId: Long,
         targetIndex: Int,
     ): Boolean {
-        if (!prefs.gradualVolumeEnabled) return false
+        // Per dispositivo, altrimenti generale (Piano N° 28), riletto a ogni passo.
+        if (!effectiveFor(outputKey).gradualVolume) return false
         if (destroyed || !prefs.enabled) return false
         if (music.isInCall() || isQuietNow()) return false
         val now = SystemClock.elapsedRealtime()
@@ -2965,7 +2974,7 @@ class MusicWatchdogService : Service() {
     /** Un passo della salita graduale: guardie fresche, poi un indice in su. */
     private fun applyVolumeRampStep(ramp: VolumeRamp) {
         if (volumeRamp !== ramp) return
-        if (!prefs.gradualVolumeEnabled) {
+        if (!effectiveFor(ramp.outputKey).gradualVolume) {
             // Opt-in spento a rampa in corso: la salita si ferma qui, senza
             // cambio a mano permanente; al prossimo controllo il target si
             // applica subito, come prevede l'override senza opt-in.
@@ -3180,8 +3189,7 @@ class MusicWatchdogService : Service() {
                 askKey = key
                 askDeclinedNoNotif = false
                 if (prefs.enabled && !attemptInProgress) {
-                    handler.removeCallbacks(checkRunnable)
-                    handler.post(checkRunnable)
+                    postCheck()
                 }
             }
             AskActivation.DISCARD -> removeAskPending(key)
@@ -3250,8 +3258,7 @@ class MusicWatchdogService : Service() {
                 // Con un tentativo in corso decide lui (annullato o finito, poi controllo);
                 // postare qui farebbe solo un controllo in più a vuoto.
                 if (prefs.enabled && !attemptInProgress) {
-                    handler.removeCallbacks(checkRunnable)
-                    handler.post(checkRunnable)
+                    postCheck()
                 }
             }
         }
@@ -3314,8 +3321,7 @@ class MusicWatchdogService : Service() {
                         askEpisode, sameAskDevice(), prefs.enabled, attemptInProgress,
                     )
                 ) {
-                    handler.removeCallbacks(checkRunnable)
-                    handler.post(checkRunnable)
+                    postCheck()
                 }
                 updateWakeLock()
             }
@@ -3327,8 +3333,7 @@ class MusicWatchdogService : Service() {
         }
         clearAskEpisode()
         if (prefs.enabled && !attemptInProgress) {
-            handler.removeCallbacks(checkRunnable)
-            handler.post(checkRunnable)
+            postCheck()
         }
         updateWakeLock()
     }
@@ -3809,13 +3814,19 @@ class MusicWatchdogService : Service() {
      * sono cadute. Mai per comandi senza apertura, backoff, candidato
      * dell'avviso senza tocco, SELF o STILL_STARTING.
      */
+    /**
+     * «Torna alla Home dopo l'avvio» per il dispositivo del tentativo (Piano N° 40, AMDEV8):
+     * per dispositivo, altrimenti generale; riletto fresco ad armamento, programmazione e fuoco.
+     */
+    private fun homeReturnEnabledForAttempt(): Boolean = effectiveFor(attemptKey).homeReturn
+
     private fun armHomeReturn(source: HomeReturnPolicy.Source, pkg: String) {
         homeReturnCandidate = HomeReturnPolicy.arm(
             attemptSeq = attemptSeq,
             pkg = pkg,
             source = source,
             dispatchedAtElapsedMs = SystemClock.elapsedRealtime(),
-            optInEnabled = prefs.homeReturnEnabled,
+            optInEnabled = homeReturnEnabledForAttempt(),
             interactive = music.isInteractiveFailClosed(),
             keyguardLocked = music.isKeyguardLocked(),
         )
@@ -3837,7 +3848,7 @@ class MusicWatchdogService : Service() {
         val now = SystemClock.elapsedRealtime()
         val pending = HomeReturnPolicy.schedule(candidate, attemptSeq, pkg, now)
         if (pending == null) {
-            if (prefs.homeReturnEnabled &&
+            if (homeReturnEnabledForAttempt() &&
                 HomeReturnPolicy.isStaleAtPlaying(candidate, attemptSeq, pkg, now)
             ) {
                 log(
@@ -3884,7 +3895,7 @@ class MusicWatchdogService : Service() {
             pending = pending,
             currentAttemptSeq = attemptSeq,
             attemptInProgress = attemptInProgress,
-            optInEnabled = prefs.homeReturnEnabled,
+            optInEnabled = homeReturnEnabledForAttempt(),
             serviceEnabled = prefs.enabled,
             destroyed = destroyed,
             interactive = music.isInteractiveFailClosed(),
@@ -3921,7 +3932,7 @@ class MusicWatchdogService : Service() {
             flushLog()
             return
         }
-        if (prefs.homeReturnEnabled && prefs.enabled && !destroyed) {
+        if (homeReturnEnabledForAttempt() && prefs.enabled && !destroyed) {
             log(
                 LogType.HOME, candidate.pkg, decision.logDetail.orEmpty(),
                 (now - candidate.dispatchedAtElapsedMs).coerceAtLeast(0L),
@@ -4032,7 +4043,7 @@ class MusicWatchdogService : Service() {
         playPauseLock.onMusicSeen(music.isLocalMusicActive())
         val whoPkg = music.playingPackage()
         val who = whoPkg?.let { MusicApp.labelFor(it) ?: it }
-        val generic = if (who != null) "Musica in riproduzione ($who)" else "Musica in riproduzione"
+        val generic = if (who != null) getString(R.string.status_playing_app, who) else getString(R.string.status_playing)
         // Standard col broadcast Spotify (Piano N° 27): «Spotify: <titolo>» sanificato solo
         // nello stato live in memoria e solo finché Spotify suona davvero; nel generico
         // persistito e nella notifica resta «Musica in riproduzione (Spotify)», mai il
@@ -4066,6 +4077,8 @@ class MusicWatchdogService : Service() {
         }
         // Postato da onCreate prima di onStartCommand: il motivo dell'avvio non si sa ancora (ne arriva un altro).
         if (!startCommandSeen) return
+        // «Ultimo controllo» per l'interfaccia (Piano N° 55); il prossimo lo fissa postCheck/cancelCheck.
+        CheckSchedule.onCheckStarted(SystemClock.elapsedRealtime())
         // Ore di silenzio (Piano N° 16) in testa al controllo: stato fresco, riga QUIET solo
         // ai cambi osservati qui (il primo controllo dell'istanza inizializza lo stato senza
         // riga: riavvio già in fascia niente START duplicato, fuori niente END spurio),
@@ -4297,7 +4310,7 @@ class MusicWatchdogService : Service() {
                 capPollNeeded = DeviceProfiles.capsVolume(startDecision(now), eff, inCall),
             )
         if (idleCheckDelay == null && !askDeferred) {
-            handler.removeCallbacks(checkRunnable)
+            cancelCheck()
         } else if (idleCheckDelay != null && idleCheckDelay != plannedDelay) {
             scheduleNext(idleCheckDelay)
         }
@@ -4722,7 +4735,7 @@ class MusicWatchdogService : Service() {
             ""
         } else {
             val wait = RelaunchBackoff.remainingMs(backoff, nowMs)
-            " (${getString(R.string.status_relaunch_wait, app.label, Prefs.formatInterval(((wait + 999) / 1000).toInt()))})"
+            getString(R.string.status_relaunch_wait, app.label, Prefs.formatInterval(((wait + 999) / 1000).toInt()))
         }
         // Privilegio noto (overlay o dispositivo companion associato, Piano
         // N° 23) oppure finestra del tocco sull'avviso (Piano N° 39): solo così
@@ -5150,15 +5163,22 @@ class MusicWatchdogService : Service() {
                     finishAttempt(
                         getString(R.string.status_default_music_app_no_launcher, app.label),
                         AttemptResult.NO_MUSIC,
+                        app.label,
                     )
                     return
                 }
-                val hint = when {
-                    !music.canLaunchFromBackground() -> " (concedi \"Mostra sopra altre app\")"
-                    BuildConfig.HAS_MEDIA_LISTENER && !music.hasNotificationAccess() -> " (attiva l'accesso alle notifiche)"
-                    else -> ""
+                // Piano N° 61: il testo dice cosa fare; l'attesa prima della prossima apertura
+                // ([extra], «Riprovo ad aprire … tra …») segue come seconda frase.
+                val main = when (
+                    NoMusicStatus.hint(
+                        music.canLaunchFromBackground(), BuildConfig.HAS_MEDIA_LISTENER, music.hasNotificationAccess(),
+                    )
+                ) {
+                    NoMusicHint.OVERLAY -> getString(R.string.status_no_music_overlay, app.label)
+                    NoMusicHint.ACCESS -> getString(R.string.status_no_music_access, app.label)
+                    NoMusicHint.NONE -> getString(R.string.status_no_music, app.label)
                 }
-                finishAttempt("Nessuna musica rilevata dopo il play su ${app.label}$hint$extra", AttemptResult.NO_MUSIC)
+                finishAttempt(NoMusicStatus.join(main, extra), AttemptResult.NO_MUSIC, app.label)
             }
         }
     }
@@ -5175,11 +5195,18 @@ class MusicWatchdogService : Service() {
         pauseDetector.onPoll(true, pauseOutputAllowed(), false, now)
         // Avviata da AlwaysMu con un comando: il flusso audio può segnalare la pausa (fermata entro 15 s compresa).
         if (budget.steps.isNotEmpty()) pauseArming.onStartedByCommand(now)
-        val warn = if (music.isCallLikeAudio()) " ⚠ audio in modalità chiamata (Bluetooth HFP)" else ""
+        // Audio uscito come una chiamata (Piano N° 24): sul dispositivo Bluetooth attivo senza
+        // scelta manuale si impara «apri prima l'app» (al posto del vecchio avviso ⚠).
+        val learnedOpenFirst = learnOpenFirstIfCallLike(app)
         // Scritta sul disco con l'esito, subito dopo.
         if (awaitingFirstNote) noteFirstMusic(FirstNote.who(budget.steps.isNotEmpty(), false), flush = false)
         val commanded = budget.steps.isNotEmpty()
-        finishAttempt("${app.label} avviata$warn", AttemptResult.PLAYING)
+        finishAttempt(
+            getString(if (learnedOpenFirst) R.string.status_started_learned else R.string.status_started, app.label),
+            AttemptResult.PLAYING,
+        )
+        // Conferma per l'interfaccia (Piano N° 60 e 67): solo musica partita con un comando.
+        if (AttemptNotice.reports(AttemptResult.PLAYING, commanded)) AttemptNotice.onSuccess()
         // Ritorno alla Home (Piano N° 40): candidato dello stesso tentativo e
         // pacchetto, PLAYING entro 20 s dall'apertura, consumato una volta e
         // programmato a +1,5 s senza wake lock; scaduto = riga SKIP_STALE.
@@ -5196,6 +5223,59 @@ class MusicWatchdogService : Service() {
         if (FeedbackPolicy.shouldEmit(commanded, prefs.successFeedbackEnabled, music.isInCall(), isQuietNow())) {
             prefs.incrementSuccessSeq()
         }
+    }
+
+    /**
+     * Auto-apprendimento «apri prima l'app» (Piano N° 24, [CallLikeLearnPolicy]): scrive
+     * openAppFirst = true nel profilo del dispositivo attivo (creato se manca), riga LRN nel
+     * registro e avviso una volta (passaggio da null a true). Restituisce se ha imparato.
+     */
+    private fun learnOpenFirstIfCallLike(app: MusicApp): Boolean {
+        val key = activeKey ?: return false
+        val book = DeviceProfileCodec.parse(prefs.deviceProfilesRaw)
+        val existing = DeviceProfiles.find(book, key)
+        if (!CallLikeLearnPolicy.decide(music.isCallLikeAudio(), music.isInCall(), key.kind, existing?.openAppFirst)) {
+            return false
+        }
+        prefs.deviceProfilesRaw = DeviceProfileCodec.write(
+            DeviceProfiles.put(book, (existing ?: DeviceProfile(key)).copy(openAppFirst = true)),
+        )
+        log(LogType.LEARN, budget.pkg.ifEmpty { app.key }, "OPEN_FIRST", key.kind.code.code.toLong())
+        notifyOpenFirstLearned(key.kind)
+        return true
+    }
+
+    /** Avviso «Apro prima l'app» (Piano N° 24): tipo d'uscita, mai il nome del dispositivo. */
+    private fun notifyOpenFirstLearned(kind: DeviceKind) {
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        val channel = manager.getNotificationChannel(RETRY_FAILURE_CHANNEL_ID) ?: return
+        if (!NotificationManagerCompat.from(this).areNotificationsEnabled() ||
+            channel.importance == NotificationManager.IMPORTANCE_NONE
+        ) return
+        val kindText = getString(
+            when (kind) {
+                DeviceKind.BLUETOOTH -> R.string.output_kind_bluetooth
+                DeviceKind.WIRED -> R.string.output_kind_wired
+                DeviceKind.CAR -> R.string.output_kind_car
+                DeviceKind.SPEAKER -> R.string.output_generic
+            }
+        )
+        val open = PendingIntent.getActivity(
+            this, REQ_OPEN_FIRST_LEARNED, Intent(this, DevicesActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val text = getString(R.string.notif_open_first_text, kindText)
+        val notification = NotificationCompat.Builder(this, RETRY_FAILURE_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(getString(R.string.notif_open_first_title))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+        manager.notify(OPEN_FIRST_NOTIFICATION_ID, notification)
     }
 
     /** Scarta il brano di confronto del tentativo senza osservazione (N° 22). */
@@ -5285,7 +5365,8 @@ class MusicWatchdogService : Service() {
         flushLog()
     }
 
-    private fun finishAttempt(status: String, result: AttemptResult) {
+    /** [appLabel]: nome dell'app del tentativo, per «%1$s non risponde» (Piano N° 60); mai un dispositivo. */
+    private fun finishAttempt(status: String, result: AttemptResult, appLabel: String = "") {
         attemptInProgress = false
         // Snapshot pagina scelta azzerato a fine tentativo (Piano N° 33).
         attemptBrowserUrl = null
@@ -5309,6 +5390,10 @@ class MusicWatchdogService : Service() {
             getString(R.string.status_relaunch_failures, RelaunchBackoff.MAX_FAILURES)
         } else status
         setStatus(finalStatus)
+        // «%1$s non risponde · Riprova» nell'interfaccia (Piano N° 60): solo dopo almeno un comando.
+        if (appLabel.isNotEmpty() && result == AttemptResult.NO_MUSIC &&
+            AttemptNotice.reports(result, budget.steps.isNotEmpty())
+        ) AttemptNotice.onFailure(appLabel)
         val failureNoticeShown = if (retry.shouldNotify) notifyRelaunchFailures() else false
         onAttemptFinished(budget.outcome(result, SystemClock.elapsedRealtime()), closedKept)
         // Avviso di ripartenza (Piano N° 39): solo qui, a fine tentativo,
@@ -5711,6 +5796,10 @@ class MusicWatchdogService : Service() {
         /** Canale dell'avviso di ripartenza (Piano N° 39). */
         private const val LAUNCH_FALLBACK_CHANNEL_ID = "launch_fallback"
         private const val LAUNCH_FALLBACK_NOTIFICATION_ID = 4
+        /** Avviso «Apro prima l'app» imparato (Piano N° 24), canale [RETRY_FAILURE_CHANNEL_ID]. */
+        private const val OPEN_FIRST_NOTIFICATION_ID = 5
+        /** Richiesta del PendingIntent dell'avviso «Apro prima l'app» (Piano N° 24). */
+        private const val REQ_OPEN_FIRST_LEARNED = 13
         /** Ricontrollo breve mentre la musica sta partendo da sola e la domanda aspetta (DEFER). */
         private const val ASK_DEFER_MS = 2_000L
         /** Margine dopo la finestra di tolleranza perché l'instradamento torni sul dispositivo del lampo. */

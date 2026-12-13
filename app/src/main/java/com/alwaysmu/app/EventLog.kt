@@ -11,7 +11,7 @@ enum class LogType(val code: String) {
     GRACE("GRACE"), CALL("CALL"), CALL_END("CALL-"), SNOOZE("SNOOZE"), RESUME("RESUME"),
     ATTEMPT("TRY"), COMMAND("CMD"), RESULT("RES"), FIRST_NOTE("NOTE"), CLEARED("CLR"), BROWSER("BRW"),
     HOLD("HOLD"), ASK("ASK"), QUIET("QUIET"), SESSION_ERROR("ERR"), SPOTIFY("SPOT"), LAUNCH("LNCH"),
-    TRACK("TRK"), HOME("HOME"), VOLUME("VOL");
+    TRACK("TRK"), HOME("HOME"), VOLUME("VOL"), LEARN("LRN");
 
     companion object {
         fun fromCode(c: String): LogType? = entries.firstOrNull { it.code == c }
@@ -59,6 +59,9 @@ enum class LogType(val code: String) {
  *   value = ms dall'apertura all'invio o alla decisione di non inviare. Al massimo una riga
  *   per tentativo riuscito, solo con opt-in acceso e candidato armato; mai etichette o
  *   dispositivi, e il testo formattato non mostra nemmeno l'etichetta dell'app.
+ * - LRN: apprendimento automatico (Piano N° 24), detail = OPEN_FIRST («apri prima l'app» segnato
+ *   nel profilo del dispositivo attivo perché l'audio usciva come una chiamata), pkg = app
+ *   avviata, value = codice del tipo di dispositivo ([DeviceKind.code]); mai nome o indirizzo.
  * [atMs] è l'ora reale (solo per mostrarla); le durate vengono da elapsedRealtime.
  */
 data class LogEvent(
@@ -318,6 +321,10 @@ object EventLogFormat {
         LogType.TRACK -> trackText(e)
         LogType.HOME -> homeText(e)
         LogType.VOLUME -> volumeText(e)
+        LogType.LEARN -> when (e.detail) {
+            "OPEN_FIRST" -> "Imparato: apro prima l'app su questo dispositivo (audio come una chiamata)"
+            else -> "Imparato"
+        }
         LogType.HOLD -> when (e.detail) {
             StartReason.BOOT.name -> "Telefono acceso: nessun avvio per ${wholeSeconds(e.value)}"
             StartReason.UPDATE.name -> "AlwaysMu aggiornata: nessun avvio per ${wholeSeconds(e.value)}"

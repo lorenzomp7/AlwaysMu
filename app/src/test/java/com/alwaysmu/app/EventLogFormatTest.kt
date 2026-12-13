@@ -440,4 +440,11 @@ class EventLogFormatTest {
             EventLog.parse(raw),
         )
     }
+
+    @Test
+    fun `riga LRN dell apprendimento apri prima l app senza dispositivo`() {
+        val t = text(LogType.LEARN, spotify, "OPEN_FIRST", 'B'.code.toLong())
+        assertEquals("Imparato: apro prima l'app su questo dispositivo (audio come una chiamata)", t)
+        assertEquals(LogType.LEARN, LogType.fromCode("LRN"))
+    }
 }

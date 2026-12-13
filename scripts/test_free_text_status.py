@@ -60,7 +60,7 @@ class SeparazioneTest(unittest.TestCase):
         note = corpo(servizio, "private fun notePlaying", "private fun runCheck")
         self.assertIn("live = getString(\n                    R.string.status_playing_track", note)
         self.assertIn("persisted = generic", note)
-        self.assertIn('"Musica in riproduzione ($who)"', note)
+        self.assertIn("getString(R.string.status_playing_app, who)", note)
 
     def test_messaggio_errore_solo_live_generico_persistito(self):
         servizio = sorgente("MusicWatchdogService.kt")

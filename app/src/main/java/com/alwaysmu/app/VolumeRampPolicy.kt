@@ -3,10 +3,11 @@ package com.alwaysmu.app
 import kotlin.math.abs
 
 /**
- * Salita graduale del volume (Piano N° 28), opt-in spento di default
- * ([Prefs.gradualVolumeEnabled]): quando AlwaysMu imposta un volume più alto
- * di quello corrente, invece di saltare subito al target lo alza di un indice
- * alla volta, circa un passo al secondo. Pura e testata; i passi li programma
+ * Salita graduale del volume (Piano N° 28), opt-in spento di default, per
+ * dispositivo e altrimenti generale ([EffectiveSettings.gradualVolume],
+ * [Prefs.gradualVolumeEnabled]): quando AlwaysMu imposta un volume più alto
+ * di quello corrente, parte [START_BELOW_STEPS] passi sotto il target (mai
+ * sotto il volume attuale) e sale di un indice ogni [STEP_DELAY_MS]. Pura e testata; i passi li programma
  * il servizio (`MusicWatchdogService`), che a ogni passo ricontrolla le
  * guardie fresche (chiamata, ore di silenzio, pausa temporanea, domanda alla
  * connessione, stessa uscita e target invariato).
@@ -18,8 +19,11 @@ import kotlin.math.abs
  */
 object VolumeRampPolicy {
 
-    /** Attesa tra un passo e il successivo: circa un secondo. */
-    const val STEP_DELAY_MS = 1_000L
+    /** Attesa tra un passo e il successivo: mezzo secondo. */
+    const val STEP_DELAY_MS = 500L
+
+    /** Il primo passo (subito) è questo numero di indici sotto il target. */
+    const val START_BELOW_STEPS = 2
 
     /**
      * Tolleranza sul volume letto a un passo rispetto all'indice atteso:
@@ -33,9 +37,11 @@ object VolumeRampPolicy {
      * Indici da applicare in sequenza per andare da [fromIndex] a [toIndex]
      * su un flusso con massimo [maxIndex] (entrambi limitati a 0..[maxIndex];
      * massimo non valido = nessun passo):
-     * - già al target: nessun passo;
-     * - discesa o salto di un solo indice: un passo solo, immediato;
-     * - salita più ampia: un indice alla volta, monotona, ultimo passo
+     * - già al target o discesa: nessun passo (la discesa il servizio la
+     *   applica subito, senza rampa);
+     * - salita di un solo indice: un passo solo, immediato;
+     * - salita più ampia: [max(from + 1, to − START_BELOW_STEPS) .. to], primo
+     *   passo subito e poi uno ogni [STEP_DELAY_MS]; monotona, ultimo passo
      *   esattamente [toIndex] (mai sopra il target, quindi mai sopra
      *   min(scelto, tetto)).
      */
@@ -44,9 +50,9 @@ object VolumeRampPolicy {
         val from = fromIndex.coerceIn(0, maxIndex)
         val to = toIndex.coerceIn(0, maxIndex)
         return when {
-            from == to -> emptyList()
-            to < from || to - from == 1 -> listOf(to)
-            else -> (from + 1..to).toList()
+            to <= from -> emptyList()
+            to - from == 1 -> listOf(to)
+            else -> (maxOf(from + 1, to - START_BELOW_STEPS)..to).toList()
         }
     }
 

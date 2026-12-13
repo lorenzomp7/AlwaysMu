@@ -47,6 +47,14 @@ object AttemptNotice {
         listeners.remove(l)
     }
 
+    /**
+     * Il tentativo finito va segnalato all'interfaccia solo se AlwaysMu ha inviato almeno un
+     * comando ([commanded]) e l'esito è chiaro: musica partita o nessuna musica. Caricamento e
+     * annullamento non si segnalano; una ripartenza da sola nemmeno.
+     */
+    fun reports(result: AttemptResult, commanded: Boolean): Boolean =
+        commanded && (result == AttemptResult.NO_MUSIC || result == AttemptResult.PLAYING)
+
     /** Vero se [seq] è successivo all'ultimo visto dall'interfaccia. */
     fun isNew(seq: Long, lastSeen: Long): Boolean = seq > lastSeen
 
