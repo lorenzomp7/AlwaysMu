@@ -138,6 +138,15 @@ object MethodTrialPolicy {
         else -> CloseWait.WAIT
     }
 
+    /**
+     * «Fatto» vale solo se l'app non risulta ancora aperta: con le sessioni visibili (completa
+     * con accesso alle notifiche) una sessione dell'app ancora presente ([sessionPresent]) vuol
+     * dire che «Forza interruzione» non c'è stato, e la prova non prosegue. Senza sessioni
+     * visibili AlwaysMu non può verificarlo: vale quello che dice l'utente.
+     */
+    fun doneAccepted(sessionsVisible: Boolean, sessionPresent: Boolean): Boolean =
+        !(sessionsVisible && sessionPresent)
+
     /** Come chiudere l'app prima di un passo «app chiusa» su [sdkInt]. */
     fun closeMode(sdkInt: Int): TrialClose =
         if (sdkInt >= MANUAL_CLOSE_FROM_SDK) TrialClose.MANUAL else TrialClose.AUTO

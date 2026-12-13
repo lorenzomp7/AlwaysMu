@@ -438,6 +438,7 @@
     <string name="trial_close_prompt">Chiudi l\'app: tocca Forza interruzione, poi torna qui</string>
     <string name="trial_close_settings">Apri impostazioni dell\'app</string>
     <string name="trial_close_done">Fatto</string>
+    <string name="trial_close_still_open">L\'app è ancora aperta: tocca Forza interruzione</string>
     <string name="trial_outcome_playing">musica partita in %1$d ms</string>
     <string name="trial_outcome_no_music">nessuna musica in 15 secondi</string>
     <string name="trial_outcome_unavailable">non disponibile</string>

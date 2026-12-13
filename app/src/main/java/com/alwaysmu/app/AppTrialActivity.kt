@@ -280,8 +280,14 @@ class AppTrialActivity : AppCompatActivity() {
     /** «Fatto»: l'utente dice di aver chiuso l'app; la prova prosegue col passo in attesa. */
     private fun closeDone() {
         val index = waitingCloseIndex
-        hideClosePanel()
+        val p = pkg ?: return
         if (index < 0 || !running || checkCancel()) return
+        // Nella completa una sessione ancora presente vuol dire app non chiusa: il pannello resta.
+        if (!MethodTrialPolicy.doneAccepted(sessionsVisible, sessionsVisible && music.hasSessionFor(p))) {
+            status.text = getString(R.string.trial_close_still_open)
+            return
+        }
+        hideClosePanel()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         handler.postDelayed({ send(index, TrialClose.MANUAL) }, MethodTrialPolicy.SETTLE_MS)
     }

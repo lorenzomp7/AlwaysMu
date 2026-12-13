@@ -292,6 +292,15 @@ class MethodTrialPolicyTest {
     }
 
     @Test
+    fun `Fatto senza aver chiuso l'app - nella completa con la sessione ancora presente non si prosegue`() {
+        assertFalse(MethodTrialPolicy.doneAccepted(sessionsVisible = true, sessionPresent = true))
+        assertTrue(MethodTrialPolicy.doneAccepted(sessionsVisible = true, sessionPresent = false))
+        // Senza sessioni visibili non si può verificare: vale «Fatto».
+        assertTrue(MethodTrialPolicy.doneAccepted(sessionsVisible = false, sessionPresent = true))
+        assertTrue(MethodTrialPolicy.doneAccepted(sessionsVisible = false, sessionPresent = false))
+    }
+
+    @Test
     fun `tabella per la documentazione senza parentesi`() {
         val entries = TrialResultCodec.put(
             emptyList(), spotify, 1L,
