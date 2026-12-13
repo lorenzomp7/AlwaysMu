@@ -117,6 +117,8 @@ class MusicWatchdogService : Service() {
     private var attemptVolume = 50
     /** Musica vista partire nel tentativo in corso: da qui la rampa del volume può salire (Piano N° 28). */
     private var attemptPlayingSeen = false
+    /** Attesa lunga messa da un fallimento senza Internet (Piano N° 26), solo in memoria. */
+    private var offlineBackoffArmed = false
     /** Fine dell'ultimo tentativo (elapsedRealtime), 0 = nessuno: salita in attesa (Piano N° 28). */
     private var attemptEndedAtMs = 0L
     /** Scritture dello stato ([setStatus]), solo in memoria. */
@@ -184,8 +186,6 @@ class MusicWatchdogService : Service() {
         val connectionId: Long,
         /** Sorveglianza N° 11 da aprire a rampa finita (prima applicazione della connessione). */
         val armGuardOnComplete: Boolean = false,
-        /** Volume da cui è partito l'ultimo passo, se era un salto di più indici (Piano N° 28). */
-        var jumpFromIndex: Int? = null,
     )
 
     private var volumeRamp: VolumeRamp? = null
@@ -1443,6 +1443,11 @@ class MusicWatchdogService : Service() {
         val previous = lastNetworkState
         if (previous == state) return
         lastNetworkState = state
+        // Rete tornata (Piano N° 26): via l'attesa lunga messa da un fallimento senza Internet.
+        if (NetworkPolicy.clearsOfflineBackoff(offlineBackoffArmed, previous, state)) {
+            offlineBackoffArmed = false
+            clearRelaunchBackoff()
+        }
         if (NetworkPolicy.waitsForNetwork(prefs.hasOfflineContent(appFor(effective().appKey).key)) &&
             NetworkPolicy.shouldRecheck(previous, state) && prefs.enabled
         ) {
@@ -3015,7 +3020,9 @@ class MusicWatchdogService : Service() {
             return
         }
         val currentIndex = music.currentVolumeIndex()
-        if (VolumeRampPolicy.shouldAbortAfterJump(ramp.expectedIndex, currentIndex, ramp.jumpFromIndex)) {
+        // Piano N° 28, «interrompere se l'utente tocca il volume»: ogni cambio oltre ±1 (tolleranza
+        // del Bluetooth), in su o in giù, ferma la salita e il volume dell'utente si rispetta.
+        if (VolumeRampPolicy.shouldAbort(ramp.expectedIndex, currentIndex)) {
             // Cambio a mano durante la salita (oltre la tolleranza per il
             // ritardo Bluetooth): si lascia il volume com'è.
             abortVolumeRamp(ramp)
@@ -3042,7 +3049,6 @@ class MusicWatchdogService : Service() {
             stopVolumeRampForRetry(ramp)
             return
         }
-        ramp.jumpFromIndex = ramp.expectedIndex.takeIf { step - it > 1 }
         ramp.expectedIndex = step
         ramp.nextStep++
         volumeOverride = VolumeOverridePolicy.onRampStep(volumeOverride, step)
@@ -4354,7 +4360,7 @@ class MusicWatchdogService : Service() {
                                 if (selectedPackage != null && networkState != null &&
                                     NetworkPolicy.blocksStart(networkAware, networkState)
                                 ) {
-                                    setStatus(getString(R.string.status_no_network, selectedApp.label))
+                                    setStatus(getString(R.string.status_no_network))
                                 } else {
                                     // Ultimo cancello (Piano N° 25): qui il controllo avvierebbe,
                                     // dopo finestra, chiamata, pausa, errore di sessione, attesa
@@ -5147,6 +5153,9 @@ class MusicWatchdogService : Service() {
         val action = EmptyResumePolicy.resolve(eff?.emptyAction, prefs.playFromSearch(app.key), eff?.playlistUri)
         if (action == EmptyResume.None) return false
         val inCall = music.isInCall()
+        // Completa con sessione dell'app: prima transportControls.playFromSearch("", null).
+        val sessionSearch = action is EmptyResume.Search &&
+            PlayFromSearchPolicy.useSession(BuildConfig.HAS_MEDIA_LISTENER, music.hasSessionFor(pkg))
         val command = EmptyCommandPolicy.decide(
             action = action,
             inCall = inCall,
@@ -5159,6 +5168,7 @@ class MusicWatchdogService : Service() {
                 )
                 ),
             playlistTargetPresent = action is EmptyResume.Playlist && music.playlistTargetPresent(pkg, action.uri),
+            sessionSearch = sessionSearch,
         )
         when (command) {
             EmptyCommand.NONE -> return false
@@ -5176,6 +5186,10 @@ class MusicWatchdogService : Service() {
                 budget.record(StartCommand.SEARCH)
                 log(LogType.COMMAND, pkg, "Q")
                 setStatus(getString(R.string.status_play_from_search, app.label))
+                // Prima la sessione (completa), che non apre l'app; se non c'è o fallisce,
+                // l'intent come prima, solo con overlay e attività (non apre nulla altrimenti).
+                if (sessionSearch && music.playFromSearchViaSession(pkg)) return true
+                if (!music.canLaunchFromBackground() || music.playFromSearchTarget(pkg) == null) return true
                 // Candidato Home (Piano N° 40) solo a invio riuscito: l'ultima
                 // apertura decide e sostituisce (o azzera) quello dell'apertura L.
                 if (music.playFromSearch(pkg)) {
@@ -5401,31 +5415,36 @@ class MusicWatchdogService : Service() {
             flushLog()
         }
         if (CallLikeLearnPolicy.showsLearnedStatus(attemptSeqThen, attemptSeq.toLong(), statusSeqThen, statusSeq)) {
-            setStatus(getString(R.string.status_started_learned, app.label))
+            setStatus(getString(R.string.status_started_learned, app.label, learnedDeviceLabel(key)))
         }
-        notifyOpenFirstLearned(key.kind)
+        notifyOpenFirstLearned(key)
     }
 
     /** Avviso «Apro prima l'app» (Piano N° 24): tipo d'uscita, mai il nome del dispositivo. */
-    private fun notifyOpenFirstLearned(kind: DeviceKind) {
+    /** «X» di «Per le cuffie X» (Piano N° 24): nome del profilo, altrimenti il tipo d'uscita. */
+    private fun learnedDeviceLabel(key: DeviceKey): String =
+        CallLikeLearnPolicy.deviceLabel(key.name, outputKindLabel(key.kind))
+
+    private fun outputKindLabel(kind: DeviceKind): String = getString(
+        when (kind) {
+            DeviceKind.BLUETOOTH -> R.string.output_kind_bluetooth
+            DeviceKind.WIRED -> R.string.output_kind_wired
+            DeviceKind.CAR -> R.string.output_kind_car
+            DeviceKind.SPEAKER -> R.string.output_generic
+        }
+    )
+
+    private fun notifyOpenFirstLearned(key: DeviceKey) {
         val manager = getSystemService(NotificationManager::class.java) ?: return
         val channel = manager.getNotificationChannel(RETRY_FAILURE_CHANNEL_ID) ?: return
         if (!NotificationManagerCompat.from(this).areNotificationsEnabled() ||
             channel.importance == NotificationManager.IMPORTANCE_NONE
         ) return
-        val kindText = getString(
-            when (kind) {
-                DeviceKind.BLUETOOTH -> R.string.output_kind_bluetooth
-                DeviceKind.WIRED -> R.string.output_kind_wired
-                DeviceKind.CAR -> R.string.output_kind_car
-                DeviceKind.SPEAKER -> R.string.output_generic
-            }
-        )
         val open = PendingIntent.getActivity(
             this, REQ_OPEN_FIRST_LEARNED, Intent(this, DevicesActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val text = getString(R.string.notif_open_first_text, kindText)
+        val text = getString(R.string.notif_open_first_text, learnedDeviceLabel(key))
         val notification = NotificationCompat.Builder(this, RETRY_FAILURE_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(getString(R.string.notif_open_first_title))
@@ -5543,11 +5562,24 @@ class MusicWatchdogService : Service() {
         // Ancora in caricamento dopo la ripresa: il collegamento resta aperto fino al tetto.
         val closedKept = if (BrowserResume.keepsOpenAtEnd(result, budget.steps.lastOrNull()?.cmd)) false else closeBrowser()
         // Fine tentativo: un'apertura U conta come L nel backoff (Piano N° 33).
-        val retry = RelaunchBackoff.onAttemptFinished(
-            relaunchBackoffState(), result, budget.launches + budget.urls,
+        // Senza Internet (Piano N° 26): un fallimento porta subito all'attesa lunga del punto 20,
+        // senza notifica dei fallimenti, e lo stato dice che si riprende al ritorno della rete.
+        val offlineFailure = NetworkPolicy.isOfflineFailure(
+            noMusic = result == AttemptResult.NO_MUSIC,
+            waitsForNetwork = attemptAppKey.isNotEmpty() &&
+                NetworkPolicy.waitsForNetwork(prefs.hasOfflineContent(attemptAppKey)),
+            state = if (result == AttemptResult.NO_MUSIC) music.networkState() else null,
         )
+        val retry = if (offlineFailure) {
+            offlineBackoffArmed = true
+            RelaunchBackoff.Update(RelaunchBackoff.onOfflineFailure(relaunchBackoffState(), System.currentTimeMillis()))
+        } else {
+            RelaunchBackoff.onAttemptFinished(relaunchBackoffState(), result, budget.launches + budget.urls)
+        }
         saveRelaunchBackoff(retry.state)
-        val finalStatus = if (result == AttemptResult.NO_MUSIC &&
+        val finalStatus = if (offlineFailure) {
+            getString(R.string.status_no_network)
+        } else if (result == AttemptResult.NO_MUSIC &&
             retry.state.consecutiveFailures >= RelaunchBackoff.MAX_FAILURES
         ) {
             getString(R.string.status_relaunch_failures, RelaunchBackoff.MAX_FAILURES)

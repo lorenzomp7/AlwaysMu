@@ -108,27 +108,9 @@ class QaOndata2Test {
     }
 
     @Test
-    fun `28 shouldAbortAfterJump - senza salto o con passo di uno coincide con shouldAbort`() {
-        for (e in -2..20) for (c in -5..25) for (j in listOf<Int?>(null, e, e - 1, e + 3)) {
-            assertEquals(
-                "e=$e c=$c j=$j",
-                VolumeRampPolicy.shouldAbort(e, c),
-                VolumeRampPolicy.shouldAbortAfterJump(e, c, j),
-            )
-        }
-    }
-
-    @Test
-    fun `28 shouldAbortAfterJump - dopo un salto tollera solo tra la partenza e il passo, verso l alto sempre 1`() {
-        for (e in 0..20) for (c in -2..25) for (j in -2..(e - 2)) {
-            val a = VolumeRampPolicy.shouldAbortAfterJump(e, c, j)
-            val msg = "e=$e c=$c j=$j"
-            // Verso l'alto la tolleranza resta ±1 qualunque sia il salto.
-            if (c > e + VolumeRampPolicy.TOLERANCE) assertTrue(msg, a)
-            // Tra il volume di partenza e l'atteso (+1): la rampa continua.
-            if (c in j..(e + VolumeRampPolicy.TOLERANCE)) assertFalse(msg, a)
-            // Sotto il volume di partenza: abbassato a mano, si ferma.
-            if (c < j) assertTrue(msg, a)
+    fun `28 shouldAbort - ogni cambio oltre la tolleranza ferma la rampa, in su e in giu`() {
+        for (e in 0..20) for (c in -2..25) {
+            assertEquals("e=$e c=$c", kotlin.math.abs(c - e) > VolumeRampPolicy.TOLERANCE, VolumeRampPolicy.shouldAbort(e, c))
         }
     }
 
@@ -142,26 +124,27 @@ class QaOndata2Test {
         val current = read()
         val steps = VolumeRampPolicy.plan(current, target, max)
         var expected = current
-        var jumpFrom: Int? = null
         for (step in steps) {
             val now = read()
-            if (VolumeRampPolicy.shouldAbortAfterJump(expected, now, jumpFrom)) return false to set
+            if (VolumeRampPolicy.shouldAbort(expected, now)) return false to set
             if (now >= target) return true to set
             set += step
-            jumpFrom = expected.takeIf { step - it > 1 }
             expected = step
         }
         return true to set
     }
 
     @Test
-    fun `28 salita simulata con Bluetooth in ritardo di 1 o 2 letture - nessuna interruzione, mai sopra il target`() {
+    fun `28 salita simulata con Bluetooth in ritardo - fino a 1 lettura arriva al target, mai sopra`() {
+        // Piano N° 28: ogni cambio oltre ±1 ferma la salita. Con un ritardo di 1 lettura la salita
+        // arriva sempre al target; con 2 letture dopo un salto grande il ritardo non si distingue
+        // da un tocco dell'utente e la salita può fermarsi, ma mai sopra il target né in discesa.
         for (max in listOf(15, 25, 100)) for (from in 0..max) for (target in 0..max) for (lag in 0..2) {
             val (ok, set) = simulateRamp(from, target, max, lag)
             val msg = "from=$from target=$target max=$max lag=$lag set=$set"
-            assertTrue(msg, ok)
+            if (lag <= 1) assertTrue(msg, ok)
             if (target > from) {
-                assertEquals(msg, target, set.last())
+                if (ok) assertEquals(msg, target, set.last())
                 // Mai sopra il target, monotona dalla prima impostazione.
                 assertTrue(msg, set.drop(1).all { it <= target })
                 assertEquals(msg, set.drop(1), set.drop(1).sorted())

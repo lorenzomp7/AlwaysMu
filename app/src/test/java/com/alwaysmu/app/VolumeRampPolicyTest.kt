@@ -211,20 +211,13 @@ class VolumeRampPolicyTest {
     }
 
     @Test
-    fun `dopo il salto iniziale la tolleranza vale solo tra il volume di partenza e il passo`() {
-        // Salto da 2 a 8: il Bluetooth può riportare ancora 2..7 al passo dopo.
-        assertFalse(VolumeRampPolicy.shouldAbortAfterJump(8, 2, 2))
-        assertFalse(VolumeRampPolicy.shouldAbortAfterJump(8, 5, 2))
-        assertFalse(VolumeRampPolicy.shouldAbortAfterJump(8, 9, 2))
-        // Abbassato a mano sotto il volume di partenza: la rampa si ferma.
-        assertTrue(VolumeRampPolicy.shouldAbortAfterJump(8, 1, 2))
-        assertTrue(VolumeRampPolicy.shouldAbortAfterJump(8, 0, 2))
-        // Alzato oltre la tolleranza: si ferma.
-        assertTrue(VolumeRampPolicy.shouldAbortAfterJump(8, 10, 2))
-        // Senza salto: come shouldAbort (±1).
-        assertFalse(VolumeRampPolicy.shouldAbortAfterJump(9, 8, null))
-        assertTrue(VolumeRampPolicy.shouldAbortAfterJump(9, 7, null))
-        assertTrue(VolumeRampPolicy.shouldAbortAfterJump(9, 7, 8))
+    fun `ogni cambio dell utente oltre piu o meno 1 ferma la salita, in su e in giu`() {
+        // Atteso 8 (anche subito dopo il salto iniziale): 7, 8 e 9 sono tolleranza Bluetooth.
+        assertFalse(VolumeRampPolicy.shouldAbort(8, 7))
+        assertFalse(VolumeRampPolicy.shouldAbort(8, 8))
+        assertFalse(VolumeRampPolicy.shouldAbort(8, 9))
+        // Abbassato o alzato dall'utente: la rampa si ferma e il suo volume resta.
+        for (c in listOf(0, 2, 5, 6, 10, 15)) assertTrue("letto $c", VolumeRampPolicy.shouldAbort(8, c))
     }
 
     @Test

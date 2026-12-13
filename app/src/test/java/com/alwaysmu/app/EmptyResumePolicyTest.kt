@@ -89,4 +89,23 @@ class EmptyResumePolicyTest {
         assertEquals(EmptyCommand.PLAYLIST, d(pl, overlay = false, searchTarget = false))
         assertEquals(EmptyCommand.SEARCH, d(EmptyResume.Search, privilege = false, playlistTarget = false))
     }
+
+    @Test
+    fun `completa con sessione - la ricerca vuota passa dalla sessione senza overlay`() {
+        assertEquals(true, PlayFromSearchPolicy.useSession(hasMediaListener = true, sessionAvailable = true))
+        assertEquals(false, PlayFromSearchPolicy.useSession(hasMediaListener = false, sessionAvailable = true))
+        assertEquals(false, PlayFromSearchPolicy.useSession(hasMediaListener = true, sessionAvailable = false))
+        assertEquals(
+            EmptyCommand.SEARCH,
+            EmptyCommandPolicy.decide(EmptyResume.Search, false, true, false, false, false, false, sessionSearch = true),
+        )
+        assertEquals(
+            EmptyCommand.NONE,
+            EmptyCommandPolicy.decide(EmptyResume.Search, true, true, false, false, false, false, sessionSearch = true),
+        )
+        assertEquals(
+            EmptyCommand.NONE,
+            EmptyCommandPolicy.decide(EmptyResume.Search, false, false, true, true, false, false, sessionSearch = true),
+        )
+    }
 }

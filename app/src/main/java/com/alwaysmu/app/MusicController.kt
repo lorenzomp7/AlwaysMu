@@ -1136,6 +1136,30 @@ class MusicController(
         return PlayFromSearchPolicy.pickTarget(candidates, pkg)?.let { ComponentName(it.pkg, it.className) }
     }
 
+    /** C'è una sessione multimediale di [pkg] (solo con l'accesso alle notifiche). */
+    fun hasSessionFor(pkg: String): Boolean = try {
+        activeControllers().any { it.packageName == pkg }
+    } catch (_: Exception) {
+        false
+    }
+
+    /**
+     * Ricerca vuota tramite la sessione (Piano N° 13, versione completa):
+     * `transportControls.playFromSearch("", null)` sulla sessione di [pkg]. Non apre l'app.
+     * false se non c'è una sessione o se la chiamata fallisce.
+     */
+    fun playFromSearchViaSession(pkg: String): Boolean = try {
+        val controller = activeControllers().firstOrNull { it.packageName == pkg }
+        if (controller == null) {
+            false
+        } else {
+            controller.transportControls.playFromSearch(PlayFromSearchPolicy.QUERY, null)
+            true
+        }
+    } catch (_: Exception) {
+        false
+    }
+
     /**
      * Chiede all'app di suonare con una ricerca vuota (Piano N° 13): intent esplicito verso
      * [playFromSearchTarget], query vuota. Può aprire l'app in primo piano: da background serve

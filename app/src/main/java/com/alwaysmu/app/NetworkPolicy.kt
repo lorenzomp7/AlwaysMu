@@ -53,6 +53,20 @@ object NetworkPolicy {
         enabled && state == NetworkState.OFFLINE
 
     /**
+     * Tentativo finito senza musica mentre la rete è certamente assente, per un'app che aspetta
+     * la rete (Piano N° 26): porta subito all'attesa lunga ([RelaunchBackoff.onOfflineFailure]).
+     */
+    fun isOfflineFailure(noMusic: Boolean, waitsForNetwork: Boolean, state: NetworkState?): Boolean =
+        noMusic && waitsForNetwork && state == NetworkState.OFFLINE
+
+    /**
+     * Al ritorno della rete (stesso passaggio di [shouldRecheck]) l'attesa lunga messa da un
+     * fallimento senza Internet ([offlineBackoffArmed]) si toglie, così si riprova subito.
+     */
+    fun clearsOfflineBackoff(offlineBackoffArmed: Boolean, previous: NetworkState?, current: NetworkState): Boolean =
+        offlineBackoffArmed && shouldRecheck(previous, current)
+
+    /**
      * true se al ritorno della rete va ricontrollato subito: solo da [NetworkState.OFFLINE] a
      * [NetworkState.ONLINE] ([previous] null = nessuno stato noto, mai un ricontrollo).
      */

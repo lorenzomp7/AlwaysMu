@@ -48,7 +48,9 @@ enum class EmptyCommand {
  * come la ricerca); la ricerca richiede l'attività play-from-search ([searchTargetPresent]) e
  * «Mostra sopra altre app» ([canLaunchFromBackground]); la playlist un privilegio di apertura
  * noto come le altre aperture ([hasLaunchPrivilege], Piano N° 23) e un'attività dell'app che
- * gestisca l'URI ([playlistTargetPresent]). Mai in chiamata ([inCall]).
+ * gestisca l'URI ([playlistTargetPresent]). Nella completa la ricerca vuota può passare dalla
+ * sessione dell'app ([sessionSearch], [PlayFromSearchPolicy.useSession]): non apre nulla, quindi
+ * non servono overlay né attività. Mai in chiamata ([inCall]).
  */
 object EmptyCommandPolicy {
     fun decide(
@@ -59,10 +61,11 @@ object EmptyCommandPolicy {
         searchTargetPresent: Boolean,
         hasLaunchPrivilege: Boolean,
         playlistTargetPresent: Boolean,
+        sessionSearch: Boolean = false,
     ): EmptyCommand = when {
         inCall || !budgetAllows -> EmptyCommand.NONE
         action is EmptyResume.Search ->
-            if (canLaunchFromBackground && searchTargetPresent) EmptyCommand.SEARCH else EmptyCommand.NONE
+            if (sessionSearch || (canLaunchFromBackground && searchTargetPresent)) EmptyCommand.SEARCH else EmptyCommand.NONE
         action is EmptyResume.Playlist -> when {
             !playlistTargetPresent -> EmptyCommand.PLAYLIST_NO_TARGET
             !hasLaunchPrivilege -> EmptyCommand.PLAYLIST_BLOCKED
