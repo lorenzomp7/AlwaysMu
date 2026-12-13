@@ -36,7 +36,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   si disattivano con `disableShortcuts` e «Scorciatoia non più disponibile»; le altre salvate sulla
   Home ricevono l'intent nuovo con `updateShortcuts`, poi `setDynamicShortcuts` (guardie manager
   assente/limite di frequenza/massimo del launcher, eccezioni silenziose); pubblicazione a ogni
-  `MainActivity.onCreate`. `publish(context, regenerate = false)`: il parametro è ignorato e
+  `MainActivity.onCreate` e dopo un aggiornamento dell'app (`BootReceiver`). `publish(context, regenerate = false)`: il parametro è ignorato e
   sparirà con il pulsante «Rigenera». Trampolino `ShortcutActivity` non esportato, traslucido,
   fuori dai recenti, `noHistory`, chiuso subito, non `directBootAware`, dispatch solo con
   `savedInstanceState == null` (e `onNewIntent` stesso handler), extra rimossi subito (anche il
@@ -178,8 +178,12 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   (`STATE_HIDDEN|ADJUST_RESIZE`) e «Cerca» che la chiude, altezza elenco 360dp (200dp in
   `values-land`). Caricamento: due firme di `showAppPicker`, entrambe con ritorno
   `android.app.Dialog`; la nuova (`loadEntries`, `isChecked`) esegue `loadEntries` su un executor
-  a thread singolo e mostra il risultato sul thread principale solo se il pannello è ancora aperto,
-  poi carica le icone a gruppi; nel frattempo 6 righe-sagoma statiche
+  a thread singolo e mostra il risultato sul thread principale solo se il pannello è ancora aperto
+  (flag atomico impostato al distacco della vista, che vale anche con l'Activity distrutta; mai il
+  listener di chiusura, che chi apre il pannello può sostituire) e annuncia «Elenco pronto: N app», poi
+  carica le icone a gruppi; intestazioni di sezione con un delegato di accessibilità che
+  le fa leggere come intestazioni e non come «disattivate»; «Carico le app…» impostato dopo
+  `show()` perché la regione live lo annunci; nel frattempo 6 righe-sagoma statiche
   (`item_app_picker_skeleton.xml`, `?attr/colorSurfaceVariant`, nascoste a TalkBack) e «Carico le
   app…» in regione live polite. La vecchia (elenco pronto, `checkedIndex`) chiama la nuova con
   `{ entries }`. Catalogo = chiavi riconosciute da `MusicApp.findKnown`. In «Dispositivi» solo le
@@ -231,7 +235,9 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
 - `Prefs.kt`, `MusicApp.kt`: impostazioni e catalogo app; la logica nel companion è testata.
 - `MainActivity.kt`: interfaccia e permessi. Interfaccia (Piano N° 66): predictive back
   dichiarato nel manifest (`enableOnBackInvokedCallback`, nessuna gestione personalizzata
-  dell'indietro); tema `DayNight` col verde `brand` invariato e `colorOnPrimary` nero
+  dell'indietro); tema `DayNight` col verde `brand` #1DB954 nel tema chiaro e #1ED760 nel
+  tema scuro (`values-night/colors.xml`, 13/12/2026; nel chiaro il verde su bianco è ≈ 2,6:1,
+  adatto ai pulsanti pieni, non al testo verde) e `colorOnPrimary` nero in entrambi
   (`on_brand`), «Collegato ora» in `colorOnSurface` grassetto (leggibile in chiaro e scuro,
   niente dynamic color né preferenza del tema); margini e titolo da `dimens.xml`
   (`page_padding` 20dp, 48dp da `values-w600dp`; intestazione 16/14dp e titolo 28sp,
@@ -248,7 +254,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   48dp (pulsanti, slider, interruttore dispositivo, chip via `chipMinHeight`, campi
   numerici anche larghi 64/56dp), focus riportato sul pulsante «Imposta» dopo la tastiera;
   controlli sui layout in `scripts/test_accessibility.py`. `BootReceiver.kt`: riavvio dopo
-  il boot o un aggiornamento, col motivo; avvia prima il servizio, poi ripristina il risveglio companion (ogni eccezione solo registrata).
+  il boot o un aggiornamento, col motivo; avvia prima il servizio, poi ripristina il risveglio companion (ogni eccezione solo registrata); dopo un aggiornamento ripubblica le scorciatoie (Piano N° 64), così le ritirate fissate sulla Home si disattivano anche senza aprire l'app.
 - `app/src/main/baseline-prof.txt`: Baseline Profile manuale (Piano N° 65), elenco curato
   a mano di 30–60 regole HRF (solo classi `com/alwaysmu/app`, niente wildcard, niente
   `MediaListenerService` o classi di flavor: vale per entrambi) sul percorso d'avvio

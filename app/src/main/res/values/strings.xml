@@ -532,6 +532,7 @@
     <string name="app_picker_section_commandable">Comandabili senza aprirla</string>
     <string name="app_picker_section_other">Altre app</string>
     <string name="app_picker_loading">Carico le app…</string>
+    <string name="app_picker_loaded">Elenco pronto: %1$d app</string>
     <!-- Scorciatoie del launcher (Piano N° 64): Controlla ora · Pausa 1 ora · Ferma. -->
     <string name="shortcut_pausa_1h">Pausa 1 ora</string>
     <string name="shortcut_pausa_1h_long">Pausa di 1 ora</string>

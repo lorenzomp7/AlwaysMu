@@ -76,11 +76,13 @@ dichiarare i test passati.
 
 ## Verifica senza Gradle
 
-Se l'SDK Android non si scarica (sessioni cloud senza `dl.google.com`):
-- compila con `kotlinc` entrambi i flavor contro `android.jar` 35 e gli stub delle librerie;
-- esegui i test JVM di `app/src/test/` contro le classi compilate;
-- esegui comunque `python3 -m unittest discover -s scripts`;
-- nel rapporto e nel commit scrivi «senza Gradle»: la verifica che conta resta la CI.
+Se l'SDK Android non si scarica (sessioni cloud senza `dl.google.com`), Gradle non gira:
+dillo all'utente invece di dichiarare i test passati (come chiede CLAUDE.md).
+- Una compilazione con `kotlinc` contro `android.jar` 35 e stub delle librerie, con i test JVM
+  eseguiti sulle classi compilate, è solo un controllo approssimato: quegli strumenti (stub e
+  script) non sono nella repo, vanno preparati a parte.
+- `python3 -m unittest discover -s scripts` gira sempre: eseguilo comunque.
+- Nel rapporto e nel commit scrivi «senza Gradle»: la verifica vera è la CI.
 
 ## Regole del progetto
 

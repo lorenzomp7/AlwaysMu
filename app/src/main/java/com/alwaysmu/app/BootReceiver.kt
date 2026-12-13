@@ -8,6 +8,7 @@ import android.util.Log
 /**
  * Riavvia il controllo dopo un riavvio del telefono o un aggiornamento dell'app, col motivo
  * ([StartReason]): dopo il boot 12 s senza avvii, dopo un aggiornamento un intervallo (Piano N° 37).
+ * Dopo un aggiornamento ripubblica anche le scorciatoie del launcher (Piano N° 64).
  */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -24,6 +25,15 @@ class BootReceiver : BroadcastReceiver() {
                 CompanionWakeManager.setObserving(context, true)
             } catch (e: Exception) {
                 Log.w(TAG, "COMPANION_OBSERVE_RESTORE_FAILED ${e.javaClass.simpleName}")
+            }
+        }
+        // Dopo un aggiornamento le scorciatoie si ripubblicano subito (Piano N° 64): quelle
+        // ritirate e fissate sulla Home si disattivano anche se l'app non viene aperta.
+        if (reason == StartReason.UPDATE) {
+            try {
+                ShortcutPublisher.publish(context)
+            } catch (e: Exception) {
+                Log.w(TAG, "SHORTCUTS_REPUBLISH_FAILED ${e.javaClass.simpleName}")
             }
         }
     }
