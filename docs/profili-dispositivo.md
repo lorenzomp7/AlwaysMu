@@ -60,8 +60,10 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   scelta dell'utente se cambiata, altrimenti quella del file; l'URI solo con la playlist e solo se
   valido (campi `empty` ed `euri`). Il riassunto della riga mostra rampa, Home, ore di silenzio e
   azione (3ea3821).
-- `DeviceRows.kt` e `DevicesActivity.kt` (non esportata): schermata «Dispositivi», l'unico posto dove
-  compaiono i nomi dei dispositivi (righe con l'altoparlante sempre primo, app, «apri l'app prima»,
+- `DeviceRows.kt` e `DevicesActivity.kt` (non esportata): schermata «Dispositivi», dove compaiono i
+  nomi dei dispositivi (fuori di qui solo l'avviso privato «Per le cuffie X apro prima l'app» del
+  Piano N° 24, con versione pubblica col tipo d'uscita sulla schermata di blocco, e lo stato live
+  in memoria; lo stato salvato, la notifica fissa e il registro hanno il solo tipo) (righe con l'altoparlante sempre primo, app, «apri l'app prima»,
   volume «solo all'avvio / sempre», nota di sorveglianza e «salva il volume cambiato a
   mano» (Piano N° 11, nascosti per l'altoparlante; avviso volume fisso se il dispositivo
   collegato ora lo è), volume alla disconnessione tri-stato «lascia com'è / ripristina /

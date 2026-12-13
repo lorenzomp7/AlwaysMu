@@ -49,5 +49,17 @@ class TestiPianoTest(unittest.TestCase):
             "Per le cuffie %1$s apro prima l'app: l'audio usciva come chiamata")
 
 
+class Privacy24Test(unittest.TestCase):
+    def test_nome_solo_nell_avviso_privato_e_nello_stato_live(self):
+        servizio = (ROOT / "app" / "src" / "main" / "java" / "com" / "alwaysmu" / "app"
+                    / "MusicWatchdogService.kt").read_text(encoding="utf-8")
+        inizio = servizio.index("private fun notifyOpenFirstLearned(")
+        avviso = servizio[inizio:servizio.index("manager.notify(OPEN_FIRST_NOTIFICATION_ID", inizio)]
+        self.assertIn(".setVisibility(NotificationCompat.VISIBILITY_PRIVATE)", avviso)
+        self.assertIn(".setPublicVersion(publicVersion)", avviso)
+        self.assertIn("getString(R.string.notif_open_first_text, kind)", avviso)
+        self.assertIn("persisted = getString(R.string.status_started_learned, app.label, kind)", servizio)
+
+
 if __name__ == "__main__":
     unittest.main()

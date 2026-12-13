@@ -1143,6 +1143,13 @@ class MusicController(
         false
     }
 
+    /** Azioni dichiarate dalla sessione di [pkg] (`PlaybackState.actions`); null se assente. */
+    fun sessionActions(pkg: String): Long? = try {
+        activeControllers().firstOrNull { it.packageName == pkg }?.playbackState?.actions
+    } catch (_: Exception) {
+        null
+    }
+
     /**
      * Ricerca vuota tramite la sessione (Piano N° 13, versione completa):
      * `transportControls.playFromSearch("", null)` sulla sessione di [pkg]. Non apre l'app.

@@ -12,6 +12,11 @@ object RelaunchBackoff {
         val consecutiveFailures: Int = 0,
         val lastAttemptAtMs: Long = 0L,
         val noticeSent: Boolean = false,
+        /**
+         * Attesa per la rete (Piano N° 26), ora reale di fine; 0 = nessuna. Separata dal backoff:
+         * non tocca contatore, ultima apertura e notifica dei fallimenti.
+         */
+        val offlineUntilMs: Long = 0L,
     )
 
     data class Update(val state: State, val shouldNotify: Boolean = false)
@@ -29,12 +34,27 @@ object RelaunchBackoff {
         if (failures <= 0) 0L else DELAYS_MS[(failures - 1).coerceAtMost(DELAYS_MS.lastIndex)]
 
     fun canLaunch(state: State, nowMs: Long): Boolean =
-        state.lastAttemptAtMs <= 0L || nowMs < state.lastAttemptAtMs ||
-            nowMs - state.lastAttemptAtMs >= delayMs(state.consecutiveFailures)
+        (state.lastAttemptAtMs <= 0L || nowMs < state.lastAttemptAtMs ||
+            nowMs - state.lastAttemptAtMs >= delayMs(state.consecutiveFailures)) &&
+            offlineRemainingMs(state, nowMs) == 0L
 
-    fun remainingMs(state: State, nowMs: Long): Long =
-        if (state.lastAttemptAtMs <= 0L || nowMs < state.lastAttemptAtMs) 0L
+    fun remainingMs(state: State, nowMs: Long): Long {
+        val backoff = if (state.lastAttemptAtMs <= 0L || nowMs < state.lastAttemptAtMs) 0L
         else (delayMs(state.consecutiveFailures) - (nowMs - state.lastAttemptAtMs)).coerceAtLeast(0L)
+        return maxOf(backoff, offlineRemainingMs(state, nowMs))
+    }
+
+    /** Attesa per la rete dopo un fallimento senza Internet (Piano N° 26). */
+    const val OFFLINE_WAIT_MS = 30 * 60_000L
+
+    /**
+     * Resto dell'attesa per la rete; 0 se nessuna, scaduta o se l'orologio è tornato indietro
+     * (fine più lontana di [OFFLINE_WAIT_MS] da adesso).
+     */
+    fun offlineRemainingMs(state: State, nowMs: Long): Long {
+        val left = state.offlineUntilMs - nowMs
+        return if (state.offlineUntilMs <= 0L || left <= 0L || left > OFFLINE_WAIT_MS) 0L else left
+    }
 
     fun onLaunch(state: State, nowMs: Long): State = state.copy(lastAttemptAtMs = nowMs)
 
@@ -52,12 +72,19 @@ object RelaunchBackoff {
     fun onNoticeSent(state: State): State = state.copy(noticeSent = true)
 
     /**
-     * Tentativo fallito senza Internet (Piano N° 26): subito l'attesa lunga, cioè l'ultimo
-     * gradino (30 min) dall'ora [nowMs], senza la notifica dei fallimenti ripetuti (non è un
-     * guasto dell'app). La toglie il ritorno della rete ([NetworkPolicy.clearsOfflineBackoff]).
+     * Tentativo fallito senza Internet (Piano N° 26): subito l'attesa lunga (30 min, come
+     * l'ultimo gradino del punto 20) dall'ora [nowMs], in un campo a parte: contatore, ultima
+     * apertura e notifica dei fallimenti non cambiano (non è un guasto dell'app).
      */
     fun onOfflineFailure(state: State, nowMs: Long): State =
-        state.copy(consecutiveFailures = MAX_FAILURES, lastAttemptAtMs = nowMs)
+        state.copy(offlineUntilMs = nowMs + OFFLINE_WAIT_MS)
+
+    /**
+     * Rete tornata (Piano N° 26): si toglie SOLO l'attesa per la rete. Il minimo di [MIN_GAP_MS]
+     * dall'ultima apertura e i fallimenti veri restano, così una rete che va e viene non fa
+     * riaprire l'app di continuo.
+     */
+    fun onNetworkOnline(state: State): State = state.copy(offlineUntilMs = 0L)
 
     /**
      * Musica vista suonare fuori da un tentativo: azzera il backoff solo se suona l'app scelta.

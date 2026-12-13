@@ -116,7 +116,8 @@ class ServizioTest(unittest.TestCase):
         passo = corpo(self.servizio, "private fun applyVolumeRampStep")
         self.assertIn("volumeRampGuardsPass(", passo)
         # Piano N° 28: ogni cambio oltre ±1, in su o in giù, ferma la salita.
-        self.assertIn("VolumeRampPolicy.shouldAbort(ramp.expectedIndex, currentIndex)", passo)
+        self.assertIn("VolumeRampPolicy.shouldAbortStep(ramp.expectedIndex, currentIndex, echo)", passo)
+        self.assertIn("ramp.echoIndex = VolumeRampPolicy.echoAfterStep(ramp.expectedIndex, step)", passo)
         self.assertNotIn("shouldAbortAfterJump", self.servizio)
         guardie = corpo(self.servizio, "private fun volumeRampGuardsPass")
         for attesa in (

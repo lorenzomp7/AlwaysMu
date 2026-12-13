@@ -111,4 +111,45 @@ class RelaunchBackoffTest {
 
         assertTrue(RelaunchBackoff.canLaunch(state, 49_999L))
     }
+
+    @Test
+    fun `fallimento senza Internet - attesa per la rete a parte, mai la notifica dei fallimenti`() {
+        val before = RelaunchBackoff.State(consecutiveFailures = 2, lastAttemptAtMs = 500L, noticeSent = false)
+        val offline = RelaunchBackoff.onOfflineFailure(before, 1_000L)
+        assertEquals(2, offline.consecutiveFailures)
+        assertEquals(500L, offline.lastAttemptAtMs)
+        assertFalse(offline.noticeSent)
+        assertEquals(1_000L + RelaunchBackoff.OFFLINE_WAIT_MS, offline.offlineUntilMs)
+        // Come il servizio a ogni controllo: la notifica parte solo con MAX_FAILURES.
+        assertFalse(offline.consecutiveFailures >= RelaunchBackoff.MAX_FAILURES && !offline.noticeSent)
+        // Anche da zero fallimenti.
+        val zero = RelaunchBackoff.onOfflineFailure(RelaunchBackoff.State(), 1_000L)
+        assertFalse(zero.consecutiveFailures >= RelaunchBackoff.MAX_FAILURES)
+        assertFalse(RelaunchBackoff.canLaunch(zero, 2_000L))
+        assertEquals(RelaunchBackoff.OFFLINE_WAIT_MS - 1_000L, RelaunchBackoff.remainingMs(zero, 2_000L))
+        // Orologio tornato indietro di molto: l'attesa non vale più.
+        assertEquals(0L, RelaunchBackoff.offlineRemainingMs(zero, -10 * RelaunchBackoff.OFFLINE_WAIT_MS))
+    }
+
+    @Test
+    fun `rete che va e viene - nessuna nuova apertura prima di 5 minuti`() {
+        val t0 = 1_000_000L
+        // Apertura dell'app, poi il tentativo fallisce senza rete.
+        var state = RelaunchBackoff.onLaunch(RelaunchBackoff.State(consecutiveFailures = 1), t0)
+        state = RelaunchBackoff.onOfflineFailure(state, t0 + 10_000L)
+        // Rete su dopo 30 s: via solo l'attesa per la rete.
+        state = RelaunchBackoff.onNetworkOnline(state)
+        assertEquals(0L, state.offlineUntilMs)
+        assertEquals(1, state.consecutiveFailures)
+        assertEquals(t0, state.lastAttemptAtMs)
+        // Prima di 5 min dall'apertura non si riapre, nemmeno con la rete tornata.
+        assertFalse(RelaunchBackoff.canLaunch(state, t0 + 40_000L))
+        assertFalse(RelaunchBackoff.canLaunch(state, t0 + RelaunchBackoff.MIN_GAP_MS - 1))
+        assertTrue(RelaunchBackoff.canLaunch(state, t0 + RelaunchBackoff.MIN_GAP_MS))
+        // Rete giù e su di nuovo: stesso risultato.
+        state = RelaunchBackoff.onNetworkOnline(RelaunchBackoff.onOfflineFailure(state, t0 + 60_000L))
+        assertFalse(RelaunchBackoff.canLaunch(state, t0 + 90_000L))
+        // Una connessione vera azzera tutto, attesa per la rete compresa.
+        assertEquals(RelaunchBackoff.State(), RelaunchBackoff.onConnection())
+    }
 }

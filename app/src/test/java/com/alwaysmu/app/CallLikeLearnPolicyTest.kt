@@ -88,4 +88,10 @@ class CallLikeLearnPolicyTest {
         assertEquals("Bluetooth", CallLikeLearnPolicy.deviceLabel("", "Bluetooth"))
         assertEquals("Bluetooth", CallLikeLearnPolicy.deviceLabel("   ", "Bluetooth"))
     }
+
+    @Test
+    fun `nome solo nell avviso privato e nello stato live, tipo nel salvato`() {
+        assertEquals("WH-1000XM4" to "Bluetooth", CallLikeLearnPolicy.learnedLabels("WH-1000XM4", "Bluetooth"))
+        assertEquals("Bluetooth" to "Bluetooth", CallLikeLearnPolicy.learnedLabels("", "Bluetooth"))
+    }
 }

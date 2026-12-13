@@ -26,6 +26,15 @@ object CallLikeLearnPolicy {
      */
     fun deviceLabel(name: String, fallback: String): String = name.trim().ifEmpty { fallback }
 
+    /**
+     * Le due versioni di «X» (Piano N° 24): col nome ([deviceLabel]) per l'avviso privato e per lo
+     * stato live in memoria; col solo tipo d'uscita ([kindLabel]) per lo stato salvato
+     * (`last_status`, incluso nel backup), la notifica fissa e la versione pubblica dell'avviso
+     * sulla schermata di blocco.
+     */
+    fun learnedLabels(name: String, kindLabel: String): Pair<String, String> =
+        deviceLabel(name, kindLabel) to kindLabel
+
     /** Dopo la fine di una chiamata SCO può restare aperto: per questo tempo non si impara. */
     const val AFTER_CALL_EXCLUDE_MS = 30_000L
 
