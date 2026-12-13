@@ -5436,15 +5436,24 @@ class MusicWatchdogService : Service() {
             flushLog()
         }
         if (CallLikeLearnPolicy.showsLearnedStatus(attemptSeqThen, attemptSeq.toLong(), statusSeqThen, statusSeq)) {
-            setStatus(getString(R.string.status_started_learned, app.label, learnedDeviceLabel(key)))
+            // Nome solo nello stato live in memoria; nel salvato e nella notifica fissa il tipo.
+            val (named, kind) = learnedLabels(key)
+            setStatus(
+                StatusText(
+                    live = getString(R.string.status_started_learned, app.label, named),
+                    persisted = getString(R.string.status_started_learned, app.label, kind),
+                ),
+            )
         }
         notifyOpenFirstLearned(key)
     }
 
-    /** Avviso «Apro prima l'app» (Piano N° 24): tipo d'uscita, mai il nome del dispositivo. */
-    /** «X» di «Per le cuffie X» (Piano N° 24): nome del profilo, altrimenti il tipo d'uscita. */
-    private fun learnedDeviceLabel(key: DeviceKey): String =
-        CallLikeLearnPolicy.deviceLabel(key.name, outputKindLabel(key.kind))
+    /**
+     * «X» di «Per le cuffie X» (Piano N° 24, [CallLikeLearnPolicy.learnedLabels]): col nome del
+     * profilo (o il tipo se manca) e col solo tipo d'uscita.
+     */
+    private fun learnedLabels(key: DeviceKey): Pair<String, String> =
+        CallLikeLearnPolicy.learnedLabels(key.name, outputKindLabel(key.kind))
 
     private fun outputKindLabel(kind: DeviceKind): String = getString(
         when (kind) {
@@ -5455,6 +5464,10 @@ class MusicWatchdogService : Service() {
         }
     )
 
+    /**
+     * Avviso «Apro prima l'app» (Piano N° 24), una volta: col nome del dispositivo, ma
+     * VISIBILITY_PRIVATE; sulla schermata di blocco la versione pubblica col solo tipo d'uscita.
+     */
     private fun notifyOpenFirstLearned(key: DeviceKey) {
         val manager = getSystemService(NotificationManager::class.java) ?: return
         val channel = manager.getNotificationChannel(RETRY_FAILURE_CHANNEL_ID) ?: return
@@ -5465,8 +5478,17 @@ class MusicWatchdogService : Service() {
             this, REQ_OPEN_FIRST_LEARNED, Intent(this, DevicesActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val text = getString(R.string.notif_open_first_text, learnedDeviceLabel(key))
+        val (named, kind) = learnedLabels(key)
+        val text = getString(R.string.notif_open_first_text, named)
+        val publicText = getString(R.string.notif_open_first_text, kind)
+        val publicVersion = NotificationCompat.Builder(this, RETRY_FAILURE_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(getString(R.string.notif_open_first_title))
+            .setContentText(publicText)
+            .build()
         val notification = NotificationCompat.Builder(this, RETRY_FAILURE_CHANNEL_ID)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(getString(R.string.notif_open_first_title))
             .setContentText(text)
