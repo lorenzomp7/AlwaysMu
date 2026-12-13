@@ -49,10 +49,15 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   nessun annuncio TalkBack in più. `showAction(plan, message, fromService, onDismissWithoutAction,
   onAction)` con «Annulla»/«Riprova» (un avviso dal servizio non sostituisce una snackbar con
   azione ancora visibile) e `showInfo` (4 s) al posto dei Toast. Azioni rinviate
-  (`onDismissWithoutAction`, solo per `SnackbarPolicy.commitsOnDismiss`): l'azione resta in
-  `pendingCommit` e si compie una volta sola alla chiusura senza «Annulla» (tempo, scorrimento,
-  avviso successivo) o subito in `onPause`, senza dipendere dall'animazione di chiusura;
-  «Annulla» la cancella. `AttemptNotice.kt` (in memoria) porta all'interfaccia gli esiti dei
+  (`onDismissWithoutAction`; `MainActivity.showDestructive` rinvia solo se
+  `SnackbarPolicy.commitsOnDismiss(plan.case)`): `PendingCommit.kt` (pura e testata) tiene
+  l'azione col numero della sua snackbar e la compie una volta sola alla chiusura senza
+  «Annulla» (tempo, scorrimento, avviso successivo) o subito in `onPause`, senza dipendere
+  dall'animazione di chiusura; «Annulla» la toglie solo se è ancora quella della sua snackbar
+  (una snackbar vecchia in uscita non tocca quella nuova). Nell'attesa la schermata mostra già
+  lo stato finale (riepilogo dei metodi e registro vuoti; nessuna associazione e risveglio
+  spento), «Annulla» la riporta com'era; un errore dell'azione compiuta in `onPause` si mostra
+  alla riapertura (`reportError`, `deferredErrorRes`). `AttemptNotice.kt` (in memoria) porta all'interfaccia gli esiti dei
   tentativi del servizio («%1$s non risponde» con «Riprova»; istantanea atomica
   `AttemptNotice.failure` con numero e nome dell'app).
 - `TilePolicy.kt` (pura e testata), `AlwaysMuTileService.kt`: riquadro delle impostazioni
@@ -93,7 +98,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   guardie del servizio restano quelle di sempre, nessun permesso nuovo. Tolti la pubblicazione
   dinamica (`ShortcutPublisher`), il trampolino non esportato (`ShortcutActivity`), i token e le
   stringhe che usavano. Passaggio: all'aggiornamento (`BootReceiver`, motivo UPDATE)
-  `LegacyShortcuts.retire` (anche a ogni `MainActivity.onCreate`, idempotente, se il broadcast
+  `LegacyShortcuts.retire` (anche in `MainActivity.onCreate` alla prima creazione, non a una rotazione, idempotente, se il broadcast
   di aggiornamento si perde) toglie le dinamiche delle versioni precedenti e disattiva quelle
   fissate sulla Home con «Scorciatoia non più disponibile» (`ShortcutPolicy.RETIRED_IDS`:
   `avvia`, `pausa_15`, `controlla_ora`, `pausa_1h`, `ferma`, mai uguali agli id statici) e

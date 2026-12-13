@@ -13,9 +13,11 @@ import com.google.android.material.snackbar.Snackbar
  * ([showAction], durata del [SnackbarPlan]) o solo informative ([showInfo], 4 s).
  *
  * Azioni rinviate ([SnackbarPolicy.commitsOnDismiss], come l'azzeramento della diagnostica):
- * si compiono una volta sola alla chiusura senza «Annulla» (tempo scaduto, scorrimento,
- * avviso successivo) e subito, in modo sincrono, uscendo dalla schermata: non dipendono
- * dall'animazione di chiusura, che a schermata distrutta potrebbe non finire.
+ * [PendingCommit] le compie una volta sola alla chiusura senza «Annulla» (tempo scaduto,
+ * scorrimento, avviso successivo) e subito, in modo sincrono, uscendo dalla schermata: non
+ * dipendono dall'animazione di chiusura, che a schermata distrutta potrebbe non finire. Ogni
+ * snackbar ha il suo numero: «Annulla» su una snackbar vecchia ancora in uscita non tocca
+ * l'azione di quella nuova.
  */
 class UiNotices(private val root: View, private val anchorId: Int? = null) {
 
@@ -23,14 +25,10 @@ class UiNotices(private val root: View, private val anchorId: Int? = null) {
     private var activeHasAction = false
 
     /** Azione rinviata della snackbar visibile, da compiere una volta sola se non annullata. */
-    private var pendingCommit: (() -> Unit)? = null
+    private val pending = PendingCommit()
 
-    /** Compie l'azione rinviata, se c'è, e la dimentica: mai due volte. */
-    private fun flushPending() {
-        val commit = pendingCommit ?: return
-        pendingCommit = null
-        commit()
-    }
+    /** Numero dell'ultima snackbar con azione, per riconoscerne «Annulla» e chiusura. */
+    private var lastToken = 0L
 
     /**
      * Snackbar con l'azione del [plan]; [onAction] solo al tocco dell'utente. Un avviso che
@@ -45,8 +43,10 @@ class UiNotices(private val root: View, private val anchorId: Int? = null) {
         onAction: () -> Unit,
     ): Boolean {
         if (fromService && activeHasAction && active?.isShownOrQueued == true) return false
-        flushPending()
+        pending.flush()
         active?.dismiss()
+        val token = ++lastToken
+        val deferred = onDismissWithoutAction != null
         val snackbar = Snackbar.make(root, message, plan.durationMs)
             .apply { anchorId?.let { setAnchorView(it) } }
             .setAction(
@@ -55,19 +55,15 @@ class UiNotices(private val root: View, private val anchorId: Int? = null) {
                     SnackbarActionKind.RETRY -> R.string.snackbar_retry
                 },
             ) {
-                // «Annulla» su un'azione rinviata: non si compie più.
-                pendingCommit = null
-                onAction()
+                // «Annulla» su un'azione rinviata: vale solo se l'azione di questa snackbar non
+                // è già compiuta (avviso successivo, uscita) né è di un'altra snackbar.
+                if (!deferred || pending.cancel(token)) onAction()
             }
         if (onDismissWithoutAction != null) {
-            pendingCommit = onDismissWithoutAction
+            pending.arm(token, onDismissWithoutAction)
             snackbar.addCallback(object : Snackbar.Callback() {
                 override fun onDismissed(transientBottomBar: Snackbar?, event: Int) {
-                    // Solo se è ancora l'azione di questa snackbar (non già compiuta da un
-                    // avviso successivo o da onPause, non annullata).
-                    if (event != DISMISS_EVENT_ACTION && pendingCommit === onDismissWithoutAction) {
-                        flushPending()
-                    }
+                    pending.onDismissed(token, byAction = event == DISMISS_EVENT_ACTION)
                 }
             })
         }
@@ -79,7 +75,7 @@ class UiNotices(private val root: View, private val anchorId: Int? = null) {
 
     /** Avviso informativo senza azione, al posto di un Toast. */
     fun showInfo(message: CharSequence) {
-        flushPending()
+        pending.flush()
         active?.dismiss()
         val snackbar = Snackbar.make(root, message, SnackbarPolicy.INFO_DURATION_MS)
             .apply { anchorId?.let { setAnchorView(it) } }
@@ -90,7 +86,7 @@ class UiNotices(private val root: View, private val anchorId: Int? = null) {
 
     /** Fuori dalla schermata nessun avviso resta appeso; l'azione rinviata si compie ora. */
     fun onPause() {
-        flushPending()
+        pending.flush()
         active?.dismiss()
         active = null
         activeHasAction = false
