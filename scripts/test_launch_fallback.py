@@ -4,19 +4,20 @@ Verifica senza telefono: PendingIntent con opt-in BAL da Android 14 (creatore
 e mittente), privilegio noto overlay/companion senza aperture alla cieca,
 notifica toccabile opt-in con episodio in memoria, tocco come terza sorgente
 di privilegio con guardie fresche, cooldown, cancellazioni e registro LNCH.
-La logica pura (armamento, matrice, cooldown, finestra) è nei test JVM
-LaunchFallbackPolicyTest/EventLogFormatTest.
+La logica pura (armamento, matrice, cooldown, finestra, costanti) è nei
+test JVM LaunchFallbackPolicyTest/EventLogFormatTest; codice LNCH e righe
+dell'avviso senza etichette in GuardieComportamentoTest; permessi, manifest,
+layout e testi in test_manifest.py. Qui resta il cablaggio in servizio,
+controller, Prefs e MainActivity, che non è una policy pura.
 """
 
 import re
 import unittest
-import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
 MAIN = ROOT / "app" / "src" / "main"
 KT = MAIN / "java" / "com" / "alwaysmu" / "app"
-AND = "{http://schemas.android.com/apk/res/android}"
 
 
 def sorgente(name: str) -> str:
@@ -127,7 +128,6 @@ class BalTest(unittest.TestCase):
             "log(LogType.LAUNCH, pkg, dispatch.name, "
             "Build.VERSION.SDK_INT.toLong())",
             launch)
-        self.assertIn('LAUNCH("LNCH")', sorgente("EventLog.kt"))
 
 
 class AvvisoTest(unittest.TestCase):
@@ -154,28 +154,8 @@ class AvvisoTest(unittest.TestCase):
         blocco = corpo(self.prefs, "var launchFallbackNotificationEnabled",
                        "var launchFallbackLastShownAt")
         self.assertIn("catch (_: ClassCastException)", blocco)
-        self.assertIn("const val NOTIFICATION_TIMEOUT_MS = 60_000L",
-                      self.policy)
-        self.assertIn("const val TAP_WINDOW_MS = 10_000L", self.policy)
-        self.assertIn("const val COOLDOWN_MS = 30 * 60_000L", self.policy)
 
     def test_checkbox_avanzate_e_configurazione_attiva(self):
-        layout = (MAIN / "res" / "layout" / "activity_main.xml").read_text(
-            encoding="utf-8")
-        avanzate = corpo(layout, 'android:id="@+id/serviceAdvancedContent"',
-                         'android:id="@+id/quietHours"')
-        self.assertIn('android:id="@+id/launchFallbackNotification"', avanzate)
-        self.assertIn("@string/launch_fallback_notification", avanzate)
-        self.assertIn("@string/launch_fallback_notification_note", avanzate)
-        strings = (MAIN / "res" / "values" / "strings.xml").read_text(
-            encoding="utf-8")
-        self.assertIn(
-            "Avvisami se non posso aprire l\\'app musicale", strings)
-        self.assertIn(
-            "Se l\\'apertura in background è bloccata, mostro una notifica: "
-            "toccandola riprovo subito. In pausa, in chiamata o nelle ore di "
-            "silenzio il tocco non avvia la musica.",
-            strings)
         main = sorgente("MainActivity.kt")
         self.assertIn("R.id.launchFallbackNotification", main)
         self.assertIn("prefs.launchFallbackNotificationEnabled = checked",
@@ -194,14 +174,6 @@ class AvvisoTest(unittest.TestCase):
         self.assertIn("NotificationManager.IMPORTANCE_HIGH", canale)
         self.assertIn("R.string.channel_launch_fallback_name", canale)
         self.assertIn("R.string.channel_launch_fallback_description", canale)
-        strings = (MAIN / "res" / "values" / "strings.xml").read_text(
-            encoding="utf-8")
-        self.assertIn(">Ripartenza musica<", strings)
-        self.assertIn("Tocca per far ripartire %1$s", strings)
-        self.assertIn(
-            "AlwaysMu non può aprire %1$s in background senza «Mostra sopra "
-            "altre app». Tocca per riprovare adesso.",
-            strings)
         presenta = corpo(s, "private fun presentLaunchFallback",
                          "// ------------------------------------------------------------------\n"
                          "    // Ore di silenzio")
@@ -251,34 +223,12 @@ class AvvisoTest(unittest.TestCase):
         self.assertEqual(len(valori_id), len(set(valori_id)), id_notifiche)
         self.assertIn(("LAUNCH_FALLBACK_NOTIFICATION_ID", "4"), id_notifiche)
 
-    def test_nessun_full_screen_permesso_o_componente_nuovo(self):
-        for path in list(KT.glob("*.kt")) + [
-                MAIN / "AndroidManifest.xml",
-                ROOT / "app" / "src" / "completa" / "AndroidManifest.xml"]:
+    def test_nessun_full_screen_nel_codice(self):
+        # Manifest e permessi in test_manifest.py.
+        for path in KT.glob("*.kt"):
             testo = path.read_text(encoding="utf-8")
             self.assertNotIn("fullScreenIntent", testo, path.name)
             self.assertNotIn("USE_FULL_SCREEN_INTENT", testo, path.name)
-            self.assertNotIn("launch_fallback", testo, path.name) \
-                if path.suffix == ".xml" else None
-        permessi = []
-        for path in (MAIN / "AndroidManifest.xml",
-                     ROOT / "app" / "src" / "completa" / "AndroidManifest.xml"):
-            permessi += [el.get(f"{AND}name") or "" for el in
-                         ET.parse(path).getroot().iter("uses-permission")]
-        self.assertEqual(sorted(set(permessi)), sorted([
-            "android.permission.FOREGROUND_SERVICE",
-            "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
-            "android.permission.POST_NOTIFICATIONS",
-            "android.permission.RECEIVE_BOOT_COMPLETED",
-            "android.permission.WAKE_LOCK",
-            "android.permission.SYSTEM_ALERT_WINDOW",
-            "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
-            "android.permission.MODIFY_AUDIO_SETTINGS",
-            "android.permission.ACCESS_NETWORK_STATE",
-            "android.permission.REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE",
-            "android.permission."
-            "REQUEST_COMPANION_START_FOREGROUND_SERVICES_FROM_BACKGROUND",
-        ]))
 
     def test_azioni_servizio_esistenti_invariate(self):
         for azione in (
@@ -393,14 +343,10 @@ class AvvisoTest(unittest.TestCase):
             self.assertIn("clearLaunchFallback()", corpo(s, inizio, fine),
                           inizio)
 
-    def test_registro_lnch_avviso_senza_etichette(self):
-        eventi = sorgente("EventLog.kt")
+    def test_registro_lnch_avviso_dal_servizio(self):
+        # Testi senza etichette: GuardieComportamentoTest/EventLogFormatTest.
         for dettaglio in ("SHOWN", "TAP", "DISMISS", "TIMEOUT", "NONOTIF"):
-            self.assertIn(f'"{dettaglio}"', eventi)
             self.assertIn(f'"{dettaglio}"', self.servizio)
-        blocco = corpo(eventi, "LogType.LAUNCH ->",
-                       "LogType.HOLD ->")
-        self.assertNotIn("app(e.pkg)", blocco)
         # Cooldown scritto solo a presentazione riuscita.
         self.assertEqual(
             self.servizio.count("prefs.launchFallbackLastShownAt ="), 1)
