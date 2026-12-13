@@ -40,7 +40,7 @@ class BersagliTattiliTest(unittest.TestCase):
     def test_ogni_button_almeno_48dp(self):
         for name in (
             "activity_main.xml", "item_permission.xml", "dialog_device_profile.xml",
-            "activity_compatibility.xml", "item_quiet_window.xml",
+            "activity_compatibility.xml", "item_quiet_window.xml", "activity_app_trial.xml",
         ):
             for el in layout(name).iter("Button"):
                 with self.subTest(layout=name, id=el.get(f"{AND}id")):

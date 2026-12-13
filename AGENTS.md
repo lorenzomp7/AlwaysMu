@@ -52,6 +52,7 @@ Interfaccia → [docs/interfaccia.md](docs/interfaccia.md) (scrittura dei testi:
 - `AppSearchPolicy.kt`, `AppPickerDialog.kt`: scelta dell'app con ricerca.
 - `TilePolicy.kt`, `AlwaysMuTileService.kt`, `ShortcutPolicy.kt`, `LegacyShortcuts.kt`, `res/xml/shortcuts.xml`: riquadro e scorciatoie statiche.
 - `CompatibilityPolicy.kt`, `CompatibilityActivity.kt`: controllo di compatibilità.
+- `MethodTrialPolicy.kt` (`TrialResultCodec`, `TrialTable`, `TrialGate`), `AppTrialActivity.kt`: «Prova app», prova reale dei metodi (#21 fase B, dettagli in `docs/compatibilita.md`).
 - `app/src/main/baseline-prof.txt`: Baseline Profile manuale.
 
 Profili per dispositivo → [docs/profili-dispositivo.md](docs/profili-dispositivo.md)

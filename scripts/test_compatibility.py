@@ -68,12 +68,15 @@ class SolaLetturaTest(unittest.TestCase):
 
     def test_activity_senza_comandi_aperture_o_permessi(self):
         for vietato in (
-            "sendPlay", "playVia", "startActivity", "PendingIntent", ".send()",
+            "sendPlay", "playVia", "PendingIntent", ".send()",
             "MediaBrowser", "dispatchMediaButtonEvent", "requestPermission",
             "selectedApp =", "setPlayFromSearch", "setNotificationPlay",
             "methodStatsRaw", "eventLogRaw",
         ):
             self.assertNotIn(vietato, self.activity, vietato)
+        # Unica attività aperta da qui: la prova reale (Piano N° 21, fase B), che fa tutto a parte.
+        self.assertEqual(1, self.activity.count("startActivity("))
+        self.assertIn("startActivity(AppTrialActivity.intent(this, pkg, targetLabel))", self.activity)
 
     def test_probe_senza_comandi_aperture_o_collegamenti(self):
         for vietato in (

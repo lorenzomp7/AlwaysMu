@@ -306,6 +306,12 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   bersagli ≥48dp, scroll col testo grande. Test JVM `CompatibilityPolicyTest`, guardie in
   `scripts/test_compatibility.py`; significato dichiarato/presente-ora/non verificabile in
   `docs/compatibilita.md` (celle «provato» restano –, trascrizione solo dopo prova reale).
+- `AppTrialActivity.kt` (non esportata, da «Prova davvero i metodi» in «Prova questa app»),
+  `MethodTrialPolicy.kt`: «Prova app» (#21 fase B), prova reale S R B K L con app chiusa poi
+  in background, tetto 15 s, annullamento per chiamata, uscita cambiata o «Annulla»,
+  `TrialGate` mette in pausa il servizio; verdetti in `method_stats`, risultati in
+  `trial_results` (`AMTRY1`) in `alwaysmu_diag`, azzerati con la diagnostica; esportazione
+  Markdown per `docs/compatibilita.md`. Test JVM `MethodTrialPolicyTest`.
 - `Prefs.kt`, `MusicApp.kt`: impostazioni e catalogo app; la logica nel companion è testata.
 - `MainActivity.kt`: interfaccia e permessi. Interfaccia (Piano N° 66): predictive back
   dichiarato nel manifest (`enableOnBackInvokedCallback`, nessuna gestione personalizzata

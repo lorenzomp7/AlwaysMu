@@ -37,6 +37,13 @@ class MethodTrialPolicyTest {
     }
 
     @Test
+    fun `comando gia fallito - nessuna musica subito, ma la prima nota vince`() {
+        assertEquals(TrialOutcome.NO_MUSIC, MethodTrialPolicy.outcomeAt(250L, playing = false, failed = true))
+        assertEquals(TrialOutcome.PLAYING, MethodTrialPolicy.outcomeAt(250L, playing = true, failed = true))
+        assertNull(MethodTrialPolicy.outcomeAt(250L, playing = false, failed = false))
+    }
+
+    @Test
     fun `annullamento - chiamata prima di tutto, poi uscita, poi utente`() {
         assertEquals(TrialCancel.CALL, MethodTrialPolicy.cancelReason(true, true, true))
         assertEquals(TrialCancel.OUTPUT_CHANGED, MethodTrialPolicy.cancelReason(false, true, true))

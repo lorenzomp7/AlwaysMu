@@ -71,11 +71,12 @@ object MethodTrialPolicy {
 
     /**
      * Esito dell'attesa dopo il comando: [TrialOutcome.PLAYING] alla prima nota,
-     * [TrialOutcome.NO_MUSIC] al tetto, null se si continua ad aspettare.
+     * [TrialOutcome.NO_MUSIC] al tetto o subito se il comando è già fallito ([failed]: ripresa
+     * rifiutata o scaduta, apertura respinta da Android), null se si continua ad aspettare.
      */
-    fun outcomeAt(elapsedMs: Long, playing: Boolean): TrialOutcome? = when {
+    fun outcomeAt(elapsedMs: Long, playing: Boolean, failed: Boolean = false): TrialOutcome? = when {
         playing -> TrialOutcome.PLAYING
-        elapsedMs >= MAX_WAIT_MS -> TrialOutcome.NO_MUSIC
+        failed || elapsedMs >= MAX_WAIT_MS -> TrialOutcome.NO_MUSIC
         else -> null
     }
 

@@ -95,6 +95,27 @@ class MusicController(
         }
     }
 
+    /**
+     * Prova reale «app chiusa» (Piano N° 21): chiude i processi in background di [pkg] con
+     * `ActivityManager.killBackgroundProcesses` (permesso normale `KILL_BACKGROUND_PROCESSES`).
+     * Un'app in primo piano o con un servizio in primo piano resta viva: la chiusura non è
+     * garantita. false se la chiamata fallisce.
+     */
+    fun killBackgroundProcesses(pkg: String): Boolean = try {
+        val am = context.getSystemService(ActivityManager::class.java)
+        if (am != null) am.killBackgroundProcesses(pkg)
+        am != null
+    } catch (_: Exception) {
+        false
+    }
+
+    /**
+     * Riporta davanti un'attività di AlwaysMu dopo l'apertura dell'app provata (Piano N° 21),
+     * con lo stesso invio con opt-in BAL dell'apertura. Esito come [launchApp].
+     */
+    fun bringOwnActivityToFront(intent: Intent): LaunchDispatch =
+        startActivityWithBalOptIn(intent, REQ_TRIAL)
+
     /** true se [pkg] ha un intent di avvio dal launcher; lettura fallita = false. */
     fun hasLaunchIntent(pkg: String): Boolean = try {
         context.packageManager.getLaunchIntentForPackage(pkg) != null
@@ -1597,6 +1618,9 @@ class MusicController(
 
         /** Request code del PendingIntent dell'apertura della playlist (Piano N° 13). */
         const val REQ_PLAYLIST = 13
+
+        /** Request code del PendingIntent del ritorno alla prova (Piano N° 21). */
+        const val REQ_TRIAL = 21
 
         /** Segna timeout e tetto del collegamento della ripresa su [keyHandler]. */
         val RESUME_TOKEN = Any()
