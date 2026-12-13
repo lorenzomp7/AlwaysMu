@@ -30,6 +30,18 @@ data class AppPickerEntry(
 )
 
 /**
+ * Sezioni del pannello di scelta app (Piano N° 63). [HEAD] raccoglie le
+ * voci di testa (null = come le impostazioni generali, «App musicale
+ * predefinita»), mostrate in cima senza intestazione; le altre tre hanno
+ * un'intestazione: app note del catalogo installate, app comandabili senza
+ * aprirle (Piano N° 42, capacità non vuote), tutte le altre.
+ */
+enum class AppPickerSectionKind { HEAD, CATALOG, COMMANDABLE, OTHER }
+
+/** Una sezione del pannello con le sue voci, nell'ordine dato. */
+data class AppPickerSection(val kind: AppPickerSectionKind, val items: List<AppPickerEntry>)
+
+/**
  * Ricerca e unione delle voci del dialogo di scelta app (Piano N° 63),
  * pura e testata: normalizzazione (spazi, minuscolo, accenti), filtro a
  * parole in AND e unione app note installate + app con icona nel launcher.
@@ -64,6 +76,36 @@ object AppSearchPolicy {
             val label = normalize(entry.label)
             tokens.all { token -> token in label }
         }
+    }
+
+    /**
+     * Voci filtrate da [query] (stesso filtro di [filter]) e divise in
+     * sezioni: prima le voci di testa (chiave null o «App musicale
+     * predefinita») fuori sezione, poi [AppPickerSectionKind.CATALOG]
+     * (chiave in [catalogKeys]), [AppPickerSectionKind.COMMANDABLE]
+     * (capacità non vuote) e [AppPickerSectionKind.OTHER]. Ogni voce va
+     * nella prima sezione utile e in una sola; l'ordine dentro ogni
+     * sezione resta quello dato; le sezioni vuote non compaiono.
+     */
+    fun sections(
+        entries: List<AppPickerEntry>,
+        query: String,
+        catalogKeys: Set<String>,
+    ): List<AppPickerSection> {
+        val byKind = AppPickerSectionKind.values().associateWith { mutableListOf<AppPickerEntry>() }
+        for (entry in filter(entries, query)) {
+            val key = entry.key
+            val kind = when {
+                key == null || DefaultMusicAppPolicy.isDefaultKey(key) -> AppPickerSectionKind.HEAD
+                key in catalogKeys -> AppPickerSectionKind.CATALOG
+                entry.capabilities.isNotEmpty() -> AppPickerSectionKind.COMMANDABLE
+                else -> AppPickerSectionKind.OTHER
+            }
+            byKind.getValue(kind) += entry
+        }
+        return AppPickerSectionKind.values()
+            .filter { byKind.getValue(it).isNotEmpty() }
+            .map { AppPickerSection(it, byKind.getValue(it).toList()) }
     }
 
     /**

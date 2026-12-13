@@ -1,0 +1,54 @@
+# Profili per dispositivo
+
+Dettagli spostati così come sono da `AGENTS.md` (sezione «Struttura», 13/12/2026): formato dei profili e schermata «Dispositivi».
+Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione diversa.
+
+- `DeviceProfiles.kt`: profili per dispositivo (Piano N° 10). Chiave tipo B/W/C/S + nome + ultimi
+  2 byte dell'indirizzo; formato AMDEV1/AMDEV2/AMDEV3/AMDEV4/AMDEV5/AMDEV6/AMDEV7 nel file `alwaysmu_devices` (chiave
+  `device_profiles`, escluso dal backup, al massimo 20 dispositivi e nomi di 40 caratteri); uscita attiva
+  (instradata, poi ultima collegata); regola «per dispositivo, altrimenti globale»; `DEVICE_OFF`;
+  l'altoparlante attivo = «Avvia la musica su»; «apri l'app prima» scelta manuale tri-stato per profilo
+  (Piano N° 24: null = generali, sì, no; anche altoparlante; nessun auto-apprendimento), scritta in
+  AMDEV2 solo se almeno un profilo la imposta; «chiedi alla connessione» opt-in per profilo (Piano N° 25:
+  spento di default, solo uscite esterne, mai altoparlante), scritta in AMDEV3 (`ask` 0/1 dopo `open`)
+  solo se almeno un profilo non altoparlante la accende (il solo altoparlante con ask acceso resta
+  AMDEV2/AMDEV1 secondo `open`; in lettura un ask 1 sull'altoparlante si normalizza a spento),
+  altrimenti AMDEV2/AMDEV1 come prima; tetto al volume opt-in per profilo (Piano N° 29:
+  `maxVolumePercent` null = nessun tetto, indipendente dal volume proprio, anche altoparlante;
+  `resolve` espone il volume già min(scelto, tetto) e `capsVolume` solo con `ALLOW` fuori
+  chiamata/squillo, mai DEVICE_OFF/WAIT/HOLD, attivo anche in snooze come «mantieni»: in pausa
+  a tempo è l'eccezione periodica al Piano N° 18 (`capPollNeeded`, cadenza pianificata attuale
+  e wake lock tenuto, così un volume alzato a mano sopra il tetto si abbassa anche a schermo
+  spento; nelle ore di silenzio solo ai controlli da eventi, come prima), scritto in AMDEV4 (`max` `-`/0–100 dopo `ask`) solo se almeno un profilo
+  scritto ha un tetto, altrimenti AMDEV3/AMDEV2/AMDEV1 byte-identici; «salva il volume
+  cambiato a mano» opt-in per profilo (Piano N° 11: `saveManualVolume` spento di default,
+  solo uscite esterne, mai altoparlante, indipendente dal volume proprio), scritto in
+  AMDEV5 (`save` 0/1 dopo `max`) solo se almeno un profilo scritto non altoparlante lo
+  accende, altrimenti formati precedenti byte-identici; volume alla disconnessione
+  tri-stato per profilo (Piano N° 30: `disconnectVolumeMode` LEAVE di default, RESTORE,
+  LEARN, solo uscite esterne, mai altoparlante, indipendente dal volume proprio), scritto
+  in AMDEV6 (`disc` 0/1/2 dopo `save`) solo se almeno un profilo scritto non altoparlante
+  lo usa, altrimenti formati precedenti byte-identici (in lettura un disc 1/2
+  sull'altoparlante si normalizza a LEAVE, fuori da 0–2 scarta la riga); «ri-sincronizza
+  il volume alla connessione» opt-in stretto per profilo (Piano N° 43: `volumeNudge`
+  spento di default, solo Bluetooth, nessuna rilevazione automatica, indipendente dal
+  volume proprio), scritto in AMDEV7 (`nudge` 0/1 dopo `disc`) solo se almeno un profilo
+  scritto Bluetooth lo accende, altrimenti formati precedenti byte-identici (in lettura
+  un nudge 1 su non Bluetooth si normalizza a spento, fuori da 0/1 scarta la riga;
+  downgrade: una versione vecchia non legge AMDEV2/AMDEV3/AMDEV4/AMDEV5/AMDEV6/AMDEV7,
+  rubrica vuota e sovrascritta alla prima scrittura); pura e testata.
+- `DeviceRows.kt` e `DevicesActivity.kt` (non esportata): schermata «Dispositivi», l'unico posto dove
+  compaiono i nomi dei dispositivi (righe con l'altoparlante sempre primo, app, «apri l'app prima»,
+  volume «solo all'avvio / sempre», nota di sorveglianza e «salva il volume cambiato a
+  mano» (Piano N° 11, nascosti per l'altoparlante; avviso volume fisso se il dispositivo
+  collegato ora lo è), volume alla disconnessione tri-stato «lascia com'è / ripristina /
+  salva come mio» dopo «salva a mano» (Piano N° 30, nascosto per l'altoparlante, nota coi
+  limiti: ripristino solo tornando all'uscita precedente, solo col volume ancora imposto
+  da AlwaysMu e solo abbassandolo), interruttore «Ri-sincronizza il volume alla
+  connessione» solo Bluetooth vicino a «salva a mano» e volume alla disconnessione
+  (Piano N° 43, nascosto per altoparlante/cablato/auto, nota col breve calo udibile e
+  «accendilo solo se suona a un volume diverso da quello mostrato», summary e undo
+  Snackbar allineati), tetto al volume anche per l'altoparlante (Piano N° 29), attesa, «chiedi alla connessione» nascosta per l'altoparlante come l'attesa con avviso se le
+  notifiche sono disattivate o il canale `ask_on_connect` ha importanza NONE, interruttore attivo
+  sì/no; per l'altoparlante è «Avvia la musica su»);
+  `DeviceRows` pura e testata.

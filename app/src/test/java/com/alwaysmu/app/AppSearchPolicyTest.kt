@@ -203,4 +203,98 @@ class AppSearchPolicyTest {
         assertEquals(listOf(entry("com.esempio.variante", "Esempio")), merged)
         assertEquals(merged, AppSearchPolicy.filter(merged, "esempio"))
     }
+
+    // ---------- sections (Piano N° 63) ----------
+
+    private val spotify = AppPickerEntry("com.spotify.music", "Spotify")
+    private val ytMusic = AppPickerEntry(
+        "com.google.android.apps.youtube.music",
+        "YouTube Music",
+        capabilities = listOf(CommandCapability.RESUME_WITHOUT_OPENING),
+    )
+    private val podcast = AppPickerEntry(
+        "com.example.podcast",
+        "Podcast",
+        capabilities = listOf(CommandCapability.DIRECT_BUTTON),
+    )
+    private val notes = AppPickerEntry("com.example.notes", "Note")
+    private val maps = AppPickerEntry("com.example.maps", "Mappe")
+    private val general = AppPickerEntry(null, "Come le impostazioni generali")
+    private val defaultApp = AppPickerEntry(DefaultMusicAppPolicy.KEY, "App musicale predefinita")
+    private val catalog = setOf("com.spotify.music", "com.google.android.apps.youtube.music")
+    private val all = listOf(general, defaultApp, spotify, ytMusic, podcast, notes, maps)
+
+    private fun kinds(sections: List<AppPickerSection>) = sections.map { it.kind }
+
+    @Test
+    fun `sezioni in ordine con le voci di testa in cima`() {
+        val sections = AppSearchPolicy.sections(all, "", catalog)
+        assertEquals(
+            listOf(
+                AppPickerSectionKind.HEAD,
+                AppPickerSectionKind.CATALOG,
+                AppPickerSectionKind.COMMANDABLE,
+                AppPickerSectionKind.OTHER,
+            ),
+            kinds(sections),
+        )
+        assertEquals(listOf(general, defaultApp), sections[0].items)
+        // Una voce del catalogo comandabile resta nel catalogo (prima sezione utile).
+        assertEquals(listOf(spotify, ytMusic), sections[1].items)
+        assertEquals(listOf(podcast), sections[2].items)
+        assertEquals(listOf(notes, maps), sections[3].items)
+    }
+
+    @Test
+    fun `spo lascia solo Spotify nel catalogo`() {
+        val sections = AppSearchPolicy.sections(all, "spo", catalog)
+        assertEquals(listOf(AppPickerSection(AppPickerSectionKind.CATALOG, listOf(spotify))), sections)
+    }
+
+    @Test
+    fun `sezioni vuote nascoste`() {
+        assertEquals(
+            listOf(AppPickerSectionKind.OTHER),
+            kinds(AppSearchPolicy.sections(listOf(notes, maps), "", catalog)),
+        )
+        assertEquals(
+            listOf(AppPickerSectionKind.COMMANDABLE),
+            kinds(AppSearchPolicy.sections(all, "podcast", catalog)),
+        )
+        assertEquals(emptyList<AppPickerSection>(), AppSearchPolicy.sections(all, "zzz", catalog))
+        assertEquals(emptyList<AppPickerSection>(), AppSearchPolicy.sections(emptyList(), "", catalog))
+    }
+
+    @Test
+    fun `nessuna voce in due sezioni e nessuna persa`() {
+        val sections = AppSearchPolicy.sections(all, "", catalog)
+        val flat = sections.flatMap { it.items }
+        assertEquals(all.size, flat.size)
+        assertEquals(all.toSet(), flat.toSet())
+        assertEquals(flat.size, flat.distinct().size)
+    }
+
+    @Test
+    fun `ordine interno invariato anche non alfabetico`() {
+        val sections = AppSearchPolicy.sections(listOf(maps, notes), "", emptySet())
+        assertEquals(listOf(AppPickerSection(AppPickerSectionKind.OTHER, listOf(maps, notes))), sections)
+    }
+
+    @Test
+    fun `senza catalogo le app comandabili vanno in comandabili`() {
+        val sections = AppSearchPolicy.sections(listOf(spotify, ytMusic), "", emptySet())
+        assertEquals(
+            listOf(
+                AppPickerSection(AppPickerSectionKind.COMMANDABLE, listOf(ytMusic)),
+                AppPickerSection(AppPickerSectionKind.OTHER, listOf(spotify)),
+            ),
+            sections,
+        )
+    }
+
+    @Test
+    fun `le voci di testa seguono il filtro`() {
+        val sections = AppSearchPolicy.sections(all, "predefinita", catalog)
+        assertEquals(listOf(AppPickerSection(AppPickerSectionKind.HEAD, listOf(defaultApp))), sections)
+    }
 }
