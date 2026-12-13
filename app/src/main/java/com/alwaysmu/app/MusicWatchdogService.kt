@@ -1433,7 +1433,9 @@ class MusicWatchdogService : Service() {
         val previous = lastNetworkState
         if (previous == state) return
         lastNetworkState = state
-        if (prefs.networkAwareRetry && NetworkPolicy.shouldRecheck(previous, state) && prefs.enabled) {
+        if (NetworkPolicy.waitsForNetwork(prefs.hasOfflineContent(appFor(effective().appKey).key)) &&
+            NetworkPolicy.shouldRecheck(previous, state) && prefs.enabled
+        ) {
             postCheck()
         }
     }
@@ -4264,11 +4266,11 @@ class MusicWatchdogService : Service() {
                                 scheduleNext(StartGate.recheckDelayMs(plannedDelay, startupLeft))
                             }
                             else -> {
-                                // Rete (Piano N° 26): letta solo con l'opt-in acceso; senza rete
+                                // Rete (Piano N° 26): letta salvo app con «Ha contenuti scaricati»; senza rete
                                 // certamente assente si aspetta il suo ritorno (il callback
                                 // ricontrolla, il controllo periodico resta), altrimenti si
                                 // avvia come sempre. UNKNOWN non blocca (fail-open).
-                                val networkAware = prefs.networkAwareRetry
+                                val networkAware = NetworkPolicy.waitsForNetwork(prefs.hasOfflineContent(selectedApp.key))
                                 val networkState = if (networkAware) music.networkState() else null
                                 if (networkState != null) lastNetworkState = networkState
                                 if (selectedPackage != null && networkState != null &&
@@ -4750,7 +4752,7 @@ class MusicWatchdogService : Service() {
         if (snapshot != null && prefs.browserUrl(attemptAppKey) == snapshot) {
             val seq = attemptSeq
             val guardsPass = urlOpeningGuardsPass(pkg, seq)
-            val networkOptIn = prefs.networkAwareRetry
+            val networkOptIn = NetworkPolicy.waitsForNetwork(prefs.hasOfflineContent(attemptAppKey))
             val offlineCertain = networkOptIn &&
                 music.networkState() == NetworkState.OFFLINE
             // Preflight solo se la navigazione è ancora possibile: a guardie
