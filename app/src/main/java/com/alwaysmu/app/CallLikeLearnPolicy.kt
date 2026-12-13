@@ -37,6 +37,14 @@ object CallLikeLearnPolicy {
     ): Boolean = callLikeAudio && !inCall && kind == DeviceKind.BLUETOOTH && profileOpenFirst == null &&
         commanded && !(callEndedAtMs > 0L && nowMs - callEndedAtMs < AFTER_CALL_EXCLUDE_MS)
 
+    /**
+     * Lo stato «…la prossima volta apro prima l'app» si mostra alla seconda lettura solo se nel
+     * frattempo non è partito un altro tentativo e lo stato non è cambiato: non copre mai uno
+     * stato più recente (il profilo si impara comunque).
+     */
+    fun showsLearnedStatus(attemptSeqThen: Long, attemptSeqNow: Long, statusSeqThen: Long, statusSeqNow: Long): Boolean =
+        attemptSeqThen == attemptSeqNow && statusSeqThen == statusSeqNow
+
     /** Seconda lettura dopo [CONFIRM_DELAY_MS]: si impara solo se vale ancora tutto. */
     fun confirm(
         callLikeAudio: Boolean,

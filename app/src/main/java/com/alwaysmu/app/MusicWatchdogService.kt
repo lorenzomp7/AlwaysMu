@@ -117,6 +117,8 @@ class MusicWatchdogService : Service() {
     private var attemptVolume = 50
     /** Musica vista partire nel tentativo in corso: da qui la rampa del volume può salire (Piano N° 28). */
     private var attemptPlayingSeen = false
+    /** Scritture dello stato ([setStatus]), solo in memoria. */
+    private var statusSeq = 0L
     /**
      * L'app del tentativo si può aprire dal launcher: false solo per
      * l'app musicale predefinita risolta senza icona (Piano N° 42), che
@@ -5291,8 +5293,10 @@ class MusicWatchdogService : Service() {
                 commanded = budget.steps.isNotEmpty(), nowMs = now, callEndedAtMs = callEndedAt,
             )
         ) return
+        val attemptSeqAtSchedule = attemptSeq.toLong()
+        val statusSeqAtSchedule = statusSeq
         HandlerCompat.postDelayed(
-            handler, { confirmOpenFirstLearning(app, key, pkg) },
+            handler, { confirmOpenFirstLearning(app, key, pkg, attemptSeqAtSchedule, statusSeqAtSchedule) },
             LEARN_TOKEN, CallLikeLearnPolicy.CONFIRM_DELAY_MS,
         )
     }
@@ -5302,7 +5306,9 @@ class MusicWatchdogService : Service() {
      * audio ancora come una chiamata. Scrive openAppFirst = true nel profilo (creato se manca),
      * riga LRN col pacchetto del tentativo (nessuna riga se vuoto), stato e avviso una volta.
      */
-    private fun confirmOpenFirstLearning(app: MusicApp, key: DeviceKey, pkg: String) {
+    private fun confirmOpenFirstLearning(
+        app: MusicApp, key: DeviceKey, pkg: String, attemptSeqThen: Long, statusSeqThen: Long,
+    ) {
         if (destroyed || !prefs.enabled) return
         val fresh = music.activeOutputKey(music.currentOutputKind(), lastConnectedKey)
         val book = DeviceProfileCodec.parse(prefs.deviceProfilesRaw)
@@ -5321,7 +5327,9 @@ class MusicWatchdogService : Service() {
             log(LogType.LEARN, pkg, "OPEN_FIRST", key.kind.code.code.toLong())
             flushLog()
         }
-        setStatus(getString(R.string.status_started_learned, app.label))
+        if (CallLikeLearnPolicy.showsLearnedStatus(attemptSeqThen, attemptSeq.toLong(), statusSeqThen, statusSeq)) {
+            setStatus(getString(R.string.status_started_learned, app.label))
+        }
         notifyOpenFirstLearned(key.kind)
     }
 
@@ -5721,6 +5729,8 @@ class MusicWatchdogService : Service() {
      * trova già e annuncia quello; uno stato generico azzera il live precedente.
      */
     private fun setStatus(status: StatusText) {
+        // Ogni scrittura dello stato si conta (Piano N° 24: lo stato imparato non copre uno più recente).
+        statusSeq++
         // Volume fisso (Piano N° 11): mostrato nello stato, una volta sola, in entrambe.
         val fixedNote = if (::music.isInitialized && music.isVolumeFixed()) {
             getString(R.string.status_volume_fixed)
