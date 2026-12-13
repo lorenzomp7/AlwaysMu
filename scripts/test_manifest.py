@@ -221,6 +221,7 @@ class PaginaSceltaTest(unittest.TestCase):
                 el.get("path") for el in root.find(sezione).iter("exclude")
             }
             self.assertIn("alwaysmu_urls.xml", paths, sezione)
+            self.assertIn("alwaysmu_diag.xml", paths, sezione)
 
     def test_manifest_queries_view_https_nessun_permesso_o_componente(self):
         root = ET.parse(MAIN / "AndroidManifest.xml").getroot()
@@ -420,6 +421,8 @@ class CompatibilitaTest(unittest.TestCase):
             self.assertIn("alwaysmu_shortcuts.xml", testo, name)
             # Piano N° 33: pagine scelte fuori da backup e trasferimento.
             self.assertIn("alwaysmu_urls.xml", testo, name)
+            # Piano N° 7: il registro ha i nomi dei dispositivi, la diagnostica resta sul telefono.
+            self.assertIn('path="alwaysmu_diag.xml"', testo, name)
 
     def test_activity_non_esportata_parent_main(self):
         root = ET.parse(MAIN / "AndroidManifest.xml").getroot()

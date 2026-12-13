@@ -1,17 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Da Android 12: i profili per dispositivo (nomi dei dispositivi, Piano N° 10), i token
-     delle scorciatoie del launcher (Piano N° 64) e le pagine scelte da aprire
-     (Piano N° 33) restano fuori dal backup e dal
+     delle scorciatoie del launcher (Piano N° 64), le pagine scelte da aprire
+     (Piano N° 33) e la diagnostica (registro con i nomi dei dispositivi collegati,
+     Piano N° 7; metodi ricordati e risultati delle prove) restano fuori dal backup e dal
      trasferimento; il resto come prima. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="alwaysmu_devices.xml" />
         <exclude domain="sharedpref" path="alwaysmu_shortcuts.xml" />
         <exclude domain="sharedpref" path="alwaysmu_urls.xml" />
+        <exclude domain="sharedpref" path="alwaysmu_diag.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="alwaysmu_devices.xml" />
         <exclude domain="sharedpref" path="alwaysmu_shortcuts.xml" />
         <exclude domain="sharedpref" path="alwaysmu_urls.xml" />
+        <exclude domain="sharedpref" path="alwaysmu_diag.xml" />
     </device-transfer>
 </data-extraction-rules>

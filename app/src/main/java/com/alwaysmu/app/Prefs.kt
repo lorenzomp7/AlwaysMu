@@ -10,7 +10,8 @@ class Prefs(context: Context) {
 
     /**
      * Registro e metodi ricordati in un file a parte: lo stato, salvato a ogni controllo in [sp],
-     * non riscrive anche loro.
+     * non riscrive anche loro. Escluso da backup e trasferimento (res/xml/backup_rules.xml e
+     * data_extraction_rules.xml): il registro ha i nomi dei dispositivi collegati (Piano N° 7).
      */
     val diag: SharedPreferences =
         context.applicationContext.getSharedPreferences(DIAG_NAME, Context.MODE_PRIVATE)
@@ -484,8 +485,8 @@ class Prefs(context: Context) {
     /**
      * Ultimi controlli di compatibilità (Piano N° 21, Fase A), formato di
      * [CompatibilityChecksCodec]: solo pacchetti e codici, nello stesso file
-     * [diag] di registro e metodi ricordati (nessun file nuovo, backup
-     * invariato). Si scrive solo dopo un controllo esplicito riuscito.
+     * [diag] di registro e metodi ricordati (nessun file nuovo; il file è
+     * escluso dal backup). Si scrive solo dopo un controllo esplicito riuscito.
      */
     var compatChecksRaw: String?
         get() = try {
@@ -584,7 +585,7 @@ class Prefs(context: Context) {
 
     companion object {
         private const val NAME = "alwaysmu"
-        /** File delle preferenze di registro, metodi ricordati e generazione. */
+        /** File delle preferenze di registro, metodi ricordati e generazione, escluso dal backup. */
         const val DIAG_NAME = "alwaysmu_diag"
         /** File dei profili per dispositivo (Piano N° 10), escluso dal backup. */
         const val DEVICES_NAME = "alwaysmu_devices"
