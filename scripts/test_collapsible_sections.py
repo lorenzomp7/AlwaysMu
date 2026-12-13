@@ -29,8 +29,8 @@ GROUPS = {
         "serviceAdvancedContent",
         "@string/section_service_advanced",
         (
-            "openAppFirst", "networkAwareRetry", "successFeedback",
-            "successFeedbackNote", "gradualVolume", "gradualVolumeNote",
+            "openAppFirst",
+            "gradualVolume", "gradualVolumeNote",
             "quietHours", "quietHoursSummary",
             "quietHoursButton", "startOutputLabel", "startOutputGroup",
             "startOutputExternal", "startOutputAny", "autoPauseLabel",
@@ -302,8 +302,6 @@ class MainActivityTest(unittest.TestCase):
         )
         for atteso in (
             "prefs.openAppFirst",
-            "prefs.networkAwareRetry",
-            "prefs.successFeedbackEnabled",
             "prefs.quietHours.enabled",
             "prefs.startOutput != OutputSetting.EXTERNAL_ONLY",
             "CollapsibleSection.COMPANION -> prefs.companionWakeEnabled",
@@ -376,6 +374,22 @@ class MainActivityTest(unittest.TestCase):
             with self.subTest(atteso=atteso):
                 self.assertIn(atteso, body)
         self.assertNotIn("child.top", body)
+
+
+class ContenutiScaricatiTest(unittest.TestCase):
+    """Piano N° 26: casella per app «Ha contenuti scaricati» in «App musicale» dopo
+    notificationPlay; via la casella globale dell'attesa della rete e la sua regola."""
+
+    def test_casella_per_app_e_globale_tolta(self):
+        root = ET.parse(RES / "layout" / "activity_main.xml").getroot()
+        ids = [el.get(f"{AND}id") or "" for el in root.iter()]
+        self.assertNotIn("@+id/networkAwareRetry", ids)
+        self.assertEqual(ids.index("@+id/notificationPlay") + 1, ids.index("@+id/offlineContent"))
+        code = (KT / "MainActivity.kt").read_text(encoding="utf-8")
+        self.assertNotIn("networkAwareRetry", code)
+        opzioni = corpo(code, "private fun refreshAppOptions()")
+        self.assertIn("offlineContent.isChecked = key != null && prefs.hasOfflineContent(key)", opzioni)
+        self.assertIn("prefs.setHasOfflineContent(key, checked)", opzioni)
 
 
 if __name__ == "__main__":

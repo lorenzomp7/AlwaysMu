@@ -14,9 +14,20 @@ import com.google.android.material.snackbar.Snackbar
 class UiNotices(private val root: View, private val anchorId: Int) {
 
     private var active: Snackbar? = null
+    private var activeHasAction = false
 
-    /** Snackbar con l'azione del [plan]; [onAction] solo al tocco dell'utente. */
-    fun showAction(plan: SnackbarPlan, message: CharSequence, onAction: () -> Unit) {
+    /**
+     * Snackbar con l'azione del [plan]; [onAction] solo al tocco dell'utente. Un avviso che
+     * arriva dal servizio ([fromService]) non sostituisce una snackbar con azione ancora
+     * visibile (l'utente potrebbe star per toccare «Annulla»): false = non mostrato.
+     */
+    fun showAction(
+        plan: SnackbarPlan,
+        message: CharSequence,
+        fromService: Boolean = false,
+        onAction: () -> Unit,
+    ): Boolean {
+        if (fromService && activeHasAction && active?.isShownOrQueued == true) return false
         active?.dismiss()
         val snackbar = Snackbar.make(root, message, plan.durationMs)
             .setAnchorView(anchorId)
@@ -27,7 +38,9 @@ class UiNotices(private val root: View, private val anchorId: Int) {
                 },
             ) { onAction() }
         active = snackbar
+        activeHasAction = true
         snackbar.show()
+        return true
     }
 
     /** Avviso informativo senza azione, al posto di un Toast. */
@@ -36,6 +49,7 @@ class UiNotices(private val root: View, private val anchorId: Int) {
         val snackbar = Snackbar.make(root, message, SnackbarPolicy.INFO_DURATION_MS)
             .setAnchorView(anchorId)
         active = snackbar
+        activeHasAction = false
         snackbar.show()
     }
 
@@ -43,5 +57,6 @@ class UiNotices(private val root: View, private val anchorId: Int) {
     fun onPause() {
         active?.dismiss()
         active = null
+        activeHasAction = false
     }
 }

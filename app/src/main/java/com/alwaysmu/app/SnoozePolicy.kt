@@ -8,6 +8,14 @@ enum class PauseSource { SESSION, STREAM }
  * «Fino alla connessione» e pausa automatica quando l'utente mette in pausa da sé.
  * Gli istanti sono `SystemClock.elapsedRealtime()`.
  */
+/** Pausa salvata prima di «Ferma» (Piano N° 60): istanti elapsedRealtime, [boot] -1 = sconosciuto. */
+data class SnoozeSnapshot(
+    val untilElapsedMs: Long,
+    val untilReconnect: Boolean,
+    val isAuto: Boolean,
+    val boot: Int,
+)
+
 object SnoozePolicy {
     const val SHORT_MS = 15 * 60_000L
     const val LONG_MS = 60 * 60_000L
@@ -190,5 +198,19 @@ object SnoozePolicy {
         anyMusicPlaying -> false
         outputEventNear(eventAtMs, pendingAtMs, nowMs) -> false
         else -> true
+    }
+
+    /**
+     * «Annulla» di «Ferma» (Piano N° 60): «Ferma» toglie la pausa, l'annullamento la rimette
+     * com'era solo se vale ancora: stesso boot del telefono (o boot sconosciuto) e, per la
+     * pausa a tempo, non scaduta né stantia. «Fino alla connessione» vale finché resta
+     * dello stesso boot. null = nessuna pausa da rimettere (si riparte senza pause).
+     */
+    fun restoreAfterUndo(snapshot: SnoozeSnapshot, nowElapsedMs: Long, currentBoot: Int): SnoozeSnapshot? {
+        if (fromOtherBoot(snapshot.boot, currentBoot)) return null
+        if (snapshot.untilReconnect) return snapshot
+        if (snapshot.untilElapsedMs <= nowElapsedMs) return null
+        if (isStale(snapshot.untilElapsedMs, nowElapsedMs)) return null
+        return snapshot
     }
 }

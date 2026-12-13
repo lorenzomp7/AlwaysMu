@@ -1,13 +1,16 @@
-"""Guardie sul feedback di successo (Piano N° 67): python3 -m unittest discover -s scripts
+"""Guardie sulla conferma di successo (Piano N° 67): python3 -m unittest discover -s scripts
 
-Verifica senza telefono: nessun permesso di vibrazione e nessuna API di
-vibrazione diretta (solo il feedback aptico della vista, con flags 0, così
-valgono le impostazioni di sistema), opt-in spento di default, emissione solo
-dal servizio dopo lo stato nuovo, baseline in primo piano senza rigioco dei
-successi in secondo piano. La logica (shouldEmit/present, cooldown) è nei
-test JVM FeedbackPolicyTest.
+Verifica senza telefono: spunta animata avd_check (trimPathEnd 0 → 1 in
+400 ms, colore dal tema) in statusIcon a un AttemptNotice.successSeq nuovo
+visto in primo piano, ferma con le animazioni di sistema spente;
+vibrazione di conferma al tocco di Avvia/Ferma (CONFIRM da API 30,
+VIRTUAL_KEY prima) senza forzature; niente più opt-in «Feedback quando la
+musica parte» (casella, nota, regola delle sezioni); nessun permesso di
+vibrazione e nessuna API di vibrazione diretta. L'emissione nel servizio
+(incrementSuccessSeq) la toglie il Coder B: qui non si guarda.
 """
 
+import re
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -15,6 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).parent.parent
 MAIN = ROOT / "app" / "src" / "main"
 KT = MAIN / "java" / "com" / "alwaysmu" / "app"
+RES = MAIN / "res"
 AND = "{http://schemas.android.com/apk/res/android}"
 
 
@@ -22,8 +26,18 @@ def sorgente(name: str) -> str:
     return (KT / name).read_text(encoding="utf-8")
 
 
-def manifest(path: Path) -> ET.Element:
-    return ET.parse(path).getroot()
+def corpo(source: str, firma: str) -> str:
+    inizio = source.index(firma)
+    apertura = source.index("{", inizio)
+    profondita = 0
+    for i in range(apertura, len(source)):
+        if source[i] == "{":
+            profondita += 1
+        elif source[i] == "}":
+            profondita -= 1
+            if profondita == 0:
+                return source[apertura + 1:i]
+    raise AssertionError(f"corpo non chiuso per {firma!r}")
 
 
 class NessunPermessoTest(unittest.TestCase):
@@ -32,13 +46,12 @@ class NessunPermessoTest(unittest.TestCase):
                      ROOT / "app" / "src" / "completa" / "AndroidManifest.xml"):
             with self.subTest(manifest=str(path)):
                 permessi = [el.get(f"{AND}name") or ""
-                            for el in manifest(path).iter("uses-permission")]
+                            for el in ET.parse(path).getroot().iter("uses-permission")]
                 self.assertFalse(any("VIBRATE" in p for p in permessi), permessi)
 
     def test_nessuna_api_vibrazione_diretta(self):
-        # Solo performHapticFeedback sulla vista: niente servizio di sistema
-        # di vibrazione, che richiederebbe il permesso e ignorerebbe le
-        # impostazioni aptiche dell'utente.
+        # Solo performHapticFeedback sulla vista: niente servizio di vibrazione,
+        # che vorrebbe il permesso e ignorerebbe le impostazioni aptiche.
         for path in sorted(KT.glob("*.kt")):
             with self.subTest(file=path.name):
                 testo = path.read_text(encoding="utf-8")
@@ -46,107 +59,80 @@ class NessunPermessoTest(unittest.TestCase):
                 self.assertNotIn("VIBRATE", testo)
 
     def test_nessuna_forzatura_aptica(self):
-        # Flags 0 sempre: niente FLAG_IGNORE_* che scavalchi le impostazioni
-        # di sistema o della vista.
         for path in sorted(KT.glob("*.kt")):
             with self.subTest(file=path.name):
                 self.assertNotIn("FLAG_IGNORE", path.read_text(encoding="utf-8"))
 
 
-class PrefsTest(unittest.TestCase):
-    def test_opt_in_spento_di_default_e_chiavi(self):
-        prefs = sorgente("Prefs.kt")
-        self.assertIn('KEY_SUCCESS_FEEDBACK_ENABLED = "success_feedback_enabled"', prefs)
-        self.assertIn('KEY_SUCCESS_SEQ = "success_seq"', prefs)
-        self.assertRegex(
-            prefs, r"getBoolean\(KEY_SUCCESS_FEEDBACK_ENABLED, false\)")
-        self.assertRegex(prefs, r"getLong\(KEY_SUCCESS_SEQ, 0L\)")
+class SpuntaTest(unittest.TestCase):
+    def setUp(self):
+        self.main = sorgente("MainActivity.kt")
 
+    def test_avd_check_tratto_in_400_ms_col_colore_del_tema(self):
+        testo = (RES / "drawable" / "avd_check.xml").read_text(encoding="utf-8")
+        root = ET.fromstring(testo)
+        self.assertEqual(root.tag, "animated-vector")
+        path = next(el for el in root.iter("path"))
+        self.assertEqual(path.get(f"{AND}strokeColor"), "?attr/colorPrimary")
+        # Fermo il tratto è completo: con le animazioni spente si vede la spunta.
+        self.assertEqual(path.get(f"{AND}trimPathEnd"), "1")
+        anim = next(el for el in root.iter("objectAnimator"))
+        self.assertEqual(anim.get(f"{AND}propertyName"), "trimPathEnd")
+        self.assertEqual(anim.get(f"{AND}valueFrom"), "0")
+        self.assertEqual(anim.get(f"{AND}valueTo"), "1")
+        self.assertEqual(anim.get(f"{AND}duration"), "400")
 
-class EmissioneTest(unittest.TestCase):
-    def test_emissione_solo_dopo_finish_attempt_con_guardie_fresche(self):
-        servizio = sorgente("MusicWatchdogService.kt")
-        inizio = servizio.index("private fun finishPlaying")
-        fine = servizio.index("private fun finishAttempt")
-        corpo = servizio[inizio:fine]
-        # Solo musica partita con un comando, guardie rilette fresche.
-        self.assertIn("val commanded = budget.steps.isNotEmpty()", corpo)
-        self.assertIn(
-            "FeedbackPolicy.shouldEmit(commanded, prefs.successFeedbackEnabled, "
-            "music.isInCall(), isQuietNow())",
-            corpo,
-        )
-        # La sequenza si incrementa dopo finishAttempt (che scrive lo stato),
-        # così la presentazione trova già lo stato nuovo a video.
-        self.assertLess(corpo.index("finishAttempt("),
-                        corpo.index("prefs.incrementSuccessSeq()"))
-        # Un solo punto di emissione in tutto il servizio.
-        self.assertEqual(servizio.count("incrementSuccessSeq()"), 1)
-
-
-class PresentazioneTest(unittest.TestCase):
-    def test_baseline_prima_del_listener(self):
-        main = sorgente("MainActivity.kt")
-        on_resume = main[main.index("override fun onResume()"):]
-        on_resume = on_resume[:on_resume.index("override fun onPause()")]
-        # Baseline prima di registrare il listener: i successi in secondo
-        # piano non si rigiocano alla riapertura.
+    def test_spunta_a_success_seq_nuovo_in_primo_piano(self):
+        # Spunta spostata in StatusPanel.kt; MainActivity la chiama dal listener.
+        panel = sorgente("StatusPanel.kt")
+        successo = corpo(panel, "fun onAttemptSuccess()")
+        self.assertIn("AttemptNotice.isNew(seq, lastSeenSuccessSeq)", successo)
+        self.assertIn("if (!isForeground()) return", successo)
+        self.assertIn("R.drawable.avd_check", successo)
+        self.assertIn("statusIcon.contentDescription = activity.getString(R.string.success_check_cd)", successo)
+        self.assertIn("if (animatorDurationScale() > 0f) (check as? Animatable)?.start()", successo)
+        self.assertNotIn("announceForAccessibility", successo)
+        self.assertIn("Settings.Global.ANIMATOR_DURATION_SCALE", panel)
+        self.assertIn("lastSeenSuccessSeq = AttemptNotice.successSeq", corpo(panel, "fun resetSuccessBaseline()"))
+        pausa = corpo(panel, "fun onPause()")
+        self.assertIn("statusIcon.visibility = View.GONE", pausa)
+        # Base prima del listener: i successi in secondo piano non si rigiocano.
+        resume = corpo(self.main, "override fun onResume()")
         self.assertLess(
-            on_resume.index("lastSeenSuccessSeq = prefs.successSeq"),
-            on_resume.index("registerOnSharedPreferenceChangeListener"),
+            resume.index("statusPanel.resetSuccessBaseline()"),
+            resume.index("AttemptNotice.addListener(attemptNoticeListener)"),
         )
+        self.assertIn(
+            "statusPanel.onAttemptSuccess()",
+            self.main[self.main.index("private val attemptNoticeListener"):],
+        )
+        strings = ET.parse(RES / "values" / "strings.xml").getroot()
+        valori = {el.get("name"): el.text for el in strings.iter("string")}
+        self.assertEqual(valori["success_check_cd"], "Musica ripartita")
 
-    def test_ramo_sequenza_e_aptica_flags_zero(self):
+    def test_vibrazione_al_tocco_di_avvia_ferma(self):
+        toggle = self.main[self.main.index("toggleButton.setOnClickListener {"):]
+        toggle = toggle[:toggle.index("if (prefs.enabled)")]
+        self.assertIn("toggleButton.performHapticFeedback(", toggle)
+        self.assertIn("HapticFeedbackConstants.CONFIRM", toggle)
+        self.assertIn("HapticFeedbackConstants.VIRTUAL_KEY", toggle)
+        self.assertIn("Build.VERSION_CODES.R", toggle)
+
+
+class OptInToltoTest(unittest.TestCase):
+    def test_niente_casella_nota_ne_regola(self):
+        layout = (RES / "layout" / "activity_main.xml").read_text(encoding="utf-8")
+        self.assertNotIn("successFeedback", layout)
         main = sorgente("MainActivity.kt")
-        self.assertIn("Prefs.KEY_SUCCESS_SEQ ->", main)
-        self.assertIn("statusText.performHapticFeedback(constant, 0)", main)
-        self.assertIn("HapticFeedbackConstants.CONFIRM", main)
-        self.assertIn("HapticFeedbackConstants.KEYBOARD_TAP", main)
-        self.assertIn("Build.VERSION_CODES.R", main)
+        self.assertNotIn("successFeedbackEnabled", main)
+        self.assertNotIn("KEY_SUCCESS_SEQ", main)
+        self.assertNotIn("FeedbackPolicy", main)
+        attiva = corpo(main, "private fun hasActiveSectionConfig(")
+        self.assertNotIn("successFeedback", attiva)
 
-    def test_scale_di_sistema_rispettate(self):
-        main = sorgente("MainActivity.kt")
-        self.assertIn("Settings.Global.ANIMATOR_DURATION_SCALE", main)
-        self.assertIn("Settings.System.HAPTIC_FEEDBACK_ENABLED", main)
-
-    def test_nessun_annuncio_talkback_extra(self):
-        # announceForAccessibility solo per stato (N° 62, due sullo statusText),
-        # prima configurazione (N° 57, passo e chiusura) e toggle delle
-        # sezioni collassabili (N° 59, stato al tocco): il feedback di
-        # successo non ne aggiunge nessuno suo, e nemmeno le snackbar
-        # con annullamento/riprova (N° 60, nessun annuncio aggiuntivo).
-        main = sorgente("MainActivity.kt")
-        self.assertEqual(main.count("statusText.announceForAccessibility"), 2)
-        self.assertEqual(main.count("firstRunCard.announceForAccessibility"), 1)
-        self.assertEqual(main.count("title.announceForAccessibility"), 1)
-        self.assertEqual(main.count("toggle.announceForAccessibility"), 1)
-        # Piano N° 33: quattro annunci propri della pagina scelta (errore,
-        # già attiva, salvata, cancellata), nessuno del feedback.
-        self.assertEqual(main.count("announceForAccessibility"), 9)
-
-    def test_cooldown_20_secondi(self):
-        policy = sorgente("FeedbackPolicy.kt")
-        self.assertIn("HAPTIC_COOLDOWN_MS = 20_000L", policy)
-
-
-class InterfacciaTest(unittest.TestCase):
-    def test_checkbox_e_nota_in_servizio(self):
-        layout = ET.parse(MAIN / "res" / "layout" / "activity_main.xml").getroot()
-        ids = [el.get(f"{AND}id") or "" for el in layout.iter()]
-        self.assertIn("@+id/successFeedback", ids)
-        self.assertIn("@+id/successFeedbackNote", ids)
-        # Nella sezione Servizio, dopo «Aspetta la connessione».
-        self.assertLess(ids.index("@+id/networkAwareRetry"),
-                        ids.index("@+id/successFeedback"))
-        self.assertLess(ids.index("@+id/successFeedback"),
-                        ids.index("@+id/quietHours"))
-
-    def test_stringhe_italiane(self):
-        strings = ET.parse(MAIN / "res" / "values" / "strings.xml").getroot()
-        valori = {el.get("name"): el.text or "" for el in strings.iter("string")}
-        self.assertEqual(valori["success_feedback"],
-                         "Feedback quando la musica parte")
-        self.assertIn("app aperta", valori["success_feedback_note"])
+    def test_chiave_resta_in_prefs(self):
+        # Compatibilità: la chiave resta, solo non si legge più dall'interfaccia.
+        self.assertIn('KEY_SUCCESS_FEEDBACK_ENABLED = "success_feedback_enabled"', sorgente("Prefs.kt"))
 
 
 if __name__ == "__main__":

@@ -19,4 +19,12 @@
         <item name="android:textSize">18sp</item>
         <item name="android:textStyle">bold</item>
     </style>
+
+    <!-- Colonna del contenuto (Piano N° 66): a tutta larghezza in verticale, 600dp centrata
+         in orizzontale (values-land), per non avere righe lunghe da un bordo all'altro.
+         Su contenuto dello scroll, intestazione e barra in basso; layout_width solo qui. -->
+    <style name="ContentColumn">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_gravity">center_horizontal</item>
+    </style>
 </resources>
