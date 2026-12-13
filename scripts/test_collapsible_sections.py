@@ -384,7 +384,9 @@ class ContenutiScaricatiTest(unittest.TestCase):
         root = ET.parse(RES / "layout" / "activity_main.xml").getroot()
         ids = [el.get(f"{AND}id") or "" for el in root.iter()]
         self.assertNotIn("@+id/networkAwareRetry", ids)
-        self.assertEqual(ids.index("@+id/notificationPlay") + 1, ids.index("@+id/offlineContent"))
+        # Dopo la casella e il suo sottotitolo (Piano N° 61, docs/testi.md regola 2).
+        self.assertEqual(ids.index("@+id/notificationPlayNote") + 1, ids.index("@+id/offlineContent"))
+        self.assertEqual(ids.index("@+id/notificationPlay") + 1, ids.index("@+id/notificationPlayNote"))
         code = (KT / "MainActivity.kt").read_text(encoding="utf-8")
         self.assertNotIn("networkAwareRetry", code)
         opzioni = corpo(code, "private fun refreshAppOptions()")

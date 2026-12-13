@@ -93,8 +93,8 @@ class ErroreSessioneTest(unittest.TestCase):
 
     def test_testi_stato_con_messaggio_e_fallback(self):
         s = strings_xml()
-        self.assertIn('name="status_session_error_message">%1$s: %2$s (non riavvio per %3$s', s)
-        self.assertIn("errore dell\\'app (non riavvio per %2$s", s)
+        self.assertIn('name="status_session_error_message">%1$s: %2$s. Non riavvio per %3$s', s)
+        self.assertIn("errore dell\\'app. Non riavvio per %2$s", s)
 
 
 class SpotifyBroadcastTest(unittest.TestCase):
@@ -120,7 +120,7 @@ class AvvisoRipartenzaTest(unittest.TestCase):
 
     def test_testi_casella_e_notifica(self):
         s = strings_xml()
-        self.assertIn("Avvisami se non posso aprire l\\'app musicale", s)
+        self.assertIn("Avvisa se l\\'apertura è bloccata", s)
         self.assertIn(
             "Se l\\'apertura in background è bloccata, mostro una notifica: "
             "toccandola riprovo subito. In pausa, in chiamata o in una fascia di "
@@ -175,9 +175,9 @@ class PlayDallaNotificaTest(unittest.TestCase):
     def test_testi_permessi_e_metodo(self):
         s = strings_xml()
         self.assertIn(
-            "Se la sessione non basta, premi Play sulla notifica multimediale di questa app "
-            "(solo versione completa: AlwaysMu guarda solo i pulsanti della notifica di questa "
-            "app, una volta per tentativo e mai durante una chiamata)",
+            "Solo nella versione completa. Se la sessione non basta, premo Play sulla notifica "
+            "multimediale di questa app: guardo solo i pulsanti della sua notifica, una volta "
+            "per tentativo e mai durante una chiamata.",
             s,
         )
         self.assertIn('<string name="method_notification">Play dalla notifica</string>', s)
@@ -272,7 +272,7 @@ class PaginaSceltaTest(unittest.TestCase):
             "polite", by_id(self.main, "browserUrlStatus").get(f"{AND}accessibilityLiveRegion")
         )
     def test_testi_nota_conferma_errori(self):
-        self.assertEqual("Pagina da aprire (facoltativa)", self.testi["browser_url_hint"])
+        self.assertEqual("Pagina da aprire, facoltativa", self.testi["browser_url_hint"])
         self.assertIn("Solo indirizzi https", self.testi["browser_url_note"])
         self.assertIn("radio web", self.testi["browser_url_note"])
         self.assertIn("senza pagina apre", self.testi["browser_url_note"].lower())
@@ -325,7 +325,7 @@ class AppMusicalePredefinitaTest(unittest.TestCase):
         testi = stringhe()
         self.assertEqual("App musicale predefinita", testi["default_music_app"])
         self.assertEqual(
-            "App musicale predefinita (%1$s)", testi["default_music_app_resolved"]
+            "App musicale predefinita, ora %1$s", testi["default_music_app_resolved"]
         )
         self.assertIn("nessuna impostata", testi["default_music_app_none"])
         self.assertIn("AlwaysMu stessa", testi["default_music_app_self"])
@@ -334,7 +334,7 @@ class AppMusicalePredefinitaTest(unittest.TestCase):
         self.assertIn("solo inviarle comandi senza aprirla", testi["status_default_music_app_no_launcher"])
         self.assertNotIn("non è installata", testi["status_default_music_app_no_launcher"])
         self.assertEqual(
-            "Come le impostazioni generali: %1$s", testi["device_app_global_default"]
+            "Come le impostazioni generali, %1$s", testi["device_app_global_default"]
         )
         for nome in (
             "status_default_music_app_none",
@@ -397,7 +397,7 @@ class AppComandabiliTest(unittest.TestCase):
         self.assertEqual("tasto diretto", testi["app_capability_direct_button"])
         self.assertEqual("ricerca vuota", testi["app_capability_empty_search"])
         self.assertEqual(
-            "ricerca vuota (opzione spenta)", testi["app_capability_empty_search_off"]
+            "ricerca vuota, opzione spenta", testi["app_capability_empty_search_off"]
         )
         self.assertIn("Unica app nota installata", testi["first_run_commandable_suggestion"])
         self.assertIn("Non viene scelta da sola", testi["first_run_commandable_suggestion"])

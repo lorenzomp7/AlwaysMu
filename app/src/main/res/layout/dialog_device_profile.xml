@@ -65,6 +65,13 @@
             android:text="@string/device_enforce" />
 
         <TextView
+            android:id="@+id/profEnforceNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/device_enforce_note"
+            android:textSize="12sp" />
+
+        <TextView
             android:id="@+id/profVolumeGuardNote"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
