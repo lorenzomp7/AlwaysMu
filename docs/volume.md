@@ -1,0 +1,173 @@
+# Volume
+
+Dettagli spostati così come sono da `AGENTS.md` (sezione «Struttura», 13/12/2026): conversione, volume scelto e imposto, salita graduale, sorveglianza, disconnessione e ri-sincronizzazione.
+Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione diversa.
+
+- `VolumeMath.kt`: conversione percentuale ↔ indice volume e `cappedPercent` (min scelto/tetto,
+  Piano N° 29), pura e testata.
+- `VolumeOverridePolicy.kt`: scelta «solo all'avvio / sempre» (`enforce_volume`, chiave
+  invariata; del profilo solo col suo volume): «sempre» impone il volume a ogni controllo,
+  «solo all'avvio» lo imposta all'avvio della musica e un cambio a mano resta fino al
+  cambio di uscita, connessione o volume scelto; `onCapped` sincronizza l'indice
+  atteso col tetto (Piano N° 29) solo dopo un abbassamento riuscito, `onRampStep` a ogni passo
+  riuscito della salita graduale (Piano N° 28) e `onRampRetryableStop` (atteso azzerato, nessun
+  `userOverride`) quando un passo fallisce o l'opt-in si spegne a rampa in corso, così il
+  prossimo controllo riprova come dopo un'applicazione immediata fallita; pura e testata.
+- `VolumeRampPolicy.kt`: salita graduale del volume (Piano N° 28), opt-in «Alza il volume
+  gradualmente» nelle opzioni avanzate del servizio (chiave `gradual_volume_enabled`, spento di
+  default, corrotto = spento): `plan(from,to,max)` solo salita a passi di un indice circa al
+  secondo, monotona, mai sopra il target (già min(scelto, tetto N° 29)) né sopra il massimo del
+  flusso; discesa e salto di un indice immediati; `shouldAbort` con tolleranza ±1 per il ritardo
+  di riporto Bluetooth, oltre è un cambio a mano. Nel servizio solo da `applyVolumeWithOverride`
+  (tentativo e «mantieni»; il tetto resta immediato) quando l'override applica e il target è
+  sopra il corrente di più di un indice, con guardie già valide all'avvio (altrimenti immediato
+  come prima, es. «mantieni» in pausa temporanea/domanda/chiamata); passi Handler con token
+  dedicato cancellati a nuovo controllo/tentativo che riapplica il volume e ad annullamento del
+  tentativo; a ogni passo guardie fresche (opt-in ancora acceso, mai in chiamata, fuori
+  silenzio, nessuno snooze/ask, stessa uscita e connessione, indice target invariato — conta
+  solo `volumeIndexFor(percentuale effettiva) == targetIndex`, un cambio di percentuale sullo
+  stesso indice non ferma la rampa) e indice atteso sincronizzato; abort (cambio a mano o altre
+  guardie cadute) lascia il volume, vale come cambio a mano senza ripresa finché non cambiano
+  connessione, uscita o indice target («mantieni» reimpone al controllo successivo); passo
+  rifiutato da Android (`applyVolumeIndex` false) o opt-in spento a rampa in corso fermano la
+  salita senza cambio a mano permanente (`onRampRetryableStop`: atteso azzerato, prossimo
+  controllo riprova a passi o subito se l'opt-in è spento); pura e testata, guardie in
+  `scripts/test_volume_ramp.py`.
+- `VolumeGuardPolicy.kt`: sorveglianza del volume dopo la connessione (Piano N° 11), pura e
+  testata, guardie in `scripts/test_volume_guard.py`. Prima applicazione del volume di una
+  connessione su uscita esterna (tentativo o «sempre», anche se già al target): rimandata a
+  1,5 s dalla connessione perché l'instradamento si stabilizzi (solo il volume, i comandi
+  di play non aspettano; allo scadere ricontrollo completo con impostazioni fresche, nessun
+  bypass di chiamata/silenzio/pausa/domanda), poi finestra di 4 s con ContentObserver su
+  Settings.System `volume_music` registrato solo nella finestra (tolto a fine finestra,
+  cambio dispositivo, nuova connessione, «Ferma» e `onDestroy`) più riletture ogni 0,5 s
+  nella sola finestra. Android non dice chi cambia il volume: distinzione per forma del
+  cambio, dichiarata in UI — entro ±1 dal target tollerato e mai reimposto, a passi di un
+  indice oltre la tolleranza è l'utente (si smette di imporre per la connessione e target,
+  anche con «sempre», e si osserva fino a fine finestra), salto improvviso lontano dal
+  target è il sistema che ripristina il suo volume (reimpostato subito, già col tetto
+  N° 29, al massimo 3 volte; un cambio a mano a salto unico può essere reimpostato una
+  volta: limite noto da verificare sul Pixel; ogni salto del sistema azzera il passo
+  visto, così un tasto seguito dai salti del sistema fino al limite non fa salvare il
+  volume del sistema, mentre un passo dopo il limite conta come cambio dell'utente).
+  Guardie fresche a apertura, osservazioni e
+  applicazione rimandata: mai in chiamata, fuori silenzio, nessuno snooze/ask, stessa
+  connessione/dispositivo con instradamento riletto ora (non la chiave in cache),
+  decisione ALLOW, target invariato (cambio target nelle
+  impostazioni chiude senza salvataggio); tetto N° 29 fermo nella finestra e ripreso a
+  fine finestra, rampa N° 28 apre la finestra a rampa finita (abort = nessuna finestra),
+  override esistente intatto fuori finestra, blocco delle imposizioni anche per
+  dispositivo rinominato (stessi ultimi 2 byte, `matchesKey`). «Salva il volume cambiato a mano» opt-in per
+  dispositivo: a fine finestra il valore finale di un cambio a passi diventa il volume
+  proprio del profilo (resto intatto, blocco spostato sul nuovo target col tetto);
+  spento, il volume dell'utente resta solo per la connessione. Dopo un intervento nel
+  gap del nudge N° 43 la finestra parte specifica da `lastObservedIndex = target−1`
+  con cambio utente marcato fuori tolleranza (`startAfterNudgeIntervention`), così
+  target−2/target+2 a mano non si riclassificano salto del sistema. Volume fisso
+  (`AudioManager.isVolumeFixed`): nessuna imposizione, sorveglianza o tetto, mostrato
+  nello stato del servizio e nel dialogo del dispositivo collegato. Una finestra per
+  connessione e dispositivo; wake lock tenuto per attesa e finestra (pochi secondi).
+- `VolumeDisconnectPolicy.kt`: volume alla disconnessione (Piano N° 30), pura e testata,
+  guardie in `scripts/test_volume_disconnect.py`. Tri-stato per profilo LEAVE (default) /
+  RESTORE / LEARN, solo uscite esterne. Nel servizio, solo in memoria: ultimo volume
+  osservato su uscita attiva stabile ai controlli/refresh (mai nella finestra di
+  sorveglianza N° 11, mai in chiamata o con volume fisso), congelato come snapshot di
+  ripiego a una connessione vera in `openConnectGrace` (mai alla prima applicazione;
+  assente, stessa uscita o più vecchio di 15 min = nessun ripristino per quella
+  connessione, LEARN resta possibile), indice imposto registrato solo da
+  `noteAppliedVolume` dopo un'applicazione riuscita (immediata, riapplicazione della
+  sorveglianza, ogni passo della rampa N° 28, tetto N° 29; già al target validato solo a
+  scadenza della sorveglianza senza cambio dell'utente, guardie cadute = nessuna
+  approvazione, fallimento = invariato) e ultimo osservato del dispositivo da controlli e
+  osservazioni della sorveglianza (mai letto allo scollegamento). Trigger in
+  `refreshOutput`: attivo esterno con modo diverso da LEAVE che cambia solo per un evento
+  reale di scollegamento di quel dispositivo (rimozione, noisy, uscita dalla modalità
+  auto, evento recente con provenienza per dispositivo; cambio di instradamento manuale
+  con Bluetooth ancora collegato = niente, ingresso in modalità auto = niente). Pending
+  singolo con token dedicato, fuoco a +3 s, wake lock solo finché è vivo; ricollegamento
+  dello stesso dispositivo prima del fuoco, «Ferma» e `onDestroy` lo annullano, un nuovo
+  scollegamento lo sostituisce. Al fuoco modo riletto (deve essere lo stesso), servizio
+  attivo e volume non fisso: RESTORE abbassa l'uscita di ripiego a min(precedente, tetto
+  del ripiego N° 29) solo se è ancora l'uscita attuale, ultimo osservato e corrente sono
+  esattamente l'indice imposto e il precedente non era sopra l'imposto (mai alzare;
+  silenzio, pausa temporanea e «chiedi» non bloccano l'abbassamento, chiamata/squillo
+  skip definitivo, ripiego DEVICE_OFF non blocca); LEARN salva
+  `VolumeMath.percentFor(ultimo osservato)` come volume proprio solo se diverso
+  dall'imposto (mai il tetto in sé, sopra il tetto il valore grezzo), solo su profilo
+  esistente con resto intatto, distinto dal salvataggio dei 4 s N° 11 e valido anche con
+  quello spento, idempotente. Registro `VOL` al massimo una riga per scollegamento con
+  modo diverso da LEAVE (RESTORE|LEARN|SKIP_USER|SKIP_CALL|SKIP_RAISE|SKIP_OUTPUT|
+  SKIP_STALE|FAILED, value indice ripristinato o percentuale imparata, mai nome o
+  indirizzo del dispositivo).
+- `VolumeNudgePolicy.kt`: ri-sincronizzazione del volume Bluetooth (Piano N° 43), pura e
+  testata, guardie in `scripts/test_volume_nudge.py`. Opt-in stretto per dispositivo
+  (`volumeNudge` nel profilo, spento di default, solo Bluetooth, nessuna rilevazione
+  automatica): alla prima applicazione del volume della connessione (flusso first-guard
+  del Piano N° 11: immediata riuscita, già al target — caso principale — o rampa
+  N° 28 completata; unico punto `maybeNudgeThenArmGuard` al posto di
+  `armOrMarkVolumeGuard` nei tre punti) abbassa di un passo e ripristina subito:
+  target → target−1, attesa 500 ms, target, direzione sempre giù poi su, mai su poi
+  giù, mai sopra il target già col tetto N° 29; skip senza riga per tipo non Bluetooth,
+  opt-in spento, volume fisso, target 0 o massimo sotto 1. Mai da riapplicazioni della
+  sorveglianza, dal tetto (nel gap è no-op sullo stesso ambito), da applicazioni
+  successive (nel gap `applyVolumeWithOverride` esce subito sullo stesso ambito), con
+  override rispettato, dopo abort/fallimento della rampa o con applicazione rifiutata.
+  Prima di ogni passo guardie fresche (`volumeGuardGuardsPass`), opt-in riletto dal
+  profilo e target invariato (`volumeIndexFor` della percentuale effettiva); passo giù
+  solo con volume letto esattamente al target, altrimenti abort e sorveglianza normale;
+  passo giù rifiutato = riga `VOL NUDGE_FAILED`, sorveglianza normale, nessun secondo
+  tentativo nella connessione. Pending singolo `PendingVolumeNudge(key, connectionId,
+  target)` con token dedicato e wake lock solo finché è vivo; cancellato a «Ferma»,
+  `onDestroy`, cambio uscita/connessione in `refreshOutput`, nuova finestra di
+  connessione e nuovo tentativo/controllo che riapplica con ambito diverso, mai ripiego
+  su chiave/connessione fresche e al massimo un nudge per connessione (la cancellazione
+  consuma la prima sorveglianza e la decisione sull'atteso si prende solo sul volume
+  del dispositivo del pending, `VolumeNudgePolicy.cancelDecision`/
+  `VolumeOverridePolicy.afterCancelledNudgeReturn`: attivo e ancora a target−1 atteso
+  azzerato senza `userOverride` permanente, così il target è riapplicabile sullo
+  stesso ambito — lampo senza nuova connessione, routing che torna sullo stesso
+  dispositivo, «Ferma» poi «Avvia» — senza secondo nudge e senza toccare
+  stato/snapshot del Piano N° 30; lì diverso da target−1 intervento e atteso resta
+  target−1, il piano lo legge come cambio a mano; uscita attiva diversa dal pending
+  la lettura corrente è quella del ripiego e non decide nulla, decisione rimandata
+  al ritorno del dispositivo nella stessa connessione
+  `cancelledVolumeNudgeAwaitingReturn` risolta in `refreshOutput` prima
+  dell'osservazione stabile e prima di applicazione/tetto, marcatura rimessa,
+  ambito del pending ripristinato anche se un controllo sul ripiego ha sovrascritto
+  lo stato, nuova connessione vera la scarta, osservazione stabile/ultimo
+  osservato/imposto mai a target−1 anche col rimando; in entrambi i casi —
+  cancellazione immediata sul pending (lampo, routing, «Ferma») e risoluzione
+  rimandata al ritorno — intervento fuori tolleranza ±1 (target−2/target+2)
+  imposta subito dopo `afterCancelledNudgeReturn`, ad ambito già ripristinato,
+  il blocco `guardStopped`/`userOverride` stesso ambito
+  (`markVolumeNudgeInterventionBlock`, gated sulla tolleranza), così «sempre»,
+  che nel piano ignora l'atteso target−1, non reimpone il target sopra
+  l'intervento; entro tolleranza nessun blocco e ancora target−1 il target
+  resta riapplicabile senza secondo nudge). Nel gap indice atteso
+  dell'override sincronizzato a
+  target−1 (riuso `onRampStep`), indice imposto del Piano N° 30 non registrato
+  (null/stantio, fail-closed), ultimo osservato e snapshot mai a target−1
+  (osservazione stabile ferma come con la sorveglianza attiva, LEARN mai abbassato).
+  Ripristino solo se il volume è ancora target−1: diverso = intervento, non si forza e
+  si arma la finestra specifica `VolumeGuardPolicy.startAfterNudgeIntervention` con
+  `lastObservedIndex = target−1` (base al passo abbassato, non al target) e, fuori
+  tolleranza ±1, `userStopped` già marcato più blocco imposizioni stessa
+  connessione/dispositivo/target come dopo STOP_USER (anche con «sempre»): un passo
+  a mano a target−2 o i passi fino a target+2 nel gap non si riclassificano come
+  salto del sistema (REAPPLY) e la scelta resta; entro tolleranza classifica la
+  finestra dalla base target−1; `stepChangeSeen` non preimpostato (target−2 è un
+  passo dalla base e si può salvare a mano, target+2 resta rispettato ma non si
+  salva nel profilo); guardie/opt-in/target
+  caduti = abort senza forzare e senza finestra sul passo abbassato, ma sul
+  dispositivo del pending atteso deciso come alla cancellazione (azzerato se ancora
+  abbassato, resta se intervento) e fuori tolleranza blocco
+  `guardStopped`/`userOverride` stesso ambito comunque impostato
+  (`markVolumeNudgeInterventionBlock`, unico helper anche della finestra specifica),
+  così «sempre» non reimpone sopra l'intervento quando le guardie tornano; uscita
+  attiva diversa = lettura del ripiego, decisione rimandata al ritorno come alla
+  cancellazione; ripristino rifiutato = un retry immediato, poi lascia target−1
+  con `onRampRetryableStop` (atteso azzerato, nessun `userOverride` permanente), riga
+  `VOL NUDGE_FAILED` e nessuna finestra. Ripristino riuscito: atteso e indice imposto
+  al target solo allora (nei percorsi senza nudge come prima), riga `VOL NUDGE` col
+  target, poi finestra di sorveglianza con passo visto pulito; al massimo una riga
+  `VOL` del nudge per connessione, mai nome o indirizzo del dispositivo.
