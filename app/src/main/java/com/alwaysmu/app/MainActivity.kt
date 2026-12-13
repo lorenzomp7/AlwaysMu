@@ -102,25 +102,13 @@ class MainActivity : AppCompatActivity() {
     private var updatingCompanionControls = false
     private var restoredCompanionObservation = false
 
-    /** Ultimo stato pulito mostrato: base per non riannunciare lo stesso stato (Piano N° 62). */
-    private var lastShownStatus: String? = null
-
     /**
-     * Annuncio del solo «Attivo/Fermo» programmato a un cambio di `enabled` (Piano N° 62):
-     * cancellato se entro [StatusAnnounce.ENABLED_ANNOUNCE_DELAY_MS] arriva uno stato nuovo,
-     * che viene annunciato per intero al suo posto.
+     * Aggiornamento ritardato del testo di stato (Piano N° 62) dopo un cambio che porta con
+     * sé un dettaglio ancora vecchio (cambio di `enabled`, stato live azzerato): annullato se
+     * entro [StatusAnnounce.ENABLED_ANNOUNCE_DELAY_MS] arriva lo stato nuovo. Così la regione
+     * live di statusText annuncia una volta sola, col dettaglio nuovo.
      */
-    private var pendingEnabledAnnounce: Runnable? = null
-
-    /**
-     * Avvia/Ferma toccato da qui (elapsedRealtime del tocco, null = no): il cambio di
-     * `enabled` che segue non programma l'«Attivo/Fermo» ritardato, perché TalkBack legge
-     * già lo stato nuovo del pulsante (stateDescription) e la snackbar di Ferma: sarebbe
-     * un doppio annuncio. Consumato al primo KEY_ENABLED, valido al massimo
-     * [StatusAnnounce.TOGGLE_ENABLED_WINDOW_MS] (avvio negato: non resta appeso); la regola
-     * è [StatusAnnounce.announceAfterEnabledChange].
-     */
-    private var enabledChangeFromToggle: Long? = null
+    private var pendingStatusRefresh: Runnable? = null
 
     /** true tra [onResume] e [onPause]: la spunta e il ticker solo in primo piano. */
     private var foreground = false
@@ -223,27 +211,16 @@ class MainActivity : AppCompatActivity() {
         }
 
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        // Annunci a TalkBack solo dal listener (Piano N° 62), senza dettaglio stantio:
-        // l'annuncio pieno parte da KEY_STATUS (o dal listener live con un live nuovo
-        // presente, vedi liveStatusListener), perché a un cambio di KEY_ENABLED
-        // il dettaglio è ancora quello vecchio e subito dopo di norma arriva lo stato
-        // nuovo («Ferma» da notifica e controllo d'avvio lo scrivono). Ma non sempre:
-        // «Ferma» da app o tile non scrive nessuno stato, quindi a KEY_ENABLED si
-        // aggiorna la schermata e si programma il solo «Attivo/Fermo» dopo una breve
-        // attesa, cancellato dallo stato nuovo se arriva in tempo; se lo stato arriva
-        // dopo l'attesa, il suo annuncio pieno col dettaglio nuovo segue quello breve.
+        // Stato per TalkBack (Piano N° 62): lo annuncia la regione live «polite» di
+        // statusText, una volta sola per cambio. Lo stato nuovo (KEY_STATUS) si mostra
+        // subito; a un cambio di KEY_ENABLED il dettaglio è ancora quello vecchio e di norma
+        // lo stato nuovo arriva subito dopo, quindi il testo si aggiorna dopo una breve attesa
+        // (annullata dallo stato nuovo). Pulsante Avvia/Ferma e stateDescription subito.
         when (key) {
-            Prefs.KEY_STATUS -> runOnUiThread {
-                val transitionPending = cancelPendingEnabledAnnounce()
-                refreshStatus(announceChange = true, transitionPending = transitionPending)
-            }
+            Prefs.KEY_STATUS -> runOnUiThread { refreshStatus() }
             Prefs.KEY_ENABLED -> runOnUiThread {
-                refreshStatus(announceChange = false)
-                val fromToggle = enabledChangeFromToggle
-                enabledChangeFromToggle = null
-                if (StatusAnnounce.announceAfterEnabledChange(fromToggle, SystemClock.elapsedRealtime())) {
-                    scheduleEnabledAnnounce()
-                }
+                refreshControls()
+                scheduleStatusRefresh()
                 // Ultimo/prossimo controllo (Piano N° 55): riga e ticker seguono Avvia/Ferma.
                 statusPanel.updateCheckTimesTicker()
                 // Carta della prima configurazione (Piano N° 57): all'ultimo passo
@@ -256,27 +233,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Stato live in memoria (fix QA Piano N° 41 e N° 27): il servizio lo pubblica prima
-     * di scrivere il generico in `KEY_STATUS`, quindi con un live nuovo qui si aggiorna
-     * e si annuncia come da quel listener, cancellando l'eventuale «Attivo/Fermo» in
-     * attesa; il refresh da `KEY_STATUS` subito dopo trova lo stesso testo pulito e
-     * non annuncia di nuovo ([StatusAnnounce.shouldAnnounce]).
-     *
-     * A live azzerato (transizione live→generico, «Ferma» da app o notifica, clear in
-     * onCreate/onDestroy del servizio) solo refresh silenzioso, senza cancellare
-     * l'«Attivo/Fermo» in attesa: il generico a video è ancora quello precedente e
-     * annunciarlo darebbe un dettaglio stantio («Fermo: … Musica in riproduzione»)
-     * più un doppio annuncio quando arriva il generico fresco da `KEY_STATUS`, che
-     * è lui ad annunciare e a cancellare l'attesa; se nessuno stato nuovo arriva
-     * («Ferma» da app), resta l'heading ritardato ([StatusAnnounce.shouldAnnounceLiveChange]).
+     * Stato live in memoria (fix QA Piano N° 41 e N° 27): il servizio lo pubblica prima di
+     * scrivere il generico in `KEY_STATUS`. Con un live nuovo presente si mostra subito (la
+     * regione live lo annuncia e il refresh da `KEY_STATUS` dopo trova lo stesso testo, che
+     * non cambia e non si riannuncia). A live azzerato (transizione live→generico, «Ferma»,
+     * clear del servizio) il generico a video è ancora quello vecchio: aggiornamento ritardato
+     * ([scheduleStatusRefresh]), annullato dal generico fresco di `KEY_STATUS`.
      */
     private val liveStatusListener: () -> Unit = {
         runOnUiThread {
             if (StatusAnnounce.shouldAnnounceLiveChange(LiveStatus.current())) {
-                val transitionPending = cancelPendingEnabledAnnounce()
-                refreshStatus(announceChange = true, transitionPending = transitionPending)
+                refreshStatus()
             } else {
-                refreshStatus(announceChange = false)
+                scheduleStatusRefresh()
             }
         }
     }
@@ -386,7 +355,6 @@ class MainActivity : AppCompatActivity() {
         keepAwake.setOnCheckedChangeListener { _, checked -> prefs.keepAwake = checked }
 
         toggleButton.setOnClickListener {
-            enabledChangeFromToggle = SystemClock.elapsedRealtime()
             // Conferma al tocco (Piano N° 67): impostazioni aptiche di sistema rispettate.
             toggleButton.performHapticFeedback(
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -422,11 +390,9 @@ class MainActivity : AppCompatActivity() {
             } else {
                 startServiceFromUi()
             }
-            // Il tocco non annuncia direttamente (Piano N° 62): TalkBack legge lo stato nuovo
-            // del pulsante (stateDescription) e la snackbar di Ferma; il cambio di enabled che
-            // segue non programma l'«Attivo/Fermo» ritardato
-            // (StatusAnnounce.announceAfterEnabledChange), lo stato nuovo da KEY_STATUS sì.
-            refreshStatus(announceChange = false)
+            // Il tocco non annuncia nulla da sé (Piano N° 62): il pulsante si aggiorna qui e il
+            // cambio di stato lo annuncia la regione live di statusText, una volta sola.
+            refreshControls()
         }
         // «Controlla ora» non riaccende un servizio fermo: disattivato a controllo fermo
         // (refreshStatus) e, per sicurezza, controllo immediato solo se attivo.
@@ -492,7 +458,7 @@ class MainActivity : AppCompatActivity() {
         // riscrollare (renderFirstRun non sposta mai lo scroll).
         renderFirstRun()
         // All'apertura niente annuncio: lo stato si legge navigando (Piano N° 62).
-        refreshStatus(announceChange = false)
+        refreshStatus()
         refreshMethodSummary()
     }
 
@@ -515,8 +481,8 @@ class MainActivity : AppCompatActivity() {
         prefs.diag.unregisterOnSharedPreferenceChangeListener(prefListener)
         LiveStatus.removeListener(liveStatusListener)
         statusPanel.onPause()
-        // Schermata non più in primo piano: niente annuncio ritardato (Piano N° 62).
-        cancelPendingEnabledAnnounce()
+        // Schermata non più in primo piano: niente aggiornamento ritardato (Piano N° 62).
+        cancelPendingStatusRefresh()
         super.onPause()
     }
 
@@ -705,7 +671,7 @@ class MainActivity : AppCompatActivity() {
                     // annuncia il listener delle preferenze (Piano N° 62).
                     finishFirstRun(null)
                     startServiceFromUi()
-                    refreshStatus(announceChange = false)
+                    refreshStatus()
                 }
             }
         }
@@ -2148,20 +2114,8 @@ class MainActivity : AppCompatActivity() {
         MusicWatchdogService.start(this)
     }
 
-    /**
-     * Stato a video: a controllo attivo il live in memoria se c'è (può contenere il
-     * testo libero sanificato, Piano N° 41 e N° 27), altrimenti il generico persistito
-     * in `prefs.lastStatus` ([LiveStatus.display]). Con [announceChange] (da
-     * `KEY_STATUS` nel listener delle preferenze o dal listener live con un live
-     * nuovo presente; a live azzerato il listener live chiama senza annuncio) lo
-     * annuncia a TalkBack se il testo pulito ([StatusAnnounce]) è diverso dall'ultimo mostrato, o
-     * se conferma una transizione `enabled` in attesa ([transitionPending]): simbolo e
-     * orario nuovi da soli non fanno annunciare di nuovo (Piano N° 62). Tocco
-     * Avvia/Ferma, apertura e cambio di `enabled` aggiornano solo la schermata: a
-     * `enabled` segue al massimo il solo «Attivo/Fermo» ritardato di
-     * [scheduleEnabledAnnounce], mai il dettaglio ancora stantio.
-     */
-    private fun refreshStatus(announceChange: Boolean, transitionPending: Boolean = false) {
+    /** Pulsante Avvia/Ferma, suo stato per TalkBack e «Controlla ora», subito. */
+    private fun refreshControls() {
         toggleButton.text = getString(if (prefs.enabled) R.string.stop_service else R.string.start_service)
         findViewById<Button>(R.id.checkNowButton).isEnabled = prefs.enabled
         // Stato del pulsante principale per TalkBack (Piano N° 62): «Ferma controllo, attivo».
@@ -2169,44 +2123,46 @@ class MainActivity : AppCompatActivity() {
             toggleButton,
             getString(if (prefs.enabled) R.string.state_active else R.string.state_stopped),
         )
-        val status = LiveStatus.display(prefs.enabled, prefs.lastStatus)
-            .ifBlank { getString(R.string.no_status) }
-        val full = getString(
-            if (prefs.enabled) R.string.status_running else R.string.status_stopped, status
-        )
-        statusText.text = full
-        val cleaned = StatusAnnounce.cleaned(full)
-        if (announceChange && StatusAnnounce.shouldAnnounce(cleaned, lastShownStatus, transitionPending)) {
-            statusText.announceForAccessibility(cleaned)
-        }
-        lastShownStatus = cleaned
     }
 
     /**
-     * Programma l'annuncio del solo «Attivo/Fermo» dopo [StatusAnnounce.ENABLED_ANNOUNCE_DELAY_MS]
-     * (Piano N° 62): copre le transizioni senza uno stato nuovo («Ferma» da app o tile).
-     * Se uno stato nuovo arriva prima, il listener lo annuncia per intero e cancella
-     * questo; una transizione più recente sostituisce quello programmato.
+     * Stato a video, subito: a controllo attivo il live in memoria se c'è (può contenere il
+     * testo libero sanificato, Piano N° 41 e N° 27), altrimenti il generico persistito in
+     * `prefs.lastStatus` ([LiveStatus.display]), senza l'orario [HH:mm:ss] (c'è già la riga
+     * dell'ultimo controllo, Piano N° 55). statusText ha la regione live «polite» (Piano
+     * N° 62): il testo si riscrive solo se cambia, così un controllo che ripete lo stesso
+     * stato con un orario nuovo non viene riannunciato. Annulla l'aggiornamento ritardato.
      */
-    private fun scheduleEnabledAnnounce() {
-        cancelPendingEnabledAnnounce()
-        // Solo «Attivo»/«Fermo» dello stato appena mostrato: il dettaglio può essere stantio
-        // (heading taglia al separatore « · », Piano N° 61).
-        val heading = StatusAnnounce.heading(lastShownStatus.orEmpty())
-        val announce = Runnable {
-            pendingEnabledAnnounce = null
-            statusText.announceForAccessibility(heading)
-        }
-        pendingEnabledAnnounce = announce
-        statusText.postDelayed(announce, StatusAnnounce.ENABLED_ANNOUNCE_DELAY_MS)
+    private fun refreshStatus() {
+        cancelPendingStatusRefresh()
+        refreshControls()
+        val status = LiveStatus.display(prefs.enabled, prefs.lastStatus)
+            .ifBlank { getString(R.string.no_status) }
+        val shown = StatusAnnounce.cleaned(
+            getString(if (prefs.enabled) R.string.status_running else R.string.status_stopped, status),
+        )
+        if (statusText.text.toString() != shown) statusText.text = shown
     }
 
-    /** Cancella l'annuncio ritardato di [scheduleEnabledAnnounce]; true se ce n'era uno in attesa. */
-    private fun cancelPendingEnabledAnnounce(): Boolean {
-        val pending = pendingEnabledAnnounce ?: return false
+    /**
+     * Aggiornamento del testo di stato dopo [StatusAnnounce.ENABLED_ANNOUNCE_DELAY_MS], per i
+     * cambi col dettaglio ancora vecchio; uno stato nuovo prima lo annulla ([refreshStatus]).
+     * Se nessuno stato nuovo arriva («Ferma» da app o riquadro) si mostra comunque.
+     */
+    private fun scheduleStatusRefresh() {
+        cancelPendingStatusRefresh()
+        val refresh = Runnable {
+            pendingStatusRefresh = null
+            refreshStatus()
+        }
+        pendingStatusRefresh = refresh
+        statusText.postDelayed(refresh, StatusAnnounce.ENABLED_ANNOUNCE_DELAY_MS)
+    }
+
+    private fun cancelPendingStatusRefresh() {
+        val pending = pendingStatusRefresh ?: return
         statusText.removeCallbacks(pending)
-        pendingEnabledAnnounce = null
-        return true
+        pendingStatusRefresh = null
     }
 
     private companion object {

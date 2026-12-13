@@ -1,45 +1,21 @@
 package com.alwaysmu.app
 
 /**
- * Testo di stato da annunciare a TalkBack (Piano N° 62): via il simbolo ●/○ iniziale e
- * gli orari [HH:mm:ss] ovunque, così un controllo che riscrive lo stesso stato con un
- * orario nuovo non viene annunciato di nuovo. Senza dipendenze Android, testata sulla JVM.
- *
- * L'annuncio pieno parte da un nuovo stato (`KEY_STATUS`) o dal listener live con un
- * live nuovo presente (sotto): al cambio di `enabled`
- * il dettaglio sotto «Attivo/Fermo» è ancora quello vecchio, annunciarlo darebbe prima
- * uno stato stantio e poi quello nuovo. Per le transizioni senza uno stato nuovo
- * («Ferma» da app o tile non ne scrive) resta [heading], annunciato dopo una breve
- * attesa se nel frattempo non arriva uno stato che lo sostituisca.
- *
- * Stessa regola per lo stato live in memoria (Piano N° 41 e N° 27): il listener
- * annuncia solo se il live nuovo c'è ([shouldAnnounceLiveChange]); quando il live
- * si azzera (stato generico, «Ferma», onCreate/onDestroy del servizio) il generico
- * fresco non è ancora in `KEY_STATUS` o non arriverà affatto, quindi solo refresh
- * silenzioso, senza cancellare l'«Attivo/Fermo» in attesa: annuncerà `KEY_STATUS`
- * col generico fresco, o l'heading ritardato se nessuno stato nuovo arriva.
+ * Testo di stato per lo schermo e per TalkBack (Piano N° 62): via il simbolo ●/○ iniziale e
+ * gli orari [HH:mm:ss] ovunque, così un controllo che riscrive lo stesso stato con un orario
+ * nuovo non cambia il testo e la regione live «polite» di statusText non lo riannuncia.
+ * Senza dipendenze Android, testata sulla JVM. L'annuncio lo fa la regione live; qui restano
+ * le regole pure ([cleaned], [heading], [shouldAnnounce], [shouldAnnounceLiveChange]) e
+ * l'attesa [ENABLED_ANNOUNCE_DELAY_MS] per i cambi col dettaglio ancora vecchio.
  */
 object StatusAnnounce {
 
-    /** Attesa prima di annunciare il solo [heading] di una transizione `enabled` senza stato nuovo. */
-    const val ENABLED_ANNOUNCE_DELAY_MS = 700L
-
-    /** Finestra in cui un cambio di `enabled` si attribuisce al tocco di Avvia/Ferma. */
-    const val TOGGLE_ENABLED_WINDOW_MS = 5_000L
-
     /**
-     * true se a un cambio di `enabled` va programmato l'«Attivo/Fermo» ritardato. No se il
-     * cambio segue il tocco di Avvia/Ferma in questa schermata ([toggleAtMs], elapsedRealtime
-     * del tocco) entro [TOGGLE_ENABLED_WINDOW_MS]: TalkBack legge già lo stato nuovo del
-     * pulsante (stateDescription) e la snackbar di Ferma, sarebbe un doppio annuncio. Senza
-     * tocco ([toggleAtMs] null), con un tocco più vecchio (avvio negato, cambio arrivato da
-     * notifica o tile) o con un istante nel futuro (orologio incoerente) si annuncia.
+     * Attesa prima di riscrivere lo stato a video dopo un cambio col dettaglio ancora vecchio
+     * (cambio di `enabled`, live azzerato): se nel frattempo arriva lo stato nuovo si mostra
+     * solo quello, e la regione live di statusText lo annuncia una volta sola (Piano N° 62).
      */
-    fun announceAfterEnabledChange(toggleAtMs: Long?, nowMs: Long): Boolean {
-        if (toggleAtMs == null) return true
-        val elapsed = nowMs - toggleAtMs
-        return elapsed !in 0L..TOGGLE_ENABLED_WINDOW_MS
-    }
+    const val ENABLED_ANNOUNCE_DELAY_MS = 700L
 
     private val TIMESTAMP = Regex("""\[\d{2}:\d{2}:\d{2}]""")
     private val LEADING_MARK = Regex("""^[●○]\s*""")

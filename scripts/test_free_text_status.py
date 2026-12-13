@@ -8,7 +8,7 @@ due versioni. Minori: broadcast Spotify ignorati a controllo fermo (sticky
 interrogati per singola azione che seminano stato/dedup e titolo senza riga
 SPOT: la registrazione a due azioni restituisce un solo Intent sticky),
 listener live che a live azzerato fa solo refresh silenzioso senza cancellare
-l'«Attivo/Fermo» in attesa (niente dettaglio stantio né doppio annuncio),
+l'aggiornamento ritardato dello stato (niente dettaglio stantio né doppio annuncio),
 FreeTextPolicy senza caratteri tag e con tetto di scansione dell'ingresso.
 Logica pura nei test JVM LiveStatusTest, FreeTextPolicyTest,
 SpotifyBroadcastPolicyTest, StatusAnnounceTest (dove stanno ora anche tag,
@@ -140,12 +140,12 @@ class MinoriTest(unittest.TestCase):
         self.assertIn("enabled = prefs.enabled", log)
         self.assertIn("if (seedOnly)", log)
 
-    def test_listener_live_azzerato_solo_refresh_silenzioso(self):
+    def test_listener_live_azzerato_solo_refresh_ritardato(self):
         # Transizione live→generico, «Ferma» da app/notifica, clear in
-        # onCreate/onDestroy: a live azzerato niente annuncio (il generico a
-        # video è stantio) e pending «Attivo/Fermo» intatto; annuncia e
-        # cancella il pending solo con un live nuovo presente. Il generico
-        # fresco lo annuncia KEY_STATUS, altrimenti l'heading ritardato.
+        # onCreate/onDestroy: a live azzerato il generico a video è stantio, quindi
+        # niente aggiornamento immediato (la regione live di statusText lo
+        # annuncerebbe, Piano N° 62) ma quello ritardato, annullato dal generico
+        # fresco di KEY_STATUS; con un live nuovo presente si mostra subito.
         main = sorgente("MainActivity.kt")
         listener = corpo(
             main,
@@ -157,11 +157,10 @@ class MinoriTest(unittest.TestCase):
             listener,
         )
         ramo_live, ramo_azzerato = listener.split("} else {", 1)
-        self.assertIn("cancelPendingEnabledAnnounce()", ramo_live)
-        self.assertIn("refreshStatus(announceChange = true", ramo_live)
-        self.assertIn("refreshStatus(announceChange = false)", ramo_azzerato)
-        self.assertNotIn("cancelPendingEnabledAnnounce()", ramo_azzerato)
-        self.assertNotIn("announceChange = true", ramo_azzerato)
+        self.assertIn("refreshStatus()", ramo_live)
+        self.assertIn("scheduleStatusRefresh()", ramo_azzerato)
+        self.assertNotIn("refreshStatus()", ramo_azzerato)
+        self.assertNotIn("announceForAccessibility", listener)
 
 
 if __name__ == "__main__":

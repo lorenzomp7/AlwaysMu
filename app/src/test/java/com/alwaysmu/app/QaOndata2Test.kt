@@ -804,27 +804,6 @@ class QaOndata2Test {
     }
 
     // ------------------------------------------------------------------
-    // 62 StatusAnnounce.announceAfterEnabledChange
-    // ------------------------------------------------------------------
-
-    @Test
-    fun `62 announceAfterEnabledChange - bordi della finestra e istanti incoerenti`() {
-        val w = StatusAnnounce.TOGGLE_ENABLED_WINDOW_MS
-        assertTrue(StatusAnnounce.announceAfterEnabledChange(null, 0L))
-        assertTrue(StatusAnnounce.announceAfterEnabledChange(null, Long.MAX_VALUE))
-        for (t in listOf(0L, 1L, 1_000_000L, Long.MAX_VALUE - w - 1)) {
-            assertFalse(StatusAnnounce.announceAfterEnabledChange(t, t))
-            assertFalse(StatusAnnounce.announceAfterEnabledChange(t, t + 1))
-            assertFalse(StatusAnnounce.announceAfterEnabledChange(t, t + w))
-            assertTrue(StatusAnnounce.announceAfterEnabledChange(t, t + w + 1))
-        }
-        // Tocco «nel futuro» (orologio incoerente): si annuncia.
-        assertTrue(StatusAnnounce.announceAfterEnabledChange(1_000L, 999L))
-        assertTrue(StatusAnnounce.announceAfterEnabledChange(Long.MAX_VALUE, 0L))
-        assertEquals(5_000L, w)
-    }
-
-    // ------------------------------------------------------------------
     // 60 SnoozePolicy.restoreAfterUndo
     // ------------------------------------------------------------------
 

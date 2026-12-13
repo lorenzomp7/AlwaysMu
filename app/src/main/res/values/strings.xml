@@ -238,9 +238,9 @@
     <string name="perm_progress">%1$d di %2$d fatti</string>
     <string name="perm_progress_required">%1$d di %2$d fatti: manca solo il facoltativo</string>
     <string name="perm_progress_all">Tutto fatto: %1$d di %2$d</string>
-    <string name="perm_state_done">Fatto</string>
-    <string name="perm_state_todo">Da fare</string>
-    <string name="perm_state_optional">Facoltativo</string>
+    <string name="perm_state_done">concesso</string>
+    <string name="perm_state_todo">da concedere</string>
+    <string name="perm_state_optional">da concedere, facoltativo</string>
     <string name="perm_grant">Concedi</string>
     <string name="perm_grant_cd">Concedi: %1$s</string>
     <string name="perm_row_cd">%1$s, %2$s. %3$s</string>

@@ -2,9 +2,8 @@
 
 Verifica senza telefono: bersagli tattili di almeno 48dp, etichette collegate ai campi,
 niente troncamenti che rompano il testo grande, intestazioni TalkBack, regioni live,
-annuncio di stato senza doppio annuncio enabled → stato stantio, listener dello
-stato live che a live azzerato non annuncia il generico stantio né cancella
-l'«Attivo/Fermo» in attesa, header fisso con stato e ultimo/prossimo controllo
+stato annunciato solo dalla regione live «polite» di statusText (una volta per
+cambio, aggiornamento ritardato per i cambi col dettaglio vecchio), header fisso con stato e ultimo/prossimo controllo
 sopra lo scroll e barra fissa in basso con Avvia/Ferma e «Controlla ora»
 (Piano N° 55).
 """
@@ -355,7 +354,7 @@ class HeaderFissoTest(unittest.TestCase):
         self.assertIn(
             "findViewById<Button>(R.id.checkNowButton).setOnClickListener { restartIfRunning() }", code
         )
-        refresh = re.search(r"private fun refreshStatus\(.*?\n    \}", code, re.S)
+        refresh = re.search(r"private fun refreshControls\(.*?\n    \}", code, re.S)
         self.assertIn("findViewById<Button>(R.id.checkNowButton).isEnabled = prefs.enabled", refresh.group(0))
 
     def test_insets_sulla_radice_e_scroll_senza_padding(self):
@@ -420,11 +419,13 @@ class HeaderFissoTest(unittest.TestCase):
         )
         self.assertIsNone(by_id(self.root, "toggleButton").get("style"))
 
-    def test_status_senza_live_region_ne_troncamento_ne_intestazione(self):
+    def test_status_regione_live_polite_senza_troncamento_ne_intestazione(self):
+        # Piano N° 62: «statusText con accessibilityLiveRegion="polite"».
         status = by_id(self.root, "statusText")
+        self.assertEqual(status.get(f"{AND}accessibilityLiveRegion"), "polite")
         self.assertEqual(status.get(f"{AND}textSize"), "14sp")
         self.assertEqual(dp(status.get(f"{AND}layout_marginTop")), 8)
-        for attr in ("accessibilityLiveRegion", "maxLines", "ellipsize"):
+        for attr in ("maxLines", "ellipsize"):
             with self.subTest(attr=attr):
                 self.assertIsNone(status.get(f"{AND}{attr}"))
         code = MAIN_KT.read_text(encoding="utf-8")
@@ -434,116 +435,92 @@ class HeaderFissoTest(unittest.TestCase):
 
 
 class AnnuncioStatoTest(unittest.TestCase):
-    """Niente doppio annuncio: pieno da KEY_STATUS o dal listener live con live nuovo
-    presente, da KEY_ENABLED solo il titolo ritardato."""
+    """Piano N° 62: lo stato lo annuncia solo la regione live di statusText, una volta
+    per cambio: niente announceForAccessibility per lo stato, testo riscritto solo se
+    cambia (senza orario), aggiornamento ritardato per i cambi col dettaglio vecchio."""
 
     def setUp(self):
         self.code = MAIN_KT.read_text(encoding="utf-8")
 
-    def test_listener_separa_status_ed_enabled(self):
-        # La vecchia forma combinata annunciava a enabled lo stato ancora stantio.
-        self.assertNotIn("KEY_STATUS || key == Prefs.KEY_ENABLED", self.code)
-        self.assertNotIn("KEY_ENABLED || key == Prefs.KEY_STATUS", self.code)
-        status = re.search(
-            r"Prefs\.KEY_STATUS -> runOnUiThread \{(.*?)\n            \}", self.code, re.S
-        )
-        self.assertIsNotNone(status, "ramo KEY_STATUS non trovato nel listener")
-        self.assertIn("cancelPendingEnabledAnnounce()", status.group(1))
-        self.assertIn("refreshStatus(announceChange = true", status.group(1))
+    def corpo(self, firma: str) -> str:
+        m = re.search(re.escape(firma) + r".*?\n    \}\n", self.code, re.S)
+        self.assertIsNotNone(m, firma)
+        return m.group(0)
+
+    def test_nessun_annuncio_manuale_dello_stato(self):
+        self.assertNotIn("statusText.announceForAccessibility", self.code)
+        for vecchio in (
+            "scheduleEnabledAnnounce", "cancelPendingEnabledAnnounce",
+            "enabledChangeFromToggle", "lastShownStatus",
+        ):
+            with self.subTest(vecchio=vecchio):
+                self.assertNotIn(vecchio, self.code)
+        self.assertNotIn("announceAfterEnabledChange", ANNOUNCE_KT.read_text(encoding="utf-8"))
+
+    def test_testo_riscritto_solo_se_cambia_senza_orario(self):
+        refresh = self.corpo("private fun refreshStatus()")
+        self.assertIn("cancelPendingStatusRefresh()", refresh)
+        self.assertIn("StatusAnnounce.cleaned(", refresh)
+        self.assertIn("if (statusText.text.toString() != shown) statusText.text = shown", refresh)
+
+    def test_listener_stato_subito_enabled_ritardato(self):
+        status = re.search(r"Prefs\.KEY_STATUS -> runOnUiThread \{ refreshStatus\(\) \}", self.code)
+        self.assertIsNotNone(status, "ramo KEY_STATUS non trovato")
         enabled = re.search(
             r"Prefs\.KEY_ENABLED -> runOnUiThread \{(.*?)\n            \}", self.code, re.S
         )
-        self.assertIsNotNone(enabled, "ramo KEY_ENABLED non trovato nel listener")
-        self.assertIn("refreshStatus(announceChange = false)", enabled.group(1))
-        self.assertIn("scheduleEnabledAnnounce()", enabled.group(1))
-        self.assertNotIn("announceChange = true", enabled.group(1))
-        # Tocco di Avvia/Ferma da qui: niente «Attivo/Fermo» ritardato (TalkBack legge
-        # già lo stato del pulsante e la snackbar), flag consumato al primo KEY_ENABLED.
-        corpo = enabled.group(1)
-        self.assertLess(
-            corpo.index("enabledChangeFromToggle = null"), corpo.index("scheduleEnabledAnnounce()")
-        )
+        self.assertIsNotNone(enabled, "ramo KEY_ENABLED non trovato")
+        self.assertIn("refreshControls()", enabled.group(1))
+        self.assertIn("scheduleStatusRefresh()", enabled.group(1))
+        self.assertNotIn("refreshStatus()", enabled.group(1))
+        schedule = self.corpo("private fun scheduleStatusRefresh()")
         self.assertIn(
-            "StatusAnnounce.announceAfterEnabledChange(fromToggle, SystemClock.elapsedRealtime())", corpo
-        )
-        self.assertIn(
-            "fun announceAfterEnabledChange(toggleAtMs: Long?, nowMs: Long): Boolean",
-            ANNOUNCE_KT.read_text(encoding="utf-8"),
-        )
-        toggle = self.code[self.code.index("toggleButton.setOnClickListener {"):]
-        self.assertTrue(
-            toggle.split("\n", 2)[1].strip().startswith("enabledChangeFromToggle = SystemClock.elapsedRealtime()")
-        )
-
-    def test_annuncio_enabled_solo_titolo_dopo_breve_attesa(self):
-        schedule = re.search(
-            r"private fun scheduleEnabledAnnounce\(\) \{(.*?)\n    \}", self.code, re.S
-        )
-        self.assertIsNotNone(schedule, "scheduleEnabledAnnounce non trovata")
-        self.assertIn("StatusAnnounce.heading(", schedule.group(1))
-        # Piano N° 61: stato su una riga «Attivo · …»; il titolo si taglia al
-        # separatore, che deve seguire subito «Attivo»/«Fermo» nelle stringhe.
-        self.assertIn("StatusAnnounce.heading(lastShownStatus.orEmpty())", schedule.group(1))
-        announce = ANNOUNCE_KT.read_text(encoding="utf-8")
-        self.assertIn('const val SEPARATOR = " · "', announce)
-        self.assertIn("cleaned(text).substringBefore(SEPARATOR)", announce)
-        strings = ET.parse(RES / "values" / "strings.xml").getroot()
-        values = {s.get("name"): s.text for s in strings.iter("string")}
-        self.assertEqual(values["status_running"], "Attivo · %1$s")
-        self.assertEqual(values["status_stopped"], "Fermo · %1$s")
-        self.assertIn(
-            "postDelayed(announce, StatusAnnounce.ENABLED_ANNOUNCE_DELAY_MS)", schedule.group(1)
+            "statusText.postDelayed(refresh, StatusAnnounce.ENABLED_ANNOUNCE_DELAY_MS)", schedule
         )
         announce = ANNOUNCE_KT.read_text(encoding="utf-8")
         delay = re.search(r"ENABLED_ANNOUNCE_DELAY_MS = (\d+)L", announce)
         self.assertIsNotNone(delay, "ENABLED_ANNOUNCE_DELAY_MS non trovata")
         self.assertTrue(300 <= int(delay.group(1)) <= 1500, delay.group(1))
 
-    def test_listener_live_azzerato_non_annuncia_ne_cancella_pending(self):
-        # Live→generico, «Ferma» da app/notifica, clear onCreate/onDestroy:
-        # annuncio e cancellazione del pending solo con un live nuovo; a live
-        # azzerato solo refresh silenzioso (generico fresco da KEY_STATUS o
-        # heading ritardato, mai «Fermo: … Musica in riproduzione» stantio).
-        listener = re.search(
-            r"private val liveStatusListener.*?\n    \}\n", self.code, re.S
-        )
-        self.assertIsNotNone(listener, "liveStatusListener non trovato")
-        corpo = listener.group(0)
-        self.assertIn(
-            "StatusAnnounce.shouldAnnounceLiveChange(LiveStatus.current())", corpo
-        )
-        ramo_live, ramo_azzerato = corpo.split("} else {", 1)
-        self.assertIn("cancelPendingEnabledAnnounce()", ramo_live)
-        self.assertIn("refreshStatus(announceChange = true", ramo_live)
-        self.assertIn("refreshStatus(announceChange = false)", ramo_azzerato)
-        self.assertNotIn("cancelPendingEnabledAnnounce()", ramo_azzerato)
-        self.assertNotIn("announceChange = true", ramo_azzerato)
-        announce = ANNOUNCE_KT.read_text(encoding="utf-8")
-        self.assertIn(
-            "fun shouldAnnounceLiveChange(live: String?): Boolean = live != null",
-            announce,
-        )
+    def test_listener_live_nuovo_subito_azzerato_ritardato(self):
+        listener = self.corpo("private val liveStatusListener")
+        self.assertIn("StatusAnnounce.shouldAnnounceLiveChange(LiveStatus.current())", listener)
+        ramo_live, ramo_azzerato = listener.split("} else {", 1)
+        self.assertIn("refreshStatus()", ramo_live)
+        self.assertIn("scheduleStatusRefresh()", ramo_azzerato)
+        self.assertNotIn("refreshStatus()", ramo_azzerato)
+
+    def test_tocco_senza_annuncio_proprio(self):
+        toggle = self.code[self.code.index("toggleButton.setOnClickListener {"):]
+        toggle = toggle[:toggle.index("refreshControls()") + len("refreshControls()")]
+        self.assertNotIn("announceForAccessibility", toggle)
+        self.assertNotIn("refreshStatus()", toggle)
 
     def test_state_description_sul_pulsante_principale(self):
         # Piano N° 62: «attivo»/«fermo» come stato del pulsante, aggiornato
-        # insieme al testo in refreshStatus.
-        refresh = re.search(
-            r"private fun refreshStatus\(.*?\n    \}", self.code, re.S
-        )
-        self.assertIsNotNone(refresh, "refreshStatus non trovata")
-        self.assertIn("ViewCompat.setStateDescription(", refresh.group(0))
-        self.assertIn("toggleButton", refresh.group(0))
-        self.assertIn("R.string.state_active", refresh.group(0))
-        self.assertIn("R.string.state_stopped", refresh.group(0))
+        # insieme al testo del pulsante in refreshControls.
+        refresh = self.corpo("private fun refreshControls()")
+        self.assertIn("ViewCompat.setStateDescription(", refresh)
+        self.assertIn("toggleButton", refresh)
+        self.assertIn("R.string.state_active", refresh)
+        self.assertIn("R.string.state_stopped", refresh)
         strings = ET.parse(RES / "values" / "strings.xml").getroot()
         values = {s.get("name"): s.text for s in strings.iter("string")}
         self.assertEqual(values["state_active"], "attivo")
         self.assertEqual(values["state_stopped"], "fermo")
 
-    def test_annuncio_ritardato_cancellato_in_on_pause(self):
+    def test_righe_permessi_concesso_da_concedere(self):
+        strings = ET.parse(RES / "values" / "strings.xml").getroot()
+        values = {s.get("name"): s.text for s in strings.iter("string")}
+        self.assertEqual(values["perm_state_done"], "concesso")
+        self.assertEqual(values["perm_state_todo"], "da concedere")
+        self.assertTrue(values["perm_state_optional"].startswith("da concedere"))
+        self.assertIn("R.string.perm_row_cd, title, stateLabel", self.code)
+
+    def test_aggiornamento_ritardato_cancellato_in_on_pause(self):
         on_pause = re.search(r"override fun onPause\(\) \{(.*?)\n    \}", self.code, re.S)
         self.assertIsNotNone(on_pause, "onPause non trovata")
-        self.assertIn("cancelPendingEnabledAnnounce()", on_pause.group(1))
+        self.assertIn("cancelPendingStatusRefresh()", on_pause.group(1))
 
 
 if __name__ == "__main__":
