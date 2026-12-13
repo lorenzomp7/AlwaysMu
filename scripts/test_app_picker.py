@@ -212,7 +212,7 @@ class LayoutTest(unittest.TestCase):
         stringhe = valori("values", "strings.xml", "string")
         self.assertEqual("Cerca app", stringhe["app_picker_search_hint"])
         self.assertEqual(
-            "Nessuna app corrisponde alla ricerca.", stringhe["app_picker_empty"]
+            "Nessuna app trovata: prova un altro nome.", stringhe["app_picker_empty"]
         )
         self.assertTrue(stringhe["app_picker_clear_search"])
         self.assertEqual("App del catalogo", stringhe["app_picker_section_catalog"])

@@ -105,6 +105,20 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   Azzerata solo da un tentativo riuscito, quando suona l'app scelta (`resetsOnMusicSeen`, non un
   video o un vocale) o da una connessione vera; dopo 5 fallimenti mostra un'azione consigliata e
   invia una sola notifica per serie di fallimenti; pura e testata.
+  Attesa per la rete (Piano N° 26, f256441, ea8195b, 49cd309): campo `offlineUntilMs` dello
+  stato, persistente nella chiave `relaunch_offline_until_ms` (ora reale di fine, 0 = nessuna,
+  file delle preferenze principali come gli altri campi). `onOfflineFailure` mette solo
+  `offlineUntilMs = now + OFFLINE_WAIT_MS` (30 min): contatore, `lastAttemptAtMs` e
+  `noticeSent` non cambiano, quindi l'attesa per la rete non porta mai alla notifica dei
+  fallimenti. `canLaunch` e `remainingMs` ne tengono conto (`offlineRemainingMs`; un orologio
+  tornato indietro di oltre 30 min la annulla). Si toglie a **ogni ONLINE** mentre è attiva,
+  qualunque sia lo stato prima (anche OFFLINE → UNKNOWN → ONLINE:
+  `NetworkPolicy.clearsOfflineWait`), dal callback di rete e dal cancello di `runCheck`, con un
+  ricontrollo subito (`NetworkPolicy.recheckOnOnline`); il ritorno della rete
+  (`RelaunchBackoff.onNetworkOnline`) toglie solo `offlineUntilMs`, il minimo di 5 min e il
+  contatore restano. `clearRelaunchBackoff` (connessione vera, musica dell'app scelta) azzera
+  tutto, attesa per la rete compresa. Test `RelaunchBackoffTest`, `NetworkPolicyTest`, guardia
+  `scripts/test_offline_content.py`.
 - `BrowserResume.kt`: ripresa senza aprire l'app (Piano N° 8 e 50): scelta del servizio esportato
   classico o Media3 (`BrowserPicker`, al massimo 2), decisione al collegamento, secondo servizio dopo
   un rifiuto rapido, tetto di 4 s, codici `BRW` del registro; collegamento tenuto dopo «ancora in
@@ -254,7 +268,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   «apertura della pagina scelta», TRY invariato, stato generico «Apro la pagina scelta in
   <app>»); `clearDiagnostics`/statistiche non cancellano le pagine,
   `hasAnySavedPreference` include il file. UI in «App musicale» dopo le checkbox e prima
-  di compatibilità: TextInputLayout outlined «Pagina da aprire (facoltativa)»,
+  di compatibilità: TextInputLayout outlined «Pagina da aprire, facoltativa»,
   TextInputEditText textUri una riga/Fatto/autofill no, «Salva pagina»/«Cancella pagina»
   (cancella solo con salvata corrente), stato breve, nota solo https/radio web/playlist/
   senza pagina apre app; carica `appOptionKey`, predefinita non risolta disabilitato mai
@@ -317,7 +331,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   pacchetto e value = API Android solo a invio accettato; testi italiani in
   `EventLogFormat`, test JVM in `EventLogFormatTest`.
 - `LaunchFallbackPolicy.kt` (pura e testata): avviso di ripartenza toccabile
-  (Piano N° 39), opt-in «Avvisami se non posso aprire l'app musicale» nelle
+  (Piano N° 39), opt-in «Avvisa se l'apertura è bloccata» nelle
   opzioni avanzate del servizio (chiave `launch_fallback_notification_enabled`,
   spento di default e corrotto = spento, configurazione attiva che espande la
   sezione Piano N° 59; standard = completa, nessun permesso/componente/manifest
@@ -330,7 +344,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   apribile escluso per entrambi i motivi, invio non registrato nel budget
   escluso.
   Presentazione solo a fine dello stesso tentativo NO_MUSIC con guardie fresche
-  tutte (opt-in, servizio attivo, fuori chiamata/ore di silenzio/pausa, nessun
+  tutte (opt-in, servizio attivo, fuori chiamata/fascia di silenzio/pausa, nessun
   «chiedi» in attesa o rifiutato, uscita ALLOW, errore di sessione non
   bloccante, musica non in riproduzione né in partenza, nessun episodio già
   presentato): notifica dei fallimenti ripetuti nella stessa fine tentativo =

@@ -282,6 +282,7 @@ class MainActivity : AppCompatActivity() {
         offlineContent = findViewById(R.id.offlineContent)
         // Play dalla notifica (Piano N° 12): solo versione completa, nascosto nella standard.
         notificationPlay.visibility = if (BuildConfig.HAS_MEDIA_LISTENER) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.notificationPlayNote).visibility = notificationPlay.visibility
         // Pagina scelta da aprire al posto dell'app (Piano N° 33): campo,
         // salvataggio esplicito con conferma e cancellazione immediata.
         browserUrlLayout = findViewById(R.id.browserUrlLayout)

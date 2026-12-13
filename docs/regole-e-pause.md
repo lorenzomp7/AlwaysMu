@@ -1,6 +1,6 @@
 # Regole e pause
 
-Dettagli spostati così come sono da `AGENTS.md` (sezione «Struttura», 13/12/2026): uscita audio, pause, tolleranza alla connessione, «chiedi alla connessione», wake lock, controlli a riposo, chiamate e ore di silenzio.
+Dettagli spostati così come sono da `AGENTS.md` (sezione «Struttura», 13/12/2026): uscita audio, pause, tolleranza alla connessione, «chiedi alla connessione», wake lock, controlli a riposo, chiamate e fasce di silenzio.
 Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione diversa.
 
 - `OutputPolicy.kt`: uscita audio (Bluetooth, cablata, modalità auto/Android Auto, altoparlante), quando avviare o mettere in pausa, sorveglianza di 20 s dopo la perdita di cuffie o auto; pura e testata.
@@ -29,12 +29,12 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   `ACTION_ASK_PLAY`/`ACTION_ASK_SKIP` con id episodio, `deleteIntent` = «Non ora».
 - `WakePolicy.kt`: quando tenere il wake lock (rilasciato in attesa di cuffie o auto, con la pausa
   «fino alla connessione», in attesa di risposta a «chiedi alla connessione» o dopo un «Non ora»
-  (`askHold`), nelle ore di silenzio (`quietHold`, Piano N° 16) e con la pausa a tempo il cui
+  (`askHold`), in una fascia di silenzio (`quietHold`, Piano N° 16) e con la pausa a tempo il cui
   allarme di fine pausa è armato (`timedSnoozeHold`, Piano N° 18; il servizio lo passa solo
   senza tetto al volume attivo sul dispositivo), salvo lavoro in corso — tentativo, sorveglianza
   dopo una perdita, conferma di pausa, chiamata; senza allarme armato la pausa a tempo lo tiene
   come prima); pura e testata.
-- `IdleCheckPolicy.kt`: prossimo controllo a riposo: nessuno nelle ore di silenzio (`quietHold`,
+- `IdleCheckPolicy.kt`: prossimo controllo a riposo: nessuno in una fascia di silenzio (`quietHold`,
   Piano N° 16, priorità massima anche su tetto e chiamata: risveglia l'allarme di fine fascia),
   con la pausa «fino alla connessione» o con `askHold` (Piano N° 25; lo risveglia l'evento di
   sistema: connessione, risposta, scollegamento, scadenza) e con la pausa a tempo con allarme
@@ -46,12 +46,12 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   come prima, controllo lento (60 s) in attesa d'uscita o con `DEVICE_OFF`; pura e testata.
 - `AfterCall.kt`: chiamate (modi audio, attesa di 4 s dopo la fine, controllo ogni 5 s in chiamata
   sotto Android 12); pura e testata.
-- Aggiornamento del 13/12/2026 (Piano N° 16, 1777b04): ore di silenzio per dispositivo.
+- Aggiornamento del 13/12/2026 (Piano N° 16, 1777b04): fasce di silenzio per dispositivo.
   `QuietHoursPolicy.appliesTo(quiet, ignoreQuietHours)` (pura e testata); nel servizio
-  `isQuietFor(key)` = fascia attiva e dispositivo senza «Ignora le ore di silenzio» (campo `quiet`
+  `isQuietFor(key)` = fascia attiva e dispositivo senza «Ignora le fasce di silenzio» (campo `quiet`
   di AMDEV8) e `isQuietNow()` delega a `isQuietFor(activeKey)`; riga QUIET e allarme restano della
-  fascia. Interruttore «Ignora le ore di silenzio» in «Dispositivi».
-- Aggiornamento del 13/12/2026 (Piano N° 16, b80fd09): ore di silenzio come **elenco di fasce**
+  fascia. Interruttore «Ignora le fasce di silenzio» in «Dispositivi».
+- Aggiornamento del 13/12/2026 (Piano N° 16, b80fd09): «Fasce di silenzio» come **elenco di fasce**
   (fino a 6), ognuna con orari e giorni. `QuietHoursPolicy` (pura): `QuietWindow` (inizio, fine,
   giorni del giorno d'inizio, regola della mezzanotte di sempre) e `QuietSchedule` (interruttore +
   fasce, `MAX_WINDOWS` = 6); `isQuiet` = almeno una fascia attiva; `nextTransitionMs` sui confini
@@ -62,12 +62,17 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   (`quiet_hours_*`) diventa la prima e unica, con i suoi giorni (deviazione dichiarata: i giorni
   scelti si conservano invece di forzarli tutti); `setQuietSchedule` scrive anche le chiavi
   vecchie. Nel servizio solo `quietStateNow` e `isQuietFor` usano l'elenco; anche riquadro rapido
-  e controllo di compatibilità lo leggono. Interfaccia nelle opzioni avanzate: interruttore,
-  «Fasce: N di 6», una riga per fascia (`item_quiet_window.xml`) con «Modifica» ed «Elimina»,
-  «Aggiungi fascia», dialogo con i TimePicker e i giorni come chip Lu…Do (48dp); ogni salvataggio
-  passa da «Annulla» (`SnackbarPolicy.canUndoQuietSchedule`). Test `QuietScheduleTest`. La
+  e controllo di compatibilità lo leggono. Interfaccia nelle opzioni avanzate: interruttore
+  «Fasce di silenzio» con il sottotitolo (Piano N° 61), «Fasce: N di 6», una riga per fascia
+  (`item_quiet_window.xml`) con «Modifica» ed «Elimina», «Aggiungi fascia», dialogo «Fascia di
+  silenzio» con i TimePicker e i giorni come chip Lu…Do (48dp). Nomi (Piano N° 16, f7ed889):
+  «Fasce di silenzio» la sezione, «Fascia di silenzio» la singola fascia, stato e riquadro
+  «Fascia di silenzio fino alle HH:MM», registro «Fascia di silenzio: inizio/fine…»; guardia
+  `scripts/test_testi_piano.py` (mai «ore di silenzio» nei testi). Il salvataggio mostra
+  «Fascia di silenzio salvata» senza azione; «Elimina» agisce subito, senza conferma, con
+  «Fascia eliminata · Annulla» (Piano N° 60, `SnackbarPolicy.canUndoQuietSchedule`). Test `QuietScheduleTest`. La
   descrizione qui sotto è quella della fascia singola, che resta come prima fascia convertita.
-- `QuietHoursPolicy.kt`: ore di silenzio (Piano N° 16), una fascia opt-in spenta di default
+- `QuietHoursPolicy.kt`: fascia di silenzio (Piano N° 16), una fascia opt-in spenta di default
   (23:00–07:00, tutti i giorni; chiavi `quiet_hours_enabled`/`_start`/`_end`/`_days` in `Prefs`,
   lettura validata e scrittura atomica, valori corrotti o fascia invalida fail-open): fascia
   [inizio, fine) in ora locale, notturna con giorni dell'inizio, inizio = fine o nessun giorno

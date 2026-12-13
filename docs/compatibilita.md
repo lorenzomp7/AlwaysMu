@@ -128,7 +128,7 @@ dichiara l'app, senza avviare la musica e senza aprirla: nessun comando, nessun 
 apertura, nessun collegamento al suo servizio, nessun permesso chiesto da lì.
 
 Significato degli esiti, righe S N R B K L più Q (ricerca vuota) e U (pagina scelta, punto 33), poi permessi di AlwaysMu e
-contesto «Adesso» (chiamata, fase, ore di silenzio, pausa: solo informativo):
+contesto «Adesso» (chiamata, fase, fascia di silenzio, pausa: solo informativo):
 
 - **dichiarato / non dichiarato**: l'app dichiara o no quel modo (servizio multimediale per la
   ripresa, ricevitore MEDIA_BUTTON per il tasto diretto, icona nel launcher per l'apertura —

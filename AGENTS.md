@@ -41,7 +41,7 @@ Regole e pause → [docs/regole-e-pause.md](docs/regole-e-pause.md)
 - `WakePolicy.kt`, `IdleCheckPolicy.kt`, `AfterCall.kt`: wake lock, controlli a riposo, chiamate.
 - `QuietHoursPolicy.kt` (`QuietWindow`, `QuietSchedule`), `QuietScheduleCodec.kt`: fasce di silenzio (elenco, formato AMQH1), per dispositivo con `appliesTo`.
 
-Interfaccia → [docs/interfaccia.md](docs/interfaccia.md) (scrittura dei testi: [docs/scrittura-ui.md](docs/scrittura-ui.md))
+Interfaccia → [docs/interfaccia.md](docs/interfaccia.md) (le 5 regole dei testi: [docs/testi.md](docs/testi.md))
 - `MainActivity.kt`, `Prefs.kt`, `MusicApp.kt`: interfaccia, permessi, impostazioni e catalogo app;
   `BootReceiver.kt` (riavvio dopo boot o aggiornamento) è descritto con `MainActivity`.
 - `IntervalSteps.kt`, `IntervalSection.kt`, `SectionCollapsePolicy.kt`, `FirstRunPolicy.kt`: intervallo (salvato e applicato subito), sezioni, prima configurazione.
@@ -99,7 +99,7 @@ dillo all'utente invece di dichiarare i test passati (come chiede CLAUDE.md).
   conversione delle vecchie chiavi in `MusicApp.normalizeKey`.
 - Il flavor `standard` non deve dichiarare l'accesso alle notifiche (Play Protect).
 - `debug.keystore` è voluto (firma stabile tra build): non cambiarlo.
-- Testi dell'interfaccia in italiano (`res/values/strings.xml`).
+- Testi dell'interfaccia in italiano (`res/values/strings.xml`), con le 5 regole di `docs/testi.md`.
 - Segui il «Cosa fare» della voce del Piano; se te ne scosti, dichiara la deviazione
   in «Realizzazione» (e nel messaggio del commit).
 - Una voce resta «Fatta = No» finché Lorenzo non l'ha provata sul Pixel.
@@ -118,7 +118,7 @@ dillo all'utente invece di dichiarare i test passati (come chiede CLAUDE.md).
 ## Dove sono i dettagli
 
 - `docs/`: un documento per gruppo di file (vedi «Mappa del codice»), più
-  `docs/scrittura-ui.md` (testi) e `docs/compatibilita.md` (audit delle app musicali).
+  `docs/testi.md` (le 5 regole dei testi) e `docs/compatibilita.md` (audit delle app musicali).
 - `docs/piano-divisione-servizio.md`: piano per dividere `MusicWatchdogService` (sessione dedicata).
 - `README.md`: cosa fa l'app per chi la usa.
 - `tasks/todo.md` e `tasks/plan.md`: lavoro in corso.
