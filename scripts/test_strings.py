@@ -1,8 +1,9 @@
 """Guardie di scrittura UI (Piano N° 61): python3 -m unittest discover -s scripts
 
-Regole verificabili di docs/testi.md: pulsanti di al massimo 5 parole
-(regola 1), niente spiegazioni tra parentesi (regola 2, allowlist motivata
-dei formati tecnici), niente simboli da leggere ● ○ ⚠ ✓ ⋮ (regola 5). Più le
+Regole verificabili di docs/testi.md: etichette di 2-5 parole
+(regola 1, eccezioni motivate), niente spiegazioni tra parentesi (regola 2, allowlist motivata
+dei formati tecnici), niente simboli da leggere ● ○ ⚠ ✓ ⋮ (regola 5), niente
+«ogni 30 secondi» (voce 34, assorbita dalla 61). Più le
 tipografiche: niente «...» né virgolette dritte nei valori, placeholder
 posizionali validi, niente spazi iniziali, finali, doppi o anomali (tab,
 NBSP), intervalli con lineetta (–) anche tra placeholder, unità spaziate. Tono, genere, terminologia e punto finale
@@ -47,7 +48,35 @@ PARENTESI_AMMESSE = {
     "device_label_kind_addr",
 }
 # Regola 1: etichetta di un pulsante, casella, interruttore o scelta.
+PAROLE_MIN_ETICHETTA = 2
 PAROLE_MAX_ETICHETTA = 5
+# Eccezioni alla regola 1: etichette di una parola scritte alla lettera nell'Excel di un'altra
+# voce (nome → (voce, testo atteso)). Il testo è fissato qui: cambiarlo in strings.xml fa
+# fallire il test. Le altre etichette imposte hanno già 2 o più parole o non sono lette
+# come etichetta dalla guardia (chip creati in codice, canali, titoli) e le fissano:
+# StringheImposteTest (ask_play, ask_skip, ask_open, device_ask_auto, device_ask_ask,
+# interval_custom, device_empty_nothing, devices_title, status_wait_output,
+# channel_launch_fallback_name), test_first_run.py (first_run_later, first_run_start),
+# test_snackbars.py (snackbar_app_not_responding), test_manifest.py (suffisso di
+# status_session_error, «errore dell'app»).
+ETICHETTE_IMPOSTE_EXCEL = {
+    "snackbar_undo": (60, "Annulla"),
+    "snackbar_retry": (60, "Riprova"),
+    "perm_grant": (56, "Concedi"),
+    "section_service_advanced": (59, "Avanzate"),
+    "log_copy": (7, "Copia"),
+    "log_share": (7, "Condividi"),
+    "shortcut_ferma": (64, "Ferma"),
+    "section_devices": (10, "Dispositivi"),
+}
+# Simboli o abbreviazioni usati come testo di un widget: il layout deve dare un
+# contentDescription completo (regola 5).
+GLIFI_DESCRITTI = {
+    "interval_minus", "interval_plus",
+    "quiet_day_short_mon", "quiet_day_short_tue", "quiet_day_short_wed",
+    "quiet_day_short_thu", "quiet_day_short_fri", "quiet_day_short_sat",
+    "quiet_day_short_sun",
+}
 WIDGET_ETICHETTA = {
     "Button", "MaterialButton", "CheckBox", "MaterialCheckBox", "SwitchMaterial",
     "MaterialSwitch", "RadioButton", "MaterialRadioButton", "Chip",
@@ -179,14 +208,15 @@ def parole(value: str) -> int:
 
 def etichette_pulsanti() -> set[str]:
     """Nomi delle stringhe usate come etichetta di un pulsante: testo dei
-    widget nei layout, stringhe passate ai pulsanti di dialoghi, snackbar e
+    widget nei layout (e titoli di sezione, stile SectionTitle), stringhe passate ai pulsanti di dialoghi, snackbar e
     notifiche nel Kotlin (stessa riga della chiamata) ed etichette delle
     scorciatoie. Le etichette composte in codice («App: %1$s») restano fuori."""
     android = "{http://schemas.android.com/apk/res/android}"
     nomi = set()
     for layout in LAYOUTS.glob("*.xml"):
         for el in ET.parse(layout).iter():
-            if el.tag.split(".")[-1] not in WIDGET_ETICHETTA:
+            titolo = el.get("style") == "@style/SectionTitle"
+            if el.tag.split(".")[-1] not in WIDGET_ETICHETTA and not titolo:
                 continue
             testo = el.get(android + "text") or ""
             if testo.startswith("@string/"):
@@ -204,6 +234,23 @@ def etichette_pulsanti() -> set[str]:
             if testo.startswith("@string/"):
                 nomi.add(testo[len("@string/"):])
     return nomi
+
+
+def glifi_senza_descrizione() -> list[str]:
+    """Nomi di GLIFI_DESCRITTI usati come testo di un widget senza contentDescription."""
+    android = "{http://schemas.android.com/apk/res/android}"
+    usati = set()
+    senza = []
+    for layout in LAYOUTS.glob("*.xml"):
+        for el in ET.parse(layout).iter():
+            testo = el.get(android + "text") or ""
+            nome = testo[len("@string/"):] if testo.startswith("@string/") else ""
+            if nome in GLIFI_DESCRITTI:
+                usati.add(nome)
+                if not el.get(android + "contentDescription"):
+                    senza.append(f"{layout.name}: {nome}")
+    senza += [f"non usato in nessun layout: {n}" for n in sorted(GLIFI_DESCRITTI - usati)]
+    return senza
 
 
 def senza_commenti(source: str) -> str:
@@ -281,8 +328,9 @@ class ValoriTest(unittest.TestCase):
                 self.assertIn(name, self.values)
                 self.assertTrue(parentesi(self.values[name]))
 
-    def test_pulsanti_al_massimo_cinque_parole(self):
+    def test_etichette_da_due_a_cinque_parole(self):
         nomi = etichette_pulsanti()
+        self.assertIn("section_diag", nomi)  # sonda: i titoli di sezione sono letti
         self.assertIn("check_now", nomi)  # sonda: il layout è letto
         self.assertIn("snackbar_undo", nomi)  # sonda: il Kotlin è letto
         self.assertIn("shortcut_controlla_ora_long", nomi)  # sonda: le scorciatoie
@@ -290,6 +338,36 @@ class ValoriTest(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertLessEqual(parole(self.values[name]), PAROLE_MAX_ETICHETTA,
                                      self.values[name])
+
+    def test_etichette_almeno_due_parole(self):
+        # Regola 1: minimo 2 parole, salvo i testi imposti dall'Excel di altre voci
+        # e i simboli con contentDescription (stessa lista dei test sopra).
+        for name in sorted(etichette_pulsanti()):
+            with self.subTest(name=name):
+                if name in ETICHETTE_IMPOSTE_EXCEL or name in GLIFI_DESCRITTI:
+                    continue
+                self.assertGreaterEqual(parole(self.values[name]), PAROLE_MIN_ETICHETTA,
+                                        self.values[name])
+
+    def test_eccezioni_senza_voci_morte(self):
+        nomi = etichette_pulsanti()
+        for name, (voce, testo) in ETICHETTE_IMPOSTE_EXCEL.items():
+            with self.subTest(name=name):
+                self.assertIn(name, self.values)
+                self.assertEqual(self.values[name], testo, f"testo imposto dalla voce {voce}")
+                self.assertIn(name, nomi, "voce inerte: la guardia non la legge come etichetta")
+                self.assertLess(parole(testo), PAROLE_MIN_ETICHETTA, "ha già 2 parole: togliere")
+
+    def test_simboli_con_contentdescription(self):
+        self.assertEqual(glifi_senza_descrizione(), [])
+
+    def test_niente_ogni_30_secondi(self):
+        # Voce 34, assorbita dalla 61: il controllo non è «ogni 30 secondi».
+        for name, value in self.values.items():
+            with self.subTest(name=name):
+                self.assertNotIn("ogni 30 secondi", value.lower())
+        with self.subTest(file="README.md"):
+            self.assertNotIn("ogni 30 secondi", (ROOT / "README.md").read_text(encoding="utf-8").lower())
 
     def test_niente_spazi_iniziali_finali_o_doppi(self):
         for name, value in self.values.items():

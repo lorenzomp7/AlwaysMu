@@ -451,7 +451,7 @@ object EventLogFormat {
         }
         LogType.HOLD -> when (e.detail) {
             StartReason.BOOT.name -> "Telefono acceso: nessun avvio per ${wholeSeconds(e.value)}"
-            StartReason.UPDATE.name -> "AlwaysMu aggiornata: nessun avvio per ${wholeSeconds(e.value)}"
+            StartReason.UPDATE.name -> "AlwaysMu aggiornato: nessun avvio per ${wholeSeconds(e.value)}"
             else -> "Attesa all'avvio"
         }
         LogType.SESSION_STATE -> "Stato della sessione di ${app(e.pkg)}: ${sessionState(e.value)}"

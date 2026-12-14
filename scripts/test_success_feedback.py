@@ -89,12 +89,13 @@ class SpuntaTest(unittest.TestCase):
         panel = sorgente("StatusPanel.kt")
         icona = corpo(panel, "fun refreshIcon()")
         self.assertIn("StatusIconPolicy.isPlayingStatus(StatusAnnounce.cleaned(prefs.lastStatus), playingFormats)", icona)
-        self.assertIn("val animationsOn = animatorDurationScale() > 0f", icona)
+        self.assertIn("val animationsOn = animationsOn()", icona)
         self.assertIn("StatusIconPolicy.animateCheck(lastPlaying, playing, animationsOn)", icona)
         self.assertIn("StatusIconPolicy.icon(prefs.enabled, playing, animationsOn)", icona)
         self.assertIn("R.drawable.avd_check", icona)
         self.assertIn("if (animate) (check as? Animatable)?.start()", icona)
         self.assertNotIn("announceForAccessibility", icona)
+        self.assertIn("fun animationsOn(): Boolean = StatusIconPolicy.animationsOn(animatorDurationScale())", panel)
         self.assertIn("Settings.Global.ANIMATOR_DURATION_SCALE", panel)
         for testo in ("status_playing", "status_playing_app", "status_started"):
             self.assertIn(f"R.string.{testo}", panel)
@@ -117,10 +118,11 @@ class SpuntaTest(unittest.TestCase):
     def test_vibrazione_al_tocco_di_avvia_ferma(self):
         toggle = self.main[self.main.index("toggleButton.setOnClickListener {"):]
         toggle = toggle[:toggle.index("if (prefs.enabled)")]
+        # Nessuna vibrazione con le animazioni spente (Piano N° 67): decide ConfirmHapticPolicy.
+        self.assertIn("ConfirmHapticPolicy.decide(Build.VERSION.SDK_INT, statusPanel.animationsOn())", toggle)
         self.assertIn("toggleButton.performHapticFeedback(", toggle)
         self.assertIn("HapticFeedbackConstants.CONFIRM", toggle)
         self.assertIn("HapticFeedbackConstants.VIRTUAL_KEY", toggle)
-        self.assertIn("Build.VERSION_CODES.R", toggle)
 
 
 class OptInToltoTest(unittest.TestCase):

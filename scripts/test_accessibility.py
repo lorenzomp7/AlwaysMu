@@ -197,42 +197,49 @@ class IntervalloTest(unittest.TestCase):
 
 
 class ColonnaTest(unittest.TestCase):
-    """Piano N° 66: colonna del contenuto, piena in verticale, 600dp centrata in
-    orizzontale da 720dp di finestra, su scroll, intestazione e barra di entrambe le schermate."""
+    """Piano N° 66: colonna del contenuto al massimo 600dp in orizzontale (ContentColumnLayout,
+    dimen content_max_width), senza uscire dalla finestra, su scroll, intestazione e barra."""
 
-    def stile(self, cartella: str) -> dict:
-        root = ET.parse(RES / cartella / "themes.xml").getroot()
-        style = next(s for s in root.iter("style") if s.get("name") == "ContentColumn")
-        return {i.get("name"): i.text for i in style.iter("item")}
+    TAG = "com.alwaysmu.app.ContentColumnLayout"
+
+    def dimen(self, cartella: str) -> str:
+        root = ET.parse(RES / cartella / "dimens.xml").getroot()
+        return next(d.text for d in root.iter("dimen") if d.get("name") == "content_max_width")
 
     def test_larghezze_per_orientamento(self):
-        self.assertEqual(self.stile("values")["android:layout_width"], "match_parent")
-        self.assertEqual(self.stile("values-w720dp-land")["android:layout_width"], "600dp")
-        # Non values-land: schermo diviso (~420dp) e telefoni compatti in orizzontale
-        # restano a tutta larghezza, la colonna da 600dp non esce dalla finestra.
+        self.assertEqual(self.dimen("values"), "0dp")
+        self.assertEqual(self.dimen("values-land"), "600dp")
+        # Né values-w720dp-land né values-land/themes.xml: il limite è dimen + ContentColumnLayout,
+        # che non esce mai dalla finestra (schermo diviso, telefoni compatti).
+        self.assertFalse((RES / "values-w720dp-land").exists())
         self.assertFalse((RES / "values-land" / "themes.xml").exists())
-        for cartella in ("values", "values-w720dp-land"):
-            with self.subTest(cartella=cartella):
-                self.assertEqual(
-                    self.stile(cartella)["android:layout_gravity"], "center_horizontal"
-                )
+        root = ET.parse(RES / "values" / "themes.xml").getroot()
+        style = next(s for s in root.iter("style") if s.get("name") == "ContentColumn")
+        items = {i.get("name"): i.text for i in style.iter("item")}
+        self.assertEqual(items["android:layout_width"], "match_parent")
+        self.assertEqual(items["android:layout_gravity"], "center_horizontal")
 
     def test_applicata_senza_larghezza_propria(self):
+        for nome in (
+            "activity_main.xml", "activity_devices.xml", "activity_first_run.xml",
+            "activity_event_log.xml", "activity_compatibility.xml", "activity_app_trial.xml",
+        ):
+            colonne = [
+                el for el in layout(nome).iter() if el.get("style") == "@style/ContentColumn"
+            ]
+            self.assertGreaterEqual(len(colonne), 2, nome)
+            for el in colonne:
+                with self.subTest(layout=nome, tag=el.tag):
+                    self.assertEqual(el.tag, self.TAG)
+                    self.assertIsNone(el.get(f"{AND}layout_width"))
         main = layout("activity_main.xml")
-        scroll_content = list(by_id(main, "scroll"))[0]
-        devices = layout("activity_devices.xml")
-        dev_header = list(devices)[0]
-        dev_content = list(by_id(devices, "devicesScroll"))[0]
         for nome, el in (
             ("header", by_id(main, "header")),
-            ("scroll", scroll_content),
+            ("scroll", list(by_id(main, "scroll"))[0]),
             ("bottomBar", by_id(main, "bottomBar")),
-            ("devicesHeader", dev_header),
-            ("devicesScroll", dev_content),
         ):
             with self.subTest(view=nome):
-                self.assertEqual(el.get("style"), "@style/ContentColumn")
-                self.assertIsNone(el.get(f"{AND}layout_width"))
+                self.assertEqual(el.tag, self.TAG)
 
 
 class TestoGrandeTest(unittest.TestCase):

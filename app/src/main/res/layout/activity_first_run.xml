@@ -11,7 +11,7 @@
     android:layout_height="match_parent"
     android:orientation="vertical">
 
-    <LinearLayout
+    <com.alwaysmu.app.ContentColumnLayout
         style="@style/ContentColumn"
         android:layout_height="wrap_content"
         android:background="?attr/colorSurfaceContainer"
@@ -57,7 +57,7 @@
             android:layout_marginTop="8dp"
             android:importantForAccessibility="no"
             android:max="3" />
-    </LinearLayout>
+    </com.alwaysmu.app.ContentColumnLayout>
 
     <ScrollView
         android:id="@+id/firstRunScroll"
@@ -67,7 +67,7 @@
         android:clipToPadding="false"
         android:fillViewport="true">
 
-        <LinearLayout
+        <com.alwaysmu.app.ContentColumnLayout
             style="@style/ContentColumn"
             android:layout_height="wrap_content"
             android:orientation="vertical"
@@ -183,11 +183,11 @@
                     android:layout_marginTop="8dp"
                     android:textSize="14sp" />
             </LinearLayout>
-        </LinearLayout>
+        </com.alwaysmu.app.ContentColumnLayout>
     </ScrollView>
 
     <!-- Barra fissa in basso: pulsante principale sempre raggiungibile -->
-    <LinearLayout
+    <com.alwaysmu.app.ContentColumnLayout
         android:id="@+id/firstRunBottomBar"
         style="@style/ContentColumn"
         android:layout_height="wrap_content"
@@ -215,5 +215,5 @@
             android:minHeight="48dp"
             android:text="@string/first_run_continue"
             android:textSize="17sp" />
-    </LinearLayout>
+    </com.alwaysmu.app.ContentColumnLayout>
 </LinearLayout>

@@ -27,8 +27,8 @@
     <string name="offline_content">Ha contenuti scaricati</string>
     <!-- Fasce di silenzio (Piano N° 16): «Fasce di silenzio» la sezione, «Fascia di silenzio» la singola fascia. -->
     <string name="quiet_add">Aggiungi fascia</string>
-    <string name="quiet_edit">Modifica</string>
-    <string name="quiet_delete">Elimina</string>
+    <string name="quiet_edit">Modifica fascia</string>
+    <string name="quiet_delete">Elimina fascia</string>
     <string name="quiet_window_edit_cd">Modifica la fascia %1$s</string>
     <string name="quiet_window_delete_cd">Elimina la fascia %1$s</string>
     <string name="quiet_windows_count">Fasce: %1$d di %2$d</string>
@@ -66,9 +66,9 @@
     <string name="first_run_output_note_external">La musica parte solo su Bluetooth, jack e USB, per esempio in auto o in cuffia. Collega cuffie o auto, oppure cambia «Avvia la musica su» in «Avanzate» nella pagina principale.</string>
     <string name="first_run_output_note_speaker">La musica può partire anche sull\'altoparlante del telefono, oltre che su Bluetooth e cuffie. Puoi cambiare «Avvia la musica su» in «Avanzate» nella pagina principale.</string>
     <string name="first_run_start">Avvia AlwaysMu</string>
-    <string name="first_run_done">Fatto</string>
-    <string name="first_run_continue">Continua</string>
-    <string name="first_run_back">Indietro</string>
+    <string name="first_run_done">Chiudi la guida</string>
+    <string name="first_run_continue">Vai avanti</string>
+    <string name="first_run_back">Torna indietro</string>
     <string name="first_run_later">Più tardi</string>
 
     <string name="section_app">App musicale</string>
@@ -92,7 +92,7 @@
     <string name="default_music_app_resolved_no_launcher">App musicale predefinita del telefono, ora %1$s, senza icona nel launcher</string>
     <string name="default_music_app_no_launcher">App musicale predefinita del telefono, senza icona nel launcher</string>
     <string name="default_music_app_none">App musicale predefinita del telefono, nessuna impostata</string>
-    <string name="default_music_app_self">App musicale predefinita del telefono, cioè AlwaysMu stessa</string>
+    <string name="default_music_app_self">App musicale predefinita del telefono, cioè AlwaysMu stesso</string>
     <string name="not_installed">%1$s, non installata</string>
     <string name="play_pause_fallback">Tasto di riserva PLAY_PAUSE</string>
     <string name="play_pause_fallback_note">Solo se l\'app ignora il tasto PLAY: una volta per tentativo, mai durante una chiamata o se la musica sta già partendo.</string>
@@ -122,7 +122,7 @@
     <string name="browser_url_error_save_failed">Salvataggio non riuscito: la pagina precedente resta attiva. Riprova.</string>
     <string name="browser_url_confirm_title">Aprire questa pagina automaticamente?</string>
     <string name="browser_url_confirm_message">Quando gli altri comandi non bastano, AlwaysMu aprirà questa pagina in %1$s invece di aprire l\'app. Aprire la pagina può sostituire o ricaricare la scheda aperta e far perdere posizione, riproduzione o dati non salvati nella pagina; la musica potrebbe comunque non partire. L\'indirizzo resta solo su questo telefono e non finisce nel registro.</string>
-    <string name="browser_url_confirm_cancel">Annulla</string>
+    <string name="browser_url_confirm_cancel">Non attivare</string>
     <string name="browser_url_confirm_save">Salva e attiva</string>
 
 
@@ -134,14 +134,14 @@
     <string name="compat_target">%1$s · %2$s</string>
     <string name="compat_target_default">App musicale predefinita del telefono: %1$s · %2$s</string>
     <string name="compat_unresolved_none">Nessuna app musicale predefinita risulta impostata in Android: non c\'è un\'app da controllare. Impostala in Android oppure scegli un\'app nella schermata principale; qui non viene controllato né salvato nulla.</string>
-    <string name="compat_unresolved_self">L\'app musicale predefinita è AlwaysMu stessa: non c\'è un\'altra app da controllare. Scegli un\'altra app nella schermata principale o cambiala in Android; qui non viene controllato né salvato nulla.</string>
+    <string name="compat_unresolved_self">L\'app musicale predefinita è AlwaysMu stesso: non c\'è un\'altra app da controllare. Scegli un\'altra app nella schermata principale o cambiala in Android; qui non viene controllato né salvato nulla.</string>
     <string name="compat_unresolved_chooser">In Android non è scelta un\'app musicale predefinita, risulta il selettore di sistema: non c\'è un\'app da controllare. Scegline una in Android o nella schermata principale; qui non viene controllato né salvato nulla.</string>
     <string name="compat_check_button">Controlla compatibilità</string>
     <string name="compat_checking">Controllo in corso…</string>
     <string name="compat_installed_detected">Installazione: rilevata</string>
     <string name="compat_installed_not_detected">Installazione: non rilevata</string>
     <string name="compat_brave_note">Brave è un browser: un\'eventuale sessione riguarda solo la scheda con l\'audio, non un catalogo musicale. Se imposti una pagina da aprire per Brave, AlwaysMu la apre al posto dell\'app quando gli altri comandi non bastano e poi preme Play; senza pagina apre Brave come sempre.</string>
-    <string name="compat_synthesis_heading">Sintesi</string>
+    <string name="compat_synthesis_heading">Sintesi del controllo</string>
     <string name="compat_synthesis_not_detected">L\'app non risulta installata o avviabile: nessun comando risulta dichiarato senza aprirla e l\'apertura non risulta possibile.</string>
     <string name="compat_synthesis_declares">L\'app dichiara modi per comandarla senza aprirla. Dichiarato non vuol dire provato: l\'esito vero si vede solo sul telefono.</string>
     <string name="compat_synthesis_declares_no_launcher">L\'app dichiara modi per comandarla senza aprirla, ma non ha un\'icona nel launcher: l\'apertura non risulta possibile. Dichiarato non vuol dire provato.</string>
@@ -151,7 +151,7 @@
     <string name="compat_synthesis_unknown">Tra i modi verificabili non risulta un comando dichiarato senza apertura, ma sessione o notifica non sono verificabili ora: restano il tasto di sistema e l\'apertura dell\'app.</string>
     <string name="compat_synthesis_unknown_search">Tra i modi verificabili non risulta un comando dichiarato senza apertura, ma sessione o notifica non sono verificabili ora: restano il tasto di sistema, l\'apertura dell\'app e la ricerca vuota se è scelta per il dispositivo.</string>
     <string name="compat_synthesis_unknown_no_launcher">Tra i modi verificabili non risulta un comando dichiarato senza apertura, ma sessione o notifica non sono verificabili ora; senza icona nel launcher resta il tasto di sistema, con esito non garantito.</string>
-    <string name="compat_methods_heading">Metodi</string>
+    <string name="compat_methods_heading">Metodi di avvio</string>
     <string name="compat_method_empty_search">ricerca vuota</string>
     <string name="compat_method_url_page">pagina scelta</string>
     <string name="compat_outcome_declared">dichiarato</string>
@@ -200,8 +200,8 @@
     <string name="compat_perm_notification_title">Accesso alle notifiche</string>
     <string name="compat_perm_notification_on">AlwaysMu può vedere le sessioni multimediali</string>
     <string name="compat_perm_notification_off">sessione e Play dalla notifica non verificabili</string>
-    <string name="compat_now_heading">Adesso</string>
-    <string name="compat_now_title">Contesto</string>
+    <string name="compat_now_heading">Situazione adesso</string>
+    <string name="compat_now_title">Contesto attuale</string>
     <string name="compat_now_outcome">solo informativo</string>
     <string name="compat_now_detail">Chiamata: %1$s. Riproduzione: %2$s. Fascia di silenzio: %3$s. Pausa: %4$s. Non blocca il controllo e non viene salvato.</string>
     <string name="compat_yes">sì</string>
@@ -224,12 +224,12 @@
     <string name="compat_table_row_cd">%1$s. %2$s</string>
     <string name="compat_check_failed">Controllo non riuscito: riprova.</string>
 
-    <string name="section_volume">Volume</string>
+    <string name="section_volume">Volume della musica</string>
     <string name="volume_label">Volume musica: %1$d%%</string>
     <string name="volume_cd">Volume musica</string>
     <string name="enforce_volume">Volume sempre a ogni controllo</string>
     <string name="enforce_volume_note">Spento, lo imposto solo alla connessione e all\'avvio della musica; se lo cambi a mano coi tasti subito dopo la connessione, resta il tuo fino alla prossima connessione.</string>
-    <string name="status_volume_fixed">Volume fisso su questo dispositivo: AlwaysMu non può cambiarlo</string>
+    <string name="status_volume_fixed">Volume fisso su questo dispositivo: regolalo dal dispositivo stesso</string>
     <string name="apply_volume">Applica volume ora</string>
     <string name="volume_applied">Volume impostato al %1$d%%</string>
     <string name="volume_failed">Volume non cambiato: controlla la modalità Non disturbare e riprova</string>
@@ -258,7 +258,7 @@
     <string name="keep_awake">Controlla a schermo spento</string>
     <string name="keep_awake_note">Consuma più batteria.</string>
 
-    <string name="section_service">Servizio</string>
+    <string name="section_service">Come funziona il controllo</string>
     <!-- Sezioni collassabili (Piano N° 59): titolo dell'unica sezione ripiegabile
          «Avanzate» e descrizione TalkBack del toggle con lo stato. -->
     <string name="section_service_advanced">Avanzate</string>
@@ -271,16 +271,16 @@
     <string name="interval_increase_cd">Aumenta l\'intervallo di controllo</string>
     <string name="interval_preset_cd">Controllo ogni %1$s</string>
     <string name="open_app_first">Apri l\'app prima di play</string>
-    <string name="open_app_first_note">Porta l\'app in primo piano, ma evita l\'audio «chiuso» da chiamata.</string>
+    <string name="open_app_first_note">Porta l\'app in primo piano: evita che l\'audio esca come una chiamata.</string>
     <string name="gradual_volume">Alza il volume gradualmente</string>
     <string name="home_return">Dopo l\'avvio torna alla Home</string>
     <string name="home_return_note">Solo se AlwaysMu ha aperto l\'app musicale con schermo acceso e telefono sbloccato e la musica è partita: dopo circa un secondo e mezzo mostro la schermata Home. Non posso tornare all\'app di prima, per esempio il navigatore, senza l\'accesso ai dati di utilizzo. Non mi accorgo nemmeno se nel frattempo hai cambiato app o stai usando il telefono: in quel caso lascia spenta questa opzione.</string>
     <string name="gradual_volume_note">Parte 2 passi sotto il volume scelto e sale di un passo ogni mezzo secondo. Si ferma se tocchi il volume.</string>
     <string name="quiet_hours">Fasce di silenzio</string>
     <string name="quiet_hours_note">In una fascia AlwaysMu non avvia la musica; quella già in riproduzione continua.</string>
-    <string name="quiet_start_label">Inizio</string>
-    <string name="quiet_end_label">Fine</string>
-    <string name="quiet_days_label">Giorni</string>
+    <string name="quiet_start_label">Ora di inizio</string>
+    <string name="quiet_end_label">Ora di fine</string>
+    <string name="quiet_days_label">Giorni della fascia</string>
     <string name="quiet_day_mon">Lunedì</string>
     <string name="quiet_day_tue">Martedì</string>
     <string name="quiet_day_wed">Mercoledì</string>
@@ -290,20 +290,20 @@
     <string name="quiet_day_sun">Domenica</string>
     <string name="quiet_overnight_note">Se la fine è prima dell\'inizio, la fascia finisce il giorno dopo e i giorni scelti sono quelli dell\'inizio. Per esempio venerdì 23:00–07:00 finisce sabato alle 07:00.</string>
     <string name="quiet_invalid_note">Scegli almeno un giorno e orari di inizio e fine diversi.</string>
-    <string name="quiet_save">Salva</string>
+    <string name="quiet_save">Salva fascia</string>
     <!-- Snackbar senza azione (Piano N° 60): fascia di silenzio aggiunta o modificata -->
     <string name="quiet_hours_saved">Fascia di silenzio salvata</string>
     <string name="status_quiet_until">Fascia di silenzio fino alle %1$s</string>
     <string name="status_quiet">Fascia di silenzio: non avvio la musica</string>
     <!-- Riquadro delle impostazioni rapide (Piano N° 32): sottotitolo e descrizione per
          TalkBack, con l'ora di fine della pausa o del silenzio quando è nota -->
-    <string name="tile_subtitle_off">Spento</string>
+    <string name="tile_subtitle_off">Fermo</string>
     <string name="tile_subtitle_on">Attivo</string>
     <string name="tile_subtitle_snooze_until">In pausa fino alle %1$s</string>
     <string name="tile_subtitle_snooze_reconnect">In pausa fino alla connessione</string>
     <string name="tile_subtitle_quiet_until">Fascia di silenzio fino alle %1$s</string>
     <string name="tile_subtitle_quiet">Fascia di silenzio</string>
-    <string name="tile_content_off">AlwaysMu spento. Tocca per avviarlo</string>
+    <string name="tile_content_off">AlwaysMu fermo. Tocca per avviarlo</string>
     <string name="tile_content_on">AlwaysMu attivo. Tocca per fermarlo</string>
     <string name="tile_content_snooze_until">AlwaysMu in pausa fino alle %1$s. Tocca per fermarlo</string>
     <string name="tile_content_snooze_reconnect">AlwaysMu in pausa fino alla prossima connessione di cuffie o auto. Tocca per fermarlo</string>
@@ -322,7 +322,7 @@
     <string name="snooze_15">Pausa 15 min</string>
     <string name="snooze_60">Pausa 1 h</string>
     <string name="snooze_reconnect">Fino alla connessione</string>
-    <string name="resume">Riprendi</string>
+    <string name="resume">Riprendi ora</string>
     <string name="status_snoozed_until">In pausa fino alle %1$s</string>
     <string name="status_snoozed_auto">Pausa fatta da te: non riavvio fino alle %1$s</string>
     <string name="status_snoozed_reconnect">In pausa fino alla prossima connessione di cuffie o auto</string>
@@ -334,12 +334,12 @@
     <string name="status_snooze_cleared">Cuffie o auto collegate: pausa terminata</string>
     <string name="status_pause_checking">Musica fermata: controllo se è una tua pausa…</string>
     <string name="status_no_network">Nessuna rete: riprendo quando torna</string>
-    <string name="status_service_stopped">Servizio fermato</string>
+    <string name="status_service_stopped">Controllo fermato</string>
     <string name="status_app_not_installed">%1$s non è installata: installala o scegli un\'altra app</string>
     <!-- Fallback onesto della predefinita (Piano N° 42): stato chiaro,
          nessun avvio a vuoto e scelta mai cambiata da sola. -->
     <string name="status_default_music_app_none">Nessuna app musicale predefinita impostata in Android: non avvio nulla, scegli un\'app qui o impostala in Android</string>
-    <string name="status_default_music_app_self">L\'app musicale predefinita è AlwaysMu stessa: non avvio nulla, scegli un\'altra app qui o cambiala in Android</string>
+    <string name="status_default_music_app_self">L\'app musicale predefinita è AlwaysMu stesso: non avvio nulla, scegli un\'altra app qui o cambiala in Android</string>
     <string name="status_default_music_app_chooser">In Android non è scelta un\'app musicale predefinita: non avvio nulla, scegline una in Android o scegli un\'app qui</string>
     <string name="status_default_music_app_no_launcher">Nessuna musica rilevata: %1$s è l\'app musicale predefinita ma non ha un\'icona nel launcher, quindi AlwaysMu può solo inviarle comandi senza aprirla; scegli un\'altra app qui o cambiala in Android</string>
     <string name="status_no_music_sending_play">Nessuna musica: invio play a %1$s, metodo: %2$s…</string>
@@ -347,7 +347,7 @@
     <string name="status_opening_chosen_page">Nessuna musica: apro la pagina scelta in %1$s…</string>
     <!-- Piano N° 25: %1$s è il tipo d'uscita (output_kind_*), %2$s l'app; mai il nome del dispositivo -->
     <string name="status_ask_waiting">Dispositivo %1$s collegato: aspetto la tua risposta per avviare %2$s</string>
-    <string name="status_ask_declined">Non avvio la musica su questo dispositivo finché resta collegato: tocca «Riprendi» per avviarla</string>
+    <string name="status_ask_declined">Non avvio la musica su questo dispositivo finché resta collegato: tocca «Riprendi ora» per avviarla</string>
     <string name="status_ask_no_notif">Notifiche disattivate: non avvio la musica su questo dispositivo finché resta collegato. Attivale per poter rispondere</string>
     <!-- ===== Pacchetto B (logica e servizio) ===== -->
     <!-- Piano N° 24: %1$s (avviso) e %2$s (stato) sono il nome del dispositivo, o il tipo
@@ -359,19 +359,19 @@
     <string name="status_playing">Musica in riproduzione</string>
     <string name="status_playing_app">%1$s in riproduzione</string>
     <string name="status_started">%1$s avviata</string>
-    <string name="status_no_music">Nessuna musica dopo il play su %1$s</string>
+    <string name="status_no_music">Nessuna musica dopo il play su %1$s: controlla che ci sia qualcosa da riprendere</string>
     <string name="status_no_music_overlay">Nessuna musica dopo il play su %1$s: concedi «Mostra sopra altre app»</string>
     <string name="status_no_music_access">Nessuna musica dopo il play su %1$s: attiva l\'accesso alle notifiche</string>
     <!-- Piano N° 28: scelta a 3 stati nella schermata «Dispositivi» -->
     <string name="device_gradual">Alza il volume gradualmente: %1$s</string>
     <string name="device_gradual_global">Come le impostazioni generali, %1$s</string>
-    <string name="device_gradual_yes">Sì</string>
-    <string name="device_gradual_no">No</string>
+    <string name="device_gradual_yes">Sì, gradualmente</string>
+    <string name="device_gradual_no">No, volume subito</string>
     <!-- Piano N° 40: scelta a 3 stati nella schermata «Dispositivi» -->
     <string name="device_home">Dopo l\'avvio torna alla Home: %1$s</string>
     <string name="device_home_global">Come le impostazioni generali, %1$s</string>
-    <string name="device_home_yes">Sì</string>
-    <string name="device_home_no">No</string>
+    <string name="device_home_yes">Sì, torna alla Home</string>
+    <string name="device_home_no">No, resta nell\'app</string>
     <string name="device_home_note">Solo con schermo acceso e telefono sbloccato. Non posso tornare all\'app di prima, per esempio il navigatore, senza l\'accesso ai dati di utilizzo.</string>
     <!-- Piano N° 25: terza azione della notifica «chiedi alla connessione» -->
     <string name="ask_open">Apri app</string>
@@ -396,7 +396,7 @@
     <string name="device_playlist_title">Indirizzo della playlist</string>
     <string name="device_playlist_hint">Per esempio spotify:playlist:… oppure https://…</string>
     <string name="device_playlist_invalid">Indirizzo non valido: usa un link https o un indirizzo di Spotify, Deezer, Tidal, YouTube, SoundCloud o Qobuz, senza spazi</string>
-    <string name="device_playlist_ok">Usa</string>
+    <string name="device_playlist_ok">Usa questa playlist</string>
     <!-- Piano N° 21, fase B: prova reale dei metodi -->
     <string name="status_trial_running">Prova dell\'app in corso: il controllo riprende alla fine</string>
     <string name="trial_open_button">Prova davvero i metodi</string>
@@ -406,7 +406,7 @@
     <string name="trial_note_youtube_music">Con YouTube Music senza Premium di norma la musica non suona in background: con l\'app in background aspettati nessuna musica.</string>
     <string name="trial_note_brave">Con Brave il risultato dipende dalla scheda aperta con l\'audio: lascia aperta la scheda da provare.</string>
     <string name="trial_start">Avvia la prova</string>
-    <string name="trial_cancel">Annulla</string>
+    <string name="trial_cancel">Annulla la prova</string>
     <string name="trial_export">Esporta i risultati</string>
     <string name="trial_export_subject">Risultati della prova di AlwaysMu</string>
     <string name="trial_refused_call">Sei in chiamata: riprova a chiamata finita</string>
@@ -418,7 +418,7 @@
     <string name="trial_cancelled_call">Prova fermata per una chiamata: riprova a chiamata finita</string>
     <string name="trial_cancelled_output">Prova fermata: l\'uscita audio è cambiata, riprova</string>
     <string name="trial_cancelled_user">Prova annullata</string>
-    <string name="trial_cancelled_close_timeout">Prova fermata: l\'attesa della chiusura dell\'app è scaduta. Riprova e tocca Fatto subito dopo Forza interruzione</string>
+    <string name="trial_cancelled_close_timeout">Prova fermata: l\'attesa della chiusura dell\'app è scaduta. Riprova e tocca «Ho chiuso l\'app» subito dopo Forza interruzione</string>
     <string name="trial_cancelled_not_returned">Prova fermata: AlwaysMu non è tornato davanti dopo l\'apertura dell\'app. Concedi Mostra sopra altre app e riprova</string>
     <string name="trial_results_heading">Risultati della prova</string>
     <string name="trial_results_empty">Nessuna prova ancora per questa app</string>
@@ -428,7 +428,7 @@
     <string name="trial_close_none">non chiusa</string>
     <string name="trial_close_prompt">Chiudi l\'app: tocca Forza interruzione, poi torna qui</string>
     <string name="trial_close_settings">Apri impostazioni dell\'app</string>
-    <string name="trial_close_done">Fatto</string>
+    <string name="trial_close_done">Ho chiuso l\'app</string>
     <string name="trial_close_still_open">L\'app è ancora aperta: tocca Forza interruzione</string>
     <string name="trial_outcome_playing">musica partita in %1$d ms</string>
     <string name="trial_outcome_no_music">nessuna musica in 15 secondi</string>
@@ -441,13 +441,13 @@
     <string name="auto_pause_label">Se metti in pausa tu, AlwaysMu aspetta: %1$s</string>
     <string name="auto_pause_off">non aspetta, riavvia al controllo successivo</string>
     <string name="auto_pause_hint">Minuti, da 0 a 120</string>
-    <string name="auto_pause_set">Imposta</string>
+    <string name="auto_pause_set">Imposta attesa pausa</string>
     <string name="auto_pause_invalid">Inserisci un numero di minuti tra 0 e 120</string>
     <string name="auto_pause_saved">Attesa dopo una tua pausa: %1$s</string>
     <string name="grace_label">Attesa dopo la connessione di cuffie o auto: %1$s</string>
     <string name="grace_off">nessuna, controllo subito</string>
     <string name="grace_hint">Secondi, da 0 a 30</string>
-    <string name="grace_set">Imposta</string>
+    <string name="grace_set">Imposta attesa connessione</string>
     <string name="grace_invalid">Inserisci un numero di secondi tra 0 e 30</string>
     <string name="grace_saved">Attesa dopo la connessione: %1$s</string>
     <!-- Piano N° 27: solo versione standard; %2$s è il titolo sanificato e troncato, solo stato locale -->
@@ -462,7 +462,7 @@
     <string name="status_in_call">Chiamata in corso: non avvio la musica</string>
     <string name="status_after_call">Chiamata terminata: aspetto %1$d s se la musica riparte da sola</string>
     <string name="status_startup_boot">Telefono appena acceso: aspetto %1$d s prima di avviare la musica</string>
-    <string name="status_startup_update">AlwaysMu aggiornata: non avvio la musica per %1$s</string>
+    <string name="status_startup_update">AlwaysMu aggiornato: non avvio la musica per %1$s</string>
     <string name="status_starting_wait">%1$s sta caricando: aspetto senza inviare comandi…</string>
     <string name="status_still_starting">%1$s sta ancora caricando: non la apro, ricontrollo tra %2$s</string>
     <string name="status_starting_wait_other">La musica sta caricando: aspetto senza inviare comandi…</string>
@@ -480,7 +480,7 @@
     <string name="method_browser">ripresa senza aprire l\'app</string>
     <string name="status_browser_resume">Nessuna musica: riprendo %1$s senza aprirla…</string>
     <string name="status_play_from_search">Nessuna musica: chiedo a %1$s di suonare con una ricerca vuota…</string>
-    <string name="section_diag">Diagnostica</string>
+    <string name="section_diag">Diagnostica e registro</string>
     <string name="method_memory">Ricorda il metodo per app</string>
     <string name="method_memory_note">Per ogni app prova prima l\'ultimo metodo che ha funzionato. Lo dimentica dopo 3 fallimenti di fila e ogni 10 tentativi riprova l\'ordine standard.</string>
     <string name="method_summary">%1$s: parte con %2$s, riuscito %3$d volte su %4$d</string>
@@ -499,7 +499,7 @@
     <string name="stop_service">Ferma controllo</string>
     <string name="check_now">Controlla ora</string>
     <!-- Scorciatoie dinamiche del launcher (Piano N° 64): etichette brevi e lunghe,
-         pulsante di rigenerazione in «Servizio» ed esiti. I token non compaiono mai. -->
+         pulsante di rigenerazione in «Come funziona il controllo» ed esiti. I token non compaiono mai. -->
     <string name="shortcut_controlla_ora">Controlla ora</string>
     <string name="shortcut_controlla_ora_long">Controlla ora se c\'è musica</string>
     <string name="shortcut_ferma">Ferma</string>
@@ -531,7 +531,7 @@
     <string name="ask_skip">Non ora</string>
     <string name="notif_starting">Avvio controllo…</string>
     <string name="notif_title">AlwaysMu · %1$s · volume %2$d%% · ogni %3$s</string>
-    <string name="stop">Ferma</string>
+    <string name="stop">Ferma controllo</string>
 
     <!-- Schermata «Dispositivi» (Piano N° 10, passo 2): l'unico posto dove compaiono i nomi dei dispositivi -->
     <string name="section_devices">Dispositivi</string>
@@ -596,7 +596,7 @@
     <string name="device_no">no</string>
     <string name="device_open_first_yes">Sì, apri l\'app prima</string>
     <string name="device_open_first_no">No, premi solo play</string>
-    <string name="device_open_first_note">Utile se su questo dispositivo l\'audio parte «chiuso», come una chiamata. Con il Bluetooth AlwaysMu lo imposta da solo la prima volta che succede; qui puoi cambiarlo.</string>
+    <string name="device_open_first_note">Utile se su questo dispositivo l\'audio esce come una chiamata. Con il Bluetooth AlwaysMu lo imposta da solo la prima volta che succede; qui puoi cambiarlo.</string>
     <string name="device_volume_own">Volume proprio per questo dispositivo</string>
     <string name="device_volume_label">Volume: %1$d%%</string>
     <string name="device_volume_cd">Volume per %1$s</string>
@@ -609,12 +609,12 @@
     <string name="device_save_manual_note">Se cambi il volume a passi nei 4 secondi dopo la connessione, diventa il volume proprio di questo dispositivo.</string>
     <string name="device_disconnect_volume">Volume alla disconnessione: %1$s</string>
     <string name="device_disconnect_leave">Lascia com\'è</string>
-    <string name="device_disconnect_restore">Ripristina</string>
+    <string name="device_disconnect_restore">Ripristina il precedente</string>
     <string name="device_disconnect_learn">Salva come mio</string>
-    <string name="device_disconnect_note">Ripristina: tornando all\'uscita di prima, le rimette il volume che aveva prima della connessione. Salva come mio: il volume finale diventa il volume di questo dispositivo.</string>
+    <string name="device_disconnect_note">Ripristina il precedente: tornando all\'uscita di prima, le rimette il volume che aveva prima della connessione. Salva come mio: il volume finale diventa il volume di questo dispositivo.</string>
     <string name="device_volume_nudge">Ri-sincronizza il volume alla connessione</string>
     <string name="device_volume_nudge_note">Per cuffie o autoradio che ignorano il volume impostato: alla connessione, se il volume è già quello giusto, lo sposta di un passo e lo rimette subito, e si può sentire una breve variazione. Accendilo solo se questo dispositivo suona a un volume diverso da quello mostrato.</string>
-    <string name="device_volume_fixed">Volume fisso su questo dispositivo: AlwaysMu non può cambiarlo.</string>
+    <string name="device_volume_fixed">Volume fisso su questo dispositivo: regolalo dal dispositivo stesso.</string>
     <string name="device_max_own">Tetto al volume proprio</string>
     <string name="device_max_label">Tetto: %1$d%%</string>
     <string name="device_max_cd">Tetto volume per %1$s</string>
@@ -627,10 +627,10 @@
     <string name="device_grace_label">Attesa dopo la connessione</string>
     <string name="device_grace_empty_note">Da 0 a 30 secondi. Se lo lasci vuoto vale l\'impostazione generale: %1$s</string>
     <string name="device_grace_clamped">L\'attesa massima è 30 s: impostata a 30 s</string>
-    <string name="device_save">Salva</string>
-    <string name="device_cancel">Annulla</string>
-    <string name="device_forget">Dimentica</string>
-    <string name="device_reset">Ripristina</string>
+    <string name="device_save">Salva impostazioni</string>
+    <string name="device_cancel">Chiudi senza salvare</string>
+    <string name="device_forget">Dimentica dispositivo</string>
+    <string name="device_reset">Ripristina le scelte</string>
     <string name="device_saved">Impostazioni salvate</string>
     <!-- Snackbar con annullamento (Piano N° 60): mai il nome del dispositivo -->
     <string name="device_forgotten">Dispositivo dimenticato</string>
@@ -646,7 +646,7 @@
     <!-- Scorciatoie del launcher (Piano N° 64): Controlla ora · Pausa 1 ora · Ferma. -->
     <string name="shortcut_pausa_1h">Pausa 1 ora</string>
     <string name="shortcut_pausa_1h_long">Pausa di 1 ora</string>
-    <string name="shortcut_disabled">Scorciatoia non più disponibile</string>
+    <string name="shortcut_disabled">Scorciatoia non più disponibile: toglila dalla Home</string>
     <!-- Diagnostica della ripresa del brano (Piano N° 22): frase invece del simbolo chiesto dall'Excel (regola della 61). -->
     <string name="track_warnings_summary">Ripresa diversa: %1$d volte</string>
     <!-- ===== fine C ===== -->

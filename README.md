@@ -22,7 +22,7 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
     rispetta il tuo volume fino alla prossima connessione (o al cambio di uscita o di volume scelto);
   - con l'opzione *Volume sempre a ogni controllo* viene reimpostato a ogni controllo,
     anche dopo un cambio a mano.
-- Controllo periodico (intervallo impostabile da 10 s a 1 ora) con un servizio in primo piano (notifica fissa con stato e pulsante *Ferma*).
+- Controllo periodico (intervallo impostabile da 10 s a 1 ora) con un servizio in primo piano (notifica fissa con stato e pulsante *Ferma controllo*).
 - Non avvia la musica durante chiamate o con il telefono che squilla.
 - Riparte da solo dopo il riavvio del telefono, se era attivo.
 - Pulsante *Controlla ora* per un controllo immediato.
@@ -30,7 +30,7 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
   rapide; un tocco fa da *Avvia*/*Ferma* come nella schermata principale, anche a telefono
   bloccato senza sbloccarlo (in pausa o in una fascia di silenzio il tocco ferma il servizio,
   non riprende né salta la fascia). Il sottotitolo (da Android 10) mostra lo stato:
-  *Spento*, *Attivo*, la pausa in corso (fino a che ora o fino alla connessione) o il
+  *Fermo*, *Attivo*, la pausa in corso (fino a che ora o fino alla connessione) o il
   silenzio con l'ora di fine («Fascia di silenzio fino alle HH:MM»). Con una pressione lunga si
   apre l'app.
 - *Scorciatoie del launcher*: con una pressione lunga sull'icona di AlwaysMu il launcher mostra
@@ -57,7 +57,7 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
   alla connessione AlwaysMu chiede con una notifica (*Avvia musica* / *Non ora* / *Apri app*); senza
   risposta, o con *Non ora*, non avvia la musica fino alla riconnessione; se le notifiche
   sono disattivate non avvia. Per auto, cuffie e casse puoi anche scegliere cosa fare col
-  *volume alla disconnessione* (di default non viene toccato): *Ripristina* riporta l'uscita
+  *volume alla disconnessione* (di default non viene toccato): *Ripristina il precedente* riporta l'uscita
   precedente al volume che aveva prima della connessione, solo tornando a quell'uscita
   (se Android l'ha già rimesso, non lo tocca);
   *Salva come mio* salva il volume finale come volume di quel dispositivo. Per un
@@ -66,14 +66,14 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
   diverso da quello mostrato, alla connessione, se il volume è già quello giusto, AlwaysMu lo sposta di un passo e lo
   rimette subito (si può sentire una breve variazione); accendilo solo se quel dispositivo si
   comporta così. Con *Ignora le fasce di silenzio* quel dispositivo avvia la musica anche in una
-  fascia di silenzio. *Dimentica* toglie un dispositivo e *Ripristina* riporta l'altoparlante
+  fascia di silenzio. *Dimentica dispositivo* toglie un dispositivo e *Ripristina le scelte* riporta l'altoparlante
   alle impostazioni generali: nessuna finestra di conferma, la snackbar ha «Annulla». I nomi dei
   dispositivi restano sul telefono e non vanno nel backup.
 - *Fasce di silenzio* (spente di default): un elenco di al massimo 6 fasce, ognuna con inizio,
   fine e giorni (una nuova parte da 23:00–07:00 tutti i giorni). *Aggiungi fascia* apre la
-  *Fascia di silenzio* da compilare; ogni riga ha *Modifica* ed *Elimina*, che toglie la fascia
+  *Fascia di silenzio* da compilare; ogni riga ha *Modifica fascia* ed *Elimina fascia*, che toglie la fascia
   subito con «Fascia eliminata · Annulla». In una fascia AlwaysMu non avvia la musica — neppure
-  con *Controlla ora*, *Riprendi* o rispondendo *Avvia* alla domanda alla connessione, che nella
+  con *Controlla ora*, *Riprendi ora* o rispondendo *Avvia* alla domanda alla connessione, che nella
   fascia non viene presentata — ma non ferma mai quella già in riproduzione; lo stato e il
   riquadro mostrano «Fascia di silenzio fino alle HH:MM». Se la fine è prima dell'inizio la
   fascia finisce il giorno dopo e i giorni scelti sono quelli dell'inizio. Un dispositivo con
@@ -206,8 +206,8 @@ con AlwaysMu in primo piano la Home non viene richiesta.
 
 ## Per funzionare bene (permessi dalla schermata principale)
 
-La sezione *«Per funzionare bene»* ha una riga per permesso, con lo stato (*Fatto*, *Da fare* o
-*Facoltativo*) e il pulsante *«Concedi»* sulle righe non fatte. In alto il contatore
+La sezione *«Per funzionare bene»* ha una riga per permesso, con lo stato (*concesso*, *da concedere* o
+*da concedere, facoltativo*) e il pulsante *«Concedi»* sulle righe non fatte. In alto il contatore
 *«N di M fatti»* (*«Tutto fatto»* quando non manca nulla).
 
 | Riga | A cosa serve |

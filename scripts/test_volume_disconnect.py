@@ -228,7 +228,7 @@ class UiTest(unittest.TestCase):
         ):
             self.assertIn(f'name="{name}"', strings)
         self.assertIn(
-            "Ripristina: tornando all\\'uscita di prima, le rimette il volume "
+            "Ripristina il precedente: tornando all\\'uscita di prima, le rimette il volume "
             "che aveva prima della connessione. "
             "Salva come mio: il volume finale diventa il volume di questo dispositivo.",
             strings,

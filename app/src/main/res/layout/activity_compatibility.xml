@@ -8,8 +8,8 @@
     android:layout_height="match_parent"
     android:orientation="vertical">
 
-    <LinearLayout
-        android:layout_width="match_parent"
+    <com.alwaysmu.app.ContentColumnLayout
+        style="@style/ContentColumn"
         android:layout_height="wrap_content"
         android:background="?attr/colorSurfaceContainer"
         android:orientation="vertical"
@@ -32,7 +32,7 @@
             android:layout_marginTop="6dp"
             android:text="@string/compat_subtitle"
             android:textSize="14sp" />
-    </LinearLayout>
+    </com.alwaysmu.app.ContentColumnLayout>
 
     <ScrollView
         android:id="@+id/compatScroll"
@@ -42,8 +42,8 @@
         android:clipToPadding="false"
         android:fillViewport="true">
 
-        <LinearLayout
-            android:layout_width="match_parent"
+        <com.alwaysmu.app.ContentColumnLayout
+            style="@style/ContentColumn"
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:paddingHorizontal="@dimen/page_padding"
@@ -170,6 +170,6 @@
                 android:text="@string/compat_table_empty"
                 android:textSize="14sp"
                 android:visibility="gone" />
-        </LinearLayout>
+        </com.alwaysmu.app.ContentColumnLayout>
     </ScrollView>
 </LinearLayout>

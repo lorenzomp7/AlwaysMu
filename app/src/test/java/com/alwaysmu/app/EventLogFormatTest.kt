@@ -235,9 +235,9 @@ class EventLogFormatTest {
     @Test
     fun `righe HOLD dell'attesa all'avvio`() {
         assertEquals("Telefono acceso: nessun avvio per 12 s", text(LogType.HOLD, detail = "BOOT", value = 12_000))
-        assertEquals("AlwaysMu aggiornata: nessun avvio per 30 s", text(LogType.HOLD, detail = "UPDATE", value = 30_000))
-        assertEquals("AlwaysMu aggiornata: nessun avvio per 1 h", text(LogType.HOLD, detail = "UPDATE", value = 3_600_000))
-        assertEquals("AlwaysMu aggiornata: nessun avvio per 1 min 30 s", text(LogType.HOLD, detail = "UPDATE", value = 89_001))
+        assertEquals("AlwaysMu aggiornato: nessun avvio per 30 s", text(LogType.HOLD, detail = "UPDATE", value = 30_000))
+        assertEquals("AlwaysMu aggiornato: nessun avvio per 1 h", text(LogType.HOLD, detail = "UPDATE", value = 3_600_000))
+        assertEquals("AlwaysMu aggiornato: nessun avvio per 1 min 30 s", text(LogType.HOLD, detail = "UPDATE", value = 89_001))
         // Secondi arrotondati per eccesso, come nello stato; mai un testo vuoto.
         assertEquals("Telefono acceso: nessun avvio per 12 s", text(LogType.HOLD, detail = "BOOT", value = 11_001))
         assertEquals("Telefono acceso: nessun avvio per 1 s", text(LogType.HOLD, detail = "BOOT", value = 1))

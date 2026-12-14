@@ -63,7 +63,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   casella per app) e `0` come niente; dopo un salvataggio da «Dispositivi» un `0` diventa `-`,
   quindi tornando a una versione vecchia un dispositivo con «Niente» torna a seguire la casella
   per app, che la versione nuova non legge più; Piano N° 13); con «Apri una
-  playlist» si apre il campo dell'indirizzo e «Usa» lo accetta solo se `PlaylistUriPolicy` lo
+  playlist» si apre il campo dell'indirizzo e «Usa questa playlist» lo accetta solo se `PlaylistUriPolicy` lo
   valida (errore sul campo, finestra aperta). Al salvataggio `DeviceRows.emptyToSave` tiene la
   scelta dell'utente se cambiata, altrimenti quella del file (Niente sempre come nessuna scelta);
   l'URI solo con la playlist e solo se valido (campi `empty` ed `euri`). Il riassunto della riga mostra rampa, Home, fasce di silenzio e

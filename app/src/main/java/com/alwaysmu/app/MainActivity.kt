@@ -290,14 +290,12 @@ class MainActivity : AppCompatActivity() {
         keepAwake.setOnCheckedChangeListener { _, checked -> prefs.keepAwake = checked }
 
         toggleButton.setOnClickListener {
-            // Conferma al tocco (Piano N° 67): impostazioni aptiche di sistema rispettate.
-            toggleButton.performHapticFeedback(
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    HapticFeedbackConstants.CONFIRM
-                } else {
-                    HapticFeedbackConstants.VIRTUAL_KEY
-                },
-            )
+            // Conferma al tocco (Piano N° 67): nessuna vibrazione con le animazioni spente.
+            when (ConfirmHapticPolicy.decide(Build.VERSION.SDK_INT, statusPanel.animationsOn())) {
+                ConfirmHaptic.CONFIRM -> toggleButton.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                ConfirmHaptic.LIGHT -> toggleButton.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                ConfirmHaptic.NONE -> Unit
+            }
             if (prefs.enabled) {
                 // «Ferma» toglie la pausa: la si fotografa prima, per «Annulla».
                 val snooze = SnoozeSnapshot(

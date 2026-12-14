@@ -123,13 +123,13 @@ MediaBrowserService esportato che rifiuta i client sconosciuti).
 
 Fase A, in sola lettura: in *App musicale* il pulsante «Prova questa app» apre una schermata
 sull'app selezionata (per «App musicale predefinita del telefono», il pacchetto risolto fresco all'apertura,
-con etichetta e pacchetto; se non si risolve, è AlwaysMu stessa o il selettore di sistema, la
+con etichetta e pacchetto; se non si risolve, è AlwaysMu stesso o il selettore di sistema, la
 schermata lo spiega e il controllo resta disabilitato). «Controlla compatibilità» controlla cosa
 dichiara l'app, senza avviare la musica e senza aprirla: nessun comando, nessun tasto, nessuna
 apertura, nessun collegamento al suo servizio, nessun permesso chiesto da lì.
 
 Significato degli esiti, righe S N R B K L più Q (ricerca vuota) e U (pagina scelta, punto 33), poi permessi di AlwaysMu e
-contesto «Adesso» (chiamata, fase, fascia di silenzio, pausa: solo informativo):
+contesto «Situazione adesso» (chiamata, fase, fascia di silenzio, pausa: solo informativo):
 
 - **dichiarato / non dichiarato**: l'app dichiara o no quel modo (servizio multimediale per la
   ripresa, ricevitore MEDIA_BUTTON per il tasto diretto, icona nel launcher per l'apertura —
@@ -193,11 +193,11 @@ Chiusura dell'app prima dei passi «app chiusa»:
   resta viva, quindi «chiusa» vuol dire «chiusa se Android la lascia chiudere»;
 - **da Android 14** quella chiamata non chiude più le altre app: la prova si ferma prima di ogni
   passo «app chiusa» e chiede «Chiudi l'app: tocca Forza interruzione, poi torna qui», con un
-  pulsante che apre le impostazioni dell'app e «Fatto» per proseguire. Nella completa con
-  accesso alle notifiche, se la sessione dell'app c'è ancora, «Fatto» non basta: il pannello
+  pulsante che apre le impostazioni dell'app e «Ho chiuso l'app» per proseguire. Nella completa con
+  accesso alle notifiche, se la sessione dell'app c'è ancora, «Ho chiuso l'app» non basta: il pannello
   resta con «L'app è ancora aperta: tocca Forza interruzione». Altrimenti AlwaysMu non può
   verificare la chiusura: vale quello che fa l'utente. Durante l'attesa chiamata, cambio
-  d'uscita e «Annulla» fermano la prova come sempre; l'attesa ha un tetto di 3 minuti in tutto,
+  d'uscita e «Annulla la prova» fermano la prova come sempre; l'attesa ha un tetto di 3 minuti in tutto,
   o di 60 s se la schermata della prova esce da davanti senza tornare, poi la prova si ferma e
   il servizio riprende. Mentre aspetta, lo schermo può spegnersi.
 
@@ -208,7 +208,7 @@ Esiti: «musica partita in N ms», «nessuna musica in 15 secondi» (anche subit
 è rifiutata o scade o se Android respinge l'apertura), «non disponibile» (nessuna sessione,
 nessun servizio di ripresa, nessun ricevitore, nessuna icona), «annullata», «non attribuibile»
 (la musica suonava ancora dopo la pausa o è partita durante l'attesa della chiusura, anche
-dopo «Fatto», e allora il comando non parte, oppure nella completa
+dopo «Ho chiuso l'app», e allora il comando non parte, oppure nella completa
 con accesso alle notifiche suona la sessione di un'altra app o nessuna sessione si vede entro
 il tetto: nella completa conta solo la sessione dell'app provata, anche con più sessioni in
 riproduzione insieme). Nella completa con accesso alle notifiche un'app che suona senza una
@@ -216,7 +216,7 @@ sessione visibile risulta quindi sempre «non attribuibile». I non attribuibili
 entrano nelle statistiche. Nella standard il tasto di sistema va all'ultima sessione di
 qualunque app: il suo esito si mostra con una nota ma non entra nei metodi ricordati. La prova non
 parte in chiamata e si ferma subito con chiamata o suoneria (musica in pausa), al cambio
-d'uscita audio e con «Annulla». Durante la prova il controllo automatico resta in pausa
+d'uscita audio e con «Annulla la prova». Durante la prova il controllo automatico resta in pausa
 (massimo 10 minuti) e alla fine riparte con un controllo subito.
 
 I verdetti (solo partita o nessuna musica) entrano nelle statistiche del punto 9

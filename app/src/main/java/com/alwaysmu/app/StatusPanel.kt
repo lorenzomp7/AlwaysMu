@@ -128,7 +128,7 @@ class StatusPanel(
     fun refreshIcon() {
         val playing = prefs.enabled &&
             StatusIconPolicy.isPlayingStatus(StatusAnnounce.cleaned(prefs.lastStatus), playingFormats)
-        val animationsOn = animatorDurationScale() > 0f
+        val animationsOn = animationsOn()
         val animate = isForeground() && StatusIconPolicy.animateCheck(lastPlaying, playing, animationsOn)
         // A controllo fermo si riparte da «sconosciuto»: all'avvio lo stato salvato è ancora
         // quello vecchio e non deve far animare la spunta.
@@ -155,6 +155,9 @@ class StatusPanel(
             StatusIcon.STOPPED -> statusIcon.setImageResource(R.drawable.ic_status_stopped)
         }
     }
+
+    /** Animazioni di sistema accese (la vibrazione di Avvia/Ferma le segue, Piano N° 67). */
+    fun animationsOn(): Boolean = StatusIconPolicy.animationsOn(animatorDurationScale())
 
     /** Scala delle animazioni di sistema (0 = animazioni spente, spunta ferma). */
     private fun animatorDurationScale(): Float = try {

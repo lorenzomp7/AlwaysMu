@@ -14,7 +14,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   volta sola (canale `relaunch_failures`, id 5) col tipo d'uscita e mai il nome del dispositivo;
   sostituisce l'avviso «⚠ audio in modalità chiamata».
 - `NoMusicStatus.kt` (Piano N° 61, pura e testata): testo di stato «Nessuna musica dopo il play
-  su %1$s» con l'azione da fare (`NoMusicHint`: concedi «Mostra sopra altre app», attiva
+  su %1$s: controlla che ci sia qualcosa da riprendere» con l'azione da fare (`NoMusicHint`: concedi «Mostra sopra altre app», attiva
   l'accesso alle notifiche); testi del servizio in `strings.xml` senza simboli.
 - `MusicController.kt`: rilevamento musica, volume, comandi play, apertura app (API Android).
 - `PlaybackUsagePolicy.kt`: usage dei player attivi (solo standard, `getActivePlaybackConfigurations`,
@@ -286,7 +286,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   `PackageManager.resolveActivity(MATCH_DEFAULT_ONLY)`, visibilità dalla `<queries>`
   MAIN+CATEGORY_APP_MUSIC nel manifest, nessun permesso nuovo e nessuna cache; decisione pura
   `DefaultMusicAppPolicy.decide` (scelta sempre invariata). Fallback onesto se nessuna app
-  risolta, AlwaysMu stessa o selettore di sistema (`android`/ResolverActivity/ChooserActivity):
+  risolta, AlwaysMu stesso o selettore di sistema (`android`/ResolverActivity/ChooserActivity):
   stato chiaro dedicato (`status_default_music_app_*`), nessun avvio a vuoto, nessuna domanda
   «chiedi» presentata, scelta mai cambiata da sola. Risolta ma senza icona nel launcher
   (`getLaunchIntentForPackage` nullo, `canOpen` false nella decisione pura) non è «non
@@ -306,7 +306,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   «Dispositivi» (dopo «come le impostazioni generali», senza parentesi annidate se la
   globale è la predefinita: `device_app_global_default` con i due punti), con etichetta
   risolta se nota (`default_music_app_resolved`/`_no_launcher`, altrimenti nessuna
-  impostata/AlwaysMu stessa) e capacità annotate se il pacchetto risolto è comandabile.
+  impostata/AlwaysMu stesso) e capacità annotate se il pacchetto risolto è comandabile.
   Opzioni per-app (PLAY_PAUSE di riserva, ricerca
   vuota) e metodo ricordato valgono per il pacchetto risolto; non risolta = opzioni disattivate,
   mai annotate sulla chiave speciale. Guardie in `scripts/test_default_music_app.py`, logica nei

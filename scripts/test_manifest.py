@@ -271,7 +271,7 @@ class PaginaSceltaTest(unittest.TestCase):
             "non finisce nel registro",
         ):
             self.assertIn(atteso, messaggio, atteso)
-        self.assertEqual("Annulla", self.testi["browser_url_confirm_cancel"])
+        self.assertEqual("Non attivare", self.testi["browser_url_confirm_cancel"])
         self.assertEqual("Salva e attiva", self.testi["browser_url_confirm_save"])
         self.assertIn("Cancella pagina", self.testi["browser_url_error_empty"])
         self.assertIn("http", self.testi["browser_url_error_scheme"])
@@ -312,7 +312,7 @@ class AppMusicalePredefinitaTest(unittest.TestCase):
             "App musicale predefinita del telefono, ora %1$s", testi["default_music_app_resolved"]
         )
         self.assertIn("nessuna impostata", testi["default_music_app_none"])
-        self.assertIn("AlwaysMu stessa", testi["default_music_app_self"])
+        self.assertIn("AlwaysMu stesso", testi["default_music_app_self"])
         self.assertIn("senza icona nel launcher", testi["default_music_app_resolved_no_launcher"])
         self.assertIn("senza icona nel launcher", testi["default_music_app_no_launcher"])
         self.assertIn("solo inviarle comandi senza aprirla", testi["status_default_music_app_no_launcher"])
@@ -581,5 +581,5 @@ class ScorciatoieTest(unittest.TestCase):
         self.assertEqual("Pausa 1 ora", testi["shortcut_pausa_1h"])
         self.assertEqual("Pausa di 1 ora", testi["shortcut_pausa_1h_long"])
         self.assertEqual("Ferma", testi["shortcut_ferma"])
-        self.assertEqual("Scorciatoia non più disponibile", testi["shortcut_disabled"])
+        self.assertEqual("Scorciatoia non più disponibile: toglila dalla Home", testi["shortcut_disabled"])
         self.assertIn("Controlla ora, Pausa 1 ora e Ferma", testi["shortcut_note"])

@@ -59,4 +59,13 @@ class StringheImposteTest {
         assertTrue(value("home_return_note").contains(limite))
         assertTrue(value("device_home_note").contains(limite))
     }
+
+    @Test
+    fun `voce 61 etichette di altre voci tenute com'e`() {
+        assertEquals("Personalizza", value("interval_custom"))
+        assertEquals("Niente", value("device_empty_nothing"))
+        assertEquals("Dispositivi", value("devices_title"))
+        assertEquals("In attesa di cuffie o auto", value("status_wait_output"))
+        assertEquals("Avvio", value("channel_launch_fallback_name"))
+    }
 }

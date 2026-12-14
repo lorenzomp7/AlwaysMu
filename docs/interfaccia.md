@@ -20,11 +20,12 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   `icon(enabled, playing, animationsOn)` = STOPPED a controllo spento, PLAYING (spunta) con la
   musica in riproduzione e le animazioni di sistema accese, altrimenti ACTIVE (con le animazioni
   spente nessuna spunta, nemmeno ferma: «Tutto spento se Android ha le animazioni disattivate»);
+  `animationsOn(scala)` = scala delle animazioni > 0, usata da `StatusPanel.animationsOn()`;
   `animateCheck(prev, playing, anim)` anima solo il passaggio da «non in riproduzione» (il primo
   stato visto dopo l'apertura non anima). «In riproduzione» = stato persistito, senza orario e
   senza la nota dopo « · », che coincide con uno dei testi `status_playing`, `status_playing_app`
   («%1$s in riproduzione»), `status_playing_snoozed_*`, `status_started`, `status_started_learned`
-  (`isPlayingStatus`, `matchesFormat`). Icona descritta (`status_icon_*_cd`: «Fermo», «Attivo»,
+  (`isPlayingStatus`, `matchesFormat`: ogni segnaposto `%N$s` vale un testo non vuoto e i pezzi fissi si cercano in ordine, anche con due segnaposto come in `status_started_learned`). Icona descritta (`status_icon_*_cd`: «Fermo», «Attivo»,
   «Musica in riproduzione», Piano N° 62) dentro la riga `statusRow`, che TalkBack legge come un
   elemento solo (`ViewCompat.setScreenReaderFocusable`; la descrizione della riga è il testo di
   stato, aggiornata in `refreshStatus` prima del testo): lo stato si sente una volta e la regione
@@ -148,8 +149,10 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   `StatusPanel` diventa la spunta animata `res/drawable/avd_check.xml` (trimPathEnd 0 → 1 in
   400 ms, `?attr/colorPrimary`) e resta finché la musica suona; con `ANIMATOR_DURATION_SCALE` 0
   nessuna spunta (icona «attivo»). Niente spostamenti: l'icona c'è sempre. Nessun annuncio
-  TalkBack in più. Vibrazione al tocco di Avvia/Ferma con `performHapticFeedback` (CONFIRM da
-  API 30, VIRTUAL_KEY prima, nessun permesso VIBRATE). Tolti la casella «Feedback quando la musica
+  TalkBack in più. Vibrazione al tocco di Avvia/Ferma con `performHapticFeedback`, decisa da
+  `ConfirmHapticPolicy.decide(sdk, animationsOn)` (pura e testata): CONFIRM da API 30, VIRTUAL_KEY
+  prima, nessuna con le animazioni di sistema spente («Tutto spento», voce 67); nessun permesso
+  VIBRATE né flag che forzi la vibrazione. Tolti la casella «Feedback quando la musica
   parte», la sua nota e l'evidenziazione dello sfondo. Con l'ondata 2 di B (82ae123, eecf44a) sono
   tolti anche `FeedbackPolicy`, `Prefs.successFeedbackEnabled`, `successSeq` e
   `incrementSuccessSeq`: il servizio segnala il successo solo con `AttemptNotice.onSuccess`. Le
@@ -158,7 +161,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   non più presente):
 - (storico) `FeedbackPolicy.kt`: feedback di successo (Piano N° 67), opt-in
   `success_feedback_enabled` spento di default (casella «Feedback quando la musica parte» in
-  «Servizio», con nota «solo con l'app aperta»), solo in primo piano: emissione solo da
+  «Come funziona il controllo», con nota «solo con l'app aperta»), solo in primo piano: emissione solo da
   `MusicWatchdogService.finishPlaying()` con esito PLAYING e passi del tentativo non vuoti
   (musica partita da sola = niente), guardie fresche opt-in/`!isInCall`/fuori dalle ore di
   silenzio, segnale = incremento di `success_seq` (Long) dopo `finishAttempt`/stato nuovo;
@@ -176,15 +179,15 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   in `FirstRunActivity` (non esportata, un solo layout `activity_first_run.xml`, un contenitore
   di passo visibile alla volta), aperta da `MainActivity.onCreate` solo alla prima apertura
   (`FirstRunPolicy.shouldLaunch`: decisione SHOW e mai a una ricreazione). In alto titolo,
-  «Più tardi», «Passo X di 3» e barra di avanzamento; in basso la barra fissa con «Indietro» e il
+  «Più tardi», «Passo X di 3» e barra di avanzamento; in basso la barra fissa con «Torna indietro» e il
   pulsante principale. Passo 1: campo «App da avviare» che apre il pannello dal basso della voce 63
   (`showMainAppPicker`; la scelta non fa avanzare), avviso se l'app non è installata o la
   predefinita non si risolve e suggerimento dell'unica app comandabile (voce 42); passo 2: la lista
   dei permessi della voce 56 (`PermissionPanel`, contatore «x di y fatti»); passo 3: riepilogo,
   nota sull'uscita audio e «Avvia AlwaysMu» (`startControlFromUi()`, la stessa del pulsante
-  Avvia: notifiche, pause tolte, servizio), oppure «Fatto» a servizio già attivo. «Più tardi»
+  Avvia: notifiche, pause tolte, servizio), oppure «Chiudi la guida» a servizio già attivo. «Più tardi»
   (a ogni passo) scrive `first_run_setup_done` = true e chiude senza toccare servizio, pause né
-  impostazioni, e la guida non si ripresenta; «Indietro» (pulsante e gesto) torna al passo
+  impostazioni, e la guida non si ripresenta; «Torna indietro» (pulsante e gesto) torna al passo
   precedente e al passo 1 chiude senza segnare la guida (ricompare alla prossima apertura a
   freddo). Rotazione: il passo resta (`savedInstanceState`, nome dell'enum), un pannello aperto si
   chiude; `onResume` e il cambio di `enabled` aggiornano i testi. Funzioni pure `decide`, `next`,
@@ -201,18 +204,18 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   annuncio manuale), barra a passi nascosta, campo app letto come pulsante. Guardie su layout,
   manifest e policy in `scripts/test_first_run.py`.
 - `SectionCollapsePolicy.kt`: «Avanzate» ripiegabile (Piano N° 59), l'unica sezione
-  ripiegabile (niente animazione, solo GONE/VISIBLE), subito sotto «Volume»; contenitore
+  ripiegabile (niente animazione, solo GONE/VISIBLE), subito sotto «Volume della musica»; contenitore
   `serviceAdvancedContent` `gone` di default, toggle `sectionServiceAdvanced` (stringa
   `section_service_advanced` = «Avanzate»), id interni invariati. In vista restano header,
   «App musicale» (campo che apre il pannello e avviso «app mancante»), «Volume» (etichetta e
-  slider) e la barra fissa (Avvia/Ferma, «Controlla ora»). Dentro «Avanzate», in ordine: testo
-  introduttivo, «Servizio» con l'intervallo, «Volume sempre a ogni controllo» con «Applica
+  slider; il titolo è «Volume della musica») e la barra fissa (Avvia/Ferma, «Controlla ora»). Dentro «Avanzate», in ordine: testo
+  introduttivo, «Come funziona il controllo» con l'intervallo, «Volume sempre a ogni controllo» con «Applica
   volume ora», schermo spento, le opzioni del servizio (apri prima, salita graduale, ritorno
   Home, fasce di silenzio, «Avvia la musica su», pausa automatica e attesa dopo la
   connessione, punto 3), «Dispositivi» (punto 10), «Per funzionare bene», le opzioni dell'app
   (tasto di riserva, contenuti scaricati, pagina di
   riserva, «Prova questa app», nota Spotify), «Risveglio con dispositivo associato»
-  (`sectionCompanion`), «Diagnostica» (`sectionDiag`; «Ultimi comandi» apre la schermata
+  (`sectionCompanion`), «Diagnostica» (`sectionDiag`, «Diagnostica e registro»; «Ultimi comandi» apre la schermata
   «Registro», `EventLogActivity`, Piano N° 7: uscendo dalla principale un azzeramento in
   attesa, voce 60, si compie subito, «Annulla» non c'è più e il «Registro» si apre vuoto con
   `EXTRA_RESET_PENDING`) e le scorciatoie. «Risveglio» e «Diagnostica» sono ora sottotitoli
@@ -246,14 +249,14 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   fallimento di una serie: `onAttemptSeqs`, `FailureSeries`, `notDisplayed`, `onRetry`); poi
   «Niente finestre di conferma: c'è Annulla» (5cdbfd1): ogni azione distruttiva agisce subito,
   senza dialogo, con «Annulla»:
-  - `DEVICE_FORGET`: «Dimentica»/«Ripristina» in «Dispositivi», «Dispositivo dimenticato ·
+  - `DEVICE_FORGET`: «Dimentica dispositivo»/«Ripristina le scelte» in «Dispositivi», «Dispositivo dimenticato ·
     Annulla» o «Scelte dell'altoparlante ripristinate · Annulla», mai il nome del dispositivo;
     l'altoparlante perde solo le scelte del profilo, «Avvia la musica su» intatto. «Annulla»
     rilegge la rubrica e usa `restoreDevice(book, snapshot)`: assente → rimette lo snapshot
     (rifiuta a rubrica piena `MAX_DEVICES` senza sfrattare), ricreato di default → sostituisce
     conservando la chiave corrente, già uguale nelle scelte (`sameChoices`, campi AMDEV8
     compresi) → invariata, modificato → null; poi «Dispositivo ripristinato».
-  - `QUIET_WINDOW_DELETE`: «Elimina» di una fascia, «Fascia eliminata · Annulla»; rimette
+  - `QUIET_WINDOW_DELETE`: «Elimina fascia», «Fascia eliminata · Annulla»; rimette
     l'elenco di prima solo se il salvato è ancora quello (`canUndoQuietSchedule`), poi «Fascia
     ripristinata».
   - `BROWSER_URL_DELETE`: «Cancella pagina» (Piano N° 33), «Pagina cancellata per … · Annulla»;
@@ -326,13 +329,13 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   parent `MainActivity`): controllo di compatibilità in sola lettura (Piano N° 21, Fase A),
   pulsante «Prova questa app» in «App musicale» sotto le checkbox per-app. Bersaglio congelato
   all'apertura (anche a rotazione via `savedInstanceState`): app selezionata, predefinita
-  risolta fresca con etichetta+pacchetto; non risolta/AlwaysMu stessa/selettore = schermata
+  risolta fresca con etichetta+pacchetto; non risolta/AlwaysMu stesso/selettore = schermata
   esplicativa, controllo disabilitato, nessuna persistenza, mai `@default_music_app` in
   tabella. `MusicController.compatibilityProbe(pkg, optInRicercaVuota)` riusa
   `commandableEvidence` (Piano N° 42) in sola lettura: righe S N R B K L + Q + U (pagina scelta Piano N° 33) con enum chiusa
   DICHIARATO/NON_DICHIARATO/PRESENTE_ORA/ASSENTE_ORA/NON_VERIFICABILE/PERMESSO_MANCANTE/
   OPT_IN_SPENTO/SEMPRE_POSSIBILE/NON_APPLICABILE e dettagli a codici chiusi, poi permessi
-  AlwaysMu (`canLaunchFromBackground`, accesso notifiche solo completa) e contesto «Adesso»
+  AlwaysMu (`canLaunchFromBackground`, accesso notifiche solo completa) e contesto «Situazione adesso»
   (chiamata/fase/quiet/snooze, solo informativo, mai salvato); sintesi pura senza punteggi,
   nota fissa Brave (sessione solo scheda audio e pagina scelta che sostituisce l'apertura,
   Piano N° 33, nessuna classificazione generica browser); riga U: nessuna pagina =
@@ -371,10 +374,14 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
 - `Prefs.kt`, `MusicApp.kt`: impostazioni e catalogo app; la logica nel companion è testata.
 - `MainActivity.kt`: interfaccia e permessi. Interfaccia (Piano N° 66): predictive back
   dichiarato nel manifest (`enableOnBackInvokedCallback`, nessuna gestione personalizzata
-  dell'indietro); tema `DayNight` col verde `brand` #1DB954 nel tema chiaro e #1ED760 nel
-  tema scuro (`values-night/colors.xml`, 13/12/2026; nel chiaro il verde su bianco è ≈ 2,6:1,
-  adatto ai pulsanti pieni, non al testo verde) e `colorOnPrimary` nero in entrambi
-  (`on_brand`), «Collegato ora» in `colorOnSurface` grassetto (leggibile in chiaro e scuro,
+  dell'indietro, e nella guida «Torna indietro» resta quello della voce 57: l'anteprima della Home vale
+  per `MainActivity`, non dentro la guida); tema `DayNight` col verde `brand` #0D7033 e testo
+  bianco `on_brand` nel tema chiaro (contrasto 6,21:1 sul pieno, 5,07–5,90 sugli sfondi
+  Material) e #1ED760 con testo nero nel tema scuro (`values-night/colors.xml`; 10,94:1 sul
+  pieno, 7,48–9,69 sugli sfondi), guardati da `ContrastoColoriTest`;
+  colonna del contenuto larga al massimo `content_max_width` (0dp = nessun limite, 600dp in
+  `values-land`) con `ContentColumnLayout` e la funzione pura `ContentColumnWidth.capped`, che
+  non esce mai dalla finestra (schermo diviso); stile `ContentColumn` per centrarla; «Collegato ora» in `colorOnSurface` grassetto (leggibile in chiaro e scuro,
   niente dynamic color né preferenza del tema); margini e titolo da `dimens.xml`
   (`page_padding` 20dp, 48dp da `values-w600dp`; intestazione 16/14dp e titolo 28sp,
   10/8dp e 22sp in `values-land`, stessi valori in `MainActivity` e «Dispositivi»,
@@ -382,9 +389,9 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   scorrevole di entrambe le schermate. Header fisso (Piano N° 55, rifatto il 13/12/2026):
   titolo, stato (`statusText`) e sotto la riga dell'ultimo e del prossimo controllo
   (`checkTimesText`, `CheckTimesPolicy`); Avvia/Ferma (`toggleButton`) e «Controlla ora»
-  (`checkNowButton`) non sono più nell'header né in «Servizio» ma nella barra fissa in basso
+  (`checkNowButton`) non sono più nell'header né in «Come funziona il controllo» ma nella barra fissa in basso
   (`bottomBar`, fuori dallo ScrollView, almeno 48dp), sopra la quale si ancorano le snackbar. Accessibilità (Piano N° 62): titolo e sezioni intestazioni
-  TalkBack (`setupHeadings`, anche «Giorni» nel dialogo della fascia di silenzio), `labelFor` su
+  TalkBack (`setupHeadings`, anche «Giorni della fascia» nel dialogo della fascia di silenzio), `labelFor` su
   intervallo/pausa automatica/attesa, descrizione su slider volume e chip preset, figli
   delle righe permessi/dispositivi fuori dall'albero (descrizione sul genitore; nelle righe permessi
   l'icona è descritta con lo stato dentro `permRow`), icona e testo di stato un elemento solo

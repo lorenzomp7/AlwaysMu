@@ -20,9 +20,10 @@
         <item name="android:textStyle">bold</item>
     </style>
 
-    <!-- Colonna del contenuto (Piano N° 66): a tutta larghezza in verticale, 600dp centrata
-         in orizzontale con almeno 720dp di finestra (values-w720dp-land), per non avere righe lunghe da un bordo all'altro.
-         Su contenuto dello scroll, intestazione e barra in basso; layout_width solo qui. -->
+    <!-- Colonna del contenuto (Piano N° 66): ContentColumnLayout la limita a content_max_width
+         (0dp in verticale = tutta la larghezza, 600dp in values-land) senza uscire dalla finestra,
+         e questo stile la centra. Su contenuto dello scroll, intestazione e barra in basso;
+         layout_width solo qui. -->
     <style name="ContentColumn">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_gravity">center_horizontal</item>

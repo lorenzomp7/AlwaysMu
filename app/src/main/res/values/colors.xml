@@ -1,6 +1,8 @@
 <resources>
-    <color name="brand">#1DB954</color>
-    <!-- Testo/icone sopra il verde brand: nero, contrasto sufficiente in chiaro e scuro (Piano N° 66) -->
-    <color name="on_brand">#000000</color>
+    <!-- Verde del tema chiaro (Piano N° 66): #0D7033 ha contrasto 5,07-5,90 sugli sfondi Material
+         (surface, surfaceContainer...), almeno 4,5:1 come testo di pulsanti, campi e interruttori. -->
+    <color name="brand">#0D7033</color>
+    <!-- Testo/icone sopra il verde brand: bianco, 6,21:1 sul verde del tema chiaro (Piano N° 66) -->
+    <color name="on_brand">#FFFFFF</color>
     <color name="icon_bg">#121212</color>
 </resources>

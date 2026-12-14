@@ -46,6 +46,7 @@ Interfaccia → [docs/interfaccia.md](docs/interfaccia.md) (le 5 regole dei test
   `BootReceiver.kt` (riavvio dopo boot o aggiornamento) è descritto con `MainActivity`.
 - `IntervalSteps.kt`, `IntervalSection.kt`, `SectionCollapsePolicy.kt`, `FirstRunPolicy.kt`, `FirstRunActivity.kt`: intervallo (salvato e applicato subito), sezione «Avanzate», prima configurazione a tre schermate.
 - `StatusPanel.kt`, `StatusIconPolicy.kt`, `CheckTimesPolicy.kt`: icona di stato sempre presente, spunta quando lo stato passa a «in riproduzione» (nessuna con le animazioni spente), riga ultimo/prossimo controllo.
+- `ConfirmHapticPolicy.kt`, `ContentColumnLayout.kt` (con `ContentColumnWidth`): vibrazione di Avvia/Ferma (CONFIRM da API 30, spenta con le animazioni spente), colonna del contenuto al massimo 600 dp in orizzontale.
 - `UiNotices.kt`, `SnackbarPolicy.kt`, `PendingCommit.kt`: snackbar sopra la barra fissa al posto dei Toast; i tre casi dell'Excel (volume, «Ferma» con `SnoozePolicy.restoreAfterUndo`, «non risponde · Riprova») e niente finestre di conferma: ogni azione distruttiva ha «Annulla» (o si compie alla chiusura se non si può disfare).
 - `VolumeSliderCommit.kt`: quando salvare il volume dello slider (tocco, tastiera, TalkBack): un salvataggio, un riavvio e una snackbar per gesto.
 - `PermissionRows.kt`, `PermissionPanel.kt`, `StatusAnnounce.kt`: righe dei permessi (pagina principale e prima configurazione) e testo di stato, letto da TalkBack tramite la regione live (nessun annuncio manuale).
