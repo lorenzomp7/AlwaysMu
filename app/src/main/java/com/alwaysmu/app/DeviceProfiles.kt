@@ -76,10 +76,10 @@ data class DeviceProfile(
     val disconnectVolumeMode: DisconnectVolumeMode = DisconnectVolumeMode.LEAVE,
     /**
      * «Ri-sincronizza il volume alla connessione» (Piano N° 43): opt-in
-     * stretto per dispositivo, spento di default, solo Bluetooth; acceso,
-     * alla prima applicazione del volume della connessione AlwaysMu
-     * abbassa di un passo e ripristina subito il target, per le cuffie
-     * con volume assoluto che ignorano il volume impostato. Nessuna
+     * stretto per dispositivo, spento di default, per le uscite esterne; acceso,
+     * alla prima applicazione del volume della connessione AlwaysMu, se il
+     * volume è già il target, lo sposta di un passo e lo rimette subito, per
+     * cuffie e autoradio con volume assoluto che ignorano il volume impostato. Nessuna
      * rilevazione automatica: vale solo se l'utente lo accende qui.
      */
     val volumeNudge: Boolean = false,
@@ -159,7 +159,7 @@ data class EffectiveSettings(
     val saveManualVolume: Boolean = false,
     /** Volume alla disconnessione del dispositivo attivo (Piano N° 30); mai altoparlante. */
     val disconnectVolumeMode: DisconnectVolumeMode = DisconnectVolumeMode.LEAVE,
-    /** «Ri-sincronizza il volume alla connessione» del dispositivo attivo (Piano N° 43); solo Bluetooth. */
+    /** «Ri-sincronizza il volume alla connessione» del dispositivo attivo (Piano N° 43); mai altoparlante. */
     val volumeNudge: Boolean = false,
     /** Salita graduale del volume (Piano N° 28): per dispositivo, altrimenti generale. */
     val gradualVolume: Boolean = false,
@@ -354,7 +354,7 @@ object DeviceProfiles {
      * dell'altoparlante: senza profilo è spento. Il volume alla disconnessione
      * (Piano N° 30) è solo del profilo e mai dell'altoparlante: senza profilo
      * è [DisconnectVolumeMode.LEAVE]. «Ri-sincronizza il volume alla
-     * connessione» (Piano N° 43) è solo del profilo e solo Bluetooth:
+     * connessione» (Piano N° 43) è solo del profilo e vale per i tipi di VolumeNudgePolicy.appliesTo:
      * senza profilo o con tipo diverso è spento. [EffectiveSettings.enforceVolume] è la
      * scelta «solo all'avvio / sempre» (false/true), del profilo anche senza il suo volume.
      */
@@ -382,7 +382,7 @@ object DeviceProfiles {
             } else {
                 p?.disconnectVolumeMode ?: DisconnectVolumeMode.LEAVE
             },
-            volumeNudge = p?.volumeNudge == true && key?.kind == DeviceKind.BLUETOOTH,
+            volumeNudge = p?.volumeNudge == true && VolumeNudgePolicy.appliesTo(key?.kind),
             // AMDEV8 (Piano N° 13, 16, 28, 40): per dispositivo, altrimenti generali.
             gradualVolume = p?.gradualVolume ?: g.gradualVolume,
             homeReturn = p?.homeReturn ?: g.homeReturn,
@@ -475,9 +475,9 @@ object DeviceProfiles {
  * risulta vuota e la prima scrittura la
  * sovrascrive). Per l'altoparlante `ask`, `save` e `disc` non valgono mai: si scrive sempre `0` e in lettura un
  * valore acceso sull'altoparlante si normalizza a spento/lascia (la riga resta valida; un `disc`
- * fuori da 0–2 scarta invece la riga). `nudge` vale solo Bluetooth: per gli
- * altri tipi si scrive sempre `0` e in lettura un `1` si normalizza a
- * spento senza scartare la riga; un valore fuori da 0/1 la scarta. Righe non valide si scartano da sole; chiavi doppie: vince
+ * fuori da 0–2 scarta invece la riga). `nudge` vale per i tipi di
+ * [VolumeNudgePolicy.appliesTo] (Bluetooth, auto, cablato): per l'altoparlante si scrive sempre `0` e in
+ * lettura un `1` si normalizza a spento senza scartare la riga; un valore fuori da 0/1 la scarta. Righe non valide si scartano da sole; chiavi doppie: vince
  * l'ultima nella sua posizione; al massimo [DeviceProfiles.MAX_DEVICES] righe (le ultime).
  * `AMDEV8` (Piano N° 13, 16, 28, 40) aggiunge dopo `nudge`: `ramp` e `home` (`-`/`0`/`1`,
  * salita graduale e ritorno alla Home, `-` = generali), `quiet` (`0`/`1`, «ignora le ore di
@@ -602,7 +602,7 @@ object DeviceProfileCodec {
             "0" -> false
             else -> return null
         } else false
-        val nudge = nudgeRaw && kind == DeviceKind.BLUETOOTH
+        val nudge = nudgeRaw && VolumeNudgePolicy.appliesTo(kind)
         // AMDEV8 (Piano N° 13, 16, 28, 40): ramp e home -/0/1, quiet 0/1, empty -/0/1/2, euri
         // - o base64url. Fuori intervallo scarta la riga; euri non valido (o assente con la
         // playlist) toglie solo l'azione: empty = null, nessun URI.
@@ -708,7 +708,7 @@ object DeviceProfileCodec {
         val written = book.takeLast(DeviceProfiles.MAX_DEVICES)
         // AMDEV8 solo se un profilo usa i campi nuovi; v7 qui sotto vale allora «almeno AMDEV7».
         val v8 = written.any(::writesAmdev8)
-        val v7 = v8 || written.any { it.volumeNudge && it.key.kind == DeviceKind.BLUETOOTH }
+        val v7 = v8 || written.any { it.volumeNudge && VolumeNudgePolicy.appliesTo(it.key.kind) }
         val v6 = !v7 && written.any {
             it.disconnectVolumeMode != DisconnectVolumeMode.LEAVE && it.key.kind != DeviceKind.SPEAKER
         }
@@ -757,7 +757,7 @@ object DeviceProfileCodec {
             }
             if (v7) {
                 sb.append('|').append(
-                    if (p.volumeNudge && k.kind == DeviceKind.BLUETOOTH) '1' else '0'
+                    if (p.volumeNudge && VolumeNudgePolicy.appliesTo(k.kind)) '1' else '0'
                 )
             }
             if (v8) {

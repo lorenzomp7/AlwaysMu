@@ -32,10 +32,11 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   lo usa, altrimenti formati precedenti byte-identici (in lettura un disc 1/2
   sull'altoparlante si normalizza a LEAVE, fuori da 0–2 scarta la riga); «ri-sincronizza
   il volume alla connessione» opt-in stretto per profilo (Piano N° 43: `volumeNudge`
-  spento di default, solo Bluetooth, nessuna rilevazione automatica, indipendente dal
+  spento di default, per tutte le uscite esterne (Bluetooth, auto, cablato), mai l'altoparlante,
+  nessuna rilevazione automatica, indipendente dal
   volume proprio), scritto in AMDEV7 (`nudge` 0/1 dopo `disc`) solo se almeno un profilo
-  scritto Bluetooth lo accende, altrimenti formati precedenti byte-identici (in lettura
-  un nudge 1 su non Bluetooth si normalizza a spento, fuori da 0/1 scarta la riga;
+  di un'uscita esterna lo accende, altrimenti formati precedenti byte-identici (in lettura
+  un nudge 1 sull'altoparlante si normalizza a spento, fuori da 0/1 scarta la riga;
   downgrade: una versione vecchia non legge AMDEV2/AMDEV3/AMDEV4/AMDEV5/AMDEV6/AMDEV7,
   rubrica vuota e sovrascritta alla prima scrittura); pura e testata.
   Aggiornamento del 13/12/2026: `AMDEV8` aggiunge dopo `nudge` i campi `ramp` e `home`
@@ -70,8 +71,8 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   salva come mio» dopo «salva a mano» (Piano N° 30, nascosto per l'altoparlante, nota che
   spiega i due modi: ripristino del volume di prima tornando all'uscita precedente,
   volume finale come proprio), interruttore «Ri-sincronizza il volume alla
-  connessione» solo Bluetooth vicino a «salva a mano» e volume alla disconnessione
-  (Piano N° 43, nascosto per altoparlante/cablato/auto, nota col breve calo udibile e
+  connessione» per le uscite esterne vicino a «salva a mano» e volume alla disconnessione
+  (Piano N° 43, nascosto solo per l'altoparlante, nota con la breve variazione udibile e
   «accendilo solo se suona a un volume diverso da quello mostrato», summary e undo
   Snackbar allineati), tetto al volume anche per l'altoparlante (Piano N° 29), attesa, «chiedi alla connessione» nascosta per l'altoparlante come l'attesa con avviso se le
   notifiche sono disattivate o il canale `ask_on_connect` ha importanza NONE, interruttore attivo

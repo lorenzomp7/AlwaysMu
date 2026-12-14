@@ -190,7 +190,7 @@ class VolumeSequencePolicyTest {
     fun `e - intervento nel nudge seguito da eventi esatti - mai reimposto`() {
         // Gap del nudge: target 8, passo abbassato 7; l'utente porta il volume a 10.
         var state = VolumeGuardPolicy.startAfterNudgeIntervention(
-            connectionId = 1L, outputKey = car, targetIndex = 8, intervenedIndex = 10, nowMs = 10_000L,
+            connectionId = 1L, outputKey = car, targetIndex = 8, stepIndex = 7, intervenedIndex = 10, nowMs = 10_000L,
         )
         assertTrue(state.userStopped)
         for (to in 11..13) {

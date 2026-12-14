@@ -41,7 +41,7 @@ data class RowSummary(
     val saveManualVolume: Boolean = false,
     /** Volume alla disconnessione (Piano N° 30); per l'altoparlante sempre LEAVE. */
     val disconnectVolumeMode: DisconnectVolumeMode = DisconnectVolumeMode.LEAVE,
-    /** «Ri-sincronizza il volume alla connessione» (Piano N° 43); solo Bluetooth, altrimenti sempre false. */
+    /** «Ri-sincronizza il volume alla connessione» (Piano N° 43); mai altoparlante, altrimenti sempre false. */
     val volumeNudge: Boolean = false,
     /** «Alza il volume gradualmente» (Piano N° 28); null = come le generali. */
     val gradualVolume: Boolean? = null,
@@ -211,7 +211,7 @@ object DeviceRows {
             } else {
                 disconnectVolumeMode
             },
-            volumeNudge = volumeNudge && p.key.kind == DeviceKind.BLUETOOTH,
+            volumeNudge = volumeNudge && VolumeNudgePolicy.appliesTo(p.key.kind),
             gradualVolume = gradualVolume,
             homeReturn = homeReturn,
             ignoreQuietHours = ignoreQuietHours,
@@ -238,7 +238,7 @@ object DeviceRows {
             } else {
                 p?.disconnectVolumeMode ?: DisconnectVolumeMode.LEAVE
             },
-            volumeNudge = row.key.kind == DeviceKind.BLUETOOTH && p?.volumeNudge == true,
+            volumeNudge = VolumeNudgePolicy.appliesTo(row.key.kind) && p?.volumeNudge == true,
             gradualVolume = p?.gradualVolume,
             homeReturn = p?.homeReturn,
             ignoreQuietHours = p?.ignoreQuietHours == true,

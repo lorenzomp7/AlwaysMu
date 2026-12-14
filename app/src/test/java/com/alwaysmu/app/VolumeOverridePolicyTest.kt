@@ -141,7 +141,7 @@ class VolumeOverridePolicyTest {
         // atteso azzerato nell'ambito del pending, target riapplicabile
         // sullo stesso ambito senza cambio a mano permanente.
         val returned = VolumeOverridePolicy.afterCancelledNudgeReturn(
-            bt, connectionId, target, target - 1,
+            bt, connectionId, target, target - 1, target - 1,
         )
         assertNull(returned.expectedIndex)
         assertFalse(returned.userOverride)
@@ -163,7 +163,7 @@ class VolumeOverridePolicyTest {
         // come cambio a mano senza riapplicare il target.
         for (intervened in listOf(target - 2, target + 2)) {
             val returned = VolumeOverridePolicy.afterCancelledNudgeReturn(
-                bt, connectionId, target, intervened,
+                bt, connectionId, target, target - 1, intervened,
             )
             assertEquals("$intervened", target - 1, returned.expectedIndex)
             assertFalse(returned.userOverride)
@@ -171,6 +171,21 @@ class VolumeOverridePolicyTest {
             assertFalse("$intervened", plan.shouldApply)
             assertTrue("$intervened", plan.state.userOverride)
         }
+    }
+
+    @Test
+    fun `cancellazione rimandata con target zero - passo 1`() {
+        val bt = DeviceKey(DeviceKind.BLUETOOTH, "Cuffie", "AB:CD")
+        // Target 0: il passo e 1. Volume ancora al passo: atteso azzerato e il piano riapplica.
+        val back = VolumeOverridePolicy.afterCancelledNudgeReturn(bt, connectionId, 0, 1, 1)
+        assertNull(back.expectedIndex)
+        assertTrue(VolumeOverridePolicy.plan(back, bt, connectionId, 0, 1).shouldApply)
+        // Intervento a mano nel gap (3): atteso 1, il piano lo legge come cambio a mano.
+        val hand = VolumeOverridePolicy.afterCancelledNudgeReturn(bt, connectionId, 0, 1, 3)
+        assertEquals(1, hand.expectedIndex)
+        val plan = VolumeOverridePolicy.plan(hand, bt, connectionId, 0, 3)
+        assertFalse(plan.shouldApply)
+        assertTrue(plan.state.userOverride)
     }
 
     // ---------- tetto al volume (Piano N° 29) ----------

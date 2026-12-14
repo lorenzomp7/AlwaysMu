@@ -201,15 +201,15 @@ object VolumeOverridePolicy {
         }
 
     /**
-     * Stato dopo la cancellazione della ri-sincronizzazione Bluetooth
+     * Stato dopo la cancellazione della ri-sincronizzazione
      * (Piano N° 43) decisa sul dispositivo del pending, subito se era
      * attivo o al suo ritorno dopo un lampo o un cambio di instradamento
      * (la lettura dell'uscita di ripiego non decide mai): se lì il volume
-     * è ancora il passo abbassato target − 1 l'atteso si azzera senza
+     * è ancora il passo [stepIndex] l'atteso si azzera senza
      * cambio a mano permanente, così il prossimo controllo sullo stesso
      * ambito riapplica il target (senza un secondo nudge: la marcatura
      * della prima sorveglianza resta nel servizio); se è diverso
-     * qualcuno è intervenuto e l'atteso resta target − 1, così [plan] lo
+     * qualcuno è intervenuto e l'atteso resta [stepIndex], così [plan] lo
      * legge come cambio a mano e lo rispetta. L'ambito è sempre quello
      * del pending, anche se nel frattempo un controllo sull'uscita di
      * ripiego ha sovrascritto lo stato: la protezione dell'intervento
@@ -219,12 +219,13 @@ object VolumeOverridePolicy {
         outputKey: DeviceKey?,
         connectionId: Long,
         targetIndex: Int,
+        stepIndex: Int,
         currentIndex: Int,
     ): VolumeOverrideState = VolumeOverrideState(
         outputKey = outputKey,
         connectionId = connectionId,
         targetIndex = targetIndex,
-        expectedIndex = if (currentIndex == targetIndex - 1) null else targetIndex - 1,
+        expectedIndex = if (currentIndex == stepIndex) null else stepIndex,
         userOverride = false,
     )
 }

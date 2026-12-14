@@ -471,16 +471,15 @@ class QaOndata1Test {
     // ------------------------------------------------------------------
 
     @Test
-    fun `24 tabella completa - impara solo audio come chiamata, nessuna chiamata, Bluetooth senza scelta`() {
+    fun `24 tabella completa - impara solo audio come chiamata, nessuna chiamata, nessuna scelta`() {
         var trues = 0
         for (callLike in listOf(false, true)) for (inCall in listOf(false, true))
-            for (kind in DeviceKind.values().toList() + listOf<DeviceKind?>(null))
-                for (open in listOf<Boolean?>(null, true, false)) {
-                    val got = CallLikeLearnPolicy.candidate(callLike, inCall, kind, open, commanded = true, nowMs = 0L, callEndedAtMs = 0L)
-                    val expected = callLike && !inCall && kind == DeviceKind.BLUETOOTH && open == null
-                    assertEquals("$callLike $inCall $kind $open", expected, got)
-                    if (got) trues++
-                }
+            for (open in listOf<Boolean?>(null, true, false)) {
+                val got = CallLikeLearnPolicy.candidate(callLike, inCall, open, nowMs = 0L, callEndedAtMs = 0L)
+                val expected = callLike && !inCall && open == null
+                assertEquals("$callLike $inCall $open", expected, got)
+                if (got) trues++
+            }
         assertEquals(1, trues)
     }
 
@@ -489,20 +488,20 @@ class QaOndata1Test {
         val key = DeviceKey(DeviceKind.BLUETOOTH, "Cuffie", "AB:CD")
         var book = DeviceProfiles.touch(emptyList(), key).first
         val existing = DeviceProfiles.find(book, key)
-        assertTrue(CallLikeLearnPolicy.candidate(true, false, key.kind, existing?.openAppFirst, commanded = true, nowMs = 0L, callEndedAtMs = 0L))
+        assertTrue(CallLikeLearnPolicy.candidate(true, false, existing?.openAppFirst, nowMs = 0L, callEndedAtMs = 0L))
         // Come il servizio: put + write, poi rilettura dal file.
         book = DeviceProfileCodec.parse(
             DeviceProfileCodec.write(DeviceProfiles.put(book, existing!!.copy(openAppFirst = true))),
         )
         val learned = DeviceProfiles.find(book, key)!!
         assertEquals(true, learned.openAppFirst)
-        assertFalse("seconda volta: niente avviso", CallLikeLearnPolicy.candidate(true, false, key.kind, learned.openAppFirst, commanded = true, nowMs = 0L, callEndedAtMs = 0L))
+        assertFalse("seconda volta: niente avviso", CallLikeLearnPolicy.candidate(true, false, learned.openAppFirst, nowMs = 0L, callEndedAtMs = 0L))
         // Il profilo imparato non è più «di default»: non viene sfrattato per primo dalla rubrica piena.
         assertFalse(learned.isDefault)
         // Scelta manuale «no» mai sovrascritta.
-        assertFalse(CallLikeLearnPolicy.candidate(true, false, key.kind, false, commanded = true, nowMs = 0L, callEndedAtMs = 0L))
+        assertFalse(CallLikeLearnPolicy.candidate(true, false, false, nowMs = 0L, callEndedAtMs = 0L))
         // Profilo assente (rubrica letta vuota): si impara e si crea.
-        assertTrue(CallLikeLearnPolicy.candidate(true, false, key.kind, DeviceProfiles.find(emptyList(), key)?.openAppFirst, commanded = true, nowMs = 0L, callEndedAtMs = 0L))
+        assertTrue(CallLikeLearnPolicy.candidate(true, false, DeviceProfiles.find(emptyList(), key)?.openAppFirst, nowMs = 0L, callEndedAtMs = 0L))
         // Il profilo imparato apre prima l'app anche se la generale dice no.
         val g = GlobalSettings(spotify, 50, false, 10, false, openAppFirst = false)
         assertTrue(DeviceProfiles.resolve(learned, key, g).openAppFirst)
@@ -743,7 +742,7 @@ class QaOndata1Test {
             maxVolumePercent = maybe(rnd.nextInt(0, 101)),
             saveManualVolume = !speaker && rnd.nextBoolean(),
             disconnectVolumeMode = if (speaker) DisconnectVolumeMode.LEAVE else DisconnectVolumeMode.values()[rnd.nextInt(3)],
-            volumeNudge = kind == DeviceKind.BLUETOOTH && rnd.nextBoolean(),
+            volumeNudge = VolumeNudgePolicy.appliesTo(kind) && rnd.nextBoolean(),
             gradualVolume = maybe(rnd.nextBoolean()),
             homeReturn = maybe(rnd.nextBoolean()),
             ignoreQuietHours = rnd.nextInt(4) == 0,

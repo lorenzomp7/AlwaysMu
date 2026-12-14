@@ -32,7 +32,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   la connessione, righe `QUIET` START|END solo ai cambi delle fasce di silenzio osservati dal
   controllo (Piano N° 16: il primo controllo di un'istanza inizializza lo stato senza riga, niente
   START duplicato al riavvio in fascia né END spurio fuori), righe `VOL` del volume alla
-  disconnessione (Piano N° 30) e della ri-sincronizzazione Bluetooth (Piano N° 43,
+  disconnessione (Piano N° 30) e della ri-sincronizzazione (Piano N° 43,
   `NUDGE`/`NUDGE_FAILED` col target, skip non registrati), codici chiusi e
   indice/percentuale, mai dispositivi in quelle righe, e testi italiani delle righe
   (`EventLogFormat`); pura e testata.

@@ -60,11 +60,11 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
   *volume alla disconnessione* (di default non viene toccato): *Ripristina* riporta l'uscita
   precedente al volume che aveva prima della connessione, solo tornando a quell'uscita
   (se Android l'ha già rimesso, non lo tocca);
-  *Salva come mio* salva il volume finale come volume di quel dispositivo. Solo per un
-  dispositivo Bluetooth puoi anche accendere *Ri-sincronizza il volume alla connessione*
+  *Salva come mio* salva il volume finale come volume di quel dispositivo. Per un
+  dispositivo esterno (Bluetooth, auto, cablato) puoi anche accendere *Ri-sincronizza il volume alla connessione*
   (spento di default): per cuffie che ignorano il volume impostato e suonano a un livello
-  diverso da quello mostrato, alla connessione AlwaysMu abbassa il volume di un passo e lo
-  ripristina subito (si può sentire un breve calo); accendilo solo se quel dispositivo si
+  diverso da quello mostrato, alla connessione, se il volume è già quello giusto, AlwaysMu lo sposta di un passo e lo
+  rimette subito (si può sentire una breve variazione); accendilo solo se quel dispositivo si
   comporta così. Con *Ignora le fasce di silenzio* quel dispositivo avvia la musica anche in una
   fascia di silenzio. *Dimentica* toglie un dispositivo e *Ripristina* riporta l'altoparlante
   alle impostazioni generali: nessuna finestra di conferma, la snackbar ha «Annulla». I nomi dei

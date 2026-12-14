@@ -123,8 +123,8 @@ anche fuori dalla sezione circa 40 volte (uscita audio, wake lock, `onDestroy`, 
   `applyVolumeWithOverride`, `applyVolumeCap`, `applyAttemptVolume` (2120–2251, 3092–3124).
   Il servizio tiene solo le chiamate al direttore.
 - Test prima (i casi delle revisioni del 43, uno per uno):
-  - passo giù solo se il volume letto è esattamente il target; NUDGE_FAILED senza ripiego;
-  - ripristino a +500 ms con un solo retry; ABORT_INTERVENED con finestra a base target − 1;
+  - passo (target − 1, o 1 con target 0) solo se il volume letto è esattamente il target; NUDGE_FAILED senza ripiego;
+  - ripristino a +100 ms con un solo retry; ABORT_INTERVENED con finestra a base sul passo;
   - cancellazione immediata (lampo, instradamento, «Ferma») con CLEAR/KEEP dell'atteso e blocco
     dell'intervento fuori tolleranza; DEFER_UNTIL_RETURN e risoluzione al ritorno;
   - al massimo un nudge per connessione; mai il passo abbassato come osservato o imposto.

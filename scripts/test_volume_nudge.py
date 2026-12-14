@@ -22,7 +22,7 @@ reimpone sopra l'intervento; entro tolleranza nessun blocco e
 target - 1 al ritorno riapplicabile senza secondo nudge),
 indice atteso sincronizzato nel gap,
 indice imposto solo a ripristino riuscito, codec AMDEV7 solo se usato,
-UI solo Bluetooth e registro VOL NUDGE/NUDGE_FAILED senza dispositivo.
+UI per le uscite esterne e registro VOL NUDGE/NUDGE_FAILED senza dispositivo.
 La logica è nei test JVM VolumeNudgePolicyTest, VolumeGuardPolicyTest,
 VolumeOverridePolicyTest, DeviceProfileCodecTest, DeviceRowsTest,
 EventLogFormatTest e SnackbarPolicyTest.
@@ -61,14 +61,14 @@ class PolicyTest(unittest.TestCase):
     def test_policy_pura_senza_android(self):
         policy = sorgente("VolumeNudgePolicy.kt")
         self.assertNotIn("import android", policy)
-        self.assertIn("STEP_GAP_MS = 500L", policy)
+        self.assertIn("STEP_GAP_MS = 100L", policy)
         self.assertIn("fun decide(", policy)
         self.assertIn("fun restoreDecision(", policy)
         self.assertIn("fun cancelDecision(", policy)
         self.assertIn("fun interventionBlocksApply(", policy)
         for reason in (
-            "NOT_BLUETOOTH", "OPT_IN_OFF", "FIXED_VOLUME",
-            "TARGET_ZERO", "INVALID_MAX", "TARGET_ABOVE_MAX",
+            "KIND_EXCLUDED", "OPT_IN_OFF", "FIXED_VOLUME",
+            "NOT_EQUAL", "INVALID_MAX", "TARGET_OUT_OF_RANGE",
             "ABORT_INTERVENED", "CLEAR_EXPECTED", "KEEP_EXPECTED",
             "DEFER_UNTIL_RETURN",
         ):
@@ -86,15 +86,14 @@ class PolicyTest(unittest.TestCase):
         override = sorgente("VolumeOverridePolicy.kt")
         self.assertIn("fun afterCancelledNudgeReturn(", override)
         self.assertIn(
-            "expectedIndex = if (currentIndex == targetIndex - 1) null "
-            "else targetIndex - 1",
+            "expectedIndex = if (currentIndex == stepIndex) null else stepIndex",
             override,
         )
-        # Direzione giù poi su: il passo è target - 1, mai target + 1.
-        self.assertIn("VolumeNudgeDecision.Nudge(downIndex = targetIndex - 1)", policy)
+        # Il passo viene da VolumeMath.nudgeSteps (target - 1, o 1 con target 0), mai target + 1.
+        self.assertIn("VolumeMath.nudgeSteps(", policy)
         self.assertNotIn("targetIndex + 1", policy)
-        # Ripristino solo dal passo abbassato esatto.
-        self.assertIn("currentIndex == targetIndex - 1", policy)
+        # Ripristino solo dal passo esatto.
+        self.assertIn("currentIndex == stepIndex", policy)
         # Finestra specifica dopo intervento nel gap: base target - 1,
         # fuori tolleranza cambio utente marcato (mai REAPPLY a
         # target - 2 / target + 2), passo visto non preimpostato.
@@ -104,7 +103,7 @@ class PolicyTest(unittest.TestCase):
                 "fun onObserved("
             )
         ]
-        self.assertIn("lastObservedIndex = targetIndex - 1", start)
+        self.assertIn("lastObservedIndex = stepIndex", start)
         self.assertIn(
             "userStopped = abs(intervenedIndex - targetIndex) > TOLERANCE", start
         )
@@ -118,7 +117,7 @@ class CodecTest(unittest.TestCase):
         self.assertIn("val volumeNudge: Boolean = false", profili)
         self.assertIn(
             "val v7 = v8 || written.any { it.volumeNudge && "
-            "it.key.kind == DeviceKind.BLUETOOTH }",
+            "VolumeNudgePolicy.appliesTo(it.key.kind) }",
             profili,
         )
         # Senza nudge Bluetooth i formati precedenti restano byte identici.
@@ -126,13 +125,13 @@ class CodecTest(unittest.TestCase):
         # Resolve: falso per tipo diverso da Bluetooth o senza profilo.
         self.assertIn(
             "volumeNudge = p?.volumeNudge == true && "
-            "key?.kind == DeviceKind.BLUETOOTH",
+            "VolumeNudgePolicy.appliesTo(key?.kind)",
             profili,
         )
         # isDefault/hasNoChoices: il nudge acceso è una scelta propria.
         self.assertEqual(profili.count("&& !volumeNudge"), 2)
         # Lettura solo 0/1, non Bluetooth normalizzato spento.
-        self.assertIn("val nudge = nudgeRaw && kind == DeviceKind.BLUETOOTH", profili)
+        self.assertIn("val nudge = nudgeRaw && VolumeNudgePolicy.appliesTo(kind)", profili)
         # Downgrade dichiarato: rubrica vuota con una versione vecchia.
         self.assertIn("AMDEV7: al downgrade la rubrica", profili)
 
@@ -187,7 +186,9 @@ class ServizioTest(unittest.TestCase):
         # Applicazione rifiutata: nessun maybe fuori dal successo.
         self.assertLess(
             self.apply_body.index("music.applyVolume(percent)"),
-            self.apply_body.index("maybeNudgeThenArmGuard(targetIndex, noteAppliedOnSkip = true)"),
+            self.apply_body.index(
+                "maybeNudgeThenArmGuard(targetIndex, noteAppliedOnSkip = true, allowNudge = false)"
+            ),
         )
 
     def test_guardie_fresche_a_ogni_passo_e_passo_giu(self):
@@ -202,14 +203,14 @@ class ServizioTest(unittest.TestCase):
             self.assertNotIn("setStatus", body)
         # Passo giù solo dal target esatto, altrimenti sorveglianza normale.
         self.assertIn("music.currentVolumeIndex() != targetIndex", self.maybe)
-        self.assertIn("music.applyVolumeIndex(decision.downIndex)", self.maybe)
+        self.assertIn("music.applyVolumeIndex(decision.stepIndex)", self.maybe)
         # Passo giù rifiutato: una riga FAILED, sorveglianza normale.
         self.assertEqual(self.maybe.count("LogType.VOLUME"), 1)
         self.assertIn('"NUDGE_FAILED"', self.maybe)
         self.assertNotIn('"NUDGE"', self.maybe)
         # Indice atteso sincronizzato nel gap col passo abbassato.
         self.assertIn(
-            "VolumeOverridePolicy.onRampStep(volumeOverride, decision.downIndex)",
+            "VolumeOverridePolicy.onRampStep(volumeOverride, decision.stepIndex)",
             self.maybe,
         )
 
@@ -218,6 +219,7 @@ class ServizioTest(unittest.TestCase):
         self.assertIn("val key: DeviceKey,", self.servizio)
         self.assertIn("val connectionId: Long,", self.servizio)
         self.assertIn("val targetIndex: Int,", self.servizio)
+        self.assertIn("val stepIndex: Int,", self.servizio)
         self.assertIn("private val VOLUME_NUDGE_TOKEN = Any()", self.servizio)
         self.assertIn("VOLUME_NUDGE_TOKEN,", self.maybe)
         self.assertIn("VolumeNudgePolicy.STEP_GAP_MS", self.maybe)
@@ -396,7 +398,9 @@ class ServizioTest(unittest.TestCase):
         self.assertIn(
             "markVolumeNudgeInterventionBlock(pending, intervenedIndex)", arm
         )
-        self.assertIn("startVolumeGuard(pending.targetIndex, intervenedIndex)", arm)
+        self.assertIn(
+            "startVolumeGuard(pending.targetIndex, intervenedIndex, nudgeStepIndex = pending.stepIndex)", arm
+        )
         # Fuori tolleranza: blocco imposizioni stessa connessione/target
         # come dopo STOP_USER, anche con «sempre», in un unico helper.
         # Helper unico in tutti i percorsi in cui l'intervento si legge
@@ -487,7 +491,7 @@ class ServizioTest(unittest.TestCase):
         self.assertIn("cancelledVolumeNudgeAwaitingReturn?.let {", blocked)
         # E dopo la risoluzione, finché il target non è riapplicato
         # (atteso azzerato nello stesso ambito): mai stabile a target - 1.
-        self.assertIn("index == overrideTarget - 1", observe)
+        self.assertIn("index == VolumeNudgePolicy.stepIndexFor(overrideTarget, music.maxVolumeIndex())", observe)
         self.assertIn("volumeOverride.expectedIndex == null", observe)
         refresh = corpo(self.servizio, "private fun refreshOutput(")
         self.assertIn("volumeGuard != null || pendingVolumeNudge != null", refresh)
@@ -499,14 +503,14 @@ class ServizioTest(unittest.TestCase):
             body = corpo(self.servizio, firma)
             self.assertIn("pendingVolumeNudge?.let {", body)
             self.assertIn("cancelledVolumeNudgeAwaitingReturn?.let {", body)
-            self.assertIn("index == it.targetIndex - 1", body)
+            self.assertIn("index == it.stepIndex", body)
 
 
 class RegistroTest(unittest.TestCase):
     def test_vol_nudge_codici_chiusi_e_testi_italiani(self):
         registro = sorgente("EventLog.kt")
-        self.assertIn('"NUDGE" -> "Volume Bluetooth ri-sincronizzato', registro)
-        self.assertIn('"NUDGE_FAILED" -> "Ri-sincronizzazione del volume Bluetooth', registro)
+        self.assertIn('"NUDGE" -> "Volume ri-sincronizzato', registro)
+        self.assertIn('"NUDGE_FAILED" -> "Ri-sincronizzazione del volume non', registro)
         self.assertIn("Piano N° 43", registro)
 
 
@@ -533,23 +537,24 @@ class UiTest(unittest.TestCase):
         )
         self.assertEqual(
             valori["device_volume_nudge_note"],
-            "Per cuffie Bluetooth che ignorano il volume impostato: alla "
-            "connessione abbassa di un passo e ripristina subito, e si può "
-            "sentire un breve calo. Accendilo solo se questo dispositivo "
-            "suona a un volume diverso da quello mostrato.",
+            "Per cuffie o autoradio che ignorano il volume impostato: alla "
+            "connessione, se il volume è già quello giusto, lo sposta di un "
+            "passo e lo rimette subito, e si può sentire una breve variazione. "
+            "Accendilo solo se questo dispositivo suona a un volume diverso "
+            "da quello mostrato.",
         )
         self.assertIn("device_summary_volume_nudge", valori)
         activity = sorgente("DevicesActivity.kt")
         self.assertIn("R.id.profVolumeNudge", activity)
-        self.assertIn("row.key.kind == DeviceKind.BLUETOOTH", activity)
-        self.assertIn("row.key.kind != DeviceKind.BLUETOOTH", activity)
+        self.assertIn("VolumeNudgePolicy.appliesTo(row.key.kind)", activity)
+        self.assertIn("!VolumeNudgePolicy.appliesTo(row.key.kind)", activity)
         self.assertIn("volumeNudge = volumeNudge.isChecked", activity)
         self.assertIn("R.string.device_summary_volume_nudge", activity)
         # Summary, edited e «Annulla» di Dimentica allineati.
         rows = sorgente("DeviceRows.kt")
-        self.assertIn("volumeNudge = volumeNudge && p.key.kind == DeviceKind.BLUETOOTH", rows)
+        self.assertIn("volumeNudge = volumeNudge && VolumeNudgePolicy.appliesTo(p.key.kind)", rows)
         self.assertIn(
-            "volumeNudge = row.key.kind == DeviceKind.BLUETOOTH && p?.volumeNudge == true",
+            "volumeNudge = VolumeNudgePolicy.appliesTo(row.key.kind) && p?.volumeNudge == true",
             rows,
         )
         snackbar = sorgente("SnackbarPolicy.kt")

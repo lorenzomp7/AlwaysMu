@@ -3,14 +3,14 @@ package com.alwaysmu.app
 /**
  * Auto-apprendimento «apri prima l'app» (Piano N° 24): se a musica partita l'audio esce come
  * una chiamata (Bluetooth HFP/SCO, [MusicController.isCallLikeAudio]) e non c'è una chiamata
- * vera, sul dispositivo Bluetooth attivo la prossima volta AlwaysMu apre prima l'app.
+ * vera, sul dispositivo attivo la prossima volta AlwaysMu apre prima l'app.
  * Si impara solo se l'utente non ha ancora scelto nulla per quel dispositivo
  * ([profileOpenFirst] null): una scelta manuale («sì» o «no») non si sovrascrive mai, e dopo
  * l'apprendimento il valore è true, quindi l'avviso esce una volta sola.
  *
  * Contro i falsi positivi di SCO servono tutte e due le letture:
- * - [candidate] a musica partita: solo dopo almeno un comando di AlwaysMu ([commanded]) e
- *   non entro [AFTER_CALL_EXCLUDE_MS] dalla fine di una chiamata (SCO che si chiude tardi);
+ * - [candidate] a musica partita, con o senza comandi: non entro [AFTER_CALL_EXCLUDE_MS] dalla
+ *   fine di una chiamata (SCO che si chiude tardi);
  * - [confirm] dopo [CONFIRM_DELAY_MS]: audio ancora come una chiamata, stesso dispositivo
  *   attivo e musica ancora in riproduzione.
  * Limite noto: se SCO è aperto su un altro dispositivo Bluetooth (non quello attivo per la
@@ -45,13 +45,11 @@ object CallLikeLearnPolicy {
     fun candidate(
         callLikeAudio: Boolean,
         inCall: Boolean,
-        kind: DeviceKind?,
         profileOpenFirst: Boolean?,
-        commanded: Boolean,
         nowMs: Long,
         callEndedAtMs: Long,
-    ): Boolean = callLikeAudio && !inCall && kind == DeviceKind.BLUETOOTH && profileOpenFirst == null &&
-        commanded && !(callEndedAtMs > 0L && nowMs - callEndedAtMs < AFTER_CALL_EXCLUDE_MS)
+    ): Boolean = callLikeAudio && !inCall && profileOpenFirst == null &&
+        !(callEndedAtMs > 0L && nowMs - callEndedAtMs < AFTER_CALL_EXCLUDE_MS)
 
     /**
      * Lo stato «…la prossima volta apro prima l'app» si mostra alla seconda lettura solo se nel

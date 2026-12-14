@@ -6,8 +6,9 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
 - `MusicWatchdogService.kt`: servizio in primo piano, controllo periodico, tentativi di avvio.
 - `CallLikeLearnPolicy.kt` (Piano N° 24, pura e testata): se a musica partita l'audio esce come
   una chiamata (Bluetooth HFP/SCO, `MusicController.isCallLikeAudio`) senza chiamata vera, sul
-  dispositivo Bluetooth attivo il profilo impara «apri prima l'app» (`openAppFirst` = true), solo
-  se l'utente non ha ancora scelto (null); una scelta manuale sì/no non si sovrascrive mai. Riga
+  dispositivo attivo, di qualunque tipo e anche senza comandi (solo nel tentativo di AlwaysMu), il
+  profilo impara «apri prima l'app» (`openAppFirst` = true), solo se l'utente non ha ancora
+  scelto (null); restano la chiamata vera, i 30 s dopo una chiamata e la conferma a 500 ms; una scelta manuale sì/no non si sovrascrive mai. Riga
   di registro `LRN` (`LogType.LEARN`, dettaglio `OPEN_FIRST`, valore = codice del tipo d'uscita,
   «Imparato: apro prima l'app su questo dispositivo (audio come una chiamata)»), notifica una
   volta sola (canale `relaunch_failures`, id 5) col tipo d'uscita e mai il nome del dispositivo;

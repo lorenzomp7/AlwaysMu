@@ -26,4 +26,21 @@ object VolumeMath {
         if (max <= 0) return 0
         return (volume.coerceIn(0, max) * 100.0 / max).roundToInt()
     }
+
+    /** Tetto (Piano N° 29): indice a cui riportare il volume se lo supera, altrimenti null. Mai alza. */
+    fun capIndexIfOver(currentIndex: Int, capPercent: Int?, max: Int): Int? {
+        if (capPercent == null || max <= 0) return null
+        val capIndex = indexFor(capPercent, max)
+        return if (currentIndex > capIndex) capIndex else null
+    }
+
+    /**
+     * Passi del ritocco (Piano N° 43): con il volume già uguale al target, target − 1 e poi
+     * target; con target 0, 1 e poi 0. Lista vuota = nessun ritocco.
+     */
+    fun nudgeSteps(current: Int, target: Int, max: Int): List<Int> = when {
+        max < 1 || target < 0 || target > max || current != target -> emptyList()
+        target == 0 -> listOf(1, 0)
+        else -> listOf(target - 1, target)
+    }
 }

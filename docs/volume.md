@@ -3,8 +3,11 @@
 Dettagli spostati così come sono da `AGENTS.md` (sezione «Struttura», 13/12/2026): conversione, volume scelto e imposto, salita graduale, sorveglianza, disconnessione e ri-sincronizzazione.
 Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione diversa.
 
-- `VolumeMath.kt`: conversione percentuale ↔ indice volume e `cappedPercent` (min scelto/tetto,
-  Piano N° 29), pura e testata.
+- `VolumeMath.kt`: conversione percentuale ↔ indice volume, `cappedPercent` (min scelto/tetto,
+  Piano N° 29), `capIndexIfOver` (Piano N° 29: a ogni controllo, indice a cui riportare il volume se
+  supera il tetto, altrimenti null, mai alza, confronto per indice; usata da `applyVolumeCap`) e
+  `nudgeSteps` (Piano N° 43: con volume già uguale al target, target−1 e poi target; con target 0,
+  1 e poi 0; lista vuota se non uguale o dati non validi), pura e testata.
 - `VolumeOverridePolicy.kt`: scelta «solo all'avvio / sempre» (`enforce_volume`, chiave
   invariata; del profilo, anche senza il suo volume: Piano N° 11): «sempre» impone il volume a ogni controllo,
   «solo all'avvio» lo imposta alla connessione e all'avvio della musica e un cambio a mano resta fino al
@@ -105,7 +108,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   dispositivo: a fine finestra il valore finale di un cambio a passi diventa il volume
   proprio del profilo (resto intatto, blocco spostato sul nuovo target col tetto);
   spento, il volume dell'utente resta solo per la connessione. Dopo un intervento nel
-  gap del nudge N° 43 la finestra parte specifica da `lastObservedIndex = target−1`
+  gap del nudge N° 43 la finestra parte specifica da `lastObservedIndex = stepIndex`
   con cambio utente marcato fuori tolleranza (`startAfterNudgeIntervention`), così
   target−2/target+2 a mano non si riclassificano salto del sistema. Volume fisso
   (`AudioManager.isVolumeFixed`): nessuna imposizione, sorveglianza o tetto, mostrato
@@ -152,16 +155,18 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   modo diverso da LEAVE (RESTORE|KEPT|LEARN|SKIP_SAME|SKIP_CALL|SKIP_OUTPUT|
   SKIP_STALE|FAILED; SKIP_USER e SKIP_RAISE solo righe vecchie; value indice ripristinato o percentuale imparata, mai nome o
   indirizzo del dispositivo).
-- `VolumeNudgePolicy.kt`: ri-sincronizzazione del volume Bluetooth (Piano N° 43), pura e
+- `VolumeNudgePolicy.kt`: ri-sincronizzazione del volume (Piano N° 43), pura e
   testata, guardie in `scripts/test_volume_nudge.py`. Opt-in stretto per dispositivo
-  (`volumeNudge` nel profilo, spento di default, solo Bluetooth, nessuna rilevazione
-  automatica): alla prima applicazione del volume della connessione (flusso first-guard
-  del Piano N° 11: immediata riuscita, già al target — caso principale — o rampa
-  N° 28 completata; unico punto `maybeNudgeThenArmGuard` al posto di
-  `armOrMarkVolumeGuard` nei tre punti) abbassa di un passo e ripristina subito:
-  target → target−1, attesa 500 ms, target, direzione sempre giù poi su, mai su poi
-  giù, mai sopra il target già col tetto N° 29; skip senza riga per tipo non Bluetooth,
-  opt-in spento, volume fisso, target 0 o massimo sotto 1. Mai da riapplicazioni della
+  (`volumeNudge` nel profilo, spento di default, per i tipi di `VolumeNudgePolicy.appliesTo`:
+  Bluetooth, auto e cablato, mai l'altoparlante; nessuna rilevazione automatica): alla
+  prima applicazione del volume della connessione (flusso first-guard del Piano N° 11), solo
+  se il volume è già uguale al target — già al target, caso principale, o rampa N° 28 arrivata
+  da sola al target; non dopo un valore diverso già inviato, `allowNudge = false` —, unico
+  punto `maybeNudgeThenArmGuard`: sposta di un passo e ripristina subito, `VolumeMath.nudgeSteps`:
+  target−1, attesa 100 ms (`STEP_GAP_MS`), target; con target 0, 1 e poi 0 (43 vince su 29:
+  per 100 ms il volume sta sopra un eventuale tetto 0 %); il passo si chiama `stepIndex`.
+  Skip senza riga per altoparlante o tipo ignoto, opt-in spento, volume fisso, volume non
+  uguale al target o massimo sotto 1. Mai da riapplicazioni della
   sorveglianza, dal tetto (nel gap è no-op sullo stesso ambito), da applicazioni
   successive (nel gap `applyVolumeWithOverride` esce subito sullo stesso ambito), con
   override rispettato, dopo abort/fallimento della rampa o con applicazione rifiutata.
@@ -176,49 +181,49 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   su chiave/connessione fresche e al massimo un nudge per connessione (la cancellazione
   consuma la prima sorveglianza e la decisione sull'atteso si prende solo sul volume
   del dispositivo del pending, `VolumeNudgePolicy.cancelDecision`/
-  `VolumeOverridePolicy.afterCancelledNudgeReturn`: attivo e ancora a target−1 atteso
+  `VolumeOverridePolicy.afterCancelledNudgeReturn`: attivo e ancora al passo atteso
   azzerato senza `userOverride` permanente, così il target è riapplicabile sullo
   stesso ambito — lampo senza nuova connessione, routing che torna sullo stesso
   dispositivo, «Ferma» poi «Avvia» — senza secondo nudge e senza toccare
-  stato/snapshot del Piano N° 30; lì diverso da target−1 intervento e atteso resta
-  target−1, il piano lo legge come cambio a mano; uscita attiva diversa dal pending
+  stato/snapshot del Piano N° 30; lì diverso dal passo intervento e atteso resta
+  il passo, il piano lo legge come cambio a mano; uscita attiva diversa dal pending
   la lettura corrente è quella del ripiego e non decide nulla, decisione rimandata
   al ritorno del dispositivo nella stessa connessione
   `cancelledVolumeNudgeAwaitingReturn` risolta in `refreshOutput` prima
   dell'osservazione stabile e prima di applicazione/tetto, marcatura rimessa,
   ambito del pending ripristinato anche se un controllo sul ripiego ha sovrascritto
   lo stato, nuova connessione vera la scarta, osservazione stabile/ultimo
-  osservato/imposto mai a target−1 anche col rimando; in entrambi i casi —
+  osservato/imposto mai al passo anche col rimando; in entrambi i casi —
   cancellazione immediata sul pending (lampo, routing, «Ferma») e risoluzione
   rimandata al ritorno — intervento fuori tolleranza ±1 (target−2/target+2)
   imposta subito dopo `afterCancelledNudgeReturn`, ad ambito già ripristinato,
   il blocco `guardStopped`/`userOverride` stesso ambito
   (`markVolumeNudgeInterventionBlock`, gated sulla tolleranza), così «sempre»,
-  che nel piano ignora l'atteso target−1, non reimpone il target sopra
-  l'intervento; entro tolleranza nessun blocco e ancora target−1 il target
+  che nel piano ignora l'atteso, non reimpone il target sopra
+  l'intervento; entro tolleranza nessun blocco e ancora al passo il target
   resta riapplicabile senza secondo nudge). Nel gap indice atteso
-  dell'override sincronizzato a
-  target−1 (riuso `onRampStep`), indice imposto del Piano N° 30 non registrato
-  (null/stantio, fail-closed), ultimo osservato e snapshot mai a target−1
+  dell'override sincronizzato al
+  passo (riuso `onRampStep`), indice imposto del Piano N° 30 non registrato
+  (null/stantio, fail-closed), ultimo osservato e snapshot mai al passo
   (osservazione stabile ferma come con la sorveglianza attiva, LEARN mai abbassato).
-  Ripristino solo se il volume è ancora target−1: diverso = intervento, non si forza e
+  Ripristino solo se il volume è ancora al passo: diverso = intervento, non si forza e
   si arma la finestra specifica `VolumeGuardPolicy.startAfterNudgeIntervention` con
-  `lastObservedIndex = target−1` (base al passo abbassato, non al target) e, fuori
+  `lastObservedIndex = stepIndex` (base al passo, non al target) e, fuori
   tolleranza ±1, `userStopped` già marcato più blocco imposizioni stessa
   connessione/dispositivo/target come dopo STOP_USER (anche con «sempre»): un passo
   a mano a target−2 o i passi fino a target+2 nel gap non si riclassificano come
   salto del sistema (REAPPLY) e la scelta resta; entro tolleranza classifica la
-  finestra dalla base target−1; `stepChangeSeen` non preimpostato (target−2 è un
+  finestra dalla base `stepIndex`; `stepChangeSeen` non preimpostato (target−2 è un
   passo dalla base e si può salvare a mano, target+2 resta rispettato ma non si
   salva nel profilo); guardie/opt-in/target
-  caduti = abort senza forzare e senza finestra sul passo abbassato, ma sul
+  caduti = abort senza forzare e senza finestra sul passo, ma sul
   dispositivo del pending atteso deciso come alla cancellazione (azzerato se ancora
-  abbassato, resta se intervento) e fuori tolleranza blocco
+  al passo, resta se intervento) e fuori tolleranza blocco
   `guardStopped`/`userOverride` stesso ambito comunque impostato
   (`markVolumeNudgeInterventionBlock`, unico helper anche della finestra specifica),
   così «sempre» non reimpone sopra l'intervento quando le guardie tornano; uscita
   attiva diversa = lettura del ripiego, decisione rimandata al ritorno come alla
-  cancellazione; ripristino rifiutato = un retry immediato, poi lascia target−1
+  cancellazione; ripristino rifiutato = un retry immediato, poi lascia il passo
   con `onRampRetryableStop` (atteso azzerato, nessun `userOverride` permanente), riga
   `VOL NUDGE_FAILED` e nessuna finestra. Ripristino riuscito: atteso e indice imposto
   al target solo allora (nei percorsi senza nudge come prima), riga `VOL NUDGE` col

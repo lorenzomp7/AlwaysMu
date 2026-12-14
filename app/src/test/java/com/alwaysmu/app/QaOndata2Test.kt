@@ -151,30 +151,28 @@ class QaOndata2Test {
             now - win to false, now - win - 1 to false, 1L to false,
             now + 5_000 to true, // fine chiamata «nel futuro»: fail-closed, non si impara
         )
-        val kinds = listOf<DeviceKind?>(null) + DeviceKind.entries
         var learned = 0
-        for (callLike in listOf(false, true)) for (inCall in listOf(false, true)) for (kind in kinds)
-            for (open in listOf<Boolean?>(null, true, false)) for (commanded in listOf(false, true))
+        for (callLike in listOf(false, true)) for (inCall in listOf(false, true))
+            for (open in listOf<Boolean?>(null, true, false))
                 for ((ended, excluded) in endings) {
-                    val expected = callLike && !inCall && kind == DeviceKind.BLUETOOTH && open == null &&
-                        commanded && !excluded
-                    val got = CallLikeLearnPolicy.candidate(callLike, inCall, kind, open, commanded, now, ended)
-                    assertEquals("$callLike $inCall $kind $open $commanded $ended", expected, got)
+                    val expected = callLike && !inCall && open == null && !excluded
+                    val got = CallLikeLearnPolicy.candidate(callLike, inCall, open, now, ended)
+                    assertEquals("$callLike $inCall $open $ended", expected, got)
                     if (got) learned++
                 }
-        // Solo la riga Bluetooth senza scelta, comandata, fuori finestra: 6 finali validi.
+        // Solo la riga senza scelta e fuori finestra: 6 finali validi.
         assertEquals(6, learned)
     }
 
     @Test
     fun `24 candidate - telefono appena acceso senza chiamate e finestra esatta di 30 s`() {
         // Pochi secondi dopo il boot, nessuna chiamata vista (0): si impara.
-        assertTrue(CallLikeLearnPolicy.candidate(true, false, DeviceKind.BLUETOOTH, null, true, 5_000L, 0L))
+        assertTrue(CallLikeLearnPolicy.candidate(true, false, null, 5_000L, 0L))
         // Chiamata finita all'istante 1 e adesso 30 001: esattamente 30 s dopo, si impara.
-        assertTrue(CallLikeLearnPolicy.candidate(true, false, DeviceKind.BLUETOOTH, null, true, 30_001L, 1L))
-        assertFalse(CallLikeLearnPolicy.candidate(true, false, DeviceKind.BLUETOOTH, null, true, 30_000L, 1L))
+        assertTrue(CallLikeLearnPolicy.candidate(true, false, null, 30_001L, 1L))
+        assertFalse(CallLikeLearnPolicy.candidate(true, false, null, 30_000L, 1L))
         // Orologio enorme: nessun overflow che riapra la finestra.
-        assertTrue(CallLikeLearnPolicy.candidate(true, false, DeviceKind.BLUETOOTH, null, true, Long.MAX_VALUE, 1L))
+        assertTrue(CallLikeLearnPolicy.candidate(true, false, null, Long.MAX_VALUE, 1L))
     }
 
     @Test
@@ -188,10 +186,10 @@ class QaOndata2Test {
             }
         assertEquals(1, count)
         // Prima lettura sì, poi nei 500 ms l'utente sceglie «no» in «Dispositivi»: non si impara.
-        assertTrue(CallLikeLearnPolicy.candidate(true, false, DeviceKind.BLUETOOTH, null, true, 100_000L, 0L))
+        assertTrue(CallLikeLearnPolicy.candidate(true, false, null, 100_000L, 0L))
         assertFalse(CallLikeLearnPolicy.confirm(true, false, sameKey = true, musicPlaying = true, profileOpenFirst = false))
         // Dopo l'apprendimento (true) né prima né seconda lettura scattano di nuovo.
-        assertFalse(CallLikeLearnPolicy.candidate(true, false, DeviceKind.BLUETOOTH, true, true, 100_000L, 0L))
+        assertFalse(CallLikeLearnPolicy.candidate(true, false, true, 100_000L, 0L))
         assertFalse(CallLikeLearnPolicy.confirm(true, false, sameKey = true, musicPlaying = true, profileOpenFirst = true))
         assertEquals(500L, CallLikeLearnPolicy.CONFIRM_DELAY_MS)
     }

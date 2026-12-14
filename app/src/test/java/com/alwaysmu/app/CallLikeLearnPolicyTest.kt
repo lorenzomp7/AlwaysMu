@@ -13,14 +13,12 @@ class CallLikeLearnPolicyTest {
     private fun candidate(
         callLike: Boolean = true,
         inCall: Boolean = false,
-        kind: DeviceKind? = DeviceKind.BLUETOOTH,
         open: Boolean? = null,
-        commanded: Boolean = true,
         callEndedAt: Long = 0L,
-    ) = CallLikeLearnPolicy.candidate(callLike, inCall, kind, open, commanded, now, callEndedAt)
+    ) = CallLikeLearnPolicy.candidate(callLike, inCall, open, now, callEndedAt)
 
     @Test
-    fun `audio come una chiamata su Bluetooth dopo un comando e senza scelta e candidato`() {
+    fun `audio come una chiamata, senza chiamata vera e senza scelta e candidato`() {
         assertTrue(candidate())
     }
 
@@ -37,16 +35,32 @@ class CallLikeLearnPolicyTest {
     }
 
     @Test
-    fun `solo Bluetooth e mai senza dispositivo`() {
-        assertFalse(candidate(kind = DeviceKind.CAR))
-        assertFalse(candidate(kind = DeviceKind.WIRED))
-        assertFalse(candidate(kind = DeviceKind.SPEAKER))
-        assertFalse(candidate(kind = null))
+    fun `impara su qualunque dispositivo e anche senza comandi`() {
+        val book0 = emptyList<DeviceProfile>()
+        val keys = listOf(
+            DeviceKey(DeviceKind.BLUETOOTH, "Cuffie", "AB:CD"),
+            DeviceKey.CAR,
+            DeviceKey(DeviceKind.WIRED, "USB", ""),
+            DeviceKey.SPEAKER,
+        )
+        for (key in keys) {
+            var book = DeviceProfiles.touch(book0, key).first
+            val existing = DeviceProfiles.find(book, key)
+            assertTrue("$key", candidate(open = existing?.openAppFirst))
+            book = DeviceProfileCodec.parse(
+                DeviceProfileCodec.write(DeviceProfiles.put(book, (existing ?: DeviceProfile(key)).copy(openAppFirst = true))),
+            )
+            val g = GlobalSettings("spotify", 50, false, 10, false, openAppFirst = false)
+            val learned = DeviceProfiles.find(book, key)!!
+            assertTrue("$key", DeviceProfiles.resolve(learned, key, g).openAppFirst)
+            // Seconda connessione: niente da imparare, quindi niente secondo avviso.
+            assertFalse("$key", candidate(open = learned.openAppFirst))
+        }
     }
 
     @Test
-    fun `caso a - musica partita da sola senza comandi no`() {
-        assertFalse(candidate(commanded = false))
+    fun `musica ripartita da sola senza comandi impara`() {
+        assertTrue(CallLikeLearnPolicy.candidate(true, false, null, now, 0L))
     }
 
     @Test

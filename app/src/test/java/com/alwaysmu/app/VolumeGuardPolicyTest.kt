@@ -273,7 +273,7 @@ class VolumeGuardPolicyTest {
         // base al target si leggerebbe come salto (REAPPLY); con la base
         // a target - 1 e il cambio utente marcato si osserva soltanto.
         val down = VolumeGuardPolicy.startAfterNudgeIntervention(
-            connectionId = 3L, outputKey = car, targetIndex = 8,
+            connectionId = 3L, outputKey = car, targetIndex = 8, stepIndex = 7,
             intervenedIndex = 6, nowMs = 10_000L,
         )
         assertEquals(7, down.lastObservedIndex)
@@ -294,7 +294,7 @@ class VolumeGuardPolicyTest {
         // mai REAPPLY; ma non è un passo dalla base, quindi non si salva
         // nel profilo come cambio a mano (indistinguibile da un salto).
         val up = VolumeGuardPolicy.startAfterNudgeIntervention(
-            connectionId = 3L, outputKey = car, targetIndex = 8,
+            connectionId = 3L, outputKey = car, targetIndex = 8, stepIndex = 7,
             intervenedIndex = 10, nowMs = 10_000L,
         )
         assertEquals(7, up.lastObservedIndex)
@@ -315,7 +315,7 @@ class VolumeGuardPolicyTest {
         // Tornato al target con un passo in su dal passo abbassato:
         // entro tolleranza, nessun blocco utente preimpostato.
         val back = VolumeGuardPolicy.startAfterNudgeIntervention(
-            connectionId = 3L, outputKey = car, targetIndex = 8,
+            connectionId = 3L, outputKey = car, targetIndex = 8, stepIndex = 7,
             intervenedIndex = 8, nowMs = 10_000L,
         )
         assertEquals(7, back.lastObservedIndex)
@@ -326,7 +326,7 @@ class VolumeGuardPolicyTest {
         assertFalse(VolumeGuardPolicy.shouldSave(backDecision.state, saveEnabled = true))
         // Target + 1 entro tolleranza: mai reimposto.
         val plusOne = VolumeGuardPolicy.startAfterNudgeIntervention(
-            connectionId = 3L, outputKey = car, targetIndex = 8,
+            connectionId = 3L, outputKey = car, targetIndex = 8, stepIndex = 7,
             intervenedIndex = 9, nowMs = 10_000L,
         )
         assertFalse(plusOne.userStopped)
@@ -334,6 +334,24 @@ class VolumeGuardPolicyTest {
             VolumeGuardAction.IGNORE,
             VolumeGuardPolicy.onObserved(plusOne, 9, 10_100L).action,
         )
+    }
+
+    @Test
+    fun `intervento nel gap con target zero - base sul passo 1`() {
+        // Target 0: il passo e 1. Intervento a 3 (fuori tolleranza): base 1, utente fermato.
+        val up = VolumeGuardPolicy.startAfterNudgeIntervention(
+            connectionId = 3L, outputKey = car, targetIndex = 0, stepIndex = 1,
+            intervenedIndex = 3, nowMs = 10_000L,
+        )
+        assertEquals(1, up.lastObservedIndex)
+        assertTrue(up.userStopped)
+        // Intervento a 0 (il target, entro tolleranza): base 1, non fermato.
+        val back = VolumeGuardPolicy.startAfterNudgeIntervention(
+            connectionId = 3L, outputKey = car, targetIndex = 0, stepIndex = 1,
+            intervenedIndex = 0, nowMs = 10_000L,
+        )
+        assertEquals(1, back.lastObservedIndex)
+        assertFalse(back.userStopped)
     }
 
     @Test

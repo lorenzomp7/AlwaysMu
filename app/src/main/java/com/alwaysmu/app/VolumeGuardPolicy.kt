@@ -145,8 +145,8 @@ object VolumeGuardPolicy {
     /**
      * Finestra dopo un intervento nel gap della ri-sincronizzazione del
      * Piano N° 43: al ripristino il volume letto ([intervenedIndex]) non
-     * era più il passo abbassato target − 1, quindi non si è forzato
-     * nulla. La finestra parte da quel passo abbassato come ultimo
+     * era più il passo [stepIndex] (target − 1, o 1 con target 0), quindi non si è forzato
+     * nulla. La finestra parte da quel passo come ultimo
      * osservato, non dal target: con la base al target un passo a mano
      * in giù (target − 2) o i passi in su fino a target + 2 fatti nel
      * gap si leggerebbero come un salto del sistema e [onObserved]
@@ -156,7 +156,7 @@ object VolumeGuardPolicy {
      * mai reimpone, e il servizio blocca le imposizioni successive per
      * la stessa connessione e target come dopo uno STOP_USER. Entro la
      * tolleranza resta la classificazione normale, ma dalla base
-     * target − 1. [VolumeGuardState.stepChangeSeen] non si preimposta:
+     * [stepIndex]. [VolumeGuardState.stepChangeSeen] non si preimposta:
      * target − 2 è un passo dalla base e lo accende in [onObserved]
      * (salvabile a mano), target + 2 è indistinguibile da un salto e
      * non si salva nel profilo, pur restando rispettato.
@@ -165,6 +165,7 @@ object VolumeGuardPolicy {
         connectionId: Long,
         outputKey: DeviceKey?,
         targetIndex: Int,
+        stepIndex: Int,
         intervenedIndex: Int,
         nowMs: Long,
         systemIndex: Int? = null,
@@ -172,7 +173,7 @@ object VolumeGuardPolicy {
         connectionId = connectionId,
         outputKey = outputKey,
         targetIndex = targetIndex,
-        lastObservedIndex = targetIndex - 1,
+        lastObservedIndex = stepIndex,
         endsAtMs = nowMs + WINDOW_MS,
         userStopped = abs(intervenedIndex - targetIndex) > TOLERANCE,
         systemIndex = systemIndex,

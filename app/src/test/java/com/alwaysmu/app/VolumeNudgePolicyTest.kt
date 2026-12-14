@@ -1,67 +1,89 @@
 package com.alwaysmu.app
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Ri-sincronizzazione del volume Bluetooth (Piano N° 43): matrice pura. */
+/** Ri-sincronizzazione del volume (Piano N° 43): matrice pura. */
 class VolumeNudgePolicyTest {
 
     private fun decide(
         kind: DeviceKind? = DeviceKind.BLUETOOTH,
         optIn: Boolean = true,
         fixedVolume: Boolean = false,
+        currentIndex: Int = 8,
         targetIndex: Int = 8,
         maxIndex: Int = 15,
-    ): VolumeNudgeDecision = VolumeNudgePolicy.decide(kind, optIn, fixedVolume, targetIndex, maxIndex)
+    ): VolumeNudgeDecision =
+        VolumeNudgePolicy.decide(kind, optIn, fixedVolume, currentIndex, targetIndex, maxIndex)
 
     @Test
-    fun `attesa tra passo giu e ripristino mezzo secondo`() {
-        assertEquals(500L, VolumeNudgePolicy.STEP_GAP_MS)
+    fun `attesa tra passo e ripristino cento millisecondi`() {
+        assertEquals(100L, VolumeNudgePolicy.STEP_GAP_MS)
     }
 
     @Test
-    fun `bluetooth opt-in acceso - un passo giu sotto il target`() {
-        assertEquals(VolumeNudgeDecision.Nudge(downIndex = 7), decide())
-        // Target al massimo del flusso: si scende di uno, mai sopra il target.
+    fun `volume gia uguale al target - un passo, zero compreso`() {
+        assertEquals(VolumeNudgeDecision.Nudge(stepIndex = 7), decide(currentIndex = 8, targetIndex = 8))
         assertEquals(
-            VolumeNudgeDecision.Nudge(downIndex = 14),
-            decide(targetIndex = 15, maxIndex = 15),
+            VolumeNudgeDecision.Nudge(stepIndex = 14),
+            decide(currentIndex = 15, targetIndex = 15, maxIndex = 15),
         )
-        // Target 1: giù a 0, poi ripristino a 1.
+        // Target 0: si sale a 1 e poi si torna a 0.
         assertEquals(
-            VolumeNudgeDecision.Nudge(downIndex = 0),
-            decide(targetIndex = 1, maxIndex = 15),
+            VolumeNudgeDecision.Nudge(stepIndex = 1),
+            decide(currentIndex = 0, targetIndex = 0, maxIndex = 15),
         )
-        // Massimo 1 con target 1: l'unico passo possibile.
         assertEquals(
-            VolumeNudgeDecision.Nudge(downIndex = 0),
-            decide(targetIndex = 1, maxIndex = 1),
+            VolumeNudgeDecision.Nudge(stepIndex = 1),
+            decide(currentIndex = 0, targetIndex = 0, maxIndex = 1),
+        )
+        assertEquals(
+            VolumeNudgeDecision.Nudge(stepIndex = 0),
+            decide(currentIndex = 1, targetIndex = 1, maxIndex = 1),
         )
     }
 
     @Test
-    fun `passo giu sempre sotto il target e target mai sopra il massimo`() {
+    fun `volume diverso dal target - nessun ritocco`() {
+        assertEquals(VolumeNudgeDecision.Skip(VolumeNudgeSkipReason.NOT_EQUAL), decide(currentIndex = 7, targetIndex = 8))
+        assertEquals(VolumeNudgeDecision.Skip(VolumeNudgeSkipReason.NOT_EQUAL), decide(currentIndex = 9, targetIndex = 8))
+    }
+
+    @Test
+    fun `il passo coincide con il primo di nudgeSteps per ogni target`() {
         for (max in 1..30) {
-            for (target in 1..max) {
-                val d = decide(targetIndex = target, maxIndex = max)
-                assertTrue("$target/$max", d is VolumeNudgeDecision.Nudge)
-                val down = (d as VolumeNudgeDecision.Nudge).downIndex
-                assertTrue("$down < $target <= $max", down < target && target <= max)
-                assertEquals(target - 1, down)
+            for (target in 0..max) {
+                val d = decide(currentIndex = target, targetIndex = target, maxIndex = max)
+                assertEquals("$target/$max", VolumeNudgeDecision.Nudge(VolumeMath.nudgeSteps(target, target, max).first()), d)
+                assertEquals(VolumeMath.nudgeSteps(target, target, max).first(), VolumeNudgePolicy.stepIndexFor(target, max))
             }
         }
     }
 
     @Test
-    fun `solo bluetooth - cablato auto altoparlante e ignoto saltano`() {
-        for (kind in listOf(DeviceKind.WIRED, DeviceKind.CAR, DeviceKind.SPEAKER, null)) {
+    fun `tutte le uscite esterne - bluetooth auto e cablato ritoccano, altoparlante e ignoto no`() {
+        for (kind in listOf(DeviceKind.BLUETOOTH, DeviceKind.CAR, DeviceKind.WIRED)) {
+            assertEquals("$kind", VolumeNudgeDecision.Nudge(stepIndex = 7), decide(kind = kind))
+            assertTrue("$kind", VolumeNudgePolicy.appliesTo(kind))
+        }
+        for (kind in listOf(DeviceKind.SPEAKER, null)) {
             assertEquals(
                 "$kind",
-                VolumeNudgeDecision.Skip(VolumeNudgeSkipReason.NOT_BLUETOOTH),
+                VolumeNudgeDecision.Skip(VolumeNudgeSkipReason.KIND_EXCLUDED),
                 decide(kind = kind),
             )
+            assertFalse("$kind", VolumeNudgePolicy.appliesTo(kind))
         }
+    }
+
+    @Test
+    fun `passo del ritocco di ogni target`() {
+        assertEquals(1, VolumeNudgePolicy.stepIndexFor(0, 15))
+        assertEquals(7, VolumeNudgePolicy.stepIndexFor(8, 15))
+        assertNull(VolumeNudgePolicy.stepIndexFor(0, 0))
     }
 
     @Test
@@ -86,47 +108,43 @@ class VolumeNudgePolicyTest {
     }
 
     @Test
-    fun `target zero salta - mai su poi giu`() {
+    fun `massimo sotto uno o target fuori dal massimo salta`() {
         assertEquals(
-            VolumeNudgeDecision.Skip(VolumeNudgeSkipReason.TARGET_ZERO),
-            decide(targetIndex = 0),
+            VolumeNudgeDecision.Skip(VolumeNudgeSkipReason.INVALID_MAX),
+            decide(currentIndex = 0, targetIndex = 0, maxIndex = 0),
         )
         assertEquals(
-            VolumeNudgeDecision.Skip(VolumeNudgeSkipReason.TARGET_ZERO),
-            decide(targetIndex = -1),
+            VolumeNudgeDecision.Skip(VolumeNudgeSkipReason.INVALID_MAX),
+            decide(currentIndex = 1, targetIndex = 1, maxIndex = 0),
+        )
+        assertEquals(
+            VolumeNudgeDecision.Skip(VolumeNudgeSkipReason.INVALID_MAX),
+            decide(currentIndex = 1, targetIndex = 1, maxIndex = -5),
+        )
+        assertEquals(
+            VolumeNudgeDecision.Skip(VolumeNudgeSkipReason.TARGET_OUT_OF_RANGE),
+            decide(currentIndex = 16, targetIndex = 16, maxIndex = 15),
+        )
+        assertEquals(
+            VolumeNudgeDecision.Skip(VolumeNudgeSkipReason.TARGET_OUT_OF_RANGE),
+            decide(currentIndex = -1, targetIndex = -1, maxIndex = 15),
         )
     }
 
     @Test
-    fun `massimo sotto uno o target sopra il massimo salta`() {
-        assertEquals(
-            VolumeNudgeDecision.Skip(VolumeNudgeSkipReason.INVALID_MAX),
-            decide(targetIndex = 0, maxIndex = 0),
-        )
-        assertEquals(
-            VolumeNudgeDecision.Skip(VolumeNudgeSkipReason.INVALID_MAX),
-            decide(targetIndex = 1, maxIndex = 0),
-        )
-        assertEquals(
-            VolumeNudgeDecision.Skip(VolumeNudgeSkipReason.INVALID_MAX),
-            decide(targetIndex = 1, maxIndex = -5),
-        )
-        assertEquals(
-            VolumeNudgeDecision.Skip(VolumeNudgeSkipReason.TARGET_ABOVE_MAX),
-            decide(targetIndex = 16, maxIndex = 15),
-        )
-    }
-
-    @Test
-    fun `ripristino solo dal passo abbassato esatto`() {
-        assertEquals(
-            VolumeNudgeRestoreDecision.RESTORE,
-            VolumeNudgePolicy.restoreDecision(currentIndex = 7, targetIndex = 8),
-        )
-        assertEquals(
-            VolumeNudgeRestoreDecision.RESTORE,
-            VolumeNudgePolicy.restoreDecision(currentIndex = 0, targetIndex = 1),
-        )
+    fun `ripristino solo dal passo esatto`() {
+        assertEquals(VolumeNudgeRestoreDecision.RESTORE, VolumeNudgePolicy.restoreDecision(currentIndex = 7, stepIndex = 7))
+        // Target 0: il passo e 1.
+        assertEquals(VolumeNudgeRestoreDecision.RESTORE, VolumeNudgePolicy.restoreDecision(currentIndex = 1, stepIndex = 1))
+        // Passo target - 1 = 0 (target 1): si ripristina da 0.
+        assertEquals(VolumeNudgeRestoreDecision.RESTORE, VolumeNudgePolicy.restoreDecision(currentIndex = 0, stepIndex = 0))
+        for ((cur, step) in listOf(0 to 1, 2 to 1, 8 to 7, 6 to 7)) {
+            assertEquals(
+                "$cur/$step",
+                VolumeNudgeRestoreDecision.ABORT_INTERVENED,
+                VolumeNudgePolicy.restoreDecision(currentIndex = cur, stepIndex = step),
+            )
+        }
     }
 
     @Test
@@ -141,18 +159,18 @@ class VolumeNudgePolicyTest {
                 "$fallback",
                 VolumeNudgeCancelDecision.DEFER_UNTIL_RETURN,
                 VolumeNudgePolicy.cancelDecision(
-                    activeIsPendingDevice = false, currentIndex = fallback, targetIndex = 8,
+                    activeIsPendingDevice = false, currentIndex = fallback, stepIndex = 7,
                 ),
             )
         }
     }
 
     @Test
-    fun `cancellazione sul dispositivo del pending - azzera solo da target meno 1`() {
+    fun `cancellazione sul dispositivo del pending - azzera solo dal passo`() {
         assertEquals(
             VolumeNudgeCancelDecision.CLEAR_EXPECTED,
             VolumeNudgePolicy.cancelDecision(
-                activeIsPendingDevice = true, currentIndex = 7, targetIndex = 8,
+                activeIsPendingDevice = true, currentIndex = 7, stepIndex = 7,
             ),
         )
         // Intervento nel gap: atteso resta, il piano lo legge a mano.
@@ -161,10 +179,22 @@ class VolumeNudgePolicyTest {
                 "$current",
                 VolumeNudgeCancelDecision.KEEP_EXPECTED,
                 VolumeNudgePolicy.cancelDecision(
-                    activeIsPendingDevice = true, currentIndex = current, targetIndex = 8,
+                    activeIsPendingDevice = true, currentIndex = current, stepIndex = 7,
                 ),
             )
         }
+    }
+
+    @Test
+    fun `cancellazione con target zero - passo 1`() {
+        assertEquals(
+            VolumeNudgeCancelDecision.CLEAR_EXPECTED,
+            VolumeNudgePolicy.cancelDecision(activeIsPendingDevice = true, currentIndex = 1, stepIndex = 1),
+        )
+        assertEquals(
+            VolumeNudgeCancelDecision.KEEP_EXPECTED,
+            VolumeNudgePolicy.cancelDecision(activeIsPendingDevice = true, currentIndex = 0, stepIndex = 1),
+        )
     }
 
     @Test
@@ -189,7 +219,7 @@ class VolumeNudgePolicyTest {
             assertEquals(
                 "$current",
                 VolumeNudgeRestoreDecision.ABORT_INTERVENED,
-                VolumeNudgePolicy.restoreDecision(currentIndex = current, targetIndex = 8),
+                VolumeNudgePolicy.restoreDecision(currentIndex = current, stepIndex = 7),
             )
         }
     }

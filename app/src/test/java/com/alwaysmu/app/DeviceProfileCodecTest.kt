@@ -597,22 +597,33 @@ class DeviceProfileCodecTest {
         assertTrue(book[0].volumeNudge)
         assertEquals(60, book[0].volumePercent)
         assertFalse(book[1].volumeNudge)
-        // Non Bluetooth: nudge 1 letto si normalizza a spento, riga valida.
-        assertFalse(book[2].volumeNudge)
-        assertFalse(book[3].volumeNudge)
+        // Cablato e auto con nudge 1: letti accesi; l'altoparlante si normalizza a spento, riga valida.
+        assertTrue(book[2].volumeNudge)
+        assertTrue(book[3].volumeNudge)
         assertFalse(book[4].volumeNudge)
-        // In scrittura i non Bluetooth scrivono nudge 0 (e l'altoparlante
-        // save 0 e disc 0); il resto identico.
+        // In scrittura le uscite esterne riscrivono nudge 1; solo l'altoparlante scrive 0
+        // (e save 0 e disc 0); il resto identico.
         assertEquals(
-            raw.replace("W||1|-|-|-|-|-|0|50|0|2|1|USB-C", "W||1|-|-|-|-|-|0|50|0|2|0|USB-C")
-                .replace("C||1|-|-|-|15|-|0|-|0|0|1|", "C||1|-|-|-|15|-|0|-|0|0|0|")
-                .replace("S||1|-|20|0|-|-|0|-|1|2|1|", "S||1|-|20|0|-|-|0|-|0|0|0|"),
+            raw.replace("S||1|-|20|0|-|-|0|-|1|2|1|", "S||1|-|20|0|-|-|0|-|0|0|0|"),
             DeviceProfileCodec.write(book),
         )
     }
 
     @Test
-    fun `AMDEV7 solo se nudge acceso su un profilo scritto bluetooth, spento byte identico`() {
+    fun `AMDEV7 e AMDEV6 con valore vecchio - auto e cablato senza ritocco si leggono spenti`() {
+        // Profili scritti prima di questa versione: l'auto aveva sempre nudge 0 (o nessun campo).
+        val v7 = DeviceProfileCodec.parse("AMDEV7\nC||1|-|-|-|15|-|0|-|0|0|0|\nW||1|-|-|-|-|-|0|50|0|2|0|USB-C")
+        assertEquals(2, v7.size)
+        assertTrue(v7.all { !it.volumeNudge })
+        val v6 = DeviceProfileCodec.parse("AMDEV6\nC||1|-|-|-|15|-|0|-|0|0|\nW||1|-|-|-|-|-|0|50|0|2|USB-C")
+        assertEquals(2, v6.size)
+        assertTrue(v6.all { !it.volumeNudge })
+        // Una riga del formato vecchio riscritta resta leggibile e spenta.
+        assertTrue(DeviceProfileCodec.parse(DeviceProfileCodec.write(v7)).all { !it.volumeNudge })
+    }
+
+    @Test
+    fun `AMDEV7 solo se nudge acceso su un'uscita esterna, spento byte identico`() {
         val cuffie = DeviceProfile(b("Cuffie", "AB:CD"), volumePercent = 60, volumeNudge = true)
         val wired = DeviceProfile(w2(), maxVolumePercent = 50, saveManualVolume = true)
         assertEquals(
@@ -629,11 +640,14 @@ class DeviceProfileCodecTest {
             "AMDEV1\nB|AB:CD|1|-|60|-|-|Cuffie",
             DeviceProfileCodec.write(listOf(spento)),
         )
-        // Il solo non Bluetooth con nudge acceso non fa salire il formato.
-        for (key in listOf(w2(), DeviceKey.CAR, DeviceKey.SPEAKER)) {
+        // Cablato e auto con nudge acceso portano il formato ad AMDEV7; l'altoparlante resta AMDEV1.
+        for (key in listOf(w2(), DeviceKey.CAR)) {
             val p = DeviceProfile(key, volumePercent = 20, volumeNudge = true)
-            assertTrue("$key", DeviceProfileCodec.write(listOf(p)).startsWith("AMDEV1\n"))
+            assertTrue("$key", DeviceProfileCodec.write(listOf(p)).startsWith("AMDEV7\n"))
+            assertTrue("$key", DeviceProfileCodec.parse(DeviceProfileCodec.write(listOf(p))).single().volumeNudge)
         }
+        val sp = DeviceProfile(DeviceKey.SPEAKER, volumePercent = 20, volumeNudge = true)
+        assertTrue(DeviceProfileCodec.write(listOf(sp)).startsWith("AMDEV1\n"))
         // Formati precedenti: nudge spento per tutti.
         assertTrue(DeviceProfileCodec.parse(example).all { !it.volumeNudge })
     }

@@ -508,7 +508,7 @@ class DeviceRowsTest {
     }
 
     @Test
-    fun `ri-sincronizza volume - edited summary e resolve, solo bluetooth`() {
+    fun `ri-sincronizza volume - edited summary e resolve, uscite esterne e mai altoparlante`() {
         val cuffie = b("Cuffie", "AB:CD")
         val e = DeviceRows.edited(
             p(cuffie), null, volumeOwn = false, volume = 60, enforce = null, grace = null,
@@ -524,22 +524,24 @@ class DeviceRowsTest {
             speakerEnabled = true, openAppFirst = false)
         assertTrue(DeviceProfiles.resolve(e, cuffie, global).volumeNudge)
         assertFalse(DeviceProfiles.resolve(null, cuffie, global).volumeNudge)
-        // Cablato, auto e altoparlante: edited forza spento, resolve e
-        // summary non lo accendono mai, nemmeno con profilo forzato.
+        // Cablato e auto: il ritocco si accende in edited, resolve e summary;
+        // l'altoparlante resta spento anche con profilo forzato.
         for (key in listOf(w("USB"), DeviceKey.CAR, DeviceKey.SPEAKER)) {
+            val esterna = key.kind != DeviceKind.SPEAKER
             val edited = DeviceRows.edited(
                 DeviceProfile(key), null, volumeOwn = false, volume = 20,
                 enforce = false, grace = null, openAppFirst = null, volumeNudge = true,
             )
-            assertFalse("$key", edited.volumeNudge)
+            assertEquals("$key", esterna, edited.volumeNudge)
             val forced = DeviceProfile(key, volumeNudge = true)
-            assertFalse("$key", DeviceProfiles.resolve(forced, key, global).volumeNudge)
+            assertEquals("$key", esterna, DeviceProfiles.resolve(forced, key, global).volumeNudge)
             val forcedRow = DeviceRows.build(listOf(forced), null, speakerEnabled = true)
                 .first { it.key == key }
-            assertFalse("$key", DeviceRows.summary(forcedRow).volumeNudge)
+            assertEquals("$key", esterna, DeviceRows.summary(forcedRow).volumeNudge)
         }
-        // Profilo Bluetooth ma chiave attiva di altro tipo: resolve spento.
-        assertFalse(DeviceProfiles.resolve(e, w("USB"), global).volumeNudge)
+        // Profilo con ritocco acceso e chiave attiva cablata: vale per il cablato; senza chiave no.
+        assertTrue(DeviceProfiles.resolve(e, w("USB"), global).volumeNudge)
+        assertFalse(DeviceProfiles.resolve(e, DeviceKey.SPEAKER, global).volumeNudge)
         assertFalse(DeviceProfiles.resolve(e, null, global).volumeNudge)
     }
 

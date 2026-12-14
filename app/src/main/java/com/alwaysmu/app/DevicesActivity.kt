@@ -628,10 +628,10 @@ class DevicesActivity : AppCompatActivity() {
         }
         showDisconnect()
         // «Ri-sincronizza il volume alla connessione» (Piano N° 43): opt-in
-        // stretto solo Bluetooth, spento di default, vicino a «salva a
-        // mano» e volume alla disconnessione; nascosto per altoparlante,
-        // cablato e auto (sotto). La nota dichiara il breve calo udibile.
-        volumeNudge.isChecked = start.volumeNudge && row.key.kind == DeviceKind.BLUETOOTH
+        // stretto per le uscite esterne, spento di default, vicino a «salva a
+        // mano» e volume alla disconnessione; nascosto per l'altoparlante
+        // (sotto). La nota dichiara il breve calo udibile.
+        volumeNudge.isChecked = start.volumeNudge && VolumeNudgePolicy.appliesTo(row.key.kind)
         disconnectButton.setOnClickListener {
             val choices = listOf(
                 DisconnectVolumeMode.LEAVE,
@@ -700,9 +700,9 @@ class DevicesActivity : AppCompatActivity() {
                 view.findViewById<View>(id).visibility = View.GONE
             }
         } else {
-            // Ri-sincronizzazione (Piano N° 43) solo Bluetooth: cablato e
-            // auto non la vedono (l'altoparlante è nascosto sopra).
-            if (row.key.kind != DeviceKind.BLUETOOTH) {
+            // Ri-sincronizzazione (Piano N° 43): nascosta solo per i tipi esclusi
+            // (l'altoparlante è nascosto sopra).
+            if (!VolumeNudgePolicy.appliesTo(row.key.kind)) {
                 view.findViewById<View>(R.id.profVolumeNudge).visibility = View.GONE
                 view.findViewById<View>(R.id.profVolumeNudgeNote).visibility = View.GONE
             }

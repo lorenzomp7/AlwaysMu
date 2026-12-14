@@ -501,11 +501,11 @@ class EventLogFormatTest {
             text(LogType.VOLUME, detail = "FAILED", value = 4),
         )
         assertEquals(
-            "Volume Bluetooth ri-sincronizzato alla connessione (indice 8)",
+            "Volume ri-sincronizzato alla connessione (indice 8)",
             text(LogType.VOLUME, detail = "NUDGE", value = 8),
         )
         assertEquals(
-            "Ri-sincronizzazione del volume Bluetooth non riuscita (indice 8)",
+            "Ri-sincronizzazione del volume non riuscita (indice 8)",
             text(LogType.VOLUME, detail = "NUDGE_FAILED", value = 8),
         )
         assertEquals("Volume alla disconnessione", text(LogType.VOLUME, detail = "BOH"))

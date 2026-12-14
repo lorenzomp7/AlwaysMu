@@ -57,8 +57,8 @@ enum class LogType(val code: String) {
  *   indice ripristinato o percentuale imparata (0 per gli skip); al massimo
  *   una riga per scollegamento con modo diverso da «lascia», mai nome o
  *   indirizzo del dispositivo. Oppure ri-sincronizzazione del volume
- *   Bluetooth alla connessione (Piano N° 43), detail = NUDGE (completata)
- *   o NUDGE_FAILED (passo giù o ripristino rifiutati), value = indice
+ *   alla connessione (Piano N° 43), detail = NUDGE (completata)
+ *   o NUDGE_FAILED (passo o ripristino rifiutati), value = indice
  *   target; al massimo una riga per connessione, gli skip non si
  *   registrano, mai nome o indirizzo del dispositivo.
  * - HOME: pkg = app aperta, detail = SENT_L|SENT_Q|SENT_TAP|SENT_U (richiesta Home accettata,
@@ -549,8 +549,8 @@ object EventLogFormat {
         "SKIP_OUTPUT" -> "Volume alla disconnessione: non toccato, uscita diversa da quella di ripiego"
         "SKIP_STALE" -> "Volume alla disconnessione: non toccato, dati non sufficienti"
         "FAILED" -> "Volume alla disconnessione: operazione rifiutata"
-        "NUDGE" -> "Volume Bluetooth ri-sincronizzato alla connessione (indice ${e.value})"
-        "NUDGE_FAILED" -> "Ri-sincronizzazione del volume Bluetooth non riuscita (indice ${e.value})"
+        "NUDGE" -> "Volume ri-sincronizzato alla connessione (indice ${e.value})"
+        "NUDGE_FAILED" -> "Ri-sincronizzazione del volume non riuscita (indice ${e.value})"
         else -> "Volume alla disconnessione"
     }
 
