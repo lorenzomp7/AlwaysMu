@@ -10,7 +10,8 @@ class Prefs(context: Context) {
 
     /**
      * Registro e metodi ricordati in un file a parte: lo stato, salvato a ogni controllo in [sp],
-     * non riscrive anche loro.
+     * non riscrive anche loro. Escluso da backup e trasferimento (res/xml/backup_rules.xml e
+     * data_extraction_rules.xml): il registro ha i nomi dei dispositivi collegati (Piano N° 7).
      */
     val diag: SharedPreferences =
         context.applicationContext.getSharedPreferences(DIAG_NAME, Context.MODE_PRIVATE)
@@ -22,16 +23,35 @@ class Prefs(context: Context) {
     val devices: SharedPreferences =
         context.applicationContext.getSharedPreferences(DEVICES_NAME, Context.MODE_PRIVATE)
 
-    /** App scelta: una delle app note oppure un'app qualsiasi scelta con "Altra app…". */
+    /**
+     * Pagine scelte da aprire al posto dell'app (Piano N° 33,
+     * [UrlFallbackPolicy]) in un quinto file, escluso dal backup e dal
+     * trasferimento (res/xml/backup_rules.xml e data_extraction_rules.xml):
+     * gli indirizzi restano solo su questo telefono e non finiscono mai in
+     * registro, stato, notifica o diagnostica.
+     */
+    val urls: SharedPreferences =
+        context.applicationContext.getSharedPreferences(URLS_NAME, Context.MODE_PRIVATE)
+
+    /**
+     * App scelta: una delle app note, un'app qualsiasi scelta con "Altra
+     * app…" oppure la voce «App musicale predefinita del telefono» (Piano N° 42, chiave
+     * speciale [DefaultMusicAppPolicy.KEY] salvata come le altre scelte;
+     * per lei [KEY_CUSTOM_LABEL] non vale e si salva null).
+     */
     var selectedApp: MusicApp
         get() {
             val pkg = MusicApp.normalizeKey(sp.getString(KEY_APP, null)) ?: return MusicApp.KNOWN.first()
+            if (DefaultMusicAppPolicy.isDefaultKey(pkg)) return MusicApp.DEFAULT
             MusicApp.findKnown(pkg)?.let { return it }
             return MusicApp(sp.getString(KEY_CUSTOM_LABEL, null) ?: pkg, listOf(pkg))
         }
         set(v) = sp.edit()
             .putString(KEY_APP, v.key)
-            .putString(KEY_CUSTOM_LABEL, if (MusicApp.findKnown(v.key) == null) v.label else null)
+            .putString(
+                KEY_CUSTOM_LABEL,
+                if (MusicApp.findKnown(v.key) == null && !v.isDefaultChoice) v.label else null,
+            )
             .apply()
 
     /** Volume desiderato in percentuale (0-100) del volume multimediale massimo. */
@@ -39,7 +59,11 @@ class Prefs(context: Context) {
         get() = sp.getInt(KEY_VOLUME, 50)
         set(v) = sp.edit().putInt(KEY_VOLUME, v.coerceIn(0, 100)).apply()
 
-    /** Se true il volume viene reimpostato ad ogni controllo, non solo quando la musica viene avviata. */
+    /**
+     * Scelta «solo all'avvio / sempre» (Piano N° 11): true = volume reimpostato a ogni
+     * controllo, false = solo quando AlwaysMu avvia la musica. Chiave invariata
+     * (`enforce_volume`): le preferenze esistenti valgono come prima.
+     */
     var enforceVolume: Boolean
         get() = sp.getBoolean(KEY_ENFORCE_VOLUME, false)
         set(v) = sp.edit().putBoolean(KEY_ENFORCE_VOLUME, v).apply()
@@ -58,6 +82,191 @@ class Prefs(context: Context) {
     var openAppFirst: Boolean
         get() = sp.getBoolean(KEY_OPEN_FIRST, false)
         set(v) = sp.edit().putBoolean(KEY_OPEN_FIRST, v).apply()
+
+    /**
+     * «Alza il volume gradualmente» (Piano N° 28, [VolumeRampPolicy]): spento
+     * di default ed è il valore «generale» (per dispositivo vince il profilo, AMDEV8);
+     * acceso, quando AlwaysMu imposta un volume più alto parte 2 passi sotto e sale di
+     * un indice ogni 500 ms, dopo che la musica è partita. La discesa resta immediata.
+     * Un valore di tipo corrotto vale spento.
+     */
+    var gradualVolumeEnabled: Boolean
+        get() = try {
+            sp.getBoolean(KEY_GRADUAL_VOLUME_ENABLED, false)
+        } catch (_: ClassCastException) {
+            false
+        }
+        set(v) = sp.edit().putBoolean(KEY_GRADUAL_VOLUME_ENABLED, v).apply()
+
+    /**
+     * «Dopo l'avvio torna alla Home» (Piano N° 40, [HomeReturnPolicy]):
+     * opt-in globale, spento di default; acceso, dopo un'apertura riuscita
+     * dell'app musicale con schermo acceso e telefono sbloccato e la musica
+     * partita verificata, AlwaysMu chiede la schermata Home. La variante
+     * per-dispositivo dell'Excel è rinviata: qui vale solo la scelta
+     * globale. Valore corrotto = spento.
+     */
+    var homeReturnEnabled: Boolean
+        get() = try {
+            sp.getBoolean(KEY_HOME_RETURN_ENABLED, false)
+        } catch (_: ClassCastException) {
+            false
+        }
+        set(v) = sp.edit().putBoolean(KEY_HOME_RETURN_ENABLED, v).apply()
+
+    /**
+     * Prima configurazione (Piano N° 57, [FirstRunPolicy]): null = chiave assente
+     * (mai vista, o versione precedente senza la chiave), false = in corso,
+     * true = completata o saltata. Un valore di tipo corrotto vale true: meglio
+     * non mostrare la carta che mostrarla a chi l'ha già chiusa. La scrittura è
+     * sincrona ([android.content.SharedPreferences.Editor.commit]): il false
+     * iniziale e il true finale devono essere su disco prima che l'app possa
+     * essere chiusa, altrimenti la carta ricomparirebbe o sparirebbe a metà.
+     */
+    var firstRunSetupDone: Boolean?
+        get() = try {
+            if (sp.contains(KEY_FIRST_RUN_SETUP_DONE)) {
+                sp.getBoolean(KEY_FIRST_RUN_SETUP_DONE, false)
+            } else {
+                null
+            }
+        } catch (_: ClassCastException) {
+            true
+        }
+        set(v) {
+            val editor = sp.edit()
+            if (v == null) editor.remove(KEY_FIRST_RUN_SETUP_DONE)
+            else editor.putBoolean(KEY_FIRST_RUN_SETUP_DONE, v)
+            editor.commit()
+        }
+
+    /**
+     * Stato espanso di una sezione collassabile (Piano N° 59,
+     * [SectionCollapsePolicy]): null = chiave assente o valore di tipo
+     * corrotto (decide la configurazione attiva, poi il default
+     * collassato), altrimenti lo stato scelto dall'utente, che vince
+     * sempre. La scrittura avviene SOLO al tocco dell'utente sul toggle,
+     * mai in setup/init: una scrittura all'apertura farebbe sembrare
+     * «vecchia» una prima installazione allo snapshot della prima
+     * configurazione ([hasAnySavedPreference], Piano N° 57).
+     */
+    fun sectionExpanded(section: CollapsibleSection): Boolean? = try {
+        val key = SectionCollapsePolicy.prefKey(section)
+        if (sp.contains(key)) sp.getBoolean(key, false) else null
+    } catch (_: ClassCastException) {
+        null
+    }
+
+    /** Salva lo stato espanso scelto dall'utente toccando il toggle (Piano N° 59). */
+    fun setSectionExpanded(section: CollapsibleSection, expanded: Boolean) =
+        sp.edit().putBoolean(SectionCollapsePolicy.prefKey(section), expanded).apply()
+
+    /**
+     * true se esiste già qualche preferenza salvata in [sp], [diag], [devices] o [urls]:
+     * distingue una prima installazione da un utente di una versione precedente
+     * senza la chiave della prima configurazione ([FirstRunPolicy.decide]). Il
+     * vecchio file dei token delle scorciatoie (Piano N° 64, ora tolto) non conta:
+     * li generava l'app da sola, non erano un segno d'uso. Va letta
+     * prima di qualsiasi scrittura delle preferenze, altrimenti anche una prima
+     * installazione risulterebbe «vecchia».
+     */
+    fun hasAnySavedPreference(): Boolean =
+        sp.all.isNotEmpty() || diag.all.isNotEmpty() || devices.all.isNotEmpty() ||
+            urls.all.isNotEmpty()
+
+    /**
+     * Ore di silenzio (Piano N° 16, [QuietHoursPolicy]): spente di default, 23:00–07:00 tutti
+     * i giorni. Lettura validata: valori corrotti o fascia invalida (inizio = fine, nessun
+     * giorno) valgono fail-open, cioè la fascia predefinita spenta. Scrittura atomica delle
+     * quattro chiavi in un solo edit; una fascia invalida non si salva.
+     */
+    val quietHours: QuietHours
+        get() = try {
+            val q = QuietHours(
+                enabled = sp.getBoolean(KEY_QUIET_HOURS_ENABLED, false),
+                startMinute = sp.getInt(KEY_QUIET_HOURS_START, QuietHoursPolicy.DEFAULT_START_MINUTE),
+                endMinute = sp.getInt(KEY_QUIET_HOURS_END, QuietHoursPolicy.DEFAULT_END_MINUTE),
+                daysMask = sp.getInt(KEY_QUIET_HOURS_DAYS, QuietHoursPolicy.ALL_DAYS),
+            )
+            if (QuietHoursPolicy.isValid(q)) q else QuietHours()
+        } catch (_: ClassCastException) {
+            QuietHours()
+        }
+
+    fun setQuietHours(q: QuietHours) {
+        if (!QuietHoursPolicy.isValid(q)) return
+        sp.edit()
+            .putBoolean(KEY_QUIET_HOURS_ENABLED, q.enabled)
+            .putInt(KEY_QUIET_HOURS_START, q.startMinute)
+            .putInt(KEY_QUIET_HOURS_END, q.endMinute)
+            .putInt(KEY_QUIET_HOURS_DAYS, q.daysMask)
+            .apply()
+    }
+
+    /**
+     * Ore di silenzio come elenco di fasce (Piano N° 16). Interruttore nella chiave di sempre;
+     * fasce nella chiave [KEY_QUIET_HOURS_WINDOWS] (AMQH1). Se quella chiave manca o non si
+     * legge, la fascia singola delle versioni precedenti ([quietHours]) diventa la prima e
+     * unica fascia ([QuietHoursPolicy.fromLegacy]); le chiavi vecchie non si cancellano. Se
+     * una versione precedente le ha cambiate dopo, la sua fascia diventa la prima
+     * ([QuietHoursPolicy.reconcile]).
+     */
+    val quietSchedule: QuietSchedule
+        get() {
+            val legacy = quietHours
+            val raw = try {
+                sp.getString(KEY_QUIET_HOURS_WINDOWS, null)
+            } catch (_: ClassCastException) {
+                null
+            }
+            val windows = QuietScheduleCodec.read(raw) ?: return QuietHoursPolicy.fromLegacy(legacy)
+            // Interruttore letto così com'è: con l'elenco vuoto le chiavi vecchie contengono
+            // la fascia «mai», invalida, e [quietHours] tornerebbe la predefinita spenta.
+            val enabled = try {
+                sp.getBoolean(KEY_QUIET_HOURS_ENABLED, false)
+            } catch (_: ClassCastException) {
+                false
+            }
+            return QuietSchedule(enabled, QuietHoursPolicy.reconcile(legacyWindowRaw(), windows))
+        }
+
+    /** Chiavi della fascia singola così come sono, senza validare; null se ne manca una. */
+    private fun legacyWindowRaw(): QuietWindow? = try {
+        if (!sp.contains(KEY_QUIET_HOURS_START) || !sp.contains(KEY_QUIET_HOURS_END) ||
+            !sp.contains(KEY_QUIET_HOURS_DAYS)
+        ) {
+            null
+        } else {
+            QuietWindow(
+                sp.getInt(KEY_QUIET_HOURS_START, 0),
+                sp.getInt(KEY_QUIET_HOURS_END, 0),
+                sp.getInt(KEY_QUIET_HOURS_DAYS, 0),
+            )
+        }
+    } catch (_: ClassCastException) {
+        null
+    }
+
+    /**
+     * Scrittura atomica dell'elenco: interruttore, fasce e, per chi torna a una versione
+     * precedente, la prima fascia anche nelle chiavi della fascia singola. Elenco invalido
+     * (oltre [QuietHoursPolicy.MAX_WINDOWS] fasce o una fascia invalida) non si salva:
+     * false, e chi chiama non conferma nulla.
+     */
+    fun setQuietSchedule(s: QuietSchedule): Boolean {
+        if (!QuietHoursPolicy.isValid(s)) return false
+        val edit = sp.edit()
+            .putBoolean(KEY_QUIET_HOURS_ENABLED, s.enabled)
+            .putString(KEY_QUIET_HOURS_WINDOWS, QuietScheduleCodec.write(s.windows))
+        // Prima fascia, o la fascia «mai» con l'elenco vuoto: una versione precedente non
+        // riattiva una fascia cancellata ([QuietHoursPolicy.legacyFor]).
+        val legacy = QuietHoursPolicy.legacyFor(s.windows)
+        edit.putInt(KEY_QUIET_HOURS_START, legacy.startMinute)
+            .putInt(KEY_QUIET_HOURS_END, legacy.endMinute)
+            .putInt(KEY_QUIET_HOURS_DAYS, legacy.daysMask)
+        edit.apply()
+        return true
+    }
 
     /** Dove la musica può partire: solo Bluetooth e cuffie (predefinito) o anche l'altoparlante. */
     var startOutput: OutputSetting
@@ -87,10 +296,19 @@ class Prefs(context: Context) {
     val relaunchFailureNoticeSent: Boolean
         get() = sp.getBoolean(KEY_RELAUNCH_NOTICE_SENT, false)
 
-    fun setRelaunchBackoff(failures: Int, lastAttemptAtMs: Long, noticeSent: Boolean) = sp.edit()
+    /** Fine dell'attesa per la rete (Piano N° 26, ora reale; 0 = nessuna). */
+    val relaunchOfflineUntilMs: Long
+        get() = try {
+            sp.getLong(KEY_RELAUNCH_OFFLINE_UNTIL, 0L).coerceAtLeast(0L)
+        } catch (_: ClassCastException) {
+            0L
+        }
+
+    fun setRelaunchBackoff(failures: Int, lastAttemptAtMs: Long, noticeSent: Boolean, offlineUntilMs: Long = 0L) = sp.edit()
         .putInt(KEY_RELAUNCH_FAILURES, failures.coerceIn(0, RelaunchBackoff.MAX_FAILURES))
         .putLong(KEY_LAST_RELAUNCH_ATTEMPT, lastAttemptAtMs.coerceAtLeast(0L))
         .putBoolean(KEY_RELAUNCH_NOTICE_SENT, noticeSent)
+        .putLong(KEY_RELAUNCH_OFFLINE_UNTIL, offlineUntilMs.coerceAtLeast(0L))
         .apply()
 
     /**
@@ -140,6 +358,18 @@ class Prefs(context: Context) {
     fun setPlayPauseFallback(appKey: String, on: Boolean) {
         val saved = sp.getStringSet(KEY_PLAY_PAUSE_FALLBACK, null) ?: emptySet()
         sp.edit().putStringSet(KEY_PLAY_PAUSE_FALLBACK, withPackage(saved, appKey, on)).apply()
+    }
+
+    /**
+     * «Ha contenuti scaricati» (Piano N° 26), per app (chiave di [MusicApp.key]): spento di
+     * default; acceso, l'app può suonare anche senza rete e AlwaysMu non aspetta la connessione.
+     */
+    fun hasOfflineContent(appKey: String): Boolean =
+        appKey in (sp.getStringSet(KEY_OFFLINE_CONTENT, null) ?: emptySet())
+
+    fun setHasOfflineContent(appKey: String, on: Boolean) {
+        val saved = sp.getStringSet(KEY_OFFLINE_CONTENT, null) ?: emptySet()
+        sp.edit().putStringSet(KEY_OFFLINE_CONTENT, withPackage(saved, appKey, on)).apply()
     }
 
     /** Numero di boot del telefono quando è stata salvata la pausa a tempo o «fino alla connessione» (-1 = sconosciuto). */
@@ -192,6 +422,32 @@ class Prefs(context: Context) {
         get() = diag.getString(KEY_METHOD_STATS, null)
         set(v) = diag.edit().putString(KEY_METHOD_STATS, v).apply()
 
+    /**
+     * Ultimi controlli di compatibilità (Piano N° 21, Fase A), formato di
+     * [CompatibilityChecksCodec]: solo pacchetti e codici, nello stesso file
+     * [diag] di registro e metodi ricordati (nessun file nuovo; il file è
+     * escluso dal backup). Si scrive solo dopo un controllo esplicito riuscito.
+     */
+    var compatChecksRaw: String?
+        get() = try {
+            diag.getString(KEY_COMPAT_CHECKS, null)
+        } catch (_: ClassCastException) {
+            null
+        }
+        set(v) = diag.edit().putString(KEY_COMPAT_CHECKS, v).apply()
+
+    /**
+     * Ultimi risultati della prova reale dei metodi (Piano N° 21, fase B), formato di
+     * [TrialResultCodec]: solo pacchetti, orari, codici e ms, nel file [diag].
+     */
+    var trialResultsRaw: String?
+        get() = try {
+            diag.getString(KEY_TRIAL_RESULTS, null)
+        } catch (_: ClassCastException) {
+            null
+        }
+        set(v) = diag.edit().putString(KEY_TRIAL_RESULTS, v).apply()
+
     /** Generazione della diagnostica, incrementata da [clearDiagnostics] ([DiagGeneration]). */
     val diagGeneration: Int
         get() = diag.getInt(KEY_DIAG_GENERATION, 0)
@@ -216,21 +472,66 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putString(KEY_PERM_ASKED, v).apply()
 
     /**
-     * «Azzera metodi ricordati e registro»: registro con la sola riga dell'azzeramento, statistiche
-     * tolte e generazione nuova (il servizio scarta gli eventi in memoria e non apprende dal tentativo in corso).
+     * Pagine scelte per app (Piano N° 33), formato di [BrowserUrlCodec]:
+     * chiave delle opzioni per app (app nota, pacchetto personalizzato o
+     * pacchetto risolto della predefinita, mai `@default_music_app`).
+     * Lettura validata a ogni uso e mai riscritta: intestazione o tipo
+     * corrotti = nessuna pagina, righe corrotte scartate da sole.
+     * L'indirizzo non si registra e non si mostra fuori dal campo in
+     * «App musicale».
+     */
+    fun browserUrls(): Map<String, String> = try {
+        BrowserUrlCodec.parse(urls.getString(KEY_BROWSER_URLS, null))
+    } catch (_: ClassCastException) {
+        emptyMap()
+    }
+
+    /** Pagina attiva per [appKey], validata e normalizzata; null = nessuna (opt-in spento). */
+    fun browserUrl(appKey: String): String? = browserUrls()[appKey]
+
+    /**
+     * Salva e attiva la pagina di [appKey] conservando le altre (anche di
+     * app non installate): false se chiave o indirizzo sono invalidi, se
+     * è una chiave nuova oltre il tetto (nessuno sfratto) o se la
+     * scrittura sincrona fallisce.
+     */
+    fun setBrowserUrl(appKey: String, url: String): Boolean {
+        val updated = BrowserUrlCodec.put(browserUrls(), appKey, url) ?: return false
+        return urls.edit().putString(KEY_BROWSER_URLS, BrowserUrlCodec.write(updated)).commit()
+    }
+
+    /** Cancella la pagina di [appKey] (disattiva l'opt-in), altre conservate. */
+    fun clearBrowserUrl(appKey: String): Boolean {
+        val current = browserUrls()
+        if (appKey !in current) return true
+        return urls.edit()
+            .putString(KEY_BROWSER_URLS, BrowserUrlCodec.write(BrowserUrlCodec.remove(current, appKey)))
+            .commit()
+    }
+
+    /**
+     * «Azzera metodi ricordati, registro e controlli di compatibilità»: registro con la sola
+     * riga dell'azzeramento, statistiche, tabella dei controlli e risultati della prova tolti e generazione nuova
+     * (il servizio scarta gli eventi in memoria e non apprende dal tentativo in corso).
+     * Le pagine scelte (Piano N° 33) non si toccano: sono impostazioni, non diagnostica.
      */
     fun clearDiagnostics(nowWallMs: Long) = diag.edit()
         .putString(KEY_EVENT_LOG, EventLog.write(listOf(LogEvent(nowWallMs, LogType.CLEARED))))
         .remove(KEY_METHOD_STATS)
+        .remove(KEY_COMPAT_CHECKS)
+        .remove(KEY_TRIAL_RESULTS)
         .putInt(KEY_DIAG_GENERATION, diagGeneration + 1)
         .apply()
 
     companion object {
         private const val NAME = "alwaysmu"
-        /** File delle preferenze di registro, metodi ricordati e generazione. */
+        /** File delle preferenze di registro, metodi ricordati e generazione, escluso dal backup. */
         const val DIAG_NAME = "alwaysmu_diag"
         /** File dei profili per dispositivo (Piano N° 10), escluso dal backup. */
         const val DEVICES_NAME = "alwaysmu_devices"
+        /** File delle pagine scelte (Piano N° 33), escluso da backup e trasferimento. */
+        const val URLS_NAME = "alwaysmu_urls"
+        const val KEY_BROWSER_URLS = "browser_urls"
         const val KEY_DEVICE_PROFILES = "device_profiles"
         const val KEY_COMPANION_WAKE_ENABLED = "companion_wake_enabled"
         const val KEY_APP = "selected_app"
@@ -243,12 +544,32 @@ class Prefs(context: Context) {
 
         const val KEY_INTERVAL = "interval_seconds"
         const val KEY_OPEN_FIRST = "open_app_first"
+        /**
+         * Chiavi di versioni precedenti, ancora salvate ma ignorate: «Aspetta la connessione»
+         * globale (Piano N° 26, sostituita da [hasOfflineContent] per app), opt-in del feedback e
+         * sequenza di successo (Piano N° 67, sostituite da AttemptNotice). Restano per
+         * documentare i nomi già usati, così non si riusano con un altro significato.
+         */
+        const val KEY_NETWORK_AWARE_RETRY = "network_aware_retry"
+        const val KEY_SUCCESS_FEEDBACK_ENABLED = "success_feedback_enabled"
+        const val KEY_SUCCESS_SEQ = "success_seq"
+        const val KEY_GRADUAL_VOLUME_ENABLED = "gradual_volume_enabled"
+        const val KEY_HOME_RETURN_ENABLED = "home_return_enabled"
+        const val KEY_FIRST_RUN_SETUP_DONE = "first_run_setup_done"
+        const val KEY_QUIET_HOURS_ENABLED = "quiet_hours_enabled"
+        const val KEY_QUIET_HOURS_START = "quiet_hours_start"
+        const val KEY_QUIET_HOURS_END = "quiet_hours_end"
+        const val KEY_QUIET_HOURS_DAYS = "quiet_hours_days"
+        /** Elenco delle fasce delle ore di silenzio (Piano N° 16), formato AMQH1 ([QuietScheduleCodec]). */
+        const val KEY_QUIET_HOURS_WINDOWS = "quiet_hours_windows"
         const val KEY_START_OUTPUT = "start_output"
         const val KEY_LAST_NOISY = "last_noisy_elapsed"
         const val KEY_LAST_NOISY_BOOT = "last_noisy_boot"
         const val KEY_RELAUNCH_FAILURES = "relaunch_failures"
         const val KEY_LAST_RELAUNCH_ATTEMPT = "last_relaunch_attempt_at"
         const val KEY_RELAUNCH_NOTICE_SENT = "relaunch_failure_notice_sent"
+        /** Attesa per la rete dopo un fallimento senza Internet (Piano N° 26). */
+        const val KEY_RELAUNCH_OFFLINE_UNTIL = "relaunch_offline_until_ms"
         const val KEY_SNOOZE_UNTIL = "snooze_until_elapsed"
         const val KEY_SNOOZE_RECONNECT = "snooze_until_reconnect"
         const val KEY_SNOOZE_AUTO = "snooze_is_auto"
@@ -256,8 +577,14 @@ class Prefs(context: Context) {
         const val KEY_SNOOZE_BOOT = "snooze_boot"
         const val KEY_CONNECT_GRACE_S = "connect_grace_seconds"
         const val KEY_PLAY_PAUSE_FALLBACK = "play_pause_fallback_pkgs"
+        // Chiavi dismesse (Piani N° 12 e 13): non più lette né scritte, restano per il downgrade.
+        const val KEY_PLAY_FROM_SEARCH = "play_from_search_pkgs"
+        const val KEY_OFFLINE_CONTENT = "offline_content_pkgs"
+        const val KEY_NOTIFICATION_PLAY = "notification_play_pkgs"
         const val KEY_EVENT_LOG = "event_log"
         const val KEY_METHOD_STATS = "method_stats"
+        const val KEY_COMPAT_CHECKS = "compat_checks"
+        const val KEY_TRIAL_RESULTS = "trial_results"
         const val KEY_METHOD_MEMORY = "method_memory"
         const val KEY_DIAG_GENERATION = "diag_generation"
         const val KEY_PERM_ASKED = "perm_asked"

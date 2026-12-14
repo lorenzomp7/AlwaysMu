@@ -33,6 +33,12 @@ class AxmlTest(unittest.TestCase):
         self.assertEqual(items["androidx.profileinstaller.ProfileInstallReceiver"]["permission"],
                          "android.permission.DUMP")
 
+    def test_debuggable_e_version_code_del_manifest_reale(self):
+        # L'APK 1.0.11 era una debug: debuggable true, versionCode 11.
+        r = axml.parse_manifest(MANIFEST)
+        self.assertIs(r["debuggable"], True)
+        self.assertEqual(r["version_code"], 11)
+
     def test_pacchetto_diviso_usa_base_apk(self):
         with tempfile.TemporaryDirectory() as d:
             bundle = Path(d) / "app.apks"

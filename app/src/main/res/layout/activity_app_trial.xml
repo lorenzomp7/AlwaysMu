@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Schermata «Prova app» (Piano N° 21, fase B): prova reale dei metodi con
+     l'app chiusa e in background. Righe dei risultati create da AppTrialActivity. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/trialRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical">
+
+    <com.alwaysmu.app.ContentColumnLayout
+        style="@style/ContentColumn"
+        android:layout_height="wrap_content"
+        android:background="?attr/colorSurfaceContainer"
+        android:orientation="vertical"
+        android:paddingHorizontal="@dimen/page_padding"
+        android:paddingTop="@dimen/header_padding_top"
+        android:paddingBottom="@dimen/header_padding_bottom">
+
+        <TextView
+            android:id="@+id/trialTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/trial_title"
+            android:textSize="@dimen/page_title_text_size"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/trialSubtitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="@string/trial_subtitle"
+            android:textSize="14sp" />
+    </com.alwaysmu.app.ContentColumnLayout>
+
+    <ScrollView
+        android:id="@+id/trialScroll"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:fillViewport="true">
+
+        <com.alwaysmu.app.ContentColumnLayout
+            style="@style/ContentColumn"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingHorizontal="@dimen/page_padding"
+            android:paddingTop="8dp"
+            android:paddingBottom="20dp">
+
+            <TextView
+                android:id="@+id/trialTarget"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/trialAppNote"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:textSize="14sp"
+                android:visibility="gone" />
+
+            <Button
+                android:id="@+id/trialStartButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:minHeight="48dp"
+                android:text="@string/trial_start" />
+
+            <Button
+                android:id="@+id/trialCancelButton"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:enabled="false"
+                android:minHeight="48dp"
+                android:text="@string/trial_cancel" />
+
+            <!-- Da Android 14: chiusura a mano dell'app prima dei passi «app chiusa». -->
+            <LinearLayout
+                android:id="@+id/trialClosePanel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <Button
+                    android:id="@+id/trialCloseSettingsButton"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:minHeight="48dp"
+                    android:text="@string/trial_close_settings" />
+
+                <Button
+                    android:id="@+id/trialCloseDoneButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:minHeight="48dp"
+                    android:text="@string/trial_close_done" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/trialStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:accessibilityLiveRegion="polite"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/trialResultsHeading"
+                style="@style/SectionTitle"
+                android:text="@string/trial_results_heading" />
+
+            <LinearLayout
+                android:id="@+id/trialResultRows"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+
+            <Button
+                android:id="@+id/trialExportButton"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:minHeight="48dp"
+                android:text="@string/trial_export" />
+        </com.alwaysmu.app.ContentColumnLayout>
+    </ScrollView>
+</LinearLayout>

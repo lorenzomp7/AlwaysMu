@@ -29,12 +29,12 @@ class EventLogTest {
     }
 
     @Test
-    fun `oltre 100 eventi restano gli ultimi 100`() {
-        val many = (0 until 130).map { LogEvent(t0 + it, LogType.NOISY) }
+    fun `oltre 200 eventi restano gli ultimi 200`() {
+        val many = (0 until 260).map { LogEvent(t0 + it, LogType.NOISY) }
         val back = EventLog.parse(EventLog.write(many))
-        assertEquals(100, back.size)
-        assertEquals(t0 + 30, back.first().atMs)
-        assertEquals(t0 + 129, back.last().atMs)
+        assertEquals(200, back.size)
+        assertEquals(t0 + 60, back.first().atMs)
+        assertEquals(t0 + 259, back.last().atMs)
     }
 
     @Test
@@ -113,13 +113,13 @@ class EventLogTest {
     }
 
     @Test
-    fun `fusione tiene gli ultimi 100`() {
-        val saved = (0 until 95).map { LogEvent(t0 + it, LogType.NOISY) }
-        val pending = (95 until 105).map { LogEvent(t0 + it, LogType.NOISY) }
+    fun `fusione tiene gli ultimi 200`() {
+        val saved = (0 until 195).map { LogEvent(t0 + it, LogType.NOISY) }
+        val pending = (195 until 205).map { LogEvent(t0 + it, LogType.NOISY) }
         val merged = EventLog.merge(saved, pending)
-        assertEquals(100, merged.size)
+        assertEquals(200, merged.size)
         assertEquals(t0 + 5, merged.first().atMs)
-        assertEquals(t0 + 104, merged.last().atMs)
+        assertEquals(t0 + 204, merged.last().atMs)
     }
 
     @Test
@@ -134,11 +134,11 @@ class EventLogTest {
     }
 
     @Test
-    fun `buffer tiene al massimo 100 eventi ripuliti`() {
+    fun `buffer tiene al massimo 200 eventi ripuliti`() {
         val b = EventLogBuffer()
-        repeat(120) { b.add(LogEvent(t0 + it, LogType.NOISY, detail = "x")) }
+        repeat(220) { b.add(LogEvent(t0 + it, LogType.NOISY, detail = "x")) }
         val out = b.drain()
-        assertEquals(100, out.size)
+        assertEquals(200, out.size)
         assertEquals(t0 + 20, out.first().atMs)
         assertEquals("", out.first().detail)
     }
@@ -206,9 +206,56 @@ class EventLogTest {
                 "Comando a Spotify: apertura dell'app",
                 "Comando a Spotify: PLAY_PAUSE di riserva",
                 "Esito: musica partita (9,1 s)",
-                "Prima nota 13,2 s dopo la connessione (dopo un comando di AlwaysMu)",
+                "Prima nota 13200 ms dopo la connessione (dopo un comando di AlwaysMu)",
             ),
             lines.drop(1),
         )
+    }
+
+    @Test
+    fun `registro di prima con 100 righe, ERR 180000 e nomi si legge tutto e cresce fino a 200`() {
+        val lines = mutableListOf<String>()
+        for (i in 0 until 97) lines += "${t0 + i}|NOISY|||0"
+        lines += "${t0 + 97}|ERR|com.spotify.music|MSG|180000"
+        lines += "${t0 + 98}|OUT+||BLUETOOTH|0"
+        lines += "${t0 + 98}|NAME|WH-1000XM4"
+        // 97 + 1 + 1 = 99 eventi; un centesimo evento per arrivare a 100.
+        lines += "${t0 + 99}|OUT-||BLUETOOTH|0"
+        val old = raw(*lines.toTypedArray())
+        val events = EventLog.parse(old)
+        assertEquals(100, events.size)
+        assertEquals("WH-1000XM4", events[98].name)
+        assertEquals(
+            "Errore segnalato da Spotify (messaggio nello stato)",
+            EventLogFormat.text(events[97]),
+        )
+        val more = (0 until 150).map { LogEvent(t0 + 1_000 + it, LogType.NOISY) }
+        val merged = EventLog.merge(events, more)
+        assertEquals(200, merged.size)
+        assertEquals(events.takeLast(50), merged.take(50))
+        assertEquals(merged, EventLog.parse(EventLog.write(merged)))
+        assertEquals(events, EventLog.parse(EventLog.write(events)))
+    }
+
+    @Test
+    fun `riga SES andata e ritorno`() {
+        val e = LogEvent(t0, LogType.SESSION_STATE, "com.spotify.music", value = 3)
+        assertEquals("$t0|SES|com.spotify.music||3", EventLog.write(listOf(e)).split('\n')[1])
+        assertEquals(listOf(e), EventLog.parse(EventLog.write(listOf(e))))
+        val named = EventLog.write(listOf(e.copy(name = "Cuffie")))
+        assertEquals(2, named.split('\n').size)
+        assertFalse(named.contains("Cuffie"))
+        assertEquals(LogType.SESSION_STATE, LogType.fromCode("SES"))
+    }
+
+    @Test
+    fun `ore di silenzio QUIET START END sopravvivono a scrittura e lettura`() {
+        // Piano N° 16: codice QUIET, detail chiuso START|END.
+        val events = listOf(
+            LogEvent(t0, LogType.QUIET, detail = "START"),
+            LogEvent(t0 + 10, LogType.QUIET, detail = "END"),
+        )
+        assertEquals(events, EventLog.parse(EventLog.write(events)))
+        assertEquals(LogType.QUIET, LogType.fromCode("QUIET"))
     }
 }

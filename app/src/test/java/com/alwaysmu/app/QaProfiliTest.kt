@@ -36,7 +36,7 @@ class QaProfiliTest {
     private val SDKS = listOf(26, 28, 30, 33, 35)
 
     private fun g(setting: OutputSetting = ext, app: String = tidal, vol: Int = 50, enf: Boolean = false, grace: Int = 5) =
-        GlobalSettings(app, vol, enf, grace, speakerEnabled = setting == OutputSetting.ALSO_SPEAKER)
+        GlobalSettings(app, vol, enf, grace, speakerEnabled = setting == OutputSetting.ALSO_SPEAKER, openAppFirst = false)
 
     private fun eff(raw: String?, key: DeviceKey?, gs: GlobalSettings, installed: (String) -> Boolean = { true }) =
         DeviceProfiles.resolve(DeviceProfiles.find(DeviceProfileCodec.parse(raw), key), key, gs, installed)
@@ -183,11 +183,12 @@ class QaProfiliTest {
     }
 
     @Test
-    fun `codec - 4000 caratteri esatti si leggono, 4001 no`() {
+    fun `codec - MAX_RAW_CHARS caratteri esatti si leggono, uno in più no`() {
         val line = "B|AB:CD|1|com.spotify.music|80|1|5|Autoradio VW"
         val base = DeviceProfileCodec.HEADER + "\n" + line
-        val exact = base + "\n".repeat(4_000 - base.length)
-        assertEquals(4_000, exact.length)
+        val max = DeviceProfileCodec.MAX_RAW_CHARS
+        val exact = base + "\n".repeat(max - base.length)
+        assertEquals(max, exact.length)
         assertEquals(1, DeviceProfileCodec.parse(exact).size)
         assertEquals(emptyList<DeviceProfile>(), DeviceProfileCodec.parse(exact + "\n"))
     }
@@ -516,15 +517,15 @@ class QaProfiliTest {
                 appKey = if (bits and 2 != 0) ytm else null, volumePercent = if (bits and 4 != 0) 150 else null,
                 enforceVolume = if (bits and 8 != 0) true else null, graceSec = if (bits and 16 != 0) 45 else null,
             )
-            val gs = GlobalSettings(tidal, 40, false, 7, sp)
+            val gs = GlobalSettings(tidal, 40, false, 7, sp, false)
             val e = DeviceProfiles.resolve(p, key, gs) { inst || it == tidal }
             val ctx = "$key $bits $inst $sp"
             val speaker = key?.kind == DeviceKind.SPEAKER
             assertEquals(ctx, if (speaker) sp else p?.enabled ?: true, e.enabled)
             assertEquals(ctx, if (p?.appKey != null && inst) ytm else tidal, e.appKey)
             assertEquals(ctx, if (p?.volumePercent != null) 100 else 40, e.volumePercent)
-            // «Mantieni» del profilo solo con il suo volume (correzione QA M2 del passo 2).
-            assertEquals(ctx, if (p?.volumePercent != null) p.enforceVolume ?: false else false, e.enforceVolume)
+            // «Mantieni» del profilo anche senza il suo volume (Piano N° 11).
+            assertEquals(ctx, p?.enforceVolume ?: false, e.enforceVolume)
             assertEquals(ctx, if (p?.graceSec != null && !speaker) 30 else 7, e.graceSeconds)
         }
         // Limiti bassi.
@@ -584,7 +585,7 @@ class QaProfiliTest {
                     for (enf in listOf(true, false)) for (grace in listOf(-1, 0, 12, 31)) {
                         val gs = g(setting, spotify, 65, enf, grace)
                         val e = eff(raw, key, gs)
-                        assertEquals(EffectiveSettings(e.enabled, spotify, 65, enf, ConnectGrace.clampSeconds(grace)), e)
+                        assertEquals(EffectiveSettings(e.enabled, spotify, 65, enf, ConnectGrace.clampSeconds(grace), false), e)
                         assertEquals(OutputPolicy.isAllowedOutput(kind, setting), OutputPolicy.isAllowedOutput(kind, setting) && e.enabled)
                         for (noisy in listOf(0L, t0 - 500, t0 - 3_000, t0 - 299_000, t0 - 301_000, t0 + 5)) {
                             val before = OutputPolicy.decide(kind, setting, noisy, t0)
@@ -670,7 +671,7 @@ class QaProfiliTest {
             if (sdk >= 33) s.routed = listOf(RoutedOutput(A2DP, "00:11:22:33:AB:CD"))
             s.connect(car, t0 + 10_000)
             assertEquals(carK, s.active)
-            assertEquals(EffectiveSettings(true, spotify, 80, true, 0), s.eff())
+            assertEquals(EffectiveSettings(true, spotify, 80, true, 0, false), s.eff())
             assertEquals(10_000L, ConnectGrace.effectiveGraceMs(s.eff(carK).graceSeconds, listOf(spotify)))
             // Ingresso in Android Auto con BT: resta l'autoradio.
             s.carMode = true; s.refresh(t0 + 11_000); assertEquals(carK, s.active)

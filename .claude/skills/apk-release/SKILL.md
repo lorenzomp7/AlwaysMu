@@ -7,18 +7,26 @@ description: Come vengono pubblicati gli APK di AlwaysMu e come evitare release 
 
 ## Come funziona
 - `.github/workflows/build-apk.yml` parte a ogni push su `main_claude` o `main`:
-  test unitari, poi APK `standard` e `completa` firmati con `app/debug.keystore`,
+  test unitari, poi APK **release** `standard` e `completa` (non debuggable, con il profilo
+  d'avvio, `assembleStandardRelease assembleCompletaRelease`) firmati con `app/debug.keystore`
+  e pubblicati come `AlwaysMu-1.0.N.apk` e `-completa.apk`,
   poi una release GitHub `v1.0.<numero esecuzione>` marcata latest.
 - Una sola release per commit: se il commit ha già una release (stesso commit spinto
   su entrambi i branch, o rilancio manuale) la pubblicazione viene saltata.
 - Le esecuzioni che pubblicano vanno in fila (`concurrency: alwaysmu-release`).
-- Prima di pubblicare, il passo «Controllo firma e componenti esportati» blocca la release se:
+- Prima di pubblicare, il passo «Controllo firma e componenti esportati» blocca la release se
+  (oltre ai due controlli seguenti, `check_release_apk.py release` verifica che l'APK contenga
+  `assets/dexopt/baseline.prof` e `.profm` non vuoti, non sia debuggable e abbia `versionCode`
+  maggiore dell'ultima release, altrimenti il telefono non lo installa come aggiornamento):
   - un APK nuovo o quello dell'ultima release non è firmato con il certificato di
     `app/debug.keystore` (letto con `rea inspect-apk-signature`, REA di morluto);
   - i componenti esportati del manifest unito non sono esattamente quelli di
     `scripts/componenti-esportati.json`.
   Il codice è in `scripts/check_release_apk.py`, con test in `scripts/test_check_release_apk.py`.
-- Sulle pull request gira solo `.github/workflows/test.yml` (test di entrambi i flavor).
+- Sulle pull request girano `.github/workflows/test.yml` (test di entrambi i flavor) e, se
+  cambiano `app/**`, `baselineprofile/**`, `scripts/**`, `.github/workflows/**`, `*.gradle.kts` o `gradle/**`, `.github/workflows/baseline-profile.yml`: job
+  `apk-release` (stessi controlli degli APK release, senza pubblicare) e job
+  `profilo-e-misura` su emulatore (profilo e mediana d'avvio come artifact, mai una release).
 
 ## Regole
 - Un push su `main` o `main_claude` = una nuova release pubblica. Avvisa l'utente prima.

@@ -30,8 +30,33 @@ data class RowSummary(
     val volumePercent: Int?,
     val keepVolume: Boolean,
     val graceSec: Int?,
+    val openAppFirst: Boolean?,
+    /** «Solo all'avvio / sempre» del profilo (Piano N° 11), anche senza volume proprio; null = generale. */
+    val enforceVolume: Boolean? = null,
+    /** «Chiedi alla connessione» (Piano N° 25); per l'altoparlante sempre false. */
+    val askOnConnect: Boolean = false,
+    /** Tetto al volume (Piano N° 29); null = nessun tetto, anche per l'altoparlante. */
+    val maxVolumePercent: Int? = null,
+    /** «Salva il volume cambiato a mano» (Piano N° 11); per l'altoparlante sempre false. */
+    val saveManualVolume: Boolean = false,
+    /** Volume alla disconnessione (Piano N° 30); per l'altoparlante sempre LEAVE. */
+    val disconnectVolumeMode: DisconnectVolumeMode = DisconnectVolumeMode.LEAVE,
+    /** «Ri-sincronizza il volume alla connessione» (Piano N° 43); mai altoparlante, altrimenti sempre false. */
+    val volumeNudge: Boolean = false,
+    /** «Alza il volume gradualmente» (Piano N° 28); null = come le generali. */
+    val gradualVolume: Boolean? = null,
+    /** «Dopo l'avvio torna alla Home» (Piano N° 40); null = come le generali. */
+    val homeReturn: Boolean? = null,
+    /** «Ignora le ore di silenzio» (Piano N° 16). */
+    val ignoreQuietHours: Boolean = false,
+    /** Azione senza niente da riprendere (Piano N° 13); null = Niente (nessuna scelta). */
+    val emptyAction: EmptyAction? = null,
 ) {
-    val isGlobal: Boolean get() = !off && appKey == null && volumePercent == null && graceSec == null
+    val isGlobal: Boolean
+        get() = !off && appKey == null && volumePercent == null && graceSec == null &&
+            openAppFirst == null && enforceVolume == null && !askOnConnect && maxVolumePercent == null && !saveManualVolume &&
+            disconnectVolumeMode == DisconnectVolumeMode.LEAVE && !volumeNudge &&
+            gradualVolume == null && homeReturn == null && !ignoreQuietHours && emptyAction == null
 }
 
 /**
@@ -86,12 +111,15 @@ object DeviceRows {
     }
 
     /**
-     * Voci del pulsante «App»: null (come le impostazioni generali), le app note installate, l'app
-     * generale se fuori elenco («Altra app…») e quella del profilo se fuori elenco (es. disinstallata).
-     * Nessun «Altra app…» per dispositivo.
+     * Voci del pulsante «App»: null (come le impostazioni generali), la voce
+     * «App musicale predefinita del telefono» (Piano N° 42, chiave speciale in testa
+     * subito dopo la generale), le app note installate, l'app generale se
+     * fuori elenco («Altra app…») e quella del profilo se fuori elenco (es.
+     * disinstallata). Nessun «Altra app…» per dispositivo.
      */
     fun appChoices(installedKnown: List<String>, globalKey: String, profileKey: String?): List<String?> {
         val keys = LinkedHashSet<String>()
+        keys += DefaultMusicAppPolicy.KEY
         keys += installedKnown
         keys += globalKey
         if (profileKey != null) keys += profileKey
@@ -120,17 +148,86 @@ object DeviceRows {
         return effective.takeIf { it > graceSec }
     }
 
+    /** Le tre scelte di «Se non c'è niente da riprendere» (Piano N° 13). */
+    val EMPTY_CHOICES = listOf(EmptyAction.NOTHING, EmptyAction.PLAY_SOMETHING, EmptyAction.PLAYLIST)
+
+    /** Scelta mostrata: senza scelta salvata vale «Niente». */
+    fun emptyShown(action: EmptyAction?): EmptyAction = action ?: EmptyAction.NOTHING
+
     /**
-     * Profilo dopo «Salva»: [enabled] e chiave invariati; «mantieni» solo con il volume proprio;
-     * l'altoparlante non ha attesa propria.
+     * Azione senza niente da riprendere e URI da salvare (Piano N° 13), come [keptChoice] ma
+     * sulla coppia: se l'utente ha cambiato azione o URI vale la sua scelta, altrimenti quella
+     * riletta dal file. L'URI resta solo con la playlist e solo se [PlaylistUriPolicy] lo
+     * accetta: una playlist senza URI valido non si salva (torna «Niente»). «Niente» si salva
+     * sempre come nessuna scelta (null), così le righe AMDEV restano identiche.
      */
-    fun edited(p: DeviceProfile, appKey: String?, volumeOwn: Boolean, volume: Int, enforce: Boolean, grace: Int?): DeviceProfile =
+    fun emptyToSave(
+        startAction: EmptyAction?, startUri: String?,
+        chosenAction: EmptyAction?, chosenUri: String?,
+        baseAction: EmptyAction?, baseUri: String?,
+    ): Pair<EmptyAction?, String?> {
+        val changed = chosenAction != startAction || chosenUri != startUri
+        val (action, uri) = if (changed) chosenAction to chosenUri else baseAction to baseUri
+        if (action != EmptyAction.PLAYLIST) return action.takeIf { it != EmptyAction.NOTHING } to null
+        val valid = PlaylistUriPolicy.validate(uri) ?: return null to null
+        return action to valid
+    }
+
+    /**
+     * Valore da salvare per una scelta della finestra: quella dell'utente solo se l'ha cambiata
+     * rispetto a [start] (valore all'apertura), altrimenti quella di [base] riletta dal file al
+     * salvataggio, così non si annulla un cambio fatto nel frattempo dal servizio (per esempio
+     * «apri prima l'app» imparato, Piano N° 24).
+     */
+    fun <T> keptChoice(start: T, chosen: T, base: T): T = if (chosen != start) chosen else base
+
+    /**
+     * Profilo dopo «Salva»: [enabled] e chiave invariati; «mantieni» è una scelta a sé, anche senza il volume proprio ([enforce] null = come le generali);
+     * l'altoparlante non ha attesa propria, ma ha «apri l'app prima» come gli altri; «chiedi alla
+     * connessione» (Piano N° 25) per l'altoparlante è forzato spento. Il tetto al volume
+     * (Piano N° 29, [maxVolumePercent] null = nessun tetto) è indipendente dal volume proprio
+     * e vale anche per l'altoparlante. «Salva il volume cambiato a mano» (Piano N° 11,
+     * [saveManualVolume]) è indipendente dal volume proprio e per l'altoparlante è
+     * forzato spento. «Ri-sincronizza il volume alla connessione» (Piano
+     * N° 43, [volumeNudge]) è indipendente dal volume proprio e vale solo
+     * Bluetooth: per gli altri tipi è forzato spento. [enforce] è la scelta «solo all'avvio / sempre» (false/true).
+     */
+    fun edited(
+        p: DeviceProfile, appKey: String?, volumeOwn: Boolean, volume: Int, enforce: Boolean?, grace: Int?,
+        openAppFirst: Boolean?, askOnConnect: Boolean = false, maxVolumePercent: Int? = null,
+        saveManualVolume: Boolean = false,
+        disconnectVolumeMode: DisconnectVolumeMode = DisconnectVolumeMode.LEAVE,
+        volumeNudge: Boolean = false,
+        gradualVolume: Boolean? = p.gradualVolume,
+        homeReturn: Boolean? = p.homeReturn,
+        ignoreQuietHours: Boolean = p.ignoreQuietHours,
+        emptyAction: EmptyAction? = p.emptyAction,
+        playlistUri: String? = p.playlistUri,
+    ): DeviceProfile =
         p.copy(
             appKey = appKey,
             volumePercent = if (volumeOwn) volume.coerceIn(0, 100) else null,
-            enforceVolume = if (volumeOwn) enforce else null,
+            enforceVolume = enforce,
             graceSec = if (p.key.kind == DeviceKind.SPEAKER) null else grace?.let(ConnectGrace::clampSeconds),
+            openAppFirst = openAppFirst,
+            askOnConnect = askOnConnect && p.key.kind != DeviceKind.SPEAKER,
+            maxVolumePercent = maxVolumePercent?.coerceIn(0, 100),
+            saveManualVolume = saveManualVolume && p.key.kind != DeviceKind.SPEAKER,
+            disconnectVolumeMode = if (p.key.kind == DeviceKind.SPEAKER) {
+                DisconnectVolumeMode.LEAVE
+            } else {
+                disconnectVolumeMode
+            },
+            volumeNudge = volumeNudge && VolumeNudgePolicy.appliesTo(p.key.kind),
+            gradualVolume = gradualVolume,
+            homeReturn = homeReturn,
+            ignoreQuietHours = ignoreQuietHours,
+            emptyAction = emptyAction,
+            playlistUri = playlistUri.takeIf { emptyAction == EmptyAction.PLAYLIST },
         )
+
+    /** Indice della scelta «Alla connessione» (Piano N° 25): 0 Automatico, 1 Chiedi; l'altoparlante sempre Automatico. */
+    fun askChoiceIndex(ask: Boolean, speaker: Boolean): Int = if (ask && !speaker) 1 else 0
 
     /** Riassunto della riga: spento prima di tutto, poi le scelte proprie. */
     fun summary(row: DeviceRow): RowSummary {
@@ -139,8 +236,28 @@ object DeviceRows {
             off = !row.enabled,
             appKey = p?.appKey,
             volumePercent = p?.volumePercent,
-            keepVolume = p?.volumePercent != null && p.enforceVolume == true,
+            keepVolume = p?.enforceVolume == true,
+            enforceVolume = p?.enforceVolume,
             graceSec = if (row.key.kind == DeviceKind.SPEAKER) null else p?.graceSec,
+            openAppFirst = p?.openAppFirst,
+            askOnConnect = row.key.kind != DeviceKind.SPEAKER && p?.askOnConnect == true,
+            maxVolumePercent = p?.maxVolumePercent?.coerceIn(0, 100),
+            saveManualVolume = row.key.kind != DeviceKind.SPEAKER && p?.saveManualVolume == true,
+            disconnectVolumeMode = if (row.key.kind == DeviceKind.SPEAKER) {
+                DisconnectVolumeMode.LEAVE
+            } else {
+                p?.disconnectVolumeMode ?: DisconnectVolumeMode.LEAVE
+            },
+            volumeNudge = VolumeNudgePolicy.appliesTo(row.key.kind) && p?.volumeNudge == true,
+            gradualVolume = p?.gradualVolume,
+            homeReturn = p?.homeReturn,
+            ignoreQuietHours = p?.ignoreQuietHours == true,
+            // Una playlist senza URI valido non apre nulla (EmptyResumePolicy): non si mostra.
+            // Niente («0» di un file vecchio) e nessuna scelta («-») si vedono uguali: non si mostra.
+            emptyAction = p?.emptyAction?.takeIf {
+                it != EmptyAction.NOTHING &&
+                    (it != EmptyAction.PLAYLIST || PlaylistUriPolicy.validate(p.playlistUri) != null)
+            },
         )
     }
 }

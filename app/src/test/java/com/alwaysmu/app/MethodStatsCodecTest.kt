@@ -142,10 +142,18 @@ class MethodStatsCodecTest {
         assertNull(s.counts[StartMethod.BROWSER])
         // Nessuna voce R aggiunta: la 1.0.12 rilegge lo stesso testo.
         assertEquals(old, MethodStatsCodec.write(book))
-        // L ricordato; S con 3 fallimenti di fila in fondo; R mai provato resta tra i buoni.
+        // L ricordato; S con 3 fallimenti di fila in fondo; N e R mai provati restano tra i buoni.
+        assertEquals(
+            listOf(
+                StartMethod.LAUNCH, StartMethod.NOTIFICATION, StartMethod.BROWSER,
+                StartMethod.APP_BUTTON, StartMethod.SYSTEM_KEY, StartMethod.SESSION,
+            ),
+            MethodRanker.order(s),
+        )
+        // Standard: stesso ordine senza N.
         assertEquals(
             listOf(StartMethod.LAUNCH, StartMethod.BROWSER, StartMethod.APP_BUTTON, StartMethod.SYSTEM_KEY, StartMethod.SESSION),
-            MethodRanker.order(s),
+            MethodRanker.order(s, includeNotification = false),
         )
     }
 
@@ -156,11 +164,23 @@ class MethodStatsCodecTest {
         assertEquals(StartMethod.BROWSER, book[spotify]?.preferred)
         assertEquals(MethodCount(1, 0, 0, 1), book[spotify]?.counts?.get(StartMethod.BROWSER))
         assertEquals(text, MethodStatsCodec.write(book))
-        // Ordine di scrittura: S, R, B, K, L.
+        // Ordine di scrittura: S, N, R, B, K, L.
         val all = AppMethodStats(null, 1, StartMethod.entries.associateWith { MethodCount(1, 0, 0, 0) })
         assertEquals(
-            "AMMETH1\ncom.spotify.music;-;1;S=1,0,0,0;R=1,0,0,0;B=1,0,0,0;K=1,0,0,0;L=1,0,0,0",
+            "AMMETH1\ncom.spotify.music;-;1;S=1,0,0,0;N=1,0,0,0;R=1,0,0,0;B=1,0,0,0;K=1,0,0,0;L=1,0,0,0",
             MethodStatsCodec.write(linkedMapOf(spotify to all)),
         )
+    }
+
+    @Test
+    fun `voce N e preferito N andata e ritorno conservati anche per la standard`() {
+        // Formato AMMETH1 invariato: una versione vecchia senza N scarterebbe la
+        // voce N e il preferito N diventerebbe nullo, come già per R sulla 1.0.12.
+        val text = "AMMETH1\ncom.spotify.music;N;4;S=0,1,1,0;N=2,1,0,2;L=0,1,0,0"
+        val book = MethodStatsCodec.parse(text)
+        assertEquals(StartMethod.NOTIFICATION, book[spotify]?.preferred)
+        assertEquals(MethodCount(2, 1, 0, 2), book[spotify]?.counts?.get(StartMethod.NOTIFICATION))
+        assertEquals(text, MethodStatsCodec.write(book))
+        assertEquals(8_000, MethodStatsCodec.MAX_RAW_CHARS)
     }
 }

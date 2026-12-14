@@ -1,6 +1,8 @@
 package com.alwaysmu.app
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VolumeMathTest {
@@ -17,6 +19,103 @@ class VolumeMathTest {
     fun `percentuale fuori scala limitata a 0-100`() {
         assertEquals(15, VolumeMath.indexFor(150, 15))
         assertEquals(0, VolumeMath.indexFor(-20, 15))
+    }
+
+    @Test
+    fun `cappedPercent - min scelto tetto, null nessun tetto, mai alza`() {
+        assertEquals(50, VolumeMath.cappedPercent(80, 50))
+        assertEquals(40, VolumeMath.cappedPercent(40, 50))
+        assertEquals(50, VolumeMath.cappedPercent(50, 50))
+        assertEquals(80, VolumeMath.cappedPercent(80, null))
+        assertEquals(0, VolumeMath.cappedPercent(80, 0))
+        assertEquals(100, VolumeMath.cappedPercent(100, 100))
+        // Fuori scala: scelta e tetto limitati a 0-100 prima del minimo.
+        assertEquals(100, VolumeMath.cappedPercent(150, null))
+        assertEquals(50, VolumeMath.cappedPercent(150, 50))
+        assertEquals(0, VolumeMath.cappedPercent(-20, 50))
+        assertEquals(0, VolumeMath.cappedPercent(80, -5))
+        assertEquals(80, VolumeMath.cappedPercent(80, 150))
+    }
+
+    @Test
+    fun `tetto - limite 60 percento alzato al massimo torna al limite, con piu massimi del flusso`() {
+        // (massimo, atteso, percentuale riletta dall'indice atteso)
+        val casi = listOf(
+            Triple(15, 9, 60), Triple(25, 15, 60), Triple(30, 18, 60),
+            Triple(10, 6, 60), Triple(7, 4, 57), Triple(16, 10, 63),
+        )
+        for ((max, atteso, percento) in casi) {
+            assertEquals("max $max", atteso, VolumeMath.capIndexIfOver(max, 60, max))
+            assertEquals("max $max", percento, VolumeMath.percentFor(atteso, max))
+        }
+    }
+
+    @Test
+    fun `tetto - mai alzare, a o sotto il limite non si tocca`() {
+        assertNull(VolumeMath.capIndexIfOver(9, 60, 15))
+        assertNull(VolumeMath.capIndexIfOver(5, 60, 15))
+        assertNull(VolumeMath.capIndexIfOver(0, 60, 15))
+        assertEquals(9, VolumeMath.capIndexIfOver(10, 60, 15))
+        // Confronto per indice, non per percentuale: 10/16 = 63 % sta sopra il 60 %, ma l'indice 10 e il limite.
+        assertNull(VolumeMath.capIndexIfOver(10, 60, 16))
+        assertEquals(10, VolumeMath.capIndexIfOver(11, 60, 16))
+    }
+
+    @Test
+    fun `tetto - casi limite`() {
+        assertNull(VolumeMath.capIndexIfOver(15, null, 15))
+        assertNull(VolumeMath.capIndexIfOver(5, 60, 0))
+        assertEquals(0, VolumeMath.capIndexIfOver(1, 0, 15))
+        assertNull(VolumeMath.capIndexIfOver(0, 0, 15))
+        assertNull(VolumeMath.capIndexIfOver(15, 100, 15))
+        assertNull(VolumeMath.capIndexIfOver(15, 150, 15))
+        assertEquals(0, VolumeMath.capIndexIfOver(3, -5, 15))
+        assertNull(VolumeMath.capIndexIfOver(5, 33, 15))
+        assertEquals(5, VolumeMath.capIndexIfOver(6, 33, 15))
+    }
+
+    @Test
+    fun `tetto - proprieta, o niente o il limite sotto il corrente`() {
+        for (max in 1..30) for (cap in 0..100) for (cur in 0..max) {
+            val r = VolumeMath.capIndexIfOver(cur, cap, max)
+            if (r != null) {
+                assertEquals(VolumeMath.indexFor(cap, max), r)
+                assertTrue(r < cur)
+            } else {
+                assertTrue(cur <= VolumeMath.indexFor(cap, max))
+            }
+        }
+    }
+
+    @Test
+    fun `nudgeSteps - casi dell'Excel, zero, massimo e intermedio`() {
+        assertEquals(listOf(1, 0), VolumeMath.nudgeSteps(0, 0, 15))
+        assertEquals(listOf(14, 15), VolumeMath.nudgeSteps(15, 15, 15))
+        assertEquals(listOf(7, 8), VolumeMath.nudgeSteps(8, 8, 15))
+        assertEquals(listOf(1, 0), VolumeMath.nudgeSteps(0, 0, 1))
+        assertEquals(listOf(0, 1), VolumeMath.nudgeSteps(1, 1, 1))
+    }
+
+    @Test
+    fun `nudgeSteps - valore diverso dal target o dati non validi, nessun ritocco`() {
+        assertEquals(emptyList<Int>(), VolumeMath.nudgeSteps(7, 8, 15))
+        assertEquals(emptyList<Int>(), VolumeMath.nudgeSteps(9, 8, 15))
+        assertEquals(emptyList<Int>(), VolumeMath.nudgeSteps(0, 1, 15))
+        assertEquals(emptyList<Int>(), VolumeMath.nudgeSteps(0, 0, 0))
+        assertEquals(emptyList<Int>(), VolumeMath.nudgeSteps(16, 16, 15))
+        assertEquals(emptyList<Int>(), VolumeMath.nudgeSteps(-1, -1, 15))
+    }
+
+    @Test
+    fun `nudgeSteps - proprieta, due passi, ultimo il target, primo a distanza 1`() {
+        for (max in 1..30) for (target in 0..max) {
+            val s = VolumeMath.nudgeSteps(target, target, max)
+            assertEquals(2, s.size)
+            assertEquals(target, s.last())
+            assertTrue(s.first() in 0..max)
+            assertEquals(1, kotlin.math.abs(s.first() - target))
+            if (target > 0) assertTrue(s.first() < target)
+        }
     }
 
     @Test

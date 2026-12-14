@@ -2,6 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- Android 14+ lancia IllegalStateException a getAssociations() se l'app non dichiara la funzione
+         (crash all'avvio in MainActivity.onCreate, visto sull'emulatore). required=false: resta installabile ovunque. -->
+    <uses-feature android:name="android.software.companion_device_setup" android:required="false" />
+
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -11,10 +15,19 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- Serve per sapere se c'è connessione (Piano N° 26): con l'opzione «Aspetta la connessione
+         per avviare la musica» accesa, senza rete l'avvio aspetta che la rete torni. Solo stato
+         della rete predefinita, nessun dato sul traffico. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- «Prova app» (Piano N° 21, fase B): chiude l'app provata per la fase «app chiusa».
+         Permesso normale, concesso all'installazione. Serve solo fino ad Android 13: da
+         Android 14 killBackgroundProcesses non chiude più le altre app e la prova chiede di
+         chiuderla a mano con «Forza interruzione». -->
+    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
     <uses-permission android:name="android.permission.REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE" />
     <uses-permission android:name="android.permission.REQUEST_COMPANION_START_FOREGROUND_SERVICES_FROM_BACKGROUND" />
 
-    <!-- Visibilità dei pacchetti (Android 11+): app musicali note + app avviabili (per "Altra app…") -->
+    <!-- Visibilità dei pacchetti (Android 11+): app musicali note + app avviabili (per il pannello di scelta app) -->
     <queries>
         <package android:name="com.spotify.music" />
         <package android:name="com.amazon.mp3" />
@@ -46,10 +59,35 @@
         <intent>
             <action android:name="androidx.media3.session.MediaSessionService" />
         </intent>
+        <!-- Play-from-search con ricerca vuota (Piano N° 13, opt-in per app): attività che
+             dichiarano di gestire MEDIA_PLAY_FROM_SEARCH. Nessun permesso in più. -->
+        <intent>
+            <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
+        </intent>
+        <!-- App musicale predefinita (Piano N° 42): risoluzione del selettore
+             principale ACTION_MAIN/CATEGORY_APP_MUSIC a ogni tentativo, se
+             l'utente ha scelto quella voce. Nessun permesso in più. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.APP_MUSIC" />
+        </intent>
+        <!-- Pagina scelta da aprire al posto dell'app (Piano N° 33, opt-in per
+             app): attività che dichiarano di gestire un indirizzo https nel
+             browser. Solo visibilità per il preflight nell'app scelta;
+             nessun permesso e nessun componente nuovi. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
     </queries>
 
+    <!-- Predictive back (Piano N° 66): da Android 13 il gesto indietro mostra
+         l'anteprima della schermata precedente; nessuna gestione personalizzata
+         del tasto indietro, quindi basta dichiararlo qui. -->
     <application
         android:allowBackup="true"
+        android:enableOnBackInvokedCallback="true"
         android:fullBackupContent="@xml/backup_rules"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
@@ -68,6 +106,16 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Pressione lunga sul riquadro delle impostazioni rapide (Piano N° 32):
+                 apre AlwaysMu come dal launcher, nessun ramo speciale sull'azione. -->
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
+            </intent-filter>
+            <!-- Scorciatoie statiche del launcher (Piano N° 64): Controlla ora · Pausa 1 ora ·
+                 Ferma, ognuna verso MainActivity con la sua azione (ShortcutPolicy). -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
 
         <!-- Schermata «Dispositivi» (Piano N° 10): solo dall'app, nome e icona quelli di AlwaysMu -->
@@ -77,6 +125,62 @@
             android:parentActivityName=".MainActivity"
             android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
 
+        <!-- Prima configurazione (Piano N° 57): tre schermate (app musicale, permessi, avvio),
+             aperte da MainActivity solo alla prima apertura; non esportata, nessuna schermata
+             madre (Indietro e «Più tardi» chiudono la guida). -->
+        <activity
+            android:name=".FirstRunActivity"
+            android:exported="false"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
+
+        <!-- Schermata «Prova questa app» (Piano N° 21, Fase A): controllo di
+             compatibilità in sola lettura, solo dall'app, nessun permesso o
+             query nuovi. -->
+        <activity
+            android:name=".CompatibilityActivity"
+            android:exported="false"
+            android:parentActivityName=".MainActivity"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
+
+        <!-- Schermata «Registro» (Piano N° 7): registro «Ultimi comandi» con Copia e Condividi, solo
+             dall'app, nessun permesso; nome e icona quelli di AlwaysMu (titolo con setTitle). -->
+        <activity
+            android:name=".EventLogActivity"
+            android:exported="false"
+            android:parentActivityName=".MainActivity" />
+
+        <!-- «Prova app» (Piano N° 21, fase B): prova reale dei metodi, non esportata, aperta solo
+             da «Prova questa app». Niente ricreazione alla rotazione: la prova continua. -->
+        <activity
+            android:name=".AppTrialActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:parentActivityName=".CompatibilityActivity" />
+
+        <!-- «Apri app» della domanda alla connessione (Piano N° 25): non esportata (la
+             raggiunge solo il PendingIntent immutabile della notifica), trasparente, fuori dai
+             recenti, senza storia e chiusa subito. -->
+        <activity
+            android:name=".AskOpenActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- Tocco sull'avviso di ripartenza (Piano N° 39): non esportata, trasparente, senza
+             storia né recenti, chiusa subito; apre l'app e avvisa il servizio. -->
+        <activity
+            android:name=".LaunchFallbackTapActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <service
             android:name=".MusicWatchdogService"
             android:exported="false"
@@ -84,6 +188,24 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="A intervalli regolari (da 10 secondi a 1 ora) controlla che ci sia musica in riproduzione e, se non c'è, avvia l'app musicale scelta dall'utente." />
+        </service>
+
+        <!-- Riquadro delle impostazioni rapide (Piano N° 32): tile non attivo (nessun
+             ACTIVE_TILE), collegato solo mentre il pannello è visibile; esportato ma
+             protetto da BIND_QUICK_SETTINGS_TILE, solo il sistema può collegarsi.
+             TOGGLEABLE_TILE: il tocco accende/spegne, anche a telefono bloccato. -->
+        <service
+            android:name=".AlwaysMuTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_notification"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
         </service>
 
         <service

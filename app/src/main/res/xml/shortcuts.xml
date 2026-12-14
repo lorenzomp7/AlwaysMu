@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Scorciatoie statiche del launcher (Piano N° 64): pressione lunga sull'icona di AlwaysMu.
+     Ognuna apre MainActivity con un'azione che MainActivity decide con ShortcutPolicy:
+     Controlla ora (CHECK_NOW), Pausa 1 ora (PAUSE_1H, pausa temporanea di 1 ora, solo a
+     servizio attivo) e Ferma (STOP). Gli id sono diversi da quelli delle vecchie scorciatoie
+     dinamiche, che LegacyShortcuts disattiva all'aggiornamento. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="check_now"
+        android:shortcutLongLabel="@string/shortcut_controlla_ora_long"
+        android:shortcutShortLabel="@string/shortcut_controlla_ora">
+        <intent
+            android:action="com.alwaysmu.app.shortcut.CHECK_NOW"
+            android:targetClass="com.alwaysmu.app.MainActivity"
+            android:targetPackage="com.alwaysmu.app" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="pause_1h"
+        android:shortcutLongLabel="@string/shortcut_pausa_1h_long"
+        android:shortcutShortLabel="@string/shortcut_pausa_1h">
+        <intent
+            android:action="com.alwaysmu.app.shortcut.PAUSE_1H"
+            android:targetClass="com.alwaysmu.app.MainActivity"
+            android:targetPackage="com.alwaysmu.app" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="stop"
+        android:shortcutLongLabel="@string/shortcut_ferma_long"
+        android:shortcutShortLabel="@string/shortcut_ferma">
+        <intent
+            android:action="com.alwaysmu.app.shortcut.STOP"
+            android:targetClass="com.alwaysmu.app.MainActivity"
+            android:targetPackage="com.alwaysmu.app" />
+    </shortcut>
+</shortcuts>

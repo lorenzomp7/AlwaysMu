@@ -22,6 +22,7 @@
 
         <TextView
             android:id="@+id/deviceName"
+            android:importantForAccessibility="no"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:textSize="16sp"
@@ -29,15 +30,18 @@
 
         <TextView
             android:id="@+id/deviceConnected"
+            android:importantForAccessibility="no"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/device_connected"
-            android:textColor="?attr/colorPrimary"
+            android:textColor="?attr/colorOnSurface"
             android:textSize="12sp"
+            android:textStyle="bold"
             android:visibility="gone" />
 
         <TextView
             android:id="@+id/deviceSummary"
+            android:importantForAccessibility="no"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:textSize="13sp" />
@@ -47,5 +51,6 @@
         android:id="@+id/deviceSwitch"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:minHeight="48dp"
         android:layout_marginStart="8dp" />
 </LinearLayout>

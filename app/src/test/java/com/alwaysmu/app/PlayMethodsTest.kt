@@ -1,12 +1,14 @@
 package com.alwaysmu.app
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** Scelta del metodo di play da una lista ordinata (Piano N° 6, aggancio per N° 9). */
 class PlayMethodsTest {
 
     private val S = PlayMethod.SESSION
+    private val N = PlayMethod.NOTIFICATION
     private val B = PlayMethod.APP_BUTTON
     private val K = PlayMethod.SYSTEM_KEY
 
@@ -31,13 +33,22 @@ class PlayMethodsTest {
     }
 
     @Test
-    fun `tasto di sistema anche se da evitare quando non c'e altro`() {
-        assertEquals(K, PlayMethods.pick(setOf(K), avoid = setOf(K)))
+    fun `tasto di sistema da evitare nessun ripiego fuori budget`() {
+        assertNull(PlayMethods.pick(setOf(K), avoid = setOf(K)))
     }
 
     @Test
-    fun `nessun metodo disponibile tasto di sistema`() {
-        assertEquals(K, PlayMethods.pick(emptySet()))
+    fun `nessun metodo disponibile null mai tasto di sistema`() {
+        assertNull(PlayMethods.pick(emptySet()))
+        assertNull(PlayMethods.pick(setOf(S, N, B, K), avoid = setOf(S, N, B, K)))
+    }
+
+    @Test
+    fun `notifica dopo la sessione e prima del tasto all'app`() {
+        assertEquals(N, PlayMethods.pick(setOf(N, B, K)))
+        assertEquals(S, PlayMethods.pick(setOf(S, N, B, K)))
+        // Standard: N non è mai disponibile, la scelta resta S B K come prima.
+        assertEquals(B, PlayMethods.pick(setOf(B, K)))
     }
 
     @Test
@@ -47,6 +58,6 @@ class PlayMethodsTest {
 
     @Test
     fun `ordine predefinito`() {
-        assertEquals(listOf(S, B, K), PlayMethods.DEFAULT_ORDER)
+        assertEquals(listOf(S, N, B, K), PlayMethods.DEFAULT_ORDER)
     }
 }

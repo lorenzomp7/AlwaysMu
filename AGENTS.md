@@ -5,107 +5,68 @@ se c'è musica e, se manca, avvia l'app scelta, preme play e imposta il volume.
 Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
 `main` compila gli APK e **pubblica una release GitHub**.
 
-## Struttura (`app/src/main/java/com/alwaysmu/app/`)
+## Mappa del codice (`app/src/main/java/com/alwaysmu/app/`)
 
+Una riga per gruppo di file; i dettagli (chiavi, soglie, casi limite, voci del Piano) sono nel
+documento indicato. Prima di cambiare un gruppo leggi il suo documento.
+
+Avvio della musica e comandi → [docs/avvio-e-comandi.md](docs/avvio-e-comandi.md)
 - `MusicWatchdogService.kt`: servizio in primo piano, controllo periodico, tentativi di avvio.
+- `CheckSchedule.kt`, `AttemptNotice.kt`: ultimo/prossimo controllo ed esiti dei tentativi, in memoria per l'interfaccia.
+- `CallLikeLearnPolicy.kt`, `NoMusicStatus.kt`: impara «apri prima l'app» (audio come chiamata), testo «Nessuna musica».
 - `MusicController.kt`: rilevamento musica, volume, comandi play, apertura app (API Android).
-- `PlaybackUsagePolicy.kt`: usage dei player attivi (solo standard, `getActivePlaybackConfigurations`,
-  che riporta anche i player in pausa o fermi): servono solo ad attribuire a media o giochi l'audio che
-  suona davvero (`isMediaOrGameAudio`, solo con `isMusicActive`); con la fase STOPPED non bloccano mai
-  l'avvio, non annullano un tentativo e non fermano `probeStream`; pura e testata.
-- `SpotifyBroadcastPolicy.kt`: broadcast `playbackstatechanged` di Spotify (solo standard, ricevitore
-  esportato registrato dal servizio): vale «suona» solo entro 60 s dall'ultimo `playing=true`, col
-  flusso musica attivo e con Spotify installato, altrimenti lo stato scade; serve solo ad attribuire
-  l'audio locale a Spotify, mai a bloccare un avvio né ad anticipare il controllo; pura e testata.
-- `NotificationSessionRegistry.kt`: sessioni multimediali recuperate dalle notifiche (solo completa,
-  `MediaListenerService`): token per chiave della notifica, aggiunti, tolti e sostituiti in blocco,
-  aggiunti alle sessioni attive in `MusicController`; pura e testata.
-- `VolumeMath.kt`: conversione percentuale ↔ indice volume, pura e testata.
-- `OutputPolicy.kt`: uscita audio (Bluetooth, cablata, modalità auto/Android Auto, altoparlante), quando avviare o mettere in pausa, sorveglianza di 20 s dopo la perdita di cuffie o auto; pura e testata.
-- `SnoozePolicy.kt`, `PauseDetector.kt`: pausa temporanea dalla notifica (15 min, 1 h, fino alla connessione) e riconoscimento della pausa dell'utente con pausa automatica (nella completa dalla sessione seguita; il flusso audio solo dopo un avvio di AlwaysMu o una ripartenza da sola dopo la connessione, `PauseArming`, con la prima fermata entro 15 s dall'avvio con un comando; una pausa dell'utente durante una pausa a tempo la allunga); pure e testate.
-- `ConnectGrace.kt`: finestra di tolleranza dopo la connessione di cuffie o auto (0–30 s, almeno 10 s con le app che riprendono da sole), filtro dei doppioni di connessione (3 s), ingresso in modalità auto come connessione, ricollegamento entro 5 s che non toglie la pausa (`AddedOutput`), avvio del servizio entro 5 min dal boot con un'uscita esterna come connessione di avvio (non azzera il backoff); una connessione vera azzera il backoff delle aperture; pura e testata.
-- `SessionCheckPolicy.kt`, `SessionErrorPolicy.kt` (completa, sessione dell'app scelta): solo ERROR e
-  il cambio della sessione o dell'app seguita anticipano il controllo (STOPPED, NONE, pausa e PLAYING
-  seguono l'intervallo); ERROR annulla il tentativo in corso e blocca i nuovi avvii al massimo 3 min da
-  quando è visto (`errorSince`, solo in memoria), poi tentativi normali col backoff; pure e testate.
-- `ConnectionTimingPolicy.kt`: apprendimento della finestra di connessione per app dalle ultime 3–5 ripartenze autonome tempestive, percentile 80° con margine di 1 s e tetto di 30 s; misura esclusa se la sessione identifica un'altra app o il pacchetto non è noto, senza allargare la soglia di armamento della pausa; attesa scelta dall'utente come minimo, app non auto-riprendenti invariate; pura e testata.
-- `DeviceProfiles.kt`: profili per dispositivo (Piano N° 10). Chiave tipo B/W/C/S + nome + ultimi
-  2 byte dell'indirizzo; formato AMDEV1 nel file `alwaysmu_devices` (chiave `device_profiles`, escluso
-  dal backup, al massimo 20 dispositivi e nomi di 40 caratteri); uscita attiva (instradata, poi ultima
-  collegata); regola «per dispositivo, altrimenti globale»; `DEVICE_OFF`; l'altoparlante attivo =
-  «Avvia la musica su»; pura e testata.
-- `DeviceRows.kt` e `DevicesActivity.kt` (non esportata): schermata «Dispositivi», l'unico posto dove
-  compaiono i nomi dei dispositivi (righe con l'altoparlante sempre primo, app, volume, attesa,
-  interruttore attivo sì/no; per l'altoparlante è «Avvia la musica su»); `DeviceRows` pura e testata.
-- `WakePolicy.kt`: quando tenere il wake lock (rilasciato in attesa di cuffie o auto e con la pausa «fino alla connessione»); pura e testata.
-- `IdleCheckPolicy.kt`: prossimo controllo a riposo: nessuno con la pausa «fino alla connessione»
-  (lo risveglia l'evento di sistema), controllo lento (60 s) in attesa d'uscita o con `DEVICE_OFF`,
-  invariato in chiamata sotto Android 12 e con la pausa a tempo (ogni intervallo, l'ultimo alla
-  scadenza: `SnoozePolicy.nextCheckDelayMs`); pura e testata.
-- `VolumeOverridePolicy.kt`: con «Mantieni questo volume ad ogni controllo» il volume si impone
-  sempre; spento, un volume cambiato a mano resta fino al cambio di uscita, connessione o volume
-  scelto (il volume si imposta solo all'avvio della musica); pura e testata.
-- `PlaybackPhase.kt`, `StartupVerify.kt`: fase della riproduzione (suona, sta partendo con
-  caricamento o connessione, ferma) e verifica a passi di 500 ms dopo ogni comando (fino a 8 s se
-  sta partendo), attesa iniziale di 6 s per le app note auto-riprendenti e 3 s per le altre; pure
-  e testate.
-- `AttemptBudget.kt`: tetto ai comandi per tentativo (2 PLAY, 1 ripresa senza aprire l'app,
-  1 apertura, 1 PLAY_PAUSE di riserva solo con l'opzione dell'app: al massimo 5 comandi), scelta del metodo di play (`PlayMethods`), esito del tentativo
-  (l'attesa tra due aperture è in `RelaunchBackoff`),
-  blocco della riserva dopo un PLAY_PAUSE inutile
-  (`PlayPauseLock`, fino alla musica vista partire o a una connessione), passi del tentativo in
-  ordine (`AttemptStep`); pura e testata.
-- `RelaunchBackoff.kt`: attesa persistente tra due aperture dell'app (chiavi `relaunch_failures`,
-  `last_relaunch_attempt_at`, `relaunch_failure_notice_sent`): mai prima di 5 min dalla precedente,
-  anche con 0 fallimenti e dopo un'apertura finita in caricamento o annullata (come la 1.0.13); sopra,
-  il backoff dopo le aperture senza musica (1, 2, 5, 15, 30 min, quindi 5, 5, 5, 15, 30 min effettivi).
-  Azzerata solo da un tentativo riuscito, quando suona l'app scelta (`resetsOnMusicSeen`, non un
-  video o un vocale) o da una connessione vera; dopo 5 fallimenti mostra un'azione consigliata e
-  invia una sola notifica per serie di fallimenti; pura e testata.
-- `BrowserResume.kt`: ripresa senza aprire l'app (Piano N° 8 e 50): scelta del servizio esportato
-  classico o Media3 (`BrowserPicker`, al massimo 2), decisione al collegamento, secondo servizio dopo
-  un rifiuto rapido, tetto di 4 s, codici `BRW` del registro; collegamento tenuto dopo «ancora in
-  caricamento» (tetto 35 s), controllo della fermata alla chiusura dopo 3 s (`DROP`, verdetto «R ko»
-  a posteriori con `MethodRanker.afterDrop`), due caricamenti di fila dopo la ripresa = R ko
-  (`StillStartingStreak`), fermate entro 10 s dalla chiusura non sono pause dell'utente
-  (`quietAfterClose`), snapshot della ripresa «suona» solo col flusso locale; pura e testata. Le chiamate Android
-  (MediaBrowser con `EXTRA_RECENT`, `prepare()` + `play()`) stanno in `MusicController`.
-- `MethodRanker.kt`: 5 metodi (S sessione, R ripresa, B tasto all'app, K tasto di sistema, L apertura);
-  metodo di play ricordato per app (prima l'ultimo riuscito, dimenticato dopo 3
-  fallimenti di fila, ordine standard ogni 10 tentativi; l'apertura dell'app per prima solo dopo 2
-  successi di fila, `launchFirst`) e formato a righe delle statistiche (`MethodStatsCodec`, chiave
-  `method_stats`; i dati della 1.0.12 senza R restano validi); pura e testata.
-- `EventLog.kt`: registro «Ultimi comandi» (ultimi 100 eventi, anche le righe `BRW` della ripresa,
-  formato a righe, chiave `event_log`
-  nel file di preferenze a parte `alwaysmu_diag` con `method_stats` e `diag_generation`; azzeramento
-  per generazione, `DiagGeneration`, non per orario;
-  solo tipo di uscita, pacchetti, orari, durate e codici chiusi), buffer in memoria, prima nota dopo
-  la connessione e testi italiani delle righe (`EventLogFormat`); pura e testata.
-- `ReceiverPicker.kt`: tasti multimediali (`MediaKeys`) e scelta del ricevitore MEDIA_BUTTON
-  esportato a cui inviare il tasto all'app; pura e testata.
-- `AfterCall.kt`: chiamate (modi audio, attesa di 4 s dopo la fine, controllo ogni 5 s in chiamata
-  sotto Android 12); pura e testata.
-- `StartupHold.kt`: attesa all'avvio del servizio (Piano N° 37): motivo dell'avvio (`StartReason`
-  nell'extra `EXTRA_REASON`: utente, boot, aggiornamento, riavvio di Android), due fini separate:
-  nessun avvio per 12 s dopo il boot (solo in memoria) e per un intervallo dopo un aggiornamento (una
-  connessione che toglie le pause toglie solo questa; salvata col numero di boot nelle chiavi
-  `startup_update_until_elapsed` e `startup_update_boot`, `restoreUpdate`), cancello d'avvio dopo la
-  finestra di tolleranza (`StartGate`, `StartBlock`) e ricontrollo alla fine dell'attesa (almeno 1 s);
-  pura e testata.
-- `PermissionRows.kt`: righe della sezione «Per funzionare bene» (stato, contatore, impostazioni con
-  limitazioni dopo una richiesta, chiave `perm_asked`); pura e testata.
-- `Prefs.kt`, `MusicApp.kt`: impostazioni e catalogo app; la logica nel companion è testata.
-- `MainActivity.kt`: interfaccia e permessi. `BootReceiver.kt`: riavvio dopo il boot o un aggiornamento, col
-  motivo; avvia prima il servizio, poi ripristina il risveglio companion (ogni eccezione solo registrata).
-- `CompanionWakePolicy.kt` (pura e testata), `CompanionWakeManager.kt`, `CompanionWakeService.kt`:
-  risveglio opzionale quando un dispositivo Bluetooth associato con Android (CompanionDeviceManager,
-  da Android 12) è vicino (chiave `companion_wake_enabled` in `alwaysmu_devices`): solo con servizio e
-  opzione attivi, `ACTION_CHECK_NOW` col motivo RESTART (non toglie l'attesa all'avvio). Permessi
-  `REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE` e `REQUEST_COMPANION_START_FOREGROUND_SERVICES_FROM_BACKGROUND`.
-  `CompanionWakeService` è esportato (in `scripts/componenti-esportati.json` per entrambi i flavor) ma
-  protetto da `BIND_COMPANION_DEVICE_SERVICE`: solo il sistema può collegarsi.
-- Due flavor: `standard` (senza accesso alle notifiche) e `completa`
-  (`HAS_MEDIA_LISTENER`, manifest in `app/src/completa/`).
+- `PlaybackUsagePolicy.kt`, `SpotifyBroadcastPolicy.kt`: attribuzione dell'audio (solo standard).
+- `NotificationSessionRegistry.kt`, `NotificationPlayPolicy.kt`: sessioni e Play dalla notifica (completa).
+- `SessionCheckPolicy.kt`, `SessionErrorPolicy.kt`: stato della sessione seguita (completa).
+- `PlaybackPhase.kt`, `StartupVerify.kt`: fase della riproduzione e verifica dopo ogni comando.
+- `AttemptBudget.kt`, `RelaunchBackoff.kt`: tetto ai comandi per tentativo e attesa tra due aperture.
+- `BrowserResume.kt`, `MethodRanker.kt`, `ReceiverPicker.kt`: ripresa senza aprire l'app, metodi, tasti.
+- `StartupHold.kt`: attesa all'avvio del servizio (motivo dell'avvio, boot, aggiornamento).
+- `NetworkPolicy.kt`, `PlayFromSearchPolicy.kt`, `UrlFallbackPolicy.kt`, `BrowserPagePolicy.kt`: rete (attesa tranne «Ha contenuti scaricati»), play-from-search, pagina web.
+- `EmptyResumePolicy.kt` (`EmptyResumePolicy`, `EmptyCommandPolicy`, `PlaylistUriPolicy`): cosa fare senza niente da riprendere, per dispositivo (ricerca vuota o playlist).
+- `CommandableAppsPolicy.kt`, `DefaultMusicAppPolicy.kt`: app comandabili e app musicale predefinita.
+- `LaunchDispatch.kt` (`LaunchDispatchPolicy`): apertura in background (Piano N° 23), `LaunchFallbackPolicy.kt`, `HomeReturnPolicy.kt`.
+- `CompanionWakePolicy.kt`, `CompanionWakeManager.kt`, `CompanionWakeService.kt`: risveglio companion.
+
+Volume → [docs/volume.md](docs/volume.md)
+- `VolumeMath.kt`, `VolumeOverridePolicy.kt`: conversioni, tetto, volume solo all'avvio o sempre.
+- `VolumeRampPolicy.kt`, `VolumeGuardPolicy.kt`, `VolumeSequencePolicy.kt`, `VolumeGuardWatcher.kt`: salita graduale, sorveglianza dopo la connessione, volume alla connessione e collegamenti Android della finestra (observer, broadcast).
+- `VolumeDisconnectPolicy.kt`, `VolumeNudgePolicy.kt`: volume alla disconnessione e ri-sincronizzazione.
+
+Regole e pause → [docs/regole-e-pause.md](docs/regole-e-pause.md)
+- `OutputPolicy.kt`: uscita audio, quando avviare o mettere in pausa.
+- `SnoozePolicy.kt`, `PauseDetector.kt`: pause dalla notifica e pausa dell'utente.
+- `ConnectGrace.kt`, `ConnectionTimingPolicy.kt`: tolleranza dopo la connessione e suo apprendimento.
+- `AskOnConnectPolicy.kt`, `AskOpenActivity.kt`: «chiedi alla connessione» e il suo pulsante «Apri app».
+- `WakePolicy.kt`, `IdleCheckPolicy.kt`, `AfterCall.kt`: wake lock, controlli a riposo, chiamate.
+- `QuietHoursPolicy.kt` (`QuietWindow`, `QuietSchedule`), `QuietScheduleCodec.kt`: fasce di silenzio (elenco, formato AMQH1), per dispositivo con `appliesTo`.
+
+Interfaccia → [docs/interfaccia.md](docs/interfaccia.md) (le 5 regole dei testi: [docs/testi.md](docs/testi.md))
+- `MainActivity.kt`, `Prefs.kt`, `MusicApp.kt`: interfaccia, permessi, impostazioni e catalogo app;
+  `BootReceiver.kt` (riavvio dopo boot o aggiornamento) è descritto con `MainActivity`.
+- `IntervalSteps.kt`, `IntervalSection.kt`, `SectionCollapsePolicy.kt`, `FirstRunPolicy.kt`, `FirstRunActivity.kt`: intervallo (salvato e applicato subito), sezione «Avanzate», prima configurazione a tre schermate.
+- `StatusPanel.kt`, `StatusIconPolicy.kt`, `CheckTimesPolicy.kt`: icona di stato sempre presente, spunta quando lo stato passa a «in riproduzione» (nessuna con le animazioni spente), riga ultimo/prossimo controllo.
+- `ConfirmHapticPolicy.kt`, `ContentColumnLayout.kt` (con `ContentColumnWidth`): vibrazione di Avvia/Ferma (CONFIRM da API 30, spenta con le animazioni spente), colonna del contenuto al massimo 600 dp in orizzontale.
+- `UiNotices.kt`, `SnackbarPolicy.kt`, `PendingCommit.kt`: snackbar sopra la barra fissa al posto dei Toast; i tre casi dell'Excel (volume, «Ferma» con `SnoozePolicy.restoreAfterUndo`, «non risponde · Riprova») e niente finestre di conferma: ogni azione distruttiva ha «Annulla» (o si compie alla chiusura se non si può disfare).
+- `VolumeSliderCommit.kt`: quando salvare il volume dello slider (tocco, tastiera, TalkBack): un salvataggio, un riavvio e una snackbar per gesto.
+- `PermissionRows.kt`, `PermissionPanel.kt`, `StatusAnnounce.kt`: righe dei permessi (pagina principale e prima configurazione) e testo di stato, letto da TalkBack tramite la regione live (nessun annuncio manuale).
+- `AppStatsText.kt`: statistiche dell'app in «Diagnostica» (metodo ricordato, «Ripresa diversa: N volte»).
+- `AppSearchPolicy.kt`, `AppPickerDialog.kt`: scelta dell'app musicale con ricerca (pannello dal basso).
+- `TilePolicy.kt`, `AlwaysMuTileService.kt`, `ShortcutPolicy.kt`, `LegacyShortcuts.kt`, `res/xml/shortcuts.xml`: riquadro e scorciatoie statiche.
+- `CompatibilityPolicy.kt`, `CompatibilityActivity.kt`: controllo di compatibilità.
+- `MethodTrialPolicy.kt` (`TrialResultCodec`, `TrialTable`, `TrialGate`), `AppTrialActivity.kt`: «Prova app», prova reale dei metodi (#21 fase B, dettagli in `docs/compatibilita.md`).
+- `app/src/main/baseline-prof.txt`: Baseline Profile manuale, finché non c'è quello generato dal modulo
+  `:baselineprofile` (generatore e Macrobenchmark dell'avvio, telefono o emulatore in CI (`baseline-profile.yml`): [baselineprofile/README.md](baselineprofile/README.md)).
+
+Profili per dispositivo → [docs/profili-dispositivo.md](docs/profili-dispositivo.md)
+- `DeviceProfiles.kt`, `DeviceRows.kt`, `DevicesActivity.kt`: formato AMDEV e schermata «Dispositivi».
+
+Registro e privacy → [docs/registro-e-privacy.md](docs/registro-e-privacy.md)
+- `FreeTextPolicy.kt`, `LiveStatus.kt`: testo libero da altre app, solo nello stato live.
+- `EventLog.kt`, `SessionStateLog.kt`, `EventLogActivity.kt` (schermata «Registro»), `TrackCheck.kt`, `TrackReferenceStore.kt`, `TrackWarnings.kt`: registro «Ultimi comandi», cambi di stato della sessione `SES`, ripresa del brano `TRK` e contatore.
+
+Due flavor: `standard` (senza accesso alle notifiche) e `completa`
+(`HAS_MEDIA_LISTENER`, manifest in `app/src/completa/`).
 
 ## Comandi (JDK 17 + Android SDK platform 35)
 
@@ -114,6 +75,7 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
 | **Verifica standard** | `./gradlew testStandardDebugUnitTest` |
 | Test di entrambi i flavor | `./gradlew testStandardDebugUnitTest testCompletaDebugUnitTest` |
 | APK | `./gradlew assembleStandardDebug assembleCompletaDebug` |
+| APK come le release | `./gradlew assembleStandardRelease assembleCompletaRelease` |
 | Test degli script (`scripts/`) | `python3 -m unittest discover -s scripts` |
 | REA in Claude Code e Claude Desktop (Windows, una volta) | `powershell -ExecutionPolicy Bypass -File .claude\rea\installa-windows.ps1` |
 | REA su Linux/macOS (nel cloud lo fa l'avvio della sessione) | `bash .claude/rea/installa.sh`; controllo: `node .claude/rea/check.mjs [file.apk]` |
@@ -122,6 +84,16 @@ Lavora su `main_claude` salvo indicazione diversa: ogni push su `main_claude` o
 I test JVM stanno in `app/src/test/`. Esegui la verifica standard prima di
 dichiarare finito un cambio; se l'SDK Android non è disponibile dillo invece di
 dichiarare i test passati.
+
+## Verifica senza Gradle
+
+Se l'SDK Android non si scarica (sessioni cloud senza `dl.google.com`), Gradle non gira:
+dillo all'utente invece di dichiarare i test passati (come chiede CLAUDE.md).
+- Una compilazione con `kotlinc` contro `android.jar` 35 e stub delle librerie, con i test JVM
+  eseguiti sulle classi compilate, è solo un controllo approssimato: quegli strumenti (stub e
+  script) non sono nella repo, vanno preparati a parte.
+- `python3 -m unittest discover -s scripts` gira sempre: eseguilo comunque.
+- Nel rapporto e nel commit scrivi «senza Gradle»: la verifica vera è la CI.
 
 ## Regole del progetto
 
@@ -132,7 +104,13 @@ dichiarare i test passati.
   conversione delle vecchie chiavi in `MusicApp.normalizeKey`.
 - Il flavor `standard` non deve dichiarare l'accesso alle notifiche (Play Protect).
 - `debug.keystore` è voluto (firma stabile tra build): non cambiarlo.
-- Testi dell'interfaccia in italiano (`res/values/strings.xml`).
+- Testi dell'interfaccia in italiano (`res/values/strings.xml`), con le 5 regole di `docs/testi.md`.
+- Segui il «Cosa fare» della voce del Piano; se te ne scosti, dichiara la deviazione
+  in «Realizzazione» (e nel messaggio del commit).
+- Una voce resta «Fatta = No» finché Lorenzo non l'ha provata sul Pixel.
+- Niente responsabilità nuove in `MusicWatchdogService`: mettile in classi nuove.
+- Il comportamento si prova con test JVM; i test Python (`scripts/`) solo per
+  manifest, risorse e release.
 
 ## Coder Muse
 
@@ -146,3 +124,13 @@ dichiarare i test passati.
 - L'agente si indica come co-autore con la riga `Co-Authored-By:` nel messaggio.
 - Per i cambi solo di documentazione aggiungi `[skip ci]` al titolo, così non
   viene pubblicata una release APK inutile.
+
+## Dove sono i dettagli
+
+- `docs/`: un documento per gruppo di file (vedi «Mappa del codice»), più
+  `docs/testi.md` (le 5 regole dei testi) e `docs/compatibilita.md` (audit delle app musicali).
+- `docs/piano-divisione-servizio.md`: piano per dividere `MusicWatchdogService` (sessione dedicata).
+- `README.md`: cosa fa l'app per chi la usa.
+- `tasks/todo.md` e `tasks/plan.md`: lavoro in corso.
+- Il Piano di Lorenzo (Excel «Piano di battaglia»): «Cosa fare» e «Realizzazione» di ogni voce.
+- Storia delle scelte: messaggi dei commit (`git log -- <file>`).

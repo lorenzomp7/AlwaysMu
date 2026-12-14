@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Colori del tema scuro (Piano N° 66): verde brand più chiaro sullo sfondo
+     scuro, testo e icone sopra il verde sempre neri. Il tema chiaro usa
+     values/colors.xml. -->
+<resources>
+    <color name="brand">#1ED760</color>
+    <color name="on_brand">#000000</color>
+</resources>

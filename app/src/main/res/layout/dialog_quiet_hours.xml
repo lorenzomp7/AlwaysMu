@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dialogo di una fascia delle ore di silenzio (Piano N° 16): inizio, fine e giorni. I TimePicker
+     seguono le 24 ore di sistema (MainActivity); «Salva» si disabilita con inizio = fine o
+     nessun giorno scelto. -->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:labelFor="@+id/quietStartPicker"
+            android:text="@string/quiet_start_label"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TimePicker
+            android:id="@+id/quietStartPicker"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:labelFor="@+id/quietEndPicker"
+            android:text="@string/quiet_end_label"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TimePicker
+            android:id="@+id/quietEndPicker"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            android:id="@+id/quietDaysLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/quiet_days_label"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <!-- Giorni come chip Lu…Do (Piano N° 16); TalkBack legge il nome intero del giorno. -->
+        <com.google.android.material.chip.ChipGroup
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/quietDay0"
+                style="@style/Widget.Material3.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:checkable="true"
+                android:contentDescription="@string/quiet_day_mon"
+                android:text="@string/quiet_day_short_mon"
+                app:chipMinHeight="48dp" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/quietDay1"
+                style="@style/Widget.Material3.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:checkable="true"
+                android:contentDescription="@string/quiet_day_tue"
+                android:text="@string/quiet_day_short_tue"
+                app:chipMinHeight="48dp" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/quietDay2"
+                style="@style/Widget.Material3.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:checkable="true"
+                android:contentDescription="@string/quiet_day_wed"
+                android:text="@string/quiet_day_short_wed"
+                app:chipMinHeight="48dp" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/quietDay3"
+                style="@style/Widget.Material3.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:checkable="true"
+                android:contentDescription="@string/quiet_day_thu"
+                android:text="@string/quiet_day_short_thu"
+                app:chipMinHeight="48dp" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/quietDay4"
+                style="@style/Widget.Material3.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:checkable="true"
+                android:contentDescription="@string/quiet_day_fri"
+                android:text="@string/quiet_day_short_fri"
+                app:chipMinHeight="48dp" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/quietDay5"
+                style="@style/Widget.Material3.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:checkable="true"
+                android:contentDescription="@string/quiet_day_sat"
+                android:text="@string/quiet_day_short_sat"
+                app:chipMinHeight="48dp" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/quietDay6"
+                style="@style/Widget.Material3.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:checkable="true"
+                android:contentDescription="@string/quiet_day_sun"
+                android:text="@string/quiet_day_short_sun"
+                app:chipMinHeight="48dp" />
+        </com.google.android.material.chip.ChipGroup>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/quiet_overnight_note"
+            android:textSize="12sp" />
+
+        <!-- Visibile solo con fascia invalida (MainActivity disabilita anche «Salva») -->
+        <TextView
+            android:id="@+id/quietInvalidNote"
+            android:accessibilityLiveRegion="polite"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/quiet_invalid_note"
+            android:textSize="14sp"
+            android:visibility="gone" />
+    </LinearLayout>
+</ScrollView>

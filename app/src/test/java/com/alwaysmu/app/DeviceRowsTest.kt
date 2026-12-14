@@ -145,18 +145,18 @@ class DeviceRowsTest {
     // ---------- appChoices ----------
 
     @Test
-    fun `appChoices - prima la generale (null), poi le note installate, senza doppioni`() {
-        assertEquals(listOf(null, spotify, ytm), DeviceRows.appChoices(listOf(spotify, ytm), ytm, null))
-        assertEquals(listOf(null, spotify, ytm), DeviceRows.appChoices(listOf(spotify, ytm), ytm, spotify))
-        assertEquals(listOf(null, spotify, ytm), DeviceRows.appChoices(listOf(spotify, ytm, spotify), spotify, ytm))
+    fun `appChoices - generale (null), predefinita in testa, poi le note installate, senza doppioni`() {
+        assertEquals(listOf(null, DefaultMusicAppPolicy.KEY, spotify, ytm), DeviceRows.appChoices(listOf(spotify, ytm), ytm, null))
+        assertEquals(listOf(null, DefaultMusicAppPolicy.KEY, spotify, ytm), DeviceRows.appChoices(listOf(spotify, ytm), ytm, spotify))
+        assertEquals(listOf(null, DefaultMusicAppPolicy.KEY, spotify, ytm), DeviceRows.appChoices(listOf(spotify, ytm, spotify), spotify, ytm))
     }
 
     @Test
     fun `appChoices - generale fuori elenco («Altra app») e app del profilo fuori elenco`() {
-        assertEquals(listOf(null, spotify, other), DeviceRows.appChoices(listOf(spotify), other, null))
+        assertEquals(listOf(null, DefaultMusicAppPolicy.KEY, spotify, other), DeviceRows.appChoices(listOf(spotify), other, null))
         // App del profilo non più installata: resta scelta, in fondo.
-        assertEquals(listOf(null, spotify, other, tidal), DeviceRows.appChoices(listOf(spotify), other, tidal))
-        assertEquals(listOf(null, tidal), DeviceRows.appChoices(emptyList(), tidal, tidal))
+        assertEquals(listOf(null, DefaultMusicAppPolicy.KEY, spotify, other, tidal), DeviceRows.appChoices(listOf(spotify), other, tidal))
+        assertEquals(listOf(null, DefaultMusicAppPolicy.KEY, tidal), DeviceRows.appChoices(emptyList(), tidal, tidal))
     }
 
     // ---------- parseGrace ----------
@@ -202,37 +202,53 @@ class DeviceRowsTest {
     @Test
     fun `edited - volume proprio con mantieni, app e attesa`() {
         val base = DeviceProfile(b("Auto", "AB:CD"), enabled = false)
-        val e = DeviceRows.edited(base, spotify, volumeOwn = true, volume = 80, enforce = true, grace = 5)
-        assertEquals(DeviceProfile(b("Auto", "AB:CD"), false, spotify, 80, true, 5), e)
+        val e = DeviceRows.edited(base, spotify, volumeOwn = true, volume = 80, enforce = true, grace = 5, openAppFirst = true)
+        assertEquals(DeviceProfile(b("Auto", "AB:CD"), false, spotify, 80, true, 5, true), e)
     }
 
     @Test
-    fun `edited - senza volume proprio azzera volume e mantieni`() {
-        val base = DeviceProfile(b("Auto", "AB:CD"), appKey = spotify, volumePercent = 80, enforceVolume = true, graceSec = 5)
-        val e = DeviceRows.edited(base, null, volumeOwn = false, volume = 40, enforce = true, grace = null)
+    fun `edited - senza volume proprio azzera il volume, la scelta mantieni resta`() {
+        val base = DeviceProfile(
+            b("Auto", "AB:CD"), appKey = spotify, volumePercent = 80, enforceVolume = true, graceSec = 5,
+            openAppFirst = true,
+        )
+        val e = DeviceRows.edited(base, null, volumeOwn = false, volume = 40, enforce = true, grace = null, openAppFirst = null)
         assertNull(e.appKey)
         assertNull(e.volumePercent)
-        assertNull(e.enforceVolume)
+        assertEquals(true, e.enforceVolume)
         assertNull(e.graceSec)
-        assertTrue(e.isDefault)
+        assertNull(e.openAppFirst)
+        // Scelta non toccata (null): il profilo torna predefinito.
+        val untouched = DeviceRows.edited(base, null, volumeOwn = false, volume = 40, enforce = null, grace = null, openAppFirst = null)
+        assertNull(untouched.enforceVolume)
+        assertTrue(untouched.isDefault)
     }
 
     @Test
     fun `edited - volume oltre i limiti e altoparlante senza attesa`() {
-        val e = DeviceRows.edited(p(w("USB")), null, volumeOwn = true, volume = 150, enforce = false, grace = 50)
+        val e = DeviceRows.edited(p(w("USB")), null, volumeOwn = true, volume = 150, enforce = false, grace = 50, openAppFirst = false)
         assertEquals(100, e.volumePercent)
         assertEquals(false, e.enforceVolume)
         assertEquals(30, e.graceSec)
-        val s = DeviceRows.edited(DeviceProfile(DeviceKey.SPEAKER), ytm, volumeOwn = true, volume = 20, enforce = false, grace = 10)
+        assertEquals(false, e.openAppFirst)
+        val s = DeviceRows.edited(
+            DeviceProfile(DeviceKey.SPEAKER), ytm, volumeOwn = true, volume = 20, enforce = false, grace = 10,
+            openAppFirst = true,
+        )
         assertNull(s.graceSec)
         assertEquals(ytm, s.appKey)
+        // L'altoparlante non ha attesa propria, ma «apri l'app prima» sì.
+        assertEquals(true, s.openAppFirst)
     }
 
     @Test
     fun `edited e put - altoparlante senza scelte toglie la riga`() {
         val book = listOf(DeviceProfile(DeviceKey.SPEAKER, appKey = ytm, volumePercent = 20))
-        val e = DeviceRows.edited(book[0], null, volumeOwn = false, volume = 20, enforce = false, grace = null)
+        val e = DeviceRows.edited(book[0], null, volumeOwn = false, volume = 20, enforce = null, grace = null, openAppFirst = null)
         assertEquals(emptyList<DeviceProfile>(), DeviceProfiles.put(book, e))
+        // Con la sola scelta «apri l'app prima» la riga dell'altoparlante resta.
+        val only = DeviceRows.edited(book[0], null, volumeOwn = false, volume = 20, enforce = null, grace = null, openAppFirst = false)
+        assertEquals(listOf(DeviceProfile(DeviceKey.SPEAKER, openAppFirst = false)), DeviceProfiles.put(book, only))
     }
 
     // ---------- summary ----------
@@ -252,17 +268,388 @@ class DeviceRowsTest {
         assertTrue(off.off)
         assertFalse(off.isGlobal)
         val own = DeviceRows.summary(rows.getValue(w("USB")))
-        assertEquals(RowSummary(off = false, appKey = tidal, volumePercent = 30, keepVolume = true, graceSec = 0), own)
+        assertEquals(
+            RowSummary(off = false, appKey = tidal, volumePercent = 30, keepVolume = true, graceSec = 0, openAppFirst = null, enforceVolume = true),
+            own,
+        )
         assertTrue(DeviceRows.summary(rows.getValue(b("JBL", "11:11"))).isGlobal)
         assertTrue(DeviceRows.summary(rows.getValue(DeviceKey.SPEAKER)).isGlobal)
     }
 
     @Test
+    fun `summary - profilo con la sola scelta mantieni non e globale`() {
+        val only = DeviceProfile(b("Auto", "AB:CD"), enforceVolume = true)
+        val s = DeviceRows.summary(DeviceRows.build(listOf(only), null, speakerEnabled = true)[1])
+        assertFalse(s.isGlobal)
+        assertEquals(true, s.enforceVolume)
+        assertNull(s.volumePercent)
+        val start = DeviceProfile(b("Auto", "AB:CD"), enforceVolume = false)
+        val t = DeviceRows.summary(DeviceRows.build(listOf(start), null, speakerEnabled = true)[1])
+        assertFalse(t.isGlobal)
+        assertEquals(false, t.enforceVolume)
+    }
+
+    @Test
     fun `summary - altoparlante spento e senza attesa propria`() {
-        val sp = DeviceProfile(DeviceKey.SPEAKER, appKey = ytm, volumePercent = 20, graceSec = 9)
+        val sp = DeviceProfile(DeviceKey.SPEAKER, appKey = ytm, volumePercent = 20, graceSec = 9, openAppFirst = true)
         val on = DeviceRows.summary(DeviceRows.build(listOf(sp), null, speakerEnabled = true)[0])
-        assertEquals(RowSummary(off = false, appKey = ytm, volumePercent = 20, keepVolume = false, graceSec = null), on)
+        assertEquals(
+            RowSummary(off = false, appKey = ytm, volumePercent = 20, keepVolume = false, graceSec = null, openAppFirst = true),
+            on,
+        )
+        assertFalse(on.isGlobal)
         val off = DeviceRows.summary(DeviceRows.build(listOf(sp), null, speakerEnabled = false)[0])
         assertTrue(off.off)
+    }
+
+    @Test
+    fun `summary - la sola scelta open non è come le generali, null sì`() {
+        for (choice in listOf(true, false)) {
+            val row = DeviceRows.build(listOf(DeviceProfile(w("USB"), openAppFirst = choice)), null, speakerEnabled = true)[1]
+            val s = DeviceRows.summary(row)
+            assertEquals("$choice", choice, s.openAppFirst)
+            assertFalse("$choice", s.isGlobal)
+            val spRow = DeviceRows.build(
+                listOf(DeviceProfile(DeviceKey.SPEAKER, openAppFirst = choice)), null, speakerEnabled = true,
+            )[0]
+            assertEquals("$choice", choice, DeviceRows.summary(spRow).openAppFirst)
+            assertFalse("$choice", DeviceRows.summary(spRow).isGlobal)
+        }
+        val global = DeviceRows.build(listOf(p(w("USB"))), null, speakerEnabled = true)[1]
+        assertNull(DeviceRows.summary(global).openAppFirst)
+        assertTrue(DeviceRows.summary(global).isGlobal)
+    }
+    @Test
+    fun `edited ask - acceso per le esterne, forzato spento per altoparlante`() {
+        val e = DeviceRows.edited(
+            p(w("USB")), null, volumeOwn = false, volume = 20, enforce = null, grace = null,
+            openAppFirst = null, askOnConnect = true,
+        )
+        assertTrue(e.askOnConnect)
+        assertFalse(e.isDefault)
+        val off = DeviceRows.edited(
+            e, null, volumeOwn = false, volume = 20, enforce = null, grace = null,
+            openAppFirst = null, askOnConnect = false,
+        )
+        assertFalse(off.askOnConnect)
+        assertTrue(off.isDefault)
+        val sp = DeviceRows.edited(
+            DeviceProfile(DeviceKey.SPEAKER), null, volumeOwn = false, volume = 20, enforce = null,
+            grace = 10, openAppFirst = null, askOnConnect = true,
+        )
+        assertFalse(sp.askOnConnect)
+        assertTrue(sp.hasNoChoices)
+    }
+
+    @Test
+    fun `askChoiceIndex - 0 Automatico, 1 Chiedi, altoparlante sempre Automatico`() {
+        assertEquals(0, DeviceRows.askChoiceIndex(ask = false, speaker = false))
+        assertEquals(1, DeviceRows.askChoiceIndex(ask = true, speaker = false))
+        assertEquals(0, DeviceRows.askChoiceIndex(ask = true, speaker = true))
+        assertEquals(0, DeviceRows.askChoiceIndex(ask = false, speaker = true))
+    }
+
+    @Test
+    fun `scelta Automatico o Chiedi - Chiedi scrive AMDEV3, Automatico AMDEV1 identico, altoparlante sempre Automatico`() {
+        val car = b("Autoradio", "AB:CD")
+        fun save(key: DeviceKey, chosenAsk: Boolean) = DeviceProfileCodec.write(
+            listOf(
+                DeviceRows.edited(
+                    p(key), "com.spotify.music", volumeOwn = false, volume = 20, enforce = null, grace = null,
+                    openAppFirst = null, askOnConnect = chosenAsk,
+                ),
+            ),
+        )
+        // Chiedi su un'uscita esterna: AMDEV3 con ask = 1.
+        assertEquals("AMDEV3\nB|AB:CD|1|com.spotify.music|-|-|-|-|1|Autoradio", save(car, true))
+        // Automatico: nessun campo ask, AMDEV1 come prima del Piano N° 25.
+        assertEquals("AMDEV1\nB|AB:CD|1|com.spotify.music|-|-|-|Autoradio", save(car, false))
+        // Altoparlante: anche scegliendo Chiedi resta Automatico.
+        assertEquals("AMDEV1\nS||1|com.spotify.music|-|-|-|", save(DeviceKey.SPEAKER, true))
+    }
+
+    @Test
+    fun `summary ask - solo esterne accese, non come le generali, altoparlante mai`() {
+        val row = DeviceRows.build(
+            listOf(DeviceProfile(w("USB"), askOnConnect = true)), null, speakerEnabled = true,
+        )[1]
+        val s = DeviceRows.summary(row)
+        assertTrue(s.askOnConnect)
+        assertFalse(s.isGlobal)
+        val plain = DeviceRows.build(listOf(p(w("USB"))), null, speakerEnabled = true)[1]
+        assertFalse(DeviceRows.summary(plain).askOnConnect)
+        assertTrue(DeviceRows.summary(plain).isGlobal)
+        val spRow = DeviceRows.build(
+            listOf(DeviceProfile(DeviceKey.SPEAKER, askOnConnect = true)), null, speakerEnabled = true,
+        )[0]
+        assertFalse(DeviceRows.summary(spRow).askOnConnect)
+        assertTrue(DeviceRows.summary(spRow).isGlobal)
+    }
+
+    // ---------- tetto al volume (Piano N° 29) ----------
+
+    @Test
+    fun `edited tetto - indipendente dal volume proprio, altoparlante consentito, limiti`() {
+        // Senza volume proprio il tetto resta; col volume proprio sono scelte separate.
+        val e = DeviceRows.edited(
+            p(w("USB")), null, volumeOwn = false, volume = 20, enforce = null, grace = null,
+            openAppFirst = null, maxVolumePercent = 40,
+        )
+        assertNull(e.volumePercent)
+        assertEquals(40, e.maxVolumePercent)
+        assertFalse(e.isDefault)
+        val both = DeviceRows.edited(
+            p(w("USB")), null, volumeOwn = true, volume = 80, enforce = true, grace = null,
+            openAppFirst = null, maxVolumePercent = 50,
+        )
+        assertEquals(80, both.volumePercent)
+        assertEquals(50, both.maxVolumePercent)
+        // Tetto tolto (null): torna nessun tetto.
+        val cleared = DeviceRows.edited(
+            both, null, volumeOwn = true, volume = 80, enforce = true, grace = null,
+            openAppFirst = null, maxVolumePercent = null,
+        )
+        assertNull(cleared.maxVolumePercent)
+        // Fuori scala limitato; altoparlante: tetto sì (attesa no, «chiedi» no).
+        val sp = DeviceRows.edited(
+            DeviceProfile(DeviceKey.SPEAKER), null, volumeOwn = false, volume = 20, enforce = null,
+            grace = 10, openAppFirst = null, askOnConnect = true, maxVolumePercent = 150,
+        )
+        assertEquals(100, sp.maxVolumePercent)
+        assertNull(sp.graceSec)
+        assertFalse(sp.askOnConnect)
+        assertFalse(sp.hasNoChoices)
+        assertEquals(
+            0,
+            DeviceRows.edited(
+                p(w("USB")), null, volumeOwn = false, volume = 20, enforce = null, grace = null,
+                openAppFirst = null, maxVolumePercent = -5,
+            ).maxVolumePercent,
+        )
+    }
+
+    @Test
+    fun `edited e put - altoparlante col solo tetto resta, senza scelte esce`() {
+        val only = DeviceRows.edited(
+            DeviceProfile(DeviceKey.SPEAKER), null, volumeOwn = false, volume = 20, enforce = null,
+            grace = null, openAppFirst = null, maxVolumePercent = 30,
+        )
+        assertEquals(listOf(only), DeviceProfiles.put(emptyList(), only))
+        val cleared = DeviceRows.edited(
+            only, null, volumeOwn = false, volume = 20, enforce = null, grace = null,
+            openAppFirst = null, maxVolumePercent = null,
+        )
+        assertEquals(emptyList<DeviceProfile>(), DeviceProfiles.put(listOf(only), cleared))
+    }
+
+    @Test
+    fun `summary tetto - mostrato anche per altoparlante, non come le generali, limiti`() {
+        val row = DeviceRows.build(
+            listOf(DeviceProfile(w("USB"), maxVolumePercent = 40)), null, speakerEnabled = true,
+        )[1]
+        val s = DeviceRows.summary(row)
+        assertEquals(40, s.maxVolumePercent)
+        assertFalse(s.isGlobal)
+        val plain = DeviceRows.build(listOf(p(w("USB"))), null, speakerEnabled = true)[1]
+        assertNull(DeviceRows.summary(plain).maxVolumePercent)
+        assertTrue(DeviceRows.summary(plain).isGlobal)
+        val spRow = DeviceRows.build(
+            listOf(DeviceProfile(DeviceKey.SPEAKER, maxVolumePercent = 30)), null, speakerEnabled = true,
+        )[0]
+        assertEquals(30, DeviceRows.summary(spRow).maxVolumePercent)
+        assertFalse(DeviceRows.summary(spRow).isGlobal)
+        val overRow = DeviceRows.build(
+            listOf(DeviceProfile(w("USB"), maxVolumePercent = 150)), null, speakerEnabled = true,
+        )[1]
+        assertEquals(100, DeviceRows.summary(overRow).maxVolumePercent)
+    }
+
+    @Test
+    fun `salva volume a mano - edited summary e resolve, altoparlante forzato spento`() {
+        val car = b("Autoradio", "AB:CD")
+        val e = DeviceRows.edited(
+            p(car), null, volumeOwn = false, volume = 60, enforce = null, grace = null,
+            openAppFirst = null, saveManualVolume = true,
+        )
+        assertTrue(e.saveManualVolume)
+        // Indipendente dal volume proprio: resta una scelta, la riga non è «generali».
+        assertFalse(e.isDefault)
+        val row = DeviceRows.build(listOf(e), null, speakerEnabled = true)[1]
+        assertTrue(DeviceRows.summary(row).saveManualVolume)
+        assertFalse(DeviceRows.summary(row).isGlobal)
+        val global = GlobalSettings(spotify, 50, enforceVolume = false, graceSeconds = 5,
+            speakerEnabled = true, openAppFirst = false)
+        assertTrue(DeviceProfiles.resolve(e, car, global).saveManualVolume)
+        assertFalse(DeviceProfiles.resolve(null, car, global).saveManualVolume)
+        // Altoparlante: edited forza spento e resolve non lo accende mai.
+        val sp = DeviceRows.edited(
+            DeviceProfile(DeviceKey.SPEAKER), null, volumeOwn = false, volume = 20,
+            enforce = false, grace = null, openAppFirst = null, saveManualVolume = true,
+        )
+        assertFalse(sp.saveManualVolume)
+        val spForced = DeviceProfile(DeviceKey.SPEAKER, saveManualVolume = true)
+        assertFalse(DeviceProfiles.resolve(spForced, DeviceKey.SPEAKER, global).saveManualVolume)
+        val spRow = DeviceRows.build(listOf(spForced), null, speakerEnabled = true)[0]
+        assertFalse(DeviceRows.summary(spRow).saveManualVolume)
+    }
+
+    @Test
+    fun `volume alla disconnessione - edited summary e resolve, altoparlante forzato lascia`() {
+        val car = b("Autoradio", "AB:CD")
+        val e = DeviceRows.edited(
+            p(car), null, volumeOwn = false, volume = 60, enforce = null, grace = null,
+            openAppFirst = null, disconnectVolumeMode = DisconnectVolumeMode.RESTORE,
+        )
+        assertEquals(DisconnectVolumeMode.RESTORE, e.disconnectVolumeMode)
+        // Indipendente dal volume proprio: resta una scelta, la riga non è «generali».
+        assertFalse(e.isDefault)
+        val row = DeviceRows.build(listOf(e), null, speakerEnabled = true)[1]
+        assertEquals(DisconnectVolumeMode.RESTORE, DeviceRows.summary(row).disconnectVolumeMode)
+        assertFalse(DeviceRows.summary(row).isGlobal)
+        val global = GlobalSettings(spotify, 50, enforceVolume = false, graceSeconds = 5,
+            speakerEnabled = true, openAppFirst = false)
+        assertEquals(
+            DisconnectVolumeMode.RESTORE,
+            DeviceProfiles.resolve(e, car, global).disconnectVolumeMode,
+        )
+        assertEquals(
+            DisconnectVolumeMode.LEAVE,
+            DeviceProfiles.resolve(null, car, global).disconnectVolumeMode,
+        )
+        // Altoparlante: edited forza lascia e resolve non lo accende mai.
+        val sp = DeviceRows.edited(
+            DeviceProfile(DeviceKey.SPEAKER), null, volumeOwn = false, volume = 20,
+            enforce = false, grace = null, openAppFirst = null,
+            disconnectVolumeMode = DisconnectVolumeMode.LEARN,
+        )
+        assertEquals(DisconnectVolumeMode.LEAVE, sp.disconnectVolumeMode)
+        val spForced = DeviceProfile(
+            DeviceKey.SPEAKER, disconnectVolumeMode = DisconnectVolumeMode.LEARN,
+        )
+        assertEquals(
+            DisconnectVolumeMode.LEAVE,
+            DeviceProfiles.resolve(spForced, DeviceKey.SPEAKER, global).disconnectVolumeMode,
+        )
+        val spRow = DeviceRows.build(listOf(spForced), null, speakerEnabled = true)[0]
+        assertEquals(DisconnectVolumeMode.LEAVE, DeviceRows.summary(spRow).disconnectVolumeMode)
+    }
+
+    @Test
+    fun `ri-sincronizza volume - edited summary e resolve, uscite esterne e mai altoparlante`() {
+        val cuffie = b("Cuffie", "AB:CD")
+        val e = DeviceRows.edited(
+            p(cuffie), null, volumeOwn = false, volume = 60, enforce = null, grace = null,
+            openAppFirst = null, volumeNudge = true,
+        )
+        assertTrue(e.volumeNudge)
+        // Indipendente dal volume proprio: resta una scelta, la riga non è «generali».
+        assertFalse(e.isDefault)
+        val row = DeviceRows.build(listOf(e), null, speakerEnabled = true)[1]
+        assertTrue(DeviceRows.summary(row).volumeNudge)
+        assertFalse(DeviceRows.summary(row).isGlobal)
+        val global = GlobalSettings(spotify, 50, enforceVolume = false, graceSeconds = 5,
+            speakerEnabled = true, openAppFirst = false)
+        assertTrue(DeviceProfiles.resolve(e, cuffie, global).volumeNudge)
+        assertFalse(DeviceProfiles.resolve(null, cuffie, global).volumeNudge)
+        // Cablato e auto: il ritocco si accende in edited, resolve e summary;
+        // l'altoparlante resta spento anche con profilo forzato.
+        for (key in listOf(w("USB"), DeviceKey.CAR, DeviceKey.SPEAKER)) {
+            val esterna = key.kind != DeviceKind.SPEAKER
+            val edited = DeviceRows.edited(
+                DeviceProfile(key), null, volumeOwn = false, volume = 20,
+                enforce = false, grace = null, openAppFirst = null, volumeNudge = true,
+            )
+            assertEquals("$key", esterna, edited.volumeNudge)
+            val forced = DeviceProfile(key, volumeNudge = true)
+            assertEquals("$key", esterna, DeviceProfiles.resolve(forced, key, global).volumeNudge)
+            val forcedRow = DeviceRows.build(listOf(forced), null, speakerEnabled = true)
+                .first { it.key == key }
+            assertEquals("$key", esterna, DeviceRows.summary(forcedRow).volumeNudge)
+        }
+        // Profilo con ritocco acceso e chiave attiva cablata: vale per il cablato; senza chiave no.
+        assertTrue(DeviceProfiles.resolve(e, w("USB"), global).volumeNudge)
+        assertFalse(DeviceProfiles.resolve(e, DeviceKey.SPEAKER, global).volumeNudge)
+        assertFalse(DeviceProfiles.resolve(e, null, global).volumeNudge)
+    }
+
+    @Test
+    fun `edited - rampa e Home a 3 stati, altri campi AMDEV8 conservati`() {
+        val base = DeviceProfile(
+            DeviceKey(DeviceKind.BLUETOOTH, "Cuffie", "12:34"), gradualVolume = true,
+            ignoreQuietHours = true, emptyAction = EmptyAction.PLAY_SOMETHING,
+        )
+        val same = DeviceRows.edited(base, null, false, 0, null, null, null)
+        assertEquals(true, same.gradualVolume)
+        assertNull(same.homeReturn)
+        assertTrue(same.ignoreQuietHours)
+        assertEquals(EmptyAction.PLAY_SOMETHING, same.emptyAction)
+        val changed = DeviceRows.edited(base, null, false, 0, null, null, null, gradualVolume = null, homeReturn = false)
+        assertNull(changed.gradualVolume)
+        assertEquals(false, changed.homeReturn)
+    }
+
+    @Test
+    fun `keptChoice - vale la scelta dell utente solo se cambiata, altrimenti il file`() {
+        // Non toccata: vince il valore riletto (es. openAppFirst imparato dal servizio).
+        assertEquals(true, DeviceRows.keptChoice<Boolean?>(null, null, true))
+        // Cambiata: vince l'utente, anche tornando a «come le generali».
+        assertEquals(false, DeviceRows.keptChoice<Boolean?>(null, false, true))
+        assertNull(DeviceRows.keptChoice<Boolean?>(true, null, true))
+        assertEquals(true, DeviceRows.keptChoice<Boolean?>(false, true, false))
+    }
+
+    @Test
+    fun `summary - rampa, Home, ore di silenzio e azione sono scelte proprie`() {
+        val key = DeviceKey(DeviceKind.BLUETOOTH, "Cuffie", "12:34")
+        fun row(p: DeviceProfile) = DeviceRow(key, p, DeviceLabel.NAME, "Cuffie", showAddr = false, connected = false, enabled = true)
+        assertTrue(DeviceRows.summary(row(DeviceProfile(key))).isGlobal)
+        val s = DeviceRows.summary(row(DeviceProfile(key, gradualVolume = false, homeReturn = true,
+            ignoreQuietHours = true, emptyAction = EmptyAction.PLAY_SOMETHING)))
+        assertFalse(s.isGlobal)
+        assertEquals(false, s.gradualVolume)
+        assertEquals(true, s.homeReturn)
+        assertTrue(s.ignoreQuietHours)
+        assertEquals(EmptyAction.PLAY_SOMETHING, s.emptyAction)
+        assertNull(DeviceRows.summary(row(DeviceProfile(key, emptyAction = EmptyAction.PLAYLIST))).emptyAction)
+        // «0» letto da un file vecchio e «-» (nessuna scelta) si vedono uguali: Niente, come le generali.
+        val zero = DeviceRows.summary(row(DeviceProfile(key, emptyAction = EmptyAction.NOTHING)))
+        assertNull(zero.emptyAction)
+        assertTrue(zero.isGlobal)
+        assertFalse(DeviceRows.summary(row(DeviceProfile(key, gradualVolume = true))).isGlobal)
+    }
+
+    @Test
+    fun `emptyToSave - scelta dell utente se cambiata, URI solo valido e solo con la playlist`() {
+        val ok = "spotify:playlist:x"
+        // Non toccata: vince il file.
+        assertEquals(EmptyAction.PLAY_SOMETHING to null,
+            DeviceRows.emptyToSave(null, null, null, null, EmptyAction.PLAY_SOMETHING, null))
+        // Cambiata in playlist con URI valido.
+        assertEquals(EmptyAction.PLAYLIST to ok, DeviceRows.emptyToSave(null, null, EmptyAction.PLAYLIST, ok, null, null))
+        // Cambiato solo l'URI.
+        assertEquals(EmptyAction.PLAYLIST to "spotify:y",
+            DeviceRows.emptyToSave(EmptyAction.PLAYLIST, ok, EmptyAction.PLAYLIST, "spotify:y", EmptyAction.PLAYLIST, ok))
+        // Playlist con URI non valido: non si salva, torna Niente.
+        assertEquals(null to null, DeviceRows.emptyToSave(null, null, EmptyAction.PLAYLIST, "tel:1", null, null))
+        // Altre azioni: niente URI; «Niente» si salva come nessuna scelta.
+        assertEquals(null to null, DeviceRows.emptyToSave(EmptyAction.PLAYLIST, ok, EmptyAction.NOTHING, ok, null, null))
+        assertEquals(EmptyAction.PLAY_SOMETHING to null,
+            DeviceRows.emptyToSave(EmptyAction.PLAYLIST, ok, EmptyAction.PLAY_SOMETHING, ok, null, null))
+        // Anche un valore letto dal file (AMDEV con 0) diventa nessuna scelta.
+        assertEquals(null to null, DeviceRows.emptyToSave(EmptyAction.NOTHING, null, EmptyAction.NOTHING, null, EmptyAction.NOTHING, null))
+        val key = DeviceKey(DeviceKind.BLUETOOTH, "Cuffie", "12:34")
+        val e = DeviceRows.edited(DeviceProfile(key), null, false, 0, null, null, null,
+            emptyAction = EmptyAction.NOTHING, playlistUri = ok)
+        assertEquals(EmptyAction.NOTHING, e.emptyAction)
+        assertNull(e.playlistUri)
+    }
+
+    @Test
+    fun `niente da riprendere - esattamente tre scelte, null mostrato come Niente`() {
+        assertEquals(listOf(EmptyAction.NOTHING, EmptyAction.PLAY_SOMETHING, EmptyAction.PLAYLIST), DeviceRows.EMPTY_CHOICES)
+        assertEquals(EmptyAction.NOTHING, DeviceRows.emptyShown(null))
+        assertEquals(EmptyAction.NOTHING, DeviceRows.emptyShown(EmptyAction.NOTHING))
+        assertEquals(EmptyAction.PLAY_SOMETHING, DeviceRows.emptyShown(EmptyAction.PLAY_SOMETHING))
+        assertEquals(EmptyAction.PLAYLIST, DeviceRows.emptyShown(EmptyAction.PLAYLIST))
     }
 }

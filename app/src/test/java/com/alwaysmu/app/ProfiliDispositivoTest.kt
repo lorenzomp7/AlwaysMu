@@ -31,7 +31,7 @@ class ProfiliDispositivoTest {
     private val phonesKey = DeviceKey(DeviceKind.BLUETOOTH, "WH-1000XM4", "12:34")
 
     private fun global(setting: OutputSetting = ext) =
-        GlobalSettings(spotify, 50, false, 10, speakerEnabled = setting == OutputSetting.ALSO_SPEAKER)
+        GlobalSettings(spotify, 50, false, 10, speakerEnabled = setting == OutputSetting.ALSO_SPEAKER, openAppFirst = false)
 
     /** Come il servizio: rubrica letta dal file a ogni risoluzione. */
     private fun effectiveFor(raw: String?, key: DeviceKey?, g: GlobalSettings, installed: (String) -> Boolean = { true }) =
@@ -153,7 +153,7 @@ class ProfiliDispositivoTest {
                     OutputPolicy.isAllowedOutput(kind, set),
                     OutputPolicy.isAllowedOutput(kind, set) && eff.enabled,
                 )
-                assertEquals(EffectiveSettings(eff.enabled, g.appKey, g.volumePercent, g.enforceVolume, g.graceSeconds), eff)
+                assertEquals(EffectiveSettings(eff.enabled, g.appKey, g.volumePercent, g.enforceVolume, g.graceSeconds, g.openAppFirst), eff)
             }
     }
 

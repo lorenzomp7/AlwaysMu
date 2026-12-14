@@ -1,6 +1,14 @@
 <resources>
     <style name="Theme.AlwaysMu" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">@color/brand</item>
+        <item name="colorOnPrimary">@color/on_brand</item>
+    </style>
+
+    <!-- Chip dei preset dell'intervallo, create da codice: stile Filter (stato selezionato
+         visibile), non l'Assist predefinito di chipStyle. -->
+    <style name="ThemeOverlay.AlwaysMu.IntervalChip" parent="">
+        <item name="chipStyle">@style/Widget.Material3.Chip.Filter</item>
+        <item name="chipMinHeight">48dp</item>
     </style>
 
     <style name="SectionTitle">
@@ -10,5 +18,14 @@
         <item name="android:layout_marginBottom">6dp</item>
         <item name="android:textSize">18sp</item>
         <item name="android:textStyle">bold</item>
+    </style>
+
+    <!-- Colonna del contenuto (Piano N° 66): ContentColumnLayout la limita a content_max_width
+         (0dp in verticale = tutta la larghezza, 600dp in values-land) senza uscire dalla finestra,
+         e questo stile la centra. Su contenuto dello scroll, intestazione e barra in basso;
+         layout_width solo qui. -->
+    <style name="ContentColumn">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_gravity">center_horizontal</item>
     </style>
 </resources>

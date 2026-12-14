@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
 """Controlli sugli APK prima di pubblicare una release.
 
-Due comandi, usati da .github/workflows/build-apk.yml:
+Tre comandi, usati da .github/workflows/build-apk.yml e dal workflow Baseline Profile:
 
   firma       Confronta l'impronta SHA-256 del certificato di ogni APK (letta con
               `rea inspect-apk-signature --json`) con quella di app/debug.keystore.
               Con una firma diversa il telefono rifiuta l'aggiornamento e bisogna
               disinstallare l'app, perdendo le impostazioni.
+
+  release      Controlla gli APK release (Piano N° 65): profilo d'avvio incluso
+              (assets/dexopt/baseline.prof e .profm non vuoti), APK non debuggable, stesso
+              pacchetto e, con --precedente, versionCode maggiore dell'ultima release (se no il
+              telefono non lo installa come aggiornamento).
 
   componenti  Confronta i componenti esportati del manifest unito (generato da
               Gradle) con l'elenco consentito in scripts/componenti-esportati.json.
@@ -21,6 +26,7 @@ import argparse
 import json
 import sys
 import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 
 ANDROID_NS = "{http://schemas.android.com/apk/res/android}"
@@ -109,6 +115,44 @@ def check_components(flavor: str, found: set[str], allowed: dict) -> list[str]:
     return errors
 
 
+# ------------------------------------------------------------- release
+
+DEXOPT = ("assets/dexopt/baseline.prof", "assets/dexopt/baseline.profm")
+
+
+def dexopt_errors(label: str, entries: dict[str, int]) -> list[str]:
+    """Errori se il profilo d'avvio manca o è vuoto; `entries` = nome nello zip → dimensione."""
+    errors: list[str] = []
+    for name in DEXOPT:
+        if name not in entries:
+            errors.append(f"{label}: manca {name} (il profilo d'avvio non è nell'APK)")
+        elif entries[name] <= 0:
+            errors.append(f"{label}: {name} è vuoto")
+    return errors
+
+
+def manifest_errors(label: str, manifest: dict, package: str, previous: dict | None) -> list[str]:
+    """Errori sul manifest di una release: pacchetto, debuggable, versione rispetto alla precedente."""
+    errors: list[str] = []
+    if manifest.get("package") != package:
+        errors.append(f"{label}: pacchetto {manifest.get('package')}, atteso {package}")
+    if manifest.get("debuggable"):
+        errors.append(f"{label}: APK debuggable, attesa una release")
+    if previous is not None:
+        if previous.get("package") != manifest.get("package"):
+            errors.append(
+                f"{label}: pacchetto {manifest.get('package')} diverso dall'ultima release "
+                f"({previous.get('package')}): non è un aggiornamento"
+            )
+        new_code, old_code = manifest.get("version_code"), previous.get("version_code")
+        if new_code is None or old_code is None or new_code <= old_code:
+            errors.append(
+                f"{label}: versionCode {new_code} non maggiore di quello dell'ultima release "
+                f"({old_code}): il telefono non lo installa come aggiornamento"
+            )
+    return errors
+
+
 # ------------------------------------------------------------------ CLI
 
 def _load_json(path: str) -> dict:
@@ -143,6 +187,34 @@ def cmd_componenti(args: argparse.Namespace) -> int:
     return 1 if errors else 0
 
 
+def cmd_release(args: argparse.Namespace) -> int:
+    import axml  # stessa cartella; lettura del manifest binario senza strumenti esterni
+
+    previous = None
+    if args.precedente:
+        previous = axml.parse_manifest(axml.manifest_bytes(Path(args.precedente)))
+    errors: list[str] = []
+    for item in args.apk:
+        flavor, _, path = item.partition("=")
+        if not flavor or not path or not Path(path).is_file():
+            print(f"::error::APK non trovato per «{item}» (formato flavor=percorso)")
+            return 2
+        with zipfile.ZipFile(path) as z:
+            entries = {i.filename: i.file_size for i in z.infolist()}
+        manifest = axml.parse_manifest(axml.manifest_bytes(Path(path)))
+        errors += dexopt_errors(flavor, entries)
+        errors += manifest_errors(flavor, manifest, args.package, previous)
+        print(
+            f"{flavor}: pacchetto {manifest['package']}, versionCode {manifest['version_code']}, "
+            f"debuggable {manifest['debuggable']}"
+        )
+    for line in errors:
+        print(f"::error::{line}")
+    if not errors:
+        print(f"Release OK: {len(args.apk)} APK con profilo d'avvio, non debuggable")
+    return 1 if errors else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="comando", required=True)
@@ -151,6 +223,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--atteso", required=True, help="SHA-256 del certificato in app/debug.keystore")
     p.add_argument("evidenze", nargs="+", help="file JSON di rea inspect-apk-signature")
     p.set_defaults(func=cmd_firma)
+
+    p = sub.add_parser("release", help="profilo d'avvio, non debuggable, versione")
+    p.add_argument("--precedente", help="APK dell'ultima release pubblicata")
+    p.add_argument("--package", default="com.alwaysmu.app")
+    p.add_argument("apk", nargs="+", help="flavor=percorso/file.apk")
+    p.set_defaults(func=cmd_release)
 
     p = sub.add_parser("componenti", help="componenti esportati del manifest unito")
     p.add_argument("--consentiti", default="scripts/componenti-esportati.json")

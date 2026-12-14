@@ -342,13 +342,13 @@ class QaAvvioBootTest {
         // Come onStartCommand.
         val row = text(reason.name, StartupHold.remainingFor(h, reason, now))
         assertEquals("Telefono acceso: nessun avvio per 12 s", row)
-        // L'attesa che vale resta quella dell'aggiornamento (stato «AlwaysMu aggiornata…»).
+        // L'attesa che vale resta quella dell'aggiornamento (stato «AlwaysMu aggiornato…»).
         assertEquals(hour - 2_000, StartupHold.remainingMs(h, now))
         assertEquals(StartReason.UPDATE, h.reason)
         // Il contrario: aggiornamento dentro i 12 s del boot, la riga dice l'intervallo intero.
         val b = StartupHold.onStart(StartupHold(), StartReason.BOOT, t0, 30_000L)
         val hu = StartupHold.onStart(b, StartReason.UPDATE, t0 + 1_000, 5_000L)
-        assertEquals("AlwaysMu aggiornata: nessun avvio per 5 s", text("UPDATE", StartupHold.remainingFor(hu, StartReason.UPDATE, t0 + 1_000)))
+        assertEquals("AlwaysMu aggiornato: nessun avvio per 5 s", text("UPDATE", StartupHold.remainingFor(hu, StartReason.UPDATE, t0 + 1_000)))
         assertEquals(StartReason.BOOT, hu.reason)
     }
 
@@ -571,13 +571,13 @@ class QaAvvioBootTest {
     // ------------------------------------------------------------------
 
     /**
-     * Regressione (G4) – Piano §1.3: «Telefono acceso: nessun avvio per 12 s» e «AlwaysMu aggiornata:
+     * Regressione (G4) – Piano §1.3: «Telefono acceso: nessun avvio per 12 s» e «AlwaysMu aggiornato:
      * nessun avvio per 30 s». Prima duration() scriveva «12,0 s»; ora secondi interi come nello stato.
      */
     @Test
     fun `QA24 testo HOLD come nella specifica`() {
         assertEquals("Telefono acceso: nessun avvio per 12 s", text("BOOT", 12_000))
-        assertEquals("AlwaysMu aggiornata: nessun avvio per 30 s", text("UPDATE", 30_000))
+        assertEquals("AlwaysMu aggiornato: nessun avvio per 30 s", text("UPDATE", 30_000))
     }
 
     @Test
@@ -654,7 +654,7 @@ class QaAvvioBootTest {
             }
             when (detail) {
                 "BOOT" -> assertTrue(t, t.startsWith("Telefono acceso: nessun avvio per "))
-                "UPDATE" -> assertTrue(t, t.startsWith("AlwaysMu aggiornata: nessun avvio per "))
+                "UPDATE" -> assertTrue(t, t.startsWith("AlwaysMu aggiornato: nessun avvio per "))
                 else -> assertEquals("Attesa all'avvio", t)
             }
             assertFalse("testo vuoto dopo «per»: $t", t.endsWith("per "))
@@ -666,11 +666,11 @@ class QaAvvioBootTest {
         )
         assertEquals(4, ls.size)
         assertTrue(ls[1].endsWith("Telefono acceso: nessun avvio per 12,0 s") || ls[1].endsWith("Telefono acceso: nessun avvio per 12 s"))
-        assertTrue(ls[3].endsWith("AlwaysMu aggiornata: nessun avvio per 1 h"))
+        assertTrue(ls[3].endsWith("AlwaysMu aggiornato: nessun avvio per 1 h"))
     }
 
     @Test
-    fun `QA28 registro misto con HOLD resta in ordine e tagliato a 100`() {
+    fun `QA28 registro misto con HOLD resta in ordine e tagliato agli ultimi MAX_EVENTS`() {
         val r = Random(28)
         val evs = (0 until 170).map { i ->
             if (i % 9 == 0) LogEvent(1_764_590_400_000L + i, LogType.HOLD, "", if (r.nextBoolean()) "BOOT" else "UPDATE", r.nextLong(0, hour))
@@ -678,7 +678,7 @@ class QaAvvioBootTest {
         }
         val back = EventLog.parse(EventLog.write(evs))
         assertEquals(evs.takeLast(EventLog.MAX_EVENTS), back)
-        // Unione con quelli già salvati: stessi ultimi 100.
+        // Unione con quelli già salvati: stessi ultimi MAX_EVENTS.
         assertEquals(evs.takeLast(EventLog.MAX_EVENTS), EventLog.merge(back.take(40), back.drop(40)))
         // Buffer del servizio: la riga HOLD sopravvive a un azzeramento solo se è dopo.
         val buf = EventLogBuffer()
