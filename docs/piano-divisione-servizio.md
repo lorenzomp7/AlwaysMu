@@ -91,12 +91,12 @@ anche fuori dalla sezione circa 40 volte (uscita audio, wake lock, `onDestroy`, 
 ### Passo 3 – Rampa (N° 28) (sessione 1)
 - Cosa: `VolumeRampRunner` con `volumeRamp`, token `VOLUME_RAMP_TOKEN` e le righe 2928–3090.
   `applyVolumeWithOverride` resta nel servizio e chiama il runner.
-- Dipendenze: guardie della rampa (servizio attivo, chiamata, silenzio, snooze, «chiedi», uscita
-  e connessione, indice target), `VolumeOverridePolicy.onRampStep`, `noteAppliedVolume`
+- Dipendenze: guardie della rampa (servizio attivo, chiamata, silenzio, «chiedi», uscita
+  e connessione, indice target; la pausa a tempo non è una guardia), `VolumeOverridePolicy.onRampStep`, `noteAppliedVolume`
   (dal passo 2), `maybeNudgeThenArmGuard` a rampa finita (callback all'host fino al passo 5),
-  `attemptPlayingSeen`/`holdsRamp` di B (637a66f).
-- Test prima: passi ogni 500 ms da target − 2; primo passo subito; abort a cambio a mano (±1 di
-  tolleranza Bluetooth, tolleranza dopo il salto iniziale di c82767a); stop riprovabile se un
+  `attemptPlayingSeen`/`musicStarted` di B (637a66f).
+- Test prima: passi ogni 500 ms da target − 2; primo passo 500 ms dopo PLAYING; tocco = abort
+  (anche di un solo indice, eco dopo il salto in su o in giù); guardie = sospensione e ripresa; stop riprovabile se un
   passo è rifiutato o l'opzione si spegne; cancellazione a nuovo controllo o tentativo;
   nel tentativo nessuna salita prima della musica partita.
 - Pixel: rampa per dispositivo in auto e in cuffia; tocco dei tasti volume durante la salita.

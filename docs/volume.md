@@ -12,33 +12,54 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   atteso col tetto (Piano N° 29) solo dopo un abbassamento riuscito, `onRampStep` a ogni passo
   riuscito della salita graduale (Piano N° 28) e `onRampRetryableStop` (atteso azzerato, nessun
   `userOverride`) quando un passo fallisce o l'opt-in si spegne a rampa in corso, così il
-  prossimo controllo riprova come dopo un'applicazione immediata fallita; pura e testata.
+  prossimo controllo riprova come dopo un'applicazione immediata fallita; `onRampSuspended`
+  (guardia caduta a salita in corso: atteso sull'ultimo passo, salita in attesa e sospesa, nessun
+  `userOverride`) e `rampFrom` del piano (da dove la salita in attesa si tiene o riprende, anche
+  con «sempre», o dopo un salto esatto a `systemIndex`, il volume che il sistema rimette); pura e testata.
 - `VolumeRampPolicy.kt`: salita graduale del volume (Piano N° 28). Aggiornamento del 13/12/2026:
   scelta per dispositivo, altrimenti generale (`EffectiveSettings.gradualVolume`, campo `ramp` di
   AMDEV8, riga a 3 stati in «Dispositivi»; la casella resta come «generale»), riletta a ogni
   passo; `START_BELOW_STEPS` = 2 e `STEP_DELAY_MS` = 500: `plan(from, to, max)` = da
   max(from + 1, to − 2) a to, primo passo subito e poi uno ogni mezzo secondo (es.
   plan(0,10,15) = 8,9,10); discesa e passo singolo immediati; la rampa del tentativo parte dopo
-  PLAYING. Descrizione di partenza: opt-in «Alza il volume
+  PLAYING. Correzione dopo le revisioni (voce 28): `rampStart` decide da dove parte la salita:
+  sempre da target − 2 (`START_BELOW_STEPS`), da qualunque volume, anche già al target o a un solo
+  passo; a musica ferma (`musicStarted` falso, `VolumeSequencePolicy.musicStarted`) il volume si
+  tiene a target − 2 (`hold`) anche in pausa a tempo, a musica partita sale con il primo passo
+  500 ms dopo PLAYING (`firstStepDelayMs`), poi uno ogni 500 ms; con la musica già in riproduzione
+  alla connessione subito target − 2 e poi i passi. Ogni scarto dall'atteso è un tocco e ferma la salita
+  (`shouldAbort` esatto, niente tolleranza ±1; il punto di partenza prima di PLAYING nel tentativo
+  conserva la tolleranza del Bluetooth), tranne l'eco della lettura vecchia alla prima lettura
+  dopo un salto in su o in giù (`echoAfterStep`) e un salto esatto a `systemIndex`
+  (`shouldAbortStep`); `reachedTarget` chiude la salita. Le guardie (chiamata, silenzio, domanda,
+  altra uscita, annullamento del tentativo) non sono un tocco: la salita si sospende
+  (`suspendVolumeRamp`), il volume resta all'ultimo passo e riprende, senza limite di tempo, al
+  controllo che vede suonare la musica (`maybeResumeVolumeRamp`, anche in pausa a tempo: la pausa a
+  tempo non è una guardia); un tocco durante la guardia vale come cambio a mano.
+  La ripresa avviene a ogni controllo che vede suonare, anche durante la finestra di tolleranza
+  della connessione (`resumeRampIfPlaying`, prima del suo ritorno), così l'app che riprende da
+  sola sale 500 ms dopo PLAYING. Se il sistema rimette esattamente il target dopo il punto di
+  partenza vale il salto esatto a `systemIndex` (si riparte da target − 2), prima di «già al
+  target», anche con «sempre»; con «sempre» e volume al target senza il sistema di mezzo nessuna
+  risalita (`rampFrom` = target). Con una salita già in corso sullo stesso ambito un controllo
+  «sempre» non la rifà (`rampGoverns`). Il wake lock copre
+  i passi programmati (circa 1 s). Descrizione di partenza: opt-in «Alza il volume
   gradualmente» nelle opzioni avanzate del servizio (chiave `gradual_volume_enabled`, spento di
   default, corrotto = spento): `plan(from,to,max)` solo salita a passi di un indice (prima
   circa al secondo, ora ogni 500 ms), monotona, mai sopra il target (già min(scelto, tetto N° 29)) né sopra il massimo del
-  flusso; discesa e salto di un indice immediati; `shouldAbort` con tolleranza ±1 per il ritardo
-  di riporto Bluetooth, oltre è un cambio a mano. Nel servizio solo da `applyVolumeWithOverride`
-  (tentativo e «mantieni»; il tetto resta immediato) quando l'override applica e il target è
-  sopra il corrente di più di un indice, con guardie già valide all'avvio (altrimenti immediato
-  come prima, es. «mantieni» in domanda/chiamata; alla connessione con la musica ferma il punto di partenza vale anche in pausa a tempo); passi Handler con token
-  dedicato cancellati a nuovo controllo/tentativo che riapplica il volume e ad annullamento del
-  tentativo; a ogni passo guardie fresche (opt-in ancora acceso, mai in chiamata, fuori
-  silenzio, nessuna pausa a tempo (tranne il punto di partenza alla connessione), nessuna domanda, stessa uscita e connessione, indice target invariato — conta
+  flusso; con l'opt-in l'avvio parte sempre da target − 2 (`rampStart`), la discesa fuori dall'avvio e il salto di un indice sono immediati. Nel servizio solo da `applyVolumeWithOverride`
+  (tentativo, connessione e «mantieni»; il tetto resta immediato, e tace mentre i passi girano),
+  con guardie già valide all'avvio (altrimenti immediato come prima, es. «mantieni» in
+  domanda/chiamata); passi Handler con token dedicato cancellati a nuovo controllo/tentativo che
+  riapplica il volume; a ogni passo guardie fresche (opt-in ancora acceso, mai in chiamata, fuori
+  silenzio, nessuna domanda, stessa uscita e connessione, indice target invariato — conta
   solo `volumeIndexFor(percentuale effettiva) == targetIndex`, un cambio di percentuale sullo
-  stesso indice non ferma la rampa) e indice atteso sincronizzato; abort (cambio a mano o altre
-  guardie cadute) lascia il volume, vale come cambio a mano senza ripresa finché non cambiano
-  connessione, uscita o indice target («mantieni» reimpone al controllo successivo); passo
-  rifiutato da Android (`applyVolumeIndex` false) o opt-in spento a rampa in corso fermano la
-  salita senza cambio a mano permanente (`onRampRetryableStop`: atteso azzerato, prossimo
-  controllo riprova a passi o subito se l'opt-in è spento); pura e testata, guardie in
-  `scripts/test_volume_ramp.py`.
+  stesso indice non ferma la rampa) e indice atteso sincronizzato; il tocco lascia il volume e
+  vale come cambio a mano senza ripresa finché non cambiano connessione, uscita o indice target
+  («mantieni» reimpone al controllo successivo); passo rifiutato da Android
+  (`applyVolumeIndex` false) o opt-in spento a rampa in corso fermano la salita senza cambio a
+  mano permanente (`onRampRetryableStop`: atteso azzerato, prossimo controllo riprova a passi o
+  subito se l'opt-in è spento); pura e testata, guardie in `scripts/test_volume_ramp.py`.
 - `VolumeGuardPolicy.kt`: sorveglianza del volume dopo la connessione (Piano N° 11), pura e
   testata, guardie in `scripts/test_volume_guard.py`. Prima applicazione del volume di una
   connessione su uscita esterna (tentativo o «sempre», anche se già al target): rimandata a
@@ -67,14 +88,18 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   dalla connessione (`connectApplyDelayMs`, valida fino a max(attesa, 1,5 s) + 2 s), anche con
   una pausa a tempo; non in chiamata, con il dispositivo disattivato, nella fascia di silenzio
   né con «chiedi alla connessione» in attesa. Con «Alza gradualmente» e musica ferma solo
-  target−2 (`holdsRamp`, ancora `rampAnchorAgeMs`), la salita parte con la musica; `capAllowed`:
-  il tetto tace nella finestra e nel gap del nudge.
+  target−2 (`musicStarted`, ancora `rampAnchorAgeMs`, età 0 se la salita è sospesa), la salita
+  parte con la musica (`rampResumeAllowed`: la pausa a tempo non conta); `capAllowed`: il tetto
+  tace nella finestra, nel gap del nudge e mentre i passi girano (`rampActive`).
   Guardie fresche a apertura, osservazioni e
   applicazione rimandata: mai in chiamata, fuori silenzio, nessuna domanda/ask, stessa
   connessione/dispositivo con instradamento riletto ora (non la chiave in cache),
   decisione ALLOW, target invariato (cambio target nelle
   impostazioni chiude senza salvataggio); tetto N° 29 fermo nella finestra e ripreso a
-  fine finestra, rampa N° 28 apre la finestra a rampa finita (abort = nessuna finestra),
+  fine finestra, rampa N° 28 apre la finestra a rampa finita (abort = nessuna finestra); a musica ferma la
+  finestra si apre sul punto di partenza target−2 (`rampTargetIndex`, `windowGoverns`: cede quando
+  parte la musica; un salto del sistema rimette target−2, `afterGuardReapply`; mai salvata nel
+  profilo, non consuma la finestra della connessione),
   override esistente intatto fuori finestra, blocco delle imposizioni anche per
   dispositivo rinominato (stessi ultimi 2 byte, `matchesKey`). «Salva come volume proprio» (prima «Salva il volume cambiato a mano») opt-in per
   dispositivo: a fine finestra il valore finale di un cambio a passi diventa il volume

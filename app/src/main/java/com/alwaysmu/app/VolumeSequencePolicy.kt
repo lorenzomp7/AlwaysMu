@@ -37,25 +37,24 @@ object VolumeSequencePolicy {
     }
 
     /**
-     * La salita graduale si tiene al punto di partenza (target − 2) invece di partire: durante
-     * un tentativo che non ha ancora visto suonare la musica ([VolumeRampPolicy.holdsRamp]) e
-     * alla connessione ([atConnect]) con la musica ancora ferma ([playingNow] falso) e nessun
-     * tentativo: la salita parte quando la musica parte.
+     * La musica è partita ([attemptInProgress]: l'ha vista suonare il tentativo, [playingSeen];
+     * altrimenti suona ora, [playingNow]): da qui la salita graduale può salire; prima si tiene al
+     * punto di partenza (target − 2, [VolumeRampPolicy.rampStart]).
      */
-    fun holdsRamp(
-        attemptInProgress: Boolean,
-        playingSeen: Boolean,
-        atConnect: Boolean,
-        playingNow: Boolean,
-    ): Boolean =
-        if (attemptInProgress) VolumeRampPolicy.holdsRamp(true, playingSeen) else atConnect && !playingNow
+    fun musicStarted(attemptInProgress: Boolean, playingSeen: Boolean, playingNow: Boolean): Boolean =
+        if (attemptInProgress) playingSeen else playingNow
 
     /**
      * Tempo dall'ancora della salita in attesa, per [VolumeRampPolicy.resumesPendingRamp]: la più
      * recente tra la fine del tentativo ([attemptEndedAtMs]) e il punto di partenza messo alla
-     * connessione ([connectPreStartAtMs], età 0: nessun limite); 0 = mai. Null se nessuna delle due c'è.
+     * connessione ([connectPreStartAtMs], età 0: nessun limite); 0 = mai. Salita sospesa da una
+     * guardia ([suspended]): età 0, riprende quando le guardie tornano, senza limite di tempo.
+     * Null se nessuna delle due c'è.
      */
-    fun rampAnchorAgeMs(attemptEndedAtMs: Long, connectPreStartAtMs: Long, nowMs: Long): Long? = when {
+    fun rampAnchorAgeMs(
+        attemptEndedAtMs: Long, connectPreStartAtMs: Long, nowMs: Long, suspended: Boolean = false,
+    ): Long? = when {
+        suspended -> 0L
         // Ancora della connessione: la salita riprende quando parte la musica, senza limite
         // di tempo (resta lo stesso ambito di uscita e connessione, controllato dal servizio).
         connectPreStartAtMs > 0L && connectPreStartAtMs >= attemptEndedAtMs -> 0L
@@ -63,18 +62,45 @@ object VolumeSequencePolicy {
         else -> null
     }
 
-    /** Alla connessione con la musica ferma il punto di partenza vale anche in pausa a tempo (il volume non avvia musica). */
-    fun rampIgnoresSnooze(atConnect: Boolean, playingNow: Boolean): Boolean = atConnect && !playingNow
-
     /** L'applicazione alla connessione va (ri)pianificata finché non è partita davvero per questa connessione. */
     fun connectApplyPending(appliedConnectionId: Long?, connectionId: Long): Boolean =
         appliedConnectionId != connectionId
 
     /**
      * Il tetto al volume (Piano N° 29) può abbassare ora: solo se il dispositivo lo prevede
-     * ([capsVolume]), mai nella finestra di sorveglianza ([guardActive]) né nel gap del ritocco
-     * dello stesso ambito ([nudgeSameScope]).
+     * ([capsVolume]), mai nella finestra di sorveglianza ([guardActive]), nel gap del ritocco
+     * dello stesso ambito ([nudgeSameScope]) né mentre i passi della salita graduale girano
+     * ([rampActive]); durante l'attesa della salita agisce come prima.
      */
-    fun capAllowed(guardActive: Boolean, nudgeSameScope: Boolean, capsVolume: Boolean): Boolean =
-        capsVolume && !guardActive && !nudgeSameScope
+    fun capAllowed(guardActive: Boolean, nudgeSameScope: Boolean, capsVolume: Boolean, rampActive: Boolean = false): Boolean =
+        capsVolume && !guardActive && !nudgeSameScope && !rampActive
+
+    /**
+     * La finestra di sorveglianza aperta governa questa applicazione ([windowTargetIndex] la sua
+     * base): la normale se il target è lo stesso; quella sul punto di partenza ([rampTargetIndex]
+     * non null) solo per il suo target e a musica ferma, quando parte la musica cede alla salita.
+     */
+    fun windowGoverns(windowTargetIndex: Int, rampTargetIndex: Int?, targetIndex: Int, musicStarted: Boolean): Boolean =
+        if (rampTargetIndex == null) windowTargetIndex == targetIndex else rampTargetIndex == targetIndex && !musicStarted
+
+    /**
+     * Stato dopo una reimpostazione della finestra: sul punto di partenza la salita resta in
+     * attesa su quel volume, altrimenti è un'applicazione del target ([VolumeOverridePolicy.onApplied]).
+     */
+    fun afterGuardReapply(override: VolumeOverrideState, guard: VolumeGuardState): VolumeOverrideState =
+        if (guard.rampTargetIndex != null) {
+            VolumeOverridePolicy.onRampPreStart(override, guard.targetIndex)
+        } else {
+            VolumeOverridePolicy.onApplied(override)
+        }
+
+    /** La salita in attesa può riprendere: musica che suona, mai in chiamata né nelle ore di silenzio; la pausa a tempo non conta. */
+    fun rampResumeAllowed(playing: Boolean, inCall: Boolean, quiet: Boolean): Boolean = playing && !inCall && !quiet
+
+    /** I passi della salita in corso governano già questa applicazione: stessa uscita (anche rinominata), connessione e target. */
+    fun rampGoverns(
+        rampKey: DeviceKey?, rampConnectionId: Long, rampTargetIndex: Int,
+        key: DeviceKey?, connectionId: Long, targetIndex: Int,
+    ): Boolean = rampConnectionId == connectionId && rampTargetIndex == targetIndex && rampKey != null && key != null &&
+        (rampKey == key || (rampKey.kind == key.kind && rampKey.addr.isNotEmpty() && rampKey.addr == key.addr))
 }

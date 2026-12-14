@@ -46,17 +46,6 @@ class VolumeSequencePolicyTest {
     }
 
     @Test
-    fun `rampa tenuta - tentativo prima del play o connessione con musica ferma`() {
-        // Come prima: solo il tentativo che non ha ancora visto suonare.
-        assertTrue(VolumeSequencePolicy.holdsRamp(true, false, atConnect = false, playingNow = false))
-        assertFalse(VolumeSequencePolicy.holdsRamp(true, true, atConnect = false, playingNow = false))
-        assertFalse(VolumeSequencePolicy.holdsRamp(false, false, atConnect = false, playingNow = false))
-        // Alla connessione senza tentativo: tenuta se la musica è ferma, a passi se suona.
-        assertTrue(VolumeSequencePolicy.holdsRamp(false, false, atConnect = true, playingNow = false))
-        assertFalse(VolumeSequencePolicy.holdsRamp(false, false, atConnect = true, playingNow = true))
-    }
-
-    @Test
     fun `ancora della salita in attesa - la piu recente tra fine tentativo e connessione`() {
         assertNull(VolumeSequencePolicy.rampAnchorAgeMs(0L, 0L, 50_000L))
         assertEquals(10_000L, VolumeSequencePolicy.rampAnchorAgeMs(40_000L, 0L, 50_000L))
@@ -73,13 +62,6 @@ class VolumeSequencePolicyTest {
         assertTrue(VolumeSequencePolicy.connectApplyPending(4L, 5L))
         // Partita per questa connessione: non si ripete.
         assertFalse(VolumeSequencePolicy.connectApplyPending(5L, 5L))
-    }
-
-    @Test
-    fun `rampa alla connessione - pausa a tempo ignorata solo con la musica ferma`() {
-        assertTrue(VolumeSequencePolicy.rampIgnoresSnooze(atConnect = true, playingNow = false))
-        assertFalse(VolumeSequencePolicy.rampIgnoresSnooze(atConnect = true, playingNow = true))
-        assertFalse(VolumeSequencePolicy.rampIgnoresSnooze(atConnect = false, playingNow = false))
     }
 
     @Test
@@ -174,9 +156,12 @@ class VolumeSequencePolicyTest {
         val current = VolumeMath.indexFor(20, max)
         val target = VolumeMath.indexFor(60, max)
         assertTrue(VolumeRampPolicy.isGradual(current, target, max))
-        assertTrue(VolumeSequencePolicy.holdsRamp(false, false, atConnect = true, playingNow = false))
-        val pre = VolumeRampPolicy.preStartIndex(current, target, max)
-        assertEquals(target - 2, pre)
+        val held = VolumeRampPolicy.rampStart(
+            true, atStart = true, musicStarted = VolumeSequencePolicy.musicStarted(false, false, playingNow = false),
+            planApplies = true, rampFrom = null, userOverride = false, currentIndex = current,
+            targetIndex = target, maxIndex = max,
+        )
+        assertEquals(VolumeRampPolicy.RampStart(target - 2, true), held)
         // Musica che parte entro 30 s dall'applicazione alla connessione: la salita riprende.
         val age = VolumeSequencePolicy.rampAnchorAgeMs(0L, connectPreStartAtMs = 2_000L, nowMs = 20_000L)
         assertTrue(
@@ -193,9 +178,12 @@ class VolumeSequencePolicyTest {
                 msSinceAttemptEnd = old,
             ),
         )
-        // La finestra si apre a rampa finita: parte dal target.
+        // La finestra della connessione si apre a rampa finita: parte dal target.
         val state = VolumeGuardPolicy.start(1L, car, target, nowMs = 25_000L, systemIndex = current)
         assertEquals(target, state.lastObservedIndex)
+        // Quella sul punto di partenza (musica ferma) ha la base su target - 2.
+        val hold = VolumeGuardPolicy.start(1L, car, target - 2, nowMs = 2_000L, systemIndex = current, rampTargetIndex = target)
+        assertEquals(target - 2, hold.lastObservedIndex)
     }
 
     @Test
@@ -215,5 +203,156 @@ class VolumeSequencePolicyTest {
             VolumeGuardAction.IGNORE,
             VolumeGuardPolicy.onExactChange(state, 13, 15, 10_400L).action,
         )
+    }
+
+    // ---- voce 28, correzione dopo le revisioni ----
+
+    @Test
+    fun `musicStarted - nel tentativo vale il PLAYING visto, fuori la musica ora`() {
+        assertFalse(VolumeSequencePolicy.musicStarted(attemptInProgress = true, playingSeen = false, playingNow = true))
+        assertTrue(VolumeSequencePolicy.musicStarted(attemptInProgress = true, playingSeen = true, playingNow = false))
+        assertTrue(VolumeSequencePolicy.musicStarted(attemptInProgress = false, playingSeen = false, playingNow = true))
+        assertFalse(VolumeSequencePolicy.musicStarted(attemptInProgress = false, playingSeen = true, playingNow = false))
+    }
+
+    @Test
+    fun `ancora sospesa - eta 0 anche dopo 10 minuti`() {
+        val now = 40_000L + 600_000L
+        assertEquals(0L, VolumeSequencePolicy.rampAnchorAgeMs(40_000L, 0L, now, suspended = true))
+        assertEquals(0L, VolumeSequencePolicy.rampAnchorAgeMs(0L, 0L, now, suspended = true))
+        assertEquals(600_000L, VolumeSequencePolicy.rampAnchorAgeMs(40_000L, 0L, now, suspended = false))
+    }
+
+    @Test
+    fun `tetto - mai mentre i passi della salita girano`() {
+        assertFalse(
+            VolumeSequencePolicy.capAllowed(
+                guardActive = false, nudgeSameScope = false, capsVolume = true, rampActive = true,
+            ),
+        )
+        assertTrue(
+            VolumeSequencePolicy.capAllowed(
+                guardActive = false, nudgeSameScope = false, capsVolume = true, rampActive = false,
+            ),
+        )
+    }
+
+    @Test
+    fun `windowGoverns - finestra normale sul target, quella sul punto di partenza solo a musica ferma`() {
+        // Finestra normale: governa se il target è lo stesso.
+        assertTrue(VolumeSequencePolicy.windowGoverns(10, null, 10, musicStarted = true))
+        assertFalse(VolumeSequencePolicy.windowGoverns(9, null, 10, musicStarted = false))
+        // Sul punto di partenza (base 8, target vero 10): governa a musica ferma, non quando parte.
+        assertTrue(VolumeSequencePolicy.windowGoverns(8, 10, 10, musicStarted = false))
+        assertFalse(VolumeSequencePolicy.windowGoverns(8, 10, 10, musicStarted = true))
+        assertFalse(VolumeSequencePolicy.windowGoverns(8, 11, 10, musicStarted = false))
+    }
+
+    @Test
+    fun `afterGuardReapply - sul punto di partenza resta in attesa su quello, altrimenti applicato`() {
+        val override = VolumeOverrideState(car, 1L, 10, expectedIndex = 8, rampPending = true, rampSuspended = true)
+        val hold = VolumeGuardPolicy.start(1L, car, 8, 1_500L, systemIndex = 15, rampTargetIndex = 10)
+        val held = VolumeSequencePolicy.afterGuardReapply(override, hold)
+        assertTrue(held.rampPending)
+        assertFalse(held.rampSuspended)
+        assertEquals(8, held.expectedIndex)
+        val normal = VolumeGuardPolicy.start(1L, car, 10, 1_500L, systemIndex = 15)
+        val applied = VolumeSequencePolicy.afterGuardReapply(override, normal)
+        assertFalse(applied.rampPending)
+        assertEquals(10, applied.expectedIndex)
+    }
+
+    @Test
+    fun `rampResumeAllowed - la pausa a tempo non conta`() {
+        assertTrue(VolumeSequencePolicy.rampResumeAllowed(playing = true, inCall = false, quiet = false))
+        assertFalse(VolumeSequencePolicy.rampResumeAllowed(playing = false, inCall = false, quiet = false))
+        assertFalse(VolumeSequencePolicy.rampResumeAllowed(playing = true, inCall = true, quiet = false))
+        assertFalse(VolumeSequencePolicy.rampResumeAllowed(playing = true, inCall = false, quiet = true))
+    }
+
+    @Test
+    fun `f - il sistema rimette il 100 per cento nella finestra sul punto di partenza, poi parte la musica`() {
+        val target = 10
+        var override = VolumeOverrideState(car, 1L, target, expectedIndex = 8, rampPending = true)
+        var guard = VolumeGuardPolicy.start(1L, car, 8, 1_500L, systemIndex = 15, rampTargetIndex = target)
+        assertEquals(target, VolumeGuardPolicy.profileTargetIndex(guard))
+        assertTrue(VolumeSequencePolicy.windowGoverns(guard.targetIndex, guard.rampTargetIndex, target, musicStarted = false))
+        // Salto esatto del sistema a 15: la finestra reimposta il punto di partenza.
+        val d = VolumeGuardPolicy.onExactChange(guard, 8, 15, 2_000L)
+        assertEquals(VolumeGuardAction.REAPPLY, d.action)
+        guard = d.state
+        override = VolumeSequencePolicy.afterGuardReapply(override, guard)
+        assertTrue(override.rampPending)
+        assertEquals(8, override.expectedIndex)
+        // La musica parte: la finestra non governa più, il piano vede il punto di partenza e sale.
+        assertFalse(VolumeSequencePolicy.windowGoverns(guard.targetIndex, guard.rampTargetIndex, target, musicStarted = true))
+        val plan = VolumeOverridePolicy.plan(override, car, 1L, target, 8, tolerantPending = false, systemIndex = 15)
+        assertTrue(plan.shouldApply)
+        val start = VolumeRampPolicy.rampStart(
+            true, atStart = false, musicStarted = true, planApplies = plan.shouldApply, rampFrom = plan.rampFrom,
+            userOverride = plan.state.userOverride, currentIndex = 8, targetIndex = target, maxIndex = 15,
+        )
+        assertEquals(VolumeRampPolicy.RampStart(8, false), start)
+    }
+
+    @Test
+    fun `g - il sistema rimette il 100 per cento dopo la finestra, poi parte la musica`() {
+        val target = 10
+        val override = VolumeOverrideState(car, 1L, target, expectedIndex = 8, rampPending = true)
+        val plan = VolumeOverridePolicy.plan(override, car, 1L, target, 15, tolerantPending = false, systemIndex = 15)
+        assertTrue(plan.shouldApply)
+        assertFalse(plan.state.userOverride)
+        assertEquals(8, plan.rampFrom)
+        val start = VolumeRampPolicy.rampStart(
+            true, atStart = false, musicStarted = true, planApplies = true, rampFrom = plan.rampFrom,
+            userOverride = false, currentIndex = 15, targetIndex = target, maxIndex = 15,
+        )!!
+        assertEquals(8, start.index)
+        // L'eco del 15 alla prima lettura dopo il salto in giù non è un tocco.
+        val echo = VolumeRampPolicy.echoAfterStep(15, start.index)
+        assertEquals(15, echo)
+        assertFalse(VolumeRampPolicy.shouldAbortStep(8, 15, echo, systemIndex = 15))
+    }
+
+    @Test
+    fun `h - chiamata a meta salita, ripresa 10 minuti dopo dal volume lasciato`() {
+        val target = 10
+        val running = VolumeOverrideState(car, 1L, target, expectedIndex = 9)
+        val suspended = VolumeOverridePolicy.onRampSuspended(running, car, 1L, target, atIndex = 9)
+        assertFalse(suspended.userOverride)
+        val age = VolumeSequencePolicy.rampAnchorAgeMs(40_000L, 0L, 40_000L + 600_000L, suspended.rampSuspended)
+        assertTrue(
+            VolumeRampPolicy.resumesPendingRamp(
+                suspended.rampPending, playing = true, attemptInProgress = false, sameScope = true, msSinceAttemptEnd = age,
+            ),
+        )
+        val plan = VolumeOverridePolicy.plan(suspended, car, 1L, target, 9, tolerantPending = false)
+        val start = VolumeRampPolicy.rampStart(
+            true, atStart = false, musicStarted = true, planApplies = plan.shouldApply, rampFrom = plan.rampFrom,
+            userOverride = plan.state.userOverride, currentIndex = 9, targetIndex = target, maxIndex = 15,
+        )
+        assertEquals(VolumeRampPolicy.RampStart(9, false), start)
+        assertEquals(listOf(10), VolumeRampPolicy.plan(9, target, 15))
+    }
+
+    @Test
+    fun `i - pausa a tempo alla connessione, punto di partenza e poi ripresa ammessa`() {
+        val start = VolumeRampPolicy.rampStart(
+            true, atStart = true, musicStarted = false, planApplies = true, rampFrom = null,
+            userOverride = false, currentIndex = 15, targetIndex = 10, maxIndex = 15,
+        )
+        assertEquals(VolumeRampPolicy.RampStart(8, true), start)
+        assertTrue(VolumeSequencePolicy.rampResumeAllowed(playing = true, inCall = false, quiet = false))
+    }
+
+    @Test
+    fun `rampGoverns - la salita in corso governa lo stesso ambito`() {
+        val other = DeviceKey(DeviceKind.BLUETOOTH, "Cuffie", "EF:01")
+        assertTrue(VolumeSequencePolicy.rampGoverns(car, 1L, 10, car, 1L, 10))
+        assertTrue(VolumeSequencePolicy.rampGoverns(car, 1L, 10, car.copy(name = "Rinominata"), 1L, 10))
+        assertFalse(VolumeSequencePolicy.rampGoverns(car, 1L, 10, other, 1L, 10))
+        assertFalse(VolumeSequencePolicy.rampGoverns(car, 1L, 10, car, 2L, 10))
+        assertFalse(VolumeSequencePolicy.rampGoverns(car, 1L, 10, car, 1L, 11))
+        assertFalse(VolumeSequencePolicy.rampGoverns(null, 1L, 10, null, 1L, 10))
     }
 }

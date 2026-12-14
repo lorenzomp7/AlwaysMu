@@ -83,12 +83,11 @@ class VolumeRampPolicyTest {
     }
 
     @Test
-    fun `shouldAbort - tolleranza di un indice per il ritardo Bluetooth`() {
-        // Atteso 5: letto 4, 5 o 6 è ritardo di riporto, la salita continua.
-        assertFalse(VolumeRampPolicy.shouldAbort(5, 4))
+    fun `shouldAbort - ogni scarto dall'atteso e un tocco, anche di un solo indice`() {
         assertFalse(VolumeRampPolicy.shouldAbort(5, 5))
-        assertFalse(VolumeRampPolicy.shouldAbort(5, 6))
-        // Oltre ±1 è un cambio a mano, in giù o in su: si interrompe.
+        // Un solo passo, in su o in giù, ferma la salita (voce 28: «interrompere se l'utente tocca il volume»).
+        assertTrue(VolumeRampPolicy.shouldAbort(5, 4))
+        assertTrue(VolumeRampPolicy.shouldAbort(5, 6))
         assertTrue(VolumeRampPolicy.shouldAbort(5, 3))
         assertTrue(VolumeRampPolicy.shouldAbort(5, 0))
         assertTrue(VolumeRampPolicy.shouldAbort(5, 7))
@@ -192,32 +191,9 @@ class VolumeRampPolicyTest {
     }
 
     @Test
-    fun `prima del play solo il punto di partenza 2 passi sotto`() {
-        assertEquals(8, VolumeRampPolicy.preStartIndex(0, 10, 15))
-        assertEquals(8, VolumeRampPolicy.preStartIndex(7, 10, 15))
-        assertEquals(9, VolumeRampPolicy.preStartIndex(9, 10, 15))
-        assertEquals(6, VolumeRampPolicy.preStartIndex(6, 3, 15))
-        assertEquals(6, VolumeRampPolicy.preStartIndex(2, 8, 8))
-        assertEquals(4, VolumeRampPolicy.preStartIndex(4, 99, 0))
-        // Dal punto di partenza la salita dopo PLAYING è [t-1, t].
-        assertEquals(listOf(9, 10), VolumeRampPolicy.plan(VolumeRampPolicy.preStartIndex(0, 10, 15), 10, 15))
-    }
-
-    @Test
-    fun `la rampa aspetta la musica nel tentativo`() {
-        assertTrue(VolumeRampPolicy.holdsRamp(attemptInProgress = true, playingSeen = false))
-        assertFalse(VolumeRampPolicy.holdsRamp(attemptInProgress = true, playingSeen = true))
-        assertFalse(VolumeRampPolicy.holdsRamp(attemptInProgress = false, playingSeen = false))
-    }
-
-    @Test
-    fun `ogni cambio dell utente oltre piu o meno 1 ferma la salita, in su e in giu`() {
-        // Atteso 8 (anche subito dopo il salto iniziale): 7, 8 e 9 sono tolleranza Bluetooth.
-        assertFalse(VolumeRampPolicy.shouldAbort(8, 7))
+    fun `ogni cambio dell utente ferma la salita, in su e in giu, anche di un solo indice`() {
         assertFalse(VolumeRampPolicy.shouldAbort(8, 8))
-        assertFalse(VolumeRampPolicy.shouldAbort(8, 9))
-        // Abbassato o alzato dall'utente: la rampa si ferma e il suo volume resta.
-        for (c in listOf(0, 2, 5, 6, 10, 15)) assertTrue("letto $c", VolumeRampPolicy.shouldAbort(8, c))
+        for (c in listOf(0, 2, 5, 6, 7, 9, 10, 15)) assertTrue("letto $c", VolumeRampPolicy.shouldAbort(8, c))
     }
 
     @Test
@@ -227,13 +203,16 @@ class VolumeRampPolicyTest {
             // Inizio tentativo: volume 2, target 10.
             val first = VolumeOverridePolicy.plan(VolumeOverrideState(), output, 1L, 10, 2, enforce)
             assertTrue(first.shouldApply)
-            val pre = VolumeRampPolicy.preStartIndex(2, 10, 15)
+            val pre = VolumeRampPolicy.rampStart(
+                true, atStart = true, musicStarted = false, planApplies = true, rampFrom = null,
+                userOverride = false, currentIndex = 2, targetIndex = 10, maxIndex = 15,
+            )!!.index
             assertEquals(8, pre)
             var state = VolumeOverridePolicy.onRampPreStart(first.state, pre)
             // Un controllo durante l'attesa del play: resta in attesa, punto di partenza invariato.
             val during = VolumeOverridePolicy.plan(state, output, 1L, 10, pre, enforce)
             assertTrue("enforce=$enforce", during.shouldApply)
-            state = VolumeOverridePolicy.onRampPreStart(during.state, VolumeRampPolicy.preStartIndex(pre, 10, 15))
+            state = VolumeOverridePolicy.onRampPreStart(during.state, pre)
             // PLAYING: il volume è ancora al punto di partenza, la salita va fatta.
             val playing = VolumeOverridePolicy.plan(state, output, 1L, 10, pre, enforce)
             assertTrue("enforce=$enforce", playing.shouldApply)
@@ -372,6 +351,8 @@ class VolumeRampPolicyTest {
         // Un tocco vero dopo il salto (valore diverso dall'eco, oltre ±1) la ferma.
         assertFalse(simulateWithEcho(0, 10, 15, touch = 4).first)
         assertFalse(simulateWithEcho(0, 10, 15, touch = 12).first)
+        // Anche un tocco di un solo indice (atteso 8, letto 9): ferma, nessuna tolleranza.
+        assertFalse(simulateWithEcho(0, 10, 15, touch = 9).first)
         // L'eco si tollera solo alla prima lettura e solo esattamente.
         assertFalse(VolumeRampPolicy.shouldAbortStep(8, 0, 0))
         assertTrue(VolumeRampPolicy.shouldAbortStep(8, 1, 0))
@@ -385,5 +366,122 @@ class VolumeRampPolicyTest {
         // Se il servizio tornasse alla vecchia shouldAbortAfterJump non compilerebbe: la funzione
         // non c'è più nella policy (Piano N° 28, ogni tocco oltre ±1 ferma la rampa).
         assertTrue(VolumeRampPolicy::class.java.methods.none { it.name == "shouldAbortAfterJump" })
+    }
+
+    // ---- voce 28, correzione dopo le revisioni ----
+
+    private fun start(
+        current: Int, target: Int = 10, max: Int = 15, atStart: Boolean = true, musicStarted: Boolean = false,
+        planApplies: Boolean = true, rampFrom: Int? = null, userOverride: Boolean = false, gradual: Boolean = true,
+    ) = VolumeRampPolicy.rampStart(
+        gradual, atStart, musicStarted, planApplies, rampFrom, userOverride, current, target, max,
+    )
+
+    @Test
+    fun `tentativo prima del play - si parte sempre da target meno 2, anche a 9 e a 10`() {
+        for (current in listOf(0, 7, 9, 10, 12)) {
+            // planApplies falso solo col volume già al target: vale lo stesso (si abbassa a S).
+            val applies = current != 10
+            assertEquals("corrente $current", VolumeRampPolicy.RampStart(8, true), start(current, planApplies = applies))
+        }
+    }
+
+    @Test
+    fun `musica gia in riproduzione alla connessione - subito target meno 2 da qualunque volume e poi su`() {
+        for (current in listOf(3, 9, 10, 14)) {
+            val applies = current != 10
+            assertEquals(
+                "corrente $current", VolumeRampPolicy.RampStart(8, false),
+                start(current, musicStarted = true, planApplies = applies),
+            )
+        }
+        assertEquals(listOf(9, 10), VolumeRampPolicy.plan(8, 10, 15))
+    }
+
+    @Test
+    fun `PLAYING a zero - 8 fino a 499 ms, 9 da 500, 10 da 1000`() {
+        val steps = VolumeRampPolicy.plan(8, 10, 15)
+        val first = VolumeRampPolicy.firstStepDelayMs(fromStartPoint = true)
+        assertEquals(500L, first)
+        fun volumeAt(t: Long): Int {
+            var v = 8
+            for ((i, step) in steps.withIndex()) {
+                if (t >= first + i * VolumeRampPolicy.STEP_DELAY_MS) v = step
+            }
+            return v
+        }
+        assertEquals(8, volumeAt(0L))
+        assertEquals(8, volumeAt(499L))
+        assertEquals(9, volumeAt(500L))
+        assertEquals(9, volumeAt(999L))
+        assertEquals(10, volumeAt(1_000L))
+        assertEquals(0L, VolumeRampPolicy.firstStepDelayMs(fromStartPoint = false))
+    }
+
+    @Test
+    fun `ripresa - da rampFrom con la musica, fermi senza`() {
+        assertEquals(VolumeRampPolicy.RampStart(9, false), start(9, atStart = false, musicStarted = true, rampFrom = 9))
+        // Già al target: niente da salire.
+        assertNull(start(10, atStart = false, musicStarted = true, rampFrom = 10, planApplies = false))
+        // Senza musica e senza atStart (controlli «sempre» in attesa): si tiene rampFrom, non si sale.
+        assertEquals(VolumeRampPolicy.RampStart(8, true), start(12, atStart = false, musicStarted = false, rampFrom = 8))
+        assertNull(start(12, atStart = false, musicStarted = false, rampFrom = 10))
+        // Il sistema ha rimesso il suo volume: si riparte dal punto di partenza.
+        assertEquals(VolumeRampPolicy.RampStart(8, false), start(15, atStart = false, musicStarted = true, rampFrom = 8))
+    }
+
+    @Test
+    fun `rampStart - nessuna salita con tocco, opt-in spento, target 0 o nessun inizio`() {
+        assertNull(start(2, userOverride = true))
+        assertNull(start(2, gradual = false))
+        assertNull(start(2, target = 0))
+        assertNull(start(2, max = 0))
+        // Né atStart né rampFrom: percorso di prima (immediato o salita «mantieni»).
+        assertNull(start(2, atStart = false, musicStarted = true))
+        assertNull(start(2, atStart = false, musicStarted = false))
+    }
+
+    @Test
+    fun `target 1 parte da 0 e target 2 da 0`() {
+        assertEquals(VolumeRampPolicy.RampStart(0, true), start(5, target = 1))
+        assertEquals(VolumeRampPolicy.RampStart(0, true), start(5, target = 2))
+        assertEquals(listOf(1), VolumeRampPolicy.plan(0, 1, 15))
+    }
+
+    @Test
+    fun `un solo tocco ferma la salita, anche a un solo indice`() {
+        assertTrue(VolumeRampPolicy.shouldAbortStep(8, 9, null))
+        assertTrue(VolumeRampPolicy.shouldAbortStep(8, 7, null))
+        assertFalse(VolumeRampPolicy.shouldAbortStep(8, 8, null))
+        assertTrue(VolumeRampPolicy.shouldAbort(5, 6))
+    }
+
+    @Test
+    fun `eco simmetrica - dopo un salto in giu o in su la prima lettura vecchia non e un tocco`() {
+        assertEquals(10, VolumeRampPolicy.echoAfterStep(10, 8))
+        assertEquals(0, VolumeRampPolicy.echoAfterStep(0, 8))
+        assertNull(VolumeRampPolicy.echoAfterStep(8, 9))
+        assertNull(VolumeRampPolicy.echoAfterStep(9, 8))
+        assertFalse(VolumeRampPolicy.shouldAbortStep(8, 10, 10))
+        // Un passo singolo: nessuna tolleranza.
+        assertTrue(VolumeRampPolicy.shouldAbortStep(9, 8, VolumeRampPolicy.echoAfterStep(8, 9)))
+    }
+
+    @Test
+    fun `salto esatto al volume del sistema non e un tocco`() {
+        assertFalse(VolumeRampPolicy.shouldAbortStep(8, 15, null, systemIndex = 15))
+        // A un solo indice dal previsto vale come tocco anche se uguale al sistema.
+        assertTrue(VolumeRampPolicy.shouldAbortStep(8, 9, null, systemIndex = 9))
+        // Un altro valore è un tocco.
+        assertTrue(VolumeRampPolicy.shouldAbortStep(8, 14, null, systemIndex = 15))
+        // Senza il volume del sistema è un tocco.
+        assertTrue(VolumeRampPolicy.shouldAbortStep(8, 15, null))
+    }
+
+    @Test
+    fun `reachedTarget - non con l eco del volume vecchio`() {
+        assertFalse(VolumeRampPolicy.reachedTarget(10, 10, 10))
+        assertTrue(VolumeRampPolicy.reachedTarget(10, 10, null))
+        assertFalse(VolumeRampPolicy.reachedTarget(9, 10, null))
     }
 }

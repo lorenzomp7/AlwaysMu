@@ -56,78 +56,55 @@ class QaOndata2Test {
     // ------------------------------------------------------------------
 
     @Test
-    fun `28 preStartIndex - proprieta su tutte le terne piccole`() {
+    fun `28 rampStart - proprieta su tutte le terne piccole`() {
         for (max in 1..25) for (from in -2..max + 2) for (to in -2..max + 2) {
-            val f = from.coerceIn(0, max)
             val t = to.coerceIn(0, max)
-            val pre = VolumeRampPolicy.preStartIndex(from, to, max)
-            val msg = "from=$from to=$to max=$max pre=$pre"
-            assertTrue(msg, pre in 0..max)
-            if (t <= f) {
-                // Discesa o già al target: si resta dove si è (mai una discesa prima del play).
-                assertEquals(msg, f, pre)
+            val start = VolumeRampPolicy.rampStart(
+                true, atStart = true, musicStarted = false, planApplies = true, rampFrom = null,
+                userOverride = false, currentIndex = from, targetIndex = to, maxIndex = max,
+            )
+            val msg = "from=$from to=$to max=$max start=$start"
+            if (t == 0) {
+                assertNull(msg, start)
                 continue
             }
-            // Mai sotto il volume attuale né sopra il target; esattamente 2 sotto se c'è spazio.
-            assertTrue(msg, pre in f..t)
-            assertEquals(msg, if (t - f >= VolumeRampPolicy.START_BELOW_STEPS) t - 2 else f, pre)
-            assertTrue(msg, pre < t)
-            // Dopo PLAYING la salita da pre: al massimo 2 passi, ultimo = target, mai sopra.
-            val plan = VolumeRampPolicy.plan(pre, to, max)
+            // Sempre esattamente 2 sotto il target (o 0), da qualunque volume: «partire da 2 passi sotto».
+            assertEquals(msg, VolumeRampPolicy.RampStart(maxOf(0, t - VolumeRampPolicy.START_BELOW_STEPS), true), start)
+            // Con la musica già partita lo stesso punto, ma la salita parte.
+            assertEquals(
+                msg, false,
+                VolumeRampPolicy.rampStart(
+                    true, atStart = true, musicStarted = true, planApplies = true, rampFrom = null,
+                    userOverride = false, currentIndex = from, targetIndex = to, maxIndex = max,
+                )!!.hold,
+            )
+            // Dopo PLAYING la salita da S: al massimo 2 passi, ultimo = target, mai sopra.
+            val plan = VolumeRampPolicy.plan(start!!.index, to, max)
             assertTrue(msg, plan.isNotEmpty())
             assertEquals(msg, t, plan.last())
             assertTrue(msg, plan.size <= VolumeRampPolicy.START_BELOW_STEPS)
-            assertTrue(msg, plan.all { it in (pre + 1)..t })
+            assertTrue(msg, plan.all { it in (start.index + 1)..t })
         }
     }
 
     @Test
-    fun `28 preStartIndex - target 0, target massimo e corrente sopra il target`() {
-        // Target 0: niente da alzare, nessun cambio.
-        assertEquals(5, VolumeRampPolicy.preStartIndex(5, 0, 15))
-        assertEquals(0, VolumeRampPolicy.preStartIndex(0, 0, 15))
-        // Target = massimo.
-        assertEquals(13, VolumeRampPolicy.preStartIndex(0, 15, 15))
-        assertEquals(14, VolumeRampPolicy.preStartIndex(14, 15, 15))
-        assertEquals(listOf(15), VolumeRampPolicy.plan(14, 15, 15))
-        // Target sopra il massimo: limitato al massimo.
-        assertEquals(13, VolumeRampPolicy.preStartIndex(0, 99, 15))
-        // Corrente sopra il target (es. l'utente ha alzato): nessuna discesa prima del play.
-        assertEquals(12, VolumeRampPolicy.preStartIndex(12, 8, 15))
-        assertTrue(VolumeRampPolicy.plan(12, 8, 15).isEmpty())
-        // Massimo non valido: il corrente com'è (il servizio non applica nulla se pre = corrente).
-        assertEquals(7, VolumeRampPolicy.preStartIndex(7, 3, 0))
-        assertEquals(7, VolumeRampPolicy.preStartIndex(7, 3, -1))
-    }
-
-    @Test
-    fun `28 holdsRamp - tabella completa`() {
-        for (attempt in listOf(false, true)) for (playing in listOf(false, true)) {
-            assertEquals("$attempt $playing", attempt && !playing, VolumeRampPolicy.holdsRamp(attempt, playing))
-        }
-    }
-
-    @Test
-    fun `28 shouldAbort - ogni cambio oltre la tolleranza ferma la rampa, in su e in giu`() {
+    fun `28 shouldAbort - ogni scarto dall atteso ferma la rampa, in su e in giu`() {
         for (e in 0..20) for (c in -2..25) {
-            assertEquals("e=$e c=$c", kotlin.math.abs(c - e) > VolumeRampPolicy.TOLERANCE, VolumeRampPolicy.shouldAbort(e, c))
+            assertEquals("e=$e c=$c", c != e, VolumeRampPolicy.shouldAbort(e, c))
         }
     }
 
-    /** Simula i passi del servizio con un dispositivo che riporta il volume con [lag] letture di ritardo. */
-    private fun simulateRamp(from: Int, target: Int, max: Int, lag: Int): Pair<Boolean, List<Int>> {
+    /** Simula i passi del servizio con un dispositivo che riporta subito il volume impostato. */
+    private fun simulateRamp(from: Int, target: Int, max: Int): Pair<Boolean, List<Int>> {
         val set = mutableListOf(from)
-        fun read(): Int = set[maxOf(0, set.size - 1 - lag)]
-        val pre = VolumeRampPolicy.preStartIndex(from, target, max)
-        if (pre != from) set += pre
-        // finishPlaying: si rilegge il volume e si pianifica da lì.
-        val current = read()
-        val steps = VolumeRampPolicy.plan(current, target, max)
-        var expected = current
-        for (step in steps) {
-            val now = read()
-            if (VolumeRampPolicy.shouldAbort(expected, now)) return false to set
-            if (now >= target) return true to set
+        val start = VolumeRampPolicy.rampStart(
+            true, atStart = true, musicStarted = true, planApplies = true, rampFrom = null,
+            userOverride = false, currentIndex = from, targetIndex = target, maxIndex = max,
+        ) ?: return true to set
+        if (start.index != from) set += start.index
+        var expected = set.last()
+        for (step in VolumeRampPolicy.plan(expected, target, max)) {
+            if (VolumeRampPolicy.shouldAbort(expected, set.last())) return false to set
             set += step
             expected = step
         }
@@ -135,22 +112,27 @@ class QaOndata2Test {
     }
 
     @Test
-    fun `28 salita simulata con Bluetooth in ritardo - fino a 1 lettura arriva al target, mai sopra`() {
-        // Piano N° 28: ogni cambio oltre ±1 ferma la salita. Con un ritardo di 1 lettura la salita
-        // arriva sempre al target; con 2 letture dopo un salto grande il ritardo non si distingue
-        // da un tocco dell'utente e la salita può fermarsi, ma mai sopra il target né in discesa.
-        for (max in listOf(15, 25, 100)) for (from in 0..max) for (target in 0..max) for (lag in 0..2) {
-            val (ok, set) = simulateRamp(from, target, max, lag)
-            val msg = "from=$from target=$target max=$max lag=$lag set=$set"
-            if (lag <= 1) assertTrue(msg, ok)
-            if (target > from) {
-                if (ok) assertEquals(msg, target, set.last())
-                // Mai sopra il target, monotona dalla prima impostazione.
-                assertTrue(msg, set.drop(1).all { it <= target })
-                assertEquals(msg, set.drop(1), set.drop(1).sorted())
-            } else {
+    fun `28 Bluetooth in ritardo di una lettura - la salita si ferma come un tocco (rischio accettato)`() {
+        // Dopo il punto di partenza 8 il dispositivo riporta ancora il volume vecchio (9 = pre + 1).
+        assertTrue(VolumeRampPolicy.shouldAbortStep(8, 9, null))
+        assertTrue(VolumeRampPolicy.shouldAbortStep(9, 8, null))
+    }
+
+    @Test
+    fun `28 salita simulata - parte da target meno 2, arriva al target, mai sopra`() {
+        for (max in listOf(15, 25, 100)) for (from in 0..max) for (target in 0..max) {
+            val (ok, set) = simulateRamp(from, target, max)
+            val msg = "from=$from target=$target max=$max set=$set"
+            assertTrue(msg, ok)
+            if (target == 0) {
                 assertEquals(msg, listOf(from), set)
+                continue
             }
+            assertEquals(msg, target, set.last())
+            // Mai sopra il target dopo la prima impostazione, e monotona da lì.
+            assertTrue(msg, set.drop(1).all { it <= target })
+            assertEquals(msg, set.drop(1), set.drop(1).sorted())
+            assertTrue(msg, maxOf(0, target - 2) in set.take(2))
         }
     }
 

@@ -857,8 +857,8 @@ class QaOndata1Test {
         assertEquals(listOf(1), VolumeRampPolicy.plan(0, 1, 1))
         assertEquals(listOf(13, 14, 15), VolumeRampPolicy.plan(Int.MIN_VALUE, Int.MAX_VALUE, 15))
         assertEquals(emptyList<Int>(), VolumeRampPolicy.plan(Int.MAX_VALUE, Int.MIN_VALUE, 15))
-        assertFalse(VolumeRampPolicy.shouldAbort(5, 6))
-        assertFalse(VolumeRampPolicy.shouldAbort(5, 4))
+        assertTrue(VolumeRampPolicy.shouldAbort(5, 6))
+        assertTrue(VolumeRampPolicy.shouldAbort(5, 4))
         assertTrue(VolumeRampPolicy.shouldAbort(5, 7))
         assertTrue(VolumeRampPolicy.shouldAbort(5, 3))
     }

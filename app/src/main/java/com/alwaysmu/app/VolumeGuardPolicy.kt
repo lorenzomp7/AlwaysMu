@@ -43,6 +43,12 @@ data class VolumeGuardState(
     val unexplainedSinceMs: Long? = null,
     val lastReapplyAtMs: Long? = null,
     val reapplyDue: Boolean = false,
+    /**
+     * Finestra sul punto di partenza della salita graduale (Piano N° 28, musica ferma alla
+     * connessione): [targetIndex] è target − 2 e questo è il target vero, che resta quello del
+     * profilo ([VolumeGuardPolicy.profileTargetIndex]); mai salvato nel profilo.
+     */
+    val rampTargetIndex: Int? = null,
 )
 
 data class VolumeGuardDecision(val state: VolumeGuardState, val action: VolumeGuardAction)
@@ -122,6 +128,7 @@ object VolumeGuardPolicy {
         targetIndex: Int,
         nowMs: Long,
         systemIndex: Int? = null,
+        rampTargetIndex: Int? = null,
     ): VolumeGuardState = VolumeGuardState(
         connectionId = connectionId,
         outputKey = outputKey,
@@ -129,7 +136,11 @@ object VolumeGuardPolicy {
         lastObservedIndex = targetIndex,
         endsAtMs = nowMs + WINDOW_MS,
         systemIndex = systemIndex,
+        rampTargetIndex = rampTargetIndex,
     )
+
+    /** Target del profilo della finestra: quello vero anche sul punto di partenza della salita. */
+    fun profileTargetIndex(state: VolumeGuardState): Int = state.rampTargetIndex ?: state.targetIndex
 
     /**
      * Finestra dopo un intervento nel gap della ri-sincronizzazione del
@@ -312,10 +323,12 @@ object VolumeGuardPolicy {
      * come nuovo volume del dispositivo: solo con l'opzione del profilo accesa
      * ([saveEnabled]), solo se il cambio era a passi (utente, non un salto del sistema:
      * ogni salto classificato del sistema azzera [VolumeGuardState.stepChangeSeen], così
-     * un tasto seguito dai salti del sistema non salva il volume del sistema) e solo se il valore finale è diverso dal target.
+     * un tasto seguito dai salti del sistema non salva il volume del sistema) e solo se il valore finale è diverso dal target;
+     * mai dalla finestra sul punto di partenza della salita ([VolumeGuardState.rampTargetIndex]).
      */
     fun shouldSave(state: VolumeGuardState, saveEnabled: Boolean): Boolean =
-        saveEnabled && state.stepChangeSeen && state.lastObservedIndex != state.targetIndex
+        saveEnabled && state.stepChangeSeen && state.lastObservedIndex != state.targetIndex &&
+            state.rampTargetIndex == null
 
     /**
      * true se un cambio a mano in finestra blocca le applicazioni successive per la stessa

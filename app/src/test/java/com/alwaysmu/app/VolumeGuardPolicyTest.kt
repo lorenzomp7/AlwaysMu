@@ -400,4 +400,34 @@ class VolumeGuardPolicyTest {
             ),
         )
     }
+
+    // ---- voce 28, correzione dopo le revisioni ----
+
+    @Test
+    fun `finestra sul punto di partenza - base target meno 2, profilo sul target vero`() {
+        val s = VolumeGuardPolicy.start(
+            connectionId = 3L, outputKey = car, targetIndex = 8, nowMs = 10_000L, systemIndex = 15, rampTargetIndex = 10,
+        )
+        assertEquals(8, s.targetIndex)
+        assertEquals(8, s.lastObservedIndex)
+        assertEquals(10, s.rampTargetIndex)
+        assertEquals(10, VolumeGuardPolicy.profileTargetIndex(s))
+        assertEquals(8, VolumeGuardPolicy.profileTargetIndex(start(target = 8)))
+    }
+
+    @Test
+    fun `finestra sul punto di partenza - il volume dell utente non si salva nel profilo`() {
+        var s = VolumeGuardPolicy.start(3L, car, 8, 10_000L, systemIndex = 15, rampTargetIndex = 10)
+        s = VolumeGuardPolicy.onExactChange(s, 8, 9, 10_500L).state
+        s = VolumeGuardPolicy.onExactChange(s, 9, 10, 10_600L).state
+        s = VolumeGuardPolicy.onExactChange(s, 10, 11, 10_700L).state
+        assertTrue(s.stepChangeSeen)
+        assertEquals(11, s.lastObservedIndex)
+        assertFalse(VolumeGuardPolicy.shouldSave(s, saveEnabled = true))
+        // La finestra normale con lo stesso cambio salva.
+        var n = VolumeGuardPolicy.start(3L, car, 10, 10_000L, systemIndex = 15)
+        n = VolumeGuardPolicy.onExactChange(n, 10, 11, 10_500L).state
+        n = VolumeGuardPolicy.onExactChange(n, 11, 12, 10_600L).state
+        assertTrue(VolumeGuardPolicy.shouldSave(n, saveEnabled = true))
+    }
 }

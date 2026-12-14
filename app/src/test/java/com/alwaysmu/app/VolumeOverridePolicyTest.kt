@@ -218,4 +218,119 @@ class VolumeOverridePolicyTest {
         assertNull(capped.targetIndex)
         assertTrue(VolumeOverridePolicy.plan(capped, output, connectionId, target, 5).shouldApply)
     }
+
+    // ---- voce 28, correzione dopo le revisioni ----
+
+    private fun waiting(expected: Int = 8, tgt: Int = 10) = VolumeOverrideState(
+        outputKey = output, connectionId = connectionId, targetIndex = tgt, expectedIndex = expected, rampPending = true,
+    )
+
+    @Test
+    fun `attesa a 8, il sistema rimette 15 - non e un tocco, si rimette il punto di partenza`() {
+        val p = VolumeOverridePolicy.plan(waiting(), output, connectionId, 10, 15, tolerantPending = false, systemIndex = 15)
+        assertTrue(p.shouldApply)
+        assertEquals(8, p.rampFrom)
+        assertFalse(p.state.userOverride)
+        // Senza il volume del sistema (o con un altro valore) è un cambio a mano.
+        val other = VolumeOverridePolicy.plan(waiting(), output, connectionId, 10, 15, tolerantPending = false)
+        assertFalse(other.shouldApply)
+        assertTrue(other.state.userOverride)
+        val wrong = VolumeOverridePolicy.plan(waiting(), output, connectionId, 10, 14, tolerantPending = false, systemIndex = 15)
+        assertTrue(wrong.state.userOverride)
+    }
+
+    @Test
+    fun `un passo verso il sistema senza tolleranza e un tocco`() {
+        val p = VolumeOverridePolicy.plan(waiting(), output, connectionId, 10, 9, tolerantPending = false, systemIndex = 9)
+        assertFalse(p.shouldApply)
+        assertTrue(p.state.userOverride)
+    }
+
+    @Test
+    fun `sempre con attesa - i controlli tengono il punto di partenza e non salgono`() {
+        for (current in listOf(8, 12)) {
+            val p = VolumeOverridePolicy.plan(waiting(), output, connectionId, 10, current, enforceVolume = true)
+            assertTrue("corrente $current", p.shouldApply)
+            assertEquals("corrente $current", 8, p.rampFrom)
+            assertFalse(p.state.userOverride)
+            assertTrue(p.state.rampPending)
+        }
+        // Con un tocco già registrato «sempre» si comporta come prima.
+        val touched = waiting().copy(userOverride = true)
+        assertNull(VolumeOverridePolicy.plan(touched, output, connectionId, 10, 8, enforceVolume = true).rampFrom)
+    }
+
+    @Test
+    fun `attesa e volume gia al target - rampFrom al target, nessuna applicazione`() {
+        val p = VolumeOverridePolicy.plan(waiting(), output, connectionId, 10, 10)
+        assertFalse(p.shouldApply)
+        assertEquals(10, p.rampFrom)
+        assertEquals(10, p.state.expectedIndex)
+        assertFalse(p.state.userOverride)
+    }
+
+    @Test
+    fun `onRampSuspended - stessa connessione in attesa, poi plan esatto`() {
+        val running = VolumeOverrideState(output, connectionId, 10, expectedIndex = 9)
+        val suspended = VolumeOverridePolicy.onRampSuspended(running, output, connectionId, 10, atIndex = 9)
+        assertTrue(suspended.rampPending)
+        assertTrue(suspended.rampSuspended)
+        assertEquals(9, suspended.expectedIndex)
+        assertFalse(suspended.userOverride)
+        // Il volume è dove è stato lasciato: la salita riprende da lì.
+        val back = VolumeOverridePolicy.plan(suspended, output, connectionId, 10, 9, tolerantPending = false)
+        assertTrue(back.shouldApply)
+        assertEquals(9, back.rampFrom)
+        assertFalse(back.state.userOverride)
+        // Un volume diverso, anche di un solo indice, è un tocco avvenuto durante la guardia.
+        val touched = VolumeOverridePolicy.plan(suspended, output, connectionId, 10, 7, tolerantPending = false)
+        assertFalse(touched.shouldApply)
+        assertTrue(touched.state.userOverride)
+        // Il tocco già registrato resta tale.
+        val had = VolumeOverridePolicy.onRampSuspended(running.copy(userOverride = true), output, connectionId, 10, 9)
+        assertTrue(had.userOverride)
+    }
+
+    @Test
+    fun `onRampSuspended - ambito diverso lascia lo stato com e`() {
+        val running = VolumeOverrideState(output, connectionId, 10, expectedIndex = 9)
+        assertEquals(running, VolumeOverridePolicy.onRampSuspended(running, output, connectionId + 1, 10, 9))
+        assertEquals(running, VolumeOverridePolicy.onRampSuspended(running, output, connectionId, 11, 9))
+        assertEquals(running, VolumeOverridePolicy.onRampSuspended(running, DeviceKey.SPEAKER, connectionId, 10, 9))
+    }
+
+    @Test
+    fun `rampSuspended si azzera con ogni altra transizione`() {
+        val s = waiting().copy(rampSuspended = true)
+        assertFalse(VolumeOverridePolicy.onApplied(s).rampSuspended)
+        assertFalse(VolumeOverridePolicy.onCapped(s, 5).rampSuspended)
+        assertFalse(VolumeOverridePolicy.onRampStep(s, 9).rampSuspended)
+        assertFalse(VolumeOverridePolicy.onRampPreStart(s, 8).rampSuspended)
+        assertFalse(VolumeOverridePolicy.onRampRetryableStop(s).rampSuspended)
+    }
+
+    @Test
+    fun `il sistema rimette esattamente il target - si riparte dal punto di partenza`() {
+        val p = VolumeOverridePolicy.plan(waiting(), output, connectionId, 10, 10, tolerantPending = false, systemIndex = 10)
+        assertTrue(p.shouldApply)
+        assertEquals(8, p.rampFrom)
+        assertFalse(p.state.userOverride)
+        val e = VolumeOverridePolicy.plan(waiting(), output, connectionId, 10, 10, enforceVolume = true, systemIndex = 10)
+        assertTrue(e.shouldApply)
+        assertEquals(8, e.rampFrom)
+        // Senza salto esatto al sistema (o a un solo indice dall'atteso) vale «già al target».
+        val at = VolumeOverridePolicy.plan(waiting(), output, connectionId, 10, 10, tolerantPending = false)
+        assertFalse(at.shouldApply)
+        assertEquals(10, at.rampFrom)
+    }
+
+    @Test
+    fun `sempre con attesa e volume al target senza sistema - nessuna risalita`() {
+        val p = VolumeOverridePolicy.plan(waiting(), output, connectionId, 10, 10, enforceVolume = true)
+        assertFalse(p.shouldApply)
+        assertEquals(10, p.rampFrom)
+        assertFalse(p.state.userOverride)
+        assertFalse(p.state.rampPending)
+        assertEquals(10, p.state.expectedIndex)
+    }
 }
