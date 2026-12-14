@@ -38,7 +38,7 @@ class BalTest(unittest.TestCase):
                        "private companion object")
         self.assertIn("Build.VERSION_CODES.UPSIDE_DOWN_CAKE", helper)
         self.assertIn("context.startActivity(intent)", helper)
-        self.assertIn("LaunchDispatch.DIRECT", helper)
+        self.assertIn("LaunchDispatchPolicy.dispatch(", helper)
         self.assertIn(
             "setPendingIntentCreatorBackgroundActivityStartMode(", helper)
         self.assertIn(
@@ -60,8 +60,6 @@ class BalTest(unittest.TestCase):
             "pendingIntent.send(context, 0, null, null, null, null, "
             "senderOptions.toBundle())",
             helper)
-        self.assertIn("LaunchDispatch.PI", helper)
-        self.assertIn("LaunchDispatch.FAILED", helper)
 
     def test_nessuna_costante_api_successiva(self):
         for path in KT.glob("*.kt"):

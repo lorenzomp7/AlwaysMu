@@ -38,6 +38,7 @@ import android.provider.Settings
 import android.service.media.MediaBrowserService
 import android.service.notification.StatusBarNotification
 import android.view.KeyEvent
+import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.os.HandlerCompat
 
@@ -1551,7 +1552,8 @@ class MusicController(
      * non li crea, quindi senza overlay, app visibile, dispositivo companion
      * associato o tocco su una notifica non apre nulla. [LaunchDispatch.PI] e
      * [LaunchDispatch.DIRECT] significano solo invio accettato, non app aperta:
-     * lo dice la verifica successiva del tentativo.
+     * lo dice la verifica successiva del tentativo. Se il PendingIntent fallisce
+     * parte la riserva `startActivity`: FAILED solo se falliscono entrambe.
      */
     fun launchApp(pkg: String): LaunchDispatch {
         val intent = try {
@@ -1566,7 +1568,8 @@ class MusicController(
     /**
      * Chiede la schermata Home (Piano N° 40): intent `ACTION_MAIN` con
      * `CATEGORY_HOME` e il solo flag `FLAG_ACTIVITY_NEW_TASK`, stesso invio
-     * con opt-in BAL dell'apertura (request code suo, [REQ_HOME]).
+     * con opt-in BAL dell'apertura (request code suo, [REQ_HOME]), con la
+     * riserva `startActivity` se il PendingIntent fallisce.
      * [LaunchDispatch.PI] e [LaunchDispatch.DIRECT] dicono solo che l'invio
      * è stato accettato, non che la Home si sia mostrata: nessun testo di
      * stato lo dichiara. Nessun permesso nuovo e nessuna app di prima da
@@ -1581,40 +1584,44 @@ class MusicController(
 
     /**
      * Invio di un intent di attività con opt-in BAL (Piano N° 23), riusato da
-     * apertura, ricerca vuota e richiesta Home (Piano N° 40, request code suo): da Android 14 PendingIntent creato e inviato con
+     * apertura, ricerca vuota, playlist, pagina web, richiesta Home (Piano N° 40) e schermata
+     * di prova (ognuno con il suo request code): da Android 14 PendingIntent creato e inviato con
      * `MODE_BACKGROUND_ACTIVITY_START_ALLOWED` da entrambi i lati (creatore e
-     * mittente), prima `startActivity` diretto come sempre. Nessuna costante
-     * delle API successive: il privilegio deve già esistere, qui si dichiara solo
-     * che lo si vuole usare. Eccezione = [LaunchDispatch.FAILED].
+     * mittente). Nessuna costante delle API successive: il privilegio deve già
+     * esistere, qui si dichiara solo che lo si vuole usare. Un'eccezione nella
+     * creazione o nell'invio del PendingIntent fa partire la riserva
+     * `startActivity` ([LaunchDispatch.DIRECT]); [LaunchDispatch.FAILED] solo se
+     * falliscono entrambe. La decisione è in [LaunchDispatchPolicy].
      */
-    private fun startActivityWithBalOptIn(intent: Intent, requestCode: Int): LaunchDispatch {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            return try {
-                context.startActivity(intent)
-                LaunchDispatch.DIRECT
-            } catch (_: Exception) {
-                LaunchDispatch.FAILED
-            }
-        }
-        return try {
-            val creatorOptions = ActivityOptions.makeBasic()
-                .setPendingIntentCreatorBackgroundActivityStartMode(
-                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
-                )
-            val pendingIntent = PendingIntent.getActivity(
-                context, requestCode, intent,
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT,
-                creatorOptions.toBundle(),
+    private fun startActivityWithBalOptIn(intent: Intent, requestCode: Int): LaunchDispatch =
+        LaunchDispatchPolicy.dispatch(
+            sdkInt = Build.VERSION.SDK_INT,
+            sendPendingIntent = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    sendWithBalOptIn(intent, requestCode)
+                } else {
+                    error("PendingIntent BAL solo da Android 14")
+                }
+            },
+            startDirect = { context.startActivity(intent) },
+        )
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private fun sendWithBalOptIn(intent: Intent, requestCode: Int) {
+        val creatorOptions = ActivityOptions.makeBasic()
+            .setPendingIntentCreatorBackgroundActivityStartMode(
+                ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
             )
-            val senderOptions = ActivityOptions.makeBasic()
-                .setPendingIntentBackgroundActivityStartMode(
-                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
-                )
-            pendingIntent.send(context, 0, null, null, null, null, senderOptions.toBundle())
-            LaunchDispatch.PI
-        } catch (_: Exception) {
-            LaunchDispatch.FAILED
-        }
+        val pendingIntent = PendingIntent.getActivity(
+            context, requestCode, intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT,
+            creatorOptions.toBundle(),
+        )
+        val senderOptions = ActivityOptions.makeBasic()
+            .setPendingIntentBackgroundActivityStartMode(
+                ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+            )
+        pendingIntent.send(context, 0, null, null, null, null, senderOptions.toBundle())
     }
 
     private companion object {

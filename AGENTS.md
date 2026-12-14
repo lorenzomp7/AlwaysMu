@@ -25,7 +25,7 @@ Avvio della musica e comandi → [docs/avvio-e-comandi.md](docs/avvio-e-comandi.
 - `NetworkPolicy.kt`, `PlayFromSearchPolicy.kt`, `UrlFallbackPolicy.kt`: rete (attesa tranne «Ha contenuti scaricati»), play-from-search, pagina web.
 - `EmptyResumePolicy.kt` (`EmptyResumePolicy`, `EmptyCommandPolicy`, `PlaylistUriPolicy`): cosa fare senza niente da riprendere, per dispositivo (ricerca vuota o playlist).
 - `CommandableAppsPolicy.kt`, `DefaultMusicAppPolicy.kt`: app comandabili e app musicale predefinita.
-- Apertura in background (Piano N° 23), `LaunchFallbackPolicy.kt`, `HomeReturnPolicy.kt`.
+- `LaunchDispatch.kt` (`LaunchDispatchPolicy`): apertura in background (Piano N° 23), `LaunchFallbackPolicy.kt`, `HomeReturnPolicy.kt`.
 - `CompanionWakePolicy.kt`, `CompanionWakeManager.kt`, `CompanionWakeService.kt`: risveglio companion.
 
 Volume → [docs/volume.md](docs/volume.md)

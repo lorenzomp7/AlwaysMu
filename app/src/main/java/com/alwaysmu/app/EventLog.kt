@@ -41,7 +41,8 @@ enum class LogType(val code: String) {
  * - LNCH: P_FAILED|P_BLOCKED|P_NOAPP = playlist non aperta (Piano N° 13: invio fallito, nessun
  *   privilegio di apertura, l'app scelta non gestisce l'indirizzo), mai l'URI;
  * - LNCH: pkg = app da aprire, detail = PI|DIRECT (invio accettato, Piano N° 23: PendingIntent
- *   con opt-in BAL o avvio diretto; non vuol dire app aperta) con value = API Android, oppure
+ *   con opt-in BAL o avvio diretto, anche come riserva da Android 14 dopo un PendingIntent
+ *   fallito; non vuol dire app aperta) con value = API Android, oppure
  *   SHOWN|TAP|DISMISS|TIMEOUT|NONOTIF (avviso di ripartenza, Piano N° 39) con value = ms di
  *   presentazione per TAP e TIMEOUT; mai etichette dell'app né dispositivi.
  * - TRK: pkg = app seguita, detail = prefisso P (confronto col brano prima del tentativo),

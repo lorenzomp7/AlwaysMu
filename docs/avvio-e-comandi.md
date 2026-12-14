@@ -344,7 +344,12 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   intent `NEW_TASK|RESET_TASK_IF_NEEDED` invariato, da Android 14 PendingIntent
   request 23 `FLAG_IMMUTABLE|FLAG_ONE_SHOT` con opzioni creatore e mittente
   `MODE_BACKGROUND_ACTIVITY_START_ALLOWED` (nessuna costante di API successive),
-  prima `startActivity` diretto, eccezione o intent assente = FAILED. Helper
+  se la creazione o l'invio del PendingIntent lanciano un'eccezione parte la riserva
+  `startActivity` diretto (DIRECT, nel registro DIRECT con API 34 o più = riserva); FAILED
+  solo con intent assente o con entrambe le strade fallite. La decisione è pura in
+  `LaunchDispatchPolicy` (`LaunchDispatch.kt`), test in `LaunchDispatchPolicyTest`. Un blocco
+  BAL silenzioso di Android, senza eccezione, non attiva la riserva e non si vede; PI/DIRECT
+  restano «invio accettato». Helper
   `startActivityWithBalOptIn` riusato dalla ricerca vuota Q (cancello overlay di
   `sendSearch` invariato). Privilegio L `hasBackgroundLaunchPrivilege` = overlay
   (`canLaunchFromBackground`, invariato per righe permessi, probe #21 e Q) oppure

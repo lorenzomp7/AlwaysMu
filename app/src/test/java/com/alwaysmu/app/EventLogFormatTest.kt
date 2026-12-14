@@ -261,6 +261,10 @@ class EventLogFormatTest {
             text(LogType.LAUNCH, spotify, "DIRECT", 33),
         )
         assertEquals(
+            "Apertura dell'app: avvio diretto (Android API 34)",
+            text(LogType.LAUNCH, spotify, "DIRECT", 34),
+        )
+        assertEquals(
             "Avviso di ripartenza mostrato: tocco per riprovare l'apertura",
             text(LogType.LAUNCH, spotify, "SHOWN"),
         )
