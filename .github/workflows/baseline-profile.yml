@@ -100,12 +100,10 @@ jobs:
       - name: Log dei test falliti
         if: failure()
         run: |
-          for f in $(find baselineprofile/build/outputs/androidTest-results -name 'logcat*' 2>/dev/null | head -4); do
+          find baselineprofile/build/outputs/androidTest-results -name 'logcat*' -print0 2>/dev/null | head -z -n 4 | while IFS= read -r -d '' f; do
             echo "=== $f"
-            grep -nE "FATAL|AndroidRuntime|ActivityTaskManager|ActivityManager.*(alwaysmu|Displayed)|alwaysmu|Macrobenchmark" "$f" | tail -60 | cut -c1-240
+            grep -nE "FATAL|AndroidRuntime|ActivityTaskManager|ActivityManager.*(alwaysmu|Displayed)|alwaysmu|Macrobenchmark|Choreographer|Skipped" "$f" | tail -80 | cut -c1-260
           done
-          for f in $(find baselineprofile/build/outputs/androidTest-results -name '*.pb' -o -name '*.xml' 2>/dev/null | head -3); do echo "=== $f"; strings "$f" | grep -E "Exception|at androidx|Caused" | head -20; done
-
       - name: Profilo da mettere nella repo
         if: always()
         run: |
