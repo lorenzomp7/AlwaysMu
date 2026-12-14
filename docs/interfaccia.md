@@ -169,7 +169,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   sì, vibrazione di sistema spenta = solo animazione; pura e testata, guardie in
   `scripts/test_success_feedback.py`.
 - `FirstRunPolicy.kt`: prima configurazione (Piano N° 57), carta inline non modale in cima allo
-  scroll di `MainActivity` prima dell'introduzione (`gone` di default, header fisso sempre
+  scroll di `MainActivity`, in cima a «App musicale»; l'introduzione ora sta dentro «Avanzate» (`gone` di default, header fisso sempre
   raggiungibile, resto della schermata usabile), tre passi app/permessi/avvio con avanzamento
   sempre consentito, «Salta» a ogni passo e «Indietro» dal secondo; dettaglio app scelta o non
   installata con «Scegli app» che scrolla e mette il focus sul menù esistente (la scelta aggiorna
@@ -194,34 +194,44 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   senza riavvio; passo in `savedInstanceState` col nome dell'enum, titolo intestazione TalkBack
   in `setupHeadings`, `onResume` e cambio di `enabled` aggiornano il dettaglio senza riscrollare;
   pura e testata, guardie in `scripts/test_first_run.py`.
-- `SectionCollapsePolicy.kt`: sezioni collassabili (Piano N° 59), tre gruppi indipendenti
-  (niente fisarmonica, niente animazione, solo GONE/VISIBLE) con contenitori `gone` di
-  default e id interni invariati: «Opzioni avanzate del servizio» dentro «Servizio» dopo
-  intervallo completo e «Controlla ora» (spostato dopo i preset; dentro: apri prima, attesa
-  rete, fasce di silenzio, «Avvia la musica su», pausa automatica, attesa
-  connessione con nota, nota e pulsante scorciatoie), «Risveglio con dispositivo associato»
-  (descrizione, avviso non disponibile, controlli; toggle con id `sectionCompanion`) e
-  «Diagnostica» (metodo ricordato, registro, azzera; toggle con id `sectionDiag`; «Ultimi comandi» apre la
-  schermata «Registro», `EventLogActivity`, Piano N° 7: uscendo dalla principale un azzeramento in attesa, voce 60,
-  si compie subito, «Annulla» non c'è più e il «Registro» si apre vuoto con `EXTRA_RESET_PENDING`). Mai
-  collassati: header, prima configurazione, introduzione, «App musicale», «Volume»,
-  «Dispositivi», «Per funzionare bene», intervallo e «Controlla ora». Toggle `Button` a
-  tutta larghezza (minimo 48dp, TextButton, `colorOnSurface`, 18sp grassetto, chevron
-  `ic_expand_more`/`ic_expand_less` con `drawableTint`), intestazioni TalkBack in
-  `setupHeadings`, descrizione «titolo, sezione espansa/compressa» e annuncio al tocco,
-  focus spostato sul toggle prima del GONE se era dentro il contenuto. Stato iniziale con
-  precedenza ripristinato (`savedInstanceState`, id stabili espansi, sconosciuti ignorati) >
-  salvato > configurazione attiva > collassato; lo stato salvato vince sempre (chiave
-  `section_expanded_service_advanced`/`companion`/`diagnostics` in `Prefs`, getter null se
-  assente o corrotta, setter con `apply`), scritto SOLO al tocco dell'utente, mai in
-  setup/init, per non rompere lo snapshot della prima configurazione (Piano N° 57);
-  configurazione attiva: avanzate = apri prima o attesa rete o
-  fasce di silenzio attive o uscita diversa da solo esterni, companion = risveglio attivo, diagnostica mai
-  attiva. Espansione forzata di navigazione non persistita (`expandSection(persist = false)`
-  prima di scroll/focus nella prima configurazione, mappatura pura app/permessi → nessuna
-  sezione perché mai collassate; nota finale che «Avvia la musica su» sta nelle opzioni
-  avanzate di «Servizio»), `scrollToChild` accumula `top` risalendo i genitori fino al
-  contenuto dello ScrollView dentro `post`. Pura e testata, guardie in
+- `SectionCollapsePolicy.kt`: «Avanzate» ripiegabile (Piano N° 59), l'unica sezione
+  ripiegabile (niente animazione, solo GONE/VISIBLE), subito sotto «Volume»; contenitore
+  `serviceAdvancedContent` `gone` di default, toggle `sectionServiceAdvanced` (stringa
+  `section_service_advanced` = «Avanzate»), id interni invariati. In vista restano header,
+  prima configurazione, «App musicale» (menù e avviso «app mancante»), «Volume» (etichetta e
+  slider) e la barra fissa (Avvia/Ferma, «Controlla ora»). Dentro «Avanzate», in ordine: testo
+  introduttivo, «Servizio» con l'intervallo, «Volume sempre a ogni controllo» con «Applica
+  volume ora», schermo spento, le opzioni del servizio (apri prima, salita graduale, ritorno
+  Home, fasce di silenzio, «Avvia la musica su», pausa automatica e attesa dopo la
+  connessione, punto 3), «Dispositivi» (punto 10), «Per funzionare bene», le opzioni dell'app
+  (tasto di riserva, ricerca vuota, Play dalla notifica, contenuti scaricati, pagina di
+  riserva, «Prova questa app», nota Spotify), «Risveglio con dispositivo associato»
+  (`sectionCompanion`), «Diagnostica» (`sectionDiag`; «Ultimi comandi» apre la schermata
+  «Registro», `EventLogActivity`, Piano N° 7: uscendo dalla principale un azzeramento in
+  attesa, voce 60, si compie subito, «Annulla» non c'è più e il «Registro» si apre vuoto con
+  `EXTRA_RESET_PENDING`) e le scorciatoie. «Risveglio» e «Diagnostica» sono ora sottotitoli
+  normali (stile `SectionTitle`, intestazioni TalkBack), non più ripiegabili a sé. Toggle
+  `Button` a tutta larghezza (minimo 48dp, TextButton, `colorOnSurface`, 18sp grassetto,
+  chevron `ic_expand_more`/`ic_expand_less` con `drawableTint`), intestazione TalkBack in
+  `setupHeadings`, descrizione «Avanzate, sezione espansa/compressa» e annuncio al tocco,
+  focus spostato sul toggle prima del GONE se era dentro il contenuto (con la tastiera chiusa
+  se era in un campo). Stato iniziale con precedenza ripristinato (`savedInstanceState`, id
+  stabile espanso, sconosciuti e vecchi `companion`/`diagnostics` ignorati) > salvato >
+  ripiegata: nessuna configurazione attiva la apre da sola (`hasActiveConfig` non esiste più).
+  Chiave `section_expanded_service_advanced` in `Prefs` (la stessa di «Opzioni avanzate del
+  servizio»: chi l'aveva aperta la ritrova aperta; getter null se assente o corrotta, setter
+  con `apply`), scritta SOLO al tocco dell'utente, mai in setup/init, per non rompere lo
+  snapshot della prima configurazione (Piano N° 57). Le chiavi `section_expanded_companion` e
+  `section_expanded_diagnostics` non si leggono, non si scrivono e non si cancellano (restano
+  orfane e innocue). Espansione forzata di navigazione non persistita
+  (`expandSection(persist = false)` prima di scroll/focus nella prima configurazione:
+  `sectionForFirstRunStep` dà «Avanzate» al passo permessi, nessuna sezione ai passi app e
+  avvio; sopravvive solo alla rotazione via bundle); nota finale che «Avvia la musica su» sta
+  in «Avanzate». `scrollToChild` accumula `top` risalendo i genitori fino al contenuto dello
+  ScrollView dentro `post`. «La pagina sta in uno schermo senza scorrere» non si prova sulla
+  JVM: `scripts/test_collapsible_sections.py` ha l'elenco chiuso delle viste in vista
+  (`test_in_vista_solo_l_essenziale`) e una stima dell'altezza sotto 700 dp al 130 % di testo
+  (`test_stima_altezza_in_vista`); la prova vera resta sul Pixel 9a. Pura e testata, guardie in
   `scripts/test_collapsible_sections.py`.
 - `SnackbarPolicy.kt`: snackbar con «Annulla»/«Riprova» (Piano N° 60), pura e testata. Dal
   13/12/2026 alla lettera dell'Excel: i tre casi «Volume al 60% · Annulla» (`VOLUME_CHANGE`,
@@ -395,7 +405,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   `androidx.test.ext:junit` 1.2.1 (androidx, Apache-2.0), stessi flavor dell'app, minSdk 28,
   tipo debug spento (`beforeVariants`) così i job della CI non lo compilano. Dentro:
   `BaselineProfileGenerator` (avvio di MainActivity e `percorsoPrincipale`: scorrimento di
-  `scroll` fino a `devicesButton`, «Dispositivi», indietro) e `StartupBenchmark` (avvio a freddo,
+  `scroll`: apre prima «Avanzate» se `devicesButton` non compare, scorre fino a `devicesButton`, «Dispositivi», indietro) e `StartupBenchmark` (avvio a freddo,
   10 ripetizioni, `CompilationMode.None()` e `Partial(BaselineProfileMode.Require)`). L'app
   applica `androidx.baselineprofile` con `baselineProfile(project(":baselineprofile"))`,
   `automaticGenerationDuringBuild = false` e `saveInSrc = true` per standard e completa: il

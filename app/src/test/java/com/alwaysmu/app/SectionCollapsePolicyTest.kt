@@ -8,122 +8,51 @@ import org.junit.Test
 
 class SectionCollapsePolicyTest {
 
-    // ---------- sezioni: id e chiavi stabili ----------
+    // ---------- sezione: id e chiave stabili ----------
 
     @Test
-    fun `tre sezioni in ordine con id stabili`() {
-        assertEquals(
-            listOf(
-                CollapsibleSection.SERVICE_ADVANCED,
-                CollapsibleSection.COMPANION,
-                CollapsibleSection.DIAGNOSTICS,
-            ),
-            CollapsibleSection.entries,
-        )
-        assertEquals(
-            listOf("service_advanced", "companion", "diagnostics"),
-            CollapsibleSection.entries.map { it.id },
-        )
-    }
-
-    @Test
-    fun `chiavi preferenze stabili per sezione`() {
+    fun `una sola sezione con id e chiave stabili`() {
+        assertEquals(listOf(CollapsibleSection.ADVANCED), CollapsibleSection.entries)
+        assertEquals("service_advanced", CollapsibleSection.ADVANCED.id)
         assertEquals(
             "section_expanded_service_advanced",
-            SectionCollapsePolicy.prefKey(CollapsibleSection.SERVICE_ADVANCED),
-        )
-        assertEquals(
-            "section_expanded_companion",
-            SectionCollapsePolicy.prefKey(CollapsibleSection.COMPANION),
-        )
-        assertEquals(
-            "section_expanded_diagnostics",
-            SectionCollapsePolicy.prefKey(CollapsibleSection.DIAGNOSTICS),
-        )
-        // Chiavi tutte diverse: lo stato di una sezione non tocca le altre.
-        assertEquals(
-            CollapsibleSection.entries.size,
-            CollapsibleSection.entries.map { SectionCollapsePolicy.prefKey(it) }.toSet().size,
+            SectionCollapsePolicy.prefKey(CollapsibleSection.ADVANCED),
         )
     }
 
-    // ---------- resolve: precedenza ripristinato > salvato > attiva > default ----------
+    // ---------- resolve: precedenza ripristinato > salvato > ripiegata ----------
 
     @Test
-    fun `default collassato senza stato ne configurazione attiva`() {
-        for (section in CollapsibleSection.entries) {
-            assertFalse(
-                "$section",
-                SectionCollapsePolicy.resolve(section, restored = null, saved = null, hasActiveConfig = false),
-            )
-        }
+    fun `ripiegata di default senza stato`() {
+        assertFalse(SectionCollapsePolicy.resolve(restored = null, saved = null))
     }
 
     @Test
-    fun `configurazione attiva espande solo senza stato salvato`() {
-        for (section in listOf(CollapsibleSection.SERVICE_ADVANCED, CollapsibleSection.COMPANION)) {
-            assertTrue(
-                "$section",
-                SectionCollapsePolicy.resolve(section, restored = null, saved = null, hasActiveConfig = true),
-            )
-        }
+    fun `stato salvato vince senza stato ripristinato`() {
+        assertTrue(SectionCollapsePolicy.resolve(restored = null, saved = true))
+        assertFalse(SectionCollapsePolicy.resolve(restored = null, saved = false))
     }
 
     @Test
-    fun `diagnostica mai attiva parte sempre collassata senza stato`() {
-        assertFalse(
-            SectionCollapsePolicy.resolve(
-                CollapsibleSection.DIAGNOSTICS, restored = null, saved = null, hasActiveConfig = true,
-            ),
-        )
-    }
-
-    @Test
-    fun `stato salvato vince sulla configurazione attiva`() {
-        for (section in CollapsibleSection.entries) {
-            // Collassata a mano con opzioni attive: resta collassata.
-            assertFalse(
-                "$section salvato=false attiva=true",
-                SectionCollapsePolicy.resolve(section, restored = null, saved = false, hasActiveConfig = true),
-            )
-            // Espansa a mano senza opzioni attive: resta espansa.
-            assertTrue(
-                "$section salvato=true attiva=false",
-                SectionCollapsePolicy.resolve(section, restored = null, saved = true, hasActiveConfig = false),
-            )
-        }
-    }
-
-    @Test
-    fun `stato ripristinato vince su salvato e configurazione attiva`() {
-        for (section in CollapsibleSection.entries) {
-            assertTrue(
-                "$section ripristinato=true",
-                SectionCollapsePolicy.resolve(section, restored = true, saved = false, hasActiveConfig = false),
-            )
-            assertFalse(
-                "$section ripristinato=false",
-                SectionCollapsePolicy.resolve(section, restored = false, saved = true, hasActiveConfig = true),
-            )
-        }
+    fun `stato ripristinato vince sul salvato`() {
+        assertTrue(SectionCollapsePolicy.resolve(restored = true, saved = false))
+        assertFalse(SectionCollapsePolicy.resolve(restored = false, saved = true))
+        assertTrue(SectionCollapsePolicy.resolve(restored = true, saved = true))
+        assertFalse(SectionCollapsePolicy.resolve(restored = false, saved = false))
+        assertTrue(SectionCollapsePolicy.resolve(restored = true, saved = null))
+        assertFalse(SectionCollapsePolicy.resolve(restored = false, saved = null))
     }
 
     @Test
     fun `matrice completa della precedenza`() {
-        // restored ?: saved ?: (attiva e non diagnostica), per ogni combinazione.
-        for (section in CollapsibleSection.entries) {
-            for (restored in listOf(null, true, false)) {
-                for (saved in listOf(null, true, false)) {
-                    for (active in listOf(true, false)) {
-                        val expected = restored ?: saved
-                            ?: (section != CollapsibleSection.DIAGNOSTICS && active)
-                        assertEquals(
-                            "$section restored=$restored saved=$saved active=$active",
-                            expected,
-                            SectionCollapsePolicy.resolve(section, restored, saved, active),
-                        )
-                    }
-                }
+        // restored ?: saved ?: false, per ogni combinazione di null, true, false.
+        for (restored in listOf(null, true, false)) {
+            for (saved in listOf(null, true, false)) {
+                assertEquals(
+                    "restored=$restored saved=$saved",
+                    restored ?: saved ?: false,
+                    SectionCollapsePolicy.resolve(restored, saved),
+                )
             }
         }
     }
@@ -142,41 +71,44 @@ class SectionCollapsePolicyTest {
     // ---------- parsing degli id ripristinati ----------
 
     @Test
-    fun `fromId riconosce solo gli id esatti`() {
-        for (section in CollapsibleSection.entries) {
-            assertEquals(section, SectionCollapsePolicy.fromId(section.id))
-        }
-        for (bad in listOf(null, "", "service", "SERVICE_ADVANCED", " companion", "companion ", "diag")) {
+    fun `fromId riconosce solo l'id esatto`() {
+        assertEquals(CollapsibleSection.ADVANCED, SectionCollapsePolicy.fromId("service_advanced"))
+        // Id delle vecchie sezioni Risveglio e Diagnostica: non esistono più.
+        for (bad in listOf(
+            null, "", "companion", "diagnostics", "service", "SERVICE_ADVANCED",
+            " service_advanced", "service_advanced ", "advanced", "xservice_advanced",
+        )) {
             assertNull("id=$bad", SectionCollapsePolicy.fromId(bad))
         }
     }
 
     @Test
-    fun `parseExpandedIds ignora sconosciuti duplicati e null`() {
+    fun `parseExpandedIds ignora vecchi sconosciuti duplicati e null`() {
         assertEquals(emptySet<CollapsibleSection>(), SectionCollapsePolicy.parseExpandedIds(null))
         assertEquals(emptySet<CollapsibleSection>(), SectionCollapsePolicy.parseExpandedIds(emptyList()))
+        // Un salvataggio vecchio con Risveglio e Diagnostica aperte non apre nulla.
         assertEquals(
-            setOf(CollapsibleSection.SERVICE_ADVANCED, CollapsibleSection.DIAGNOSTICS),
-            SectionCollapsePolicy.parseExpandedIds(
-                listOf("service_advanced", "sconosciuta", null, "diagnostics", "service_advanced", ""),
-            ),
+            emptySet<CollapsibleSection>(),
+            SectionCollapsePolicy.parseExpandedIds(listOf("companion", "diagnostics", "sconosciuta", null, "")),
         )
         assertEquals(
-            CollapsibleSection.entries.toSet(),
-            SectionCollapsePolicy.parseExpandedIds(CollapsibleSection.entries.map { it.id }),
+            setOf(CollapsibleSection.ADVANCED),
+            SectionCollapsePolicy.parseExpandedIds(
+                listOf("service_advanced", "companion", null, "diagnostics", "service_advanced", ""),
+            ),
         )
     }
 
     // ---------- mappatura prima configurazione ----------
 
     @Test
-    fun `prima configurazione non espande nessuna sezione`() {
-        // App e permessi puntano a sezioni mai collassate, l'avvio non naviga.
+    fun `prima configurazione apre Avanzate solo al passo permessi`() {
+        // App sta in vista, i permessi stanno dentro «Avanzate», l'avvio non naviga.
         assertNull(SectionCollapsePolicy.sectionForFirstRunStep(FirstRunStep.APP))
-        assertNull(SectionCollapsePolicy.sectionForFirstRunStep(FirstRunStep.PERMISSIONS))
+        assertEquals(
+            CollapsibleSection.ADVANCED,
+            SectionCollapsePolicy.sectionForFirstRunStep(FirstRunStep.PERMISSIONS),
+        )
         assertNull(SectionCollapsePolicy.sectionForFirstRunStep(FirstRunStep.START))
-        for (step in FirstRunStep.entries) {
-            assertNull("$step", SectionCollapsePolicy.sectionForFirstRunStep(step))
-        }
     }
 }

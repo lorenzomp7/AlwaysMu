@@ -3,6 +3,7 @@ package com.alwaysmu.baselineprofile
 import androidx.benchmark.macro.MacrobenchmarkScope
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Direction
+import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 
 /**
@@ -17,8 +18,9 @@ private const val SCORRIMENTI_MASSIMI = 12
 
 /**
  * Percorso principale (Piano N° 65): schermata principale aperta, scorrimento fino a
- * «Dispositivi», apertura della schermata «Dispositivi» e ritorno. Non tocca Avvia/Ferma
- * né cambia impostazioni. Se un elemento non compare (layout diverso), si ferma lì senza
+ * «Dispositivi» (aprendo «Avanzate» se serve), apertura della schermata «Dispositivi» e ritorno.
+ * Non tocca Avvia/Ferma. Unica impostazione toccata: il tocco su «Avanzate» salva
+ * `section_expanded_service_advanced` = true sul dispositivo di prova. Se un elemento non compare (layout diverso), si ferma lì senza
  * far fallire la generazione: il profilo raccoglie comunque l'avvio.
  */
 internal fun MacrobenchmarkScope.percorsoPrincipale() {
@@ -26,6 +28,25 @@ internal fun MacrobenchmarkScope.percorsoPrincipale() {
     val scroll = device.findObject(By.res(TARGET_PACKAGE, "scroll")) ?: return
     // Margini per non toccare le barre di sistema durante il gesto.
     scroll.setGestureMargin(device.displayWidth / 10)
+    // «Dispositivi» sta dentro «Avanzate» (Piano N° 59), ripiegata di default: se dopo lo
+    // scorrimento non compare, si tocca una volta «Avanzate» e si riprova.
+    var dispositivi = cercaDispositivi(scroll)
+    if (dispositivi == null) {
+        val avanzate = device.findObject(By.res(TARGET_PACKAGE, "sectionServiceAdvanced")) ?: return
+        avanzate.click()
+        device.waitForIdle()
+        dispositivi = cercaDispositivi(scroll)
+    }
+    if (dispositivi == null) return
+    dispositivi.click()
+    device.wait(Until.hasObject(By.res(TARGET_PACKAGE, "devicesTitle")), ATTESA_MS)
+    device.waitForIdle()
+    device.pressBack()
+    device.wait(Until.hasObject(By.res(TARGET_PACKAGE, "scroll")), ATTESA_MS)
+}
+
+/** Cerca il pulsante «Dispositivi» scorrendo verso il basso fino a [SCORRIMENTI_MASSIMI] volte. */
+private fun MacrobenchmarkScope.cercaDispositivi(scroll: UiObject2): UiObject2? {
     var dispositivi = device.findObject(By.res(TARGET_PACKAGE, "devicesButton"))
     var scorrimenti = 0
     while (dispositivi == null && scorrimenti < SCORRIMENTI_MASSIMI) {
@@ -34,10 +55,5 @@ internal fun MacrobenchmarkScope.percorsoPrincipale() {
         dispositivi = device.findObject(By.res(TARGET_PACKAGE, "devicesButton"))
         scorrimenti++
     }
-    if (dispositivi == null) return
-    dispositivi.click()
-    device.wait(Until.hasObject(By.res(TARGET_PACKAGE, "devicesTitle")), ATTESA_MS)
-    device.waitForIdle()
-    device.pressBack()
-    device.wait(Until.hasObject(By.res(TARGET_PACKAGE, "scroll")), ATTESA_MS)
+    return dispositivi
 }

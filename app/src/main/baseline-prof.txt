@@ -25,7 +25,7 @@ HSPLcom/alwaysmu/app/QuietHoursPolicy;->state(Lcom/alwaysmu/app/QuietHours;JLjav
 HSPLcom/alwaysmu/app/QuietHoursPolicy;->summary(Lcom/alwaysmu/app/QuietHours;)Ljava/lang/String;
 Lcom/alwaysmu/app/QuietHoursPolicy;
 HSPLcom/alwaysmu/app/SectionCollapsePolicy;-><clinit>()V
-HSPLcom/alwaysmu/app/SectionCollapsePolicy;->resolve(Lcom/alwaysmu/app/CollapsibleSection;Ljava/lang/Boolean;Ljava/lang/Boolean;Z)Z
+HSPLcom/alwaysmu/app/SectionCollapsePolicy;->resolve(Ljava/lang/Boolean;Ljava/lang/Boolean;)Z
 HSPLcom/alwaysmu/app/SectionCollapsePolicy;->prefKey(Lcom/alwaysmu/app/CollapsibleSection;)Ljava/lang/String;
 HSPLcom/alwaysmu/app/SectionCollapsePolicy;->parseExpandedIds(Ljava/util/Collection;)Ljava/util/Set;
 Lcom/alwaysmu/app/SectionCollapsePolicy;

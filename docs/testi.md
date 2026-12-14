@@ -6,7 +6,9 @@ alla lettera da altre voci del Piano restano come sono, anche se una regola
 direbbe altro: li controlla `scripts/test_testi_piano.py` (per esempio «Nessuna
 rete: riprendo quando torna», «Fascia di silenzio fino alle HH:MM», «Per le
 cuffie X apro prima l'app: l'audio usciva come chiamata», «Attivo · Spotify in
-riproduzione» e i tre testi delle snackbar della voce 60).
+riproduzione», i tre testi delle snackbar della voce 60 e il titolo «Avanzate» della
+voce 59, di una parola come «Volume» e «Servizio», controllato da
+`scripts/test_collapsible_sections.py`).
 
 ## Le 5 regole
 

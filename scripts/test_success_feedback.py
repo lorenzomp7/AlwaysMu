@@ -131,8 +131,8 @@ class OptInToltoTest(unittest.TestCase):
         self.assertNotIn("successFeedbackEnabled", main)
         self.assertNotIn("KEY_SUCCESS_SEQ", main)
         self.assertNotIn("FeedbackPolicy", main)
-        attiva = corpo(main, "private fun hasActiveSectionConfig(")
-        self.assertNotIn("successFeedback", attiva)
+        # «Avanzate» non si apre più da sola (Piano N° 59): niente configurazione attiva.
+        self.assertNotIn("hasActiveSectionConfig", main)
 
     def test_chiave_resta_in_prefs(self):
         # Compatibilità: la chiave resta, solo non si legge più dall'interfaccia.

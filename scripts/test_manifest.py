@@ -474,7 +474,8 @@ class CompatibilitaTest(unittest.TestCase):
             if el.get(f"{AND}id")
         ]
         self.assertLess(ids.index("notificationPlay"), ids.index("compatTryButton"))
-        self.assertLess(ids.index("compatTryButton"), ids.index("sectionVolume"))
+        # Piano N° 59: le opzioni dell'app stanno in «Avanzate», prima di «Risveglio».
+        self.assertLess(ids.index("compatTryButton"), ids.index("sectionCompanion"))
         button = by_id(main, "compatTryButton")
         self.assertEqual("@string/compat_try_button", button.get(f"{AND}text"))
         self.assertGreaterEqual(float(button.get(f"{AND}minHeight")[:-2]), 48)

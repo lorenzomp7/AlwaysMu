@@ -196,8 +196,7 @@ l'audio parte in modalità chiamata, AlwaysMu accende da solo «apri l'app prima
 dispositivo e lo dice una volta con una notifica: «Per le cuffie X apro prima l'app: l'audio
 usciva come chiamata». In *Dispositivi* puoi cambiarlo.
 
-Con l'opzione *Torna alla Home dopo l'avvio* (in *Servizio* → *Opzioni avanzate del
-servizio*, spenta di default) AlwaysMu chiede la schermata Home circa un secondo e mezzo
+Con l'opzione *Torna alla Home dopo l'avvio* (in *Avanzate*, spenta di default) AlwaysMu chiede la schermata Home circa un secondo e mezzo
 dopo che la musica è partita, ma solo se è stato AlwaysMu ad aprire l'app musicale con
 schermo acceso e telefono sbloccato. Non torna all'app di prima (per esempio il
 navigatore) e non può accorgersi se nel frattempo hai cambiato app o stai usando il

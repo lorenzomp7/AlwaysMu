@@ -138,8 +138,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var firstRunSkip: Button
 
     /**
-     * Sezioni collassabili (Piano N° 59, [SectionCollapsePolicy]): viste di
-     * toggle e contenuto per sezione e insieme delle sezioni ora espanse
+     * Sezione ripiegabile «Avanzate» (Piano N° 59, [SectionCollapsePolicy]): viste di
+     * toggle e contenuto e insieme delle sezioni ora espanse
      * (salvato in `savedInstanceState` con gli id stabili). Lo stato nelle
      * preferenze si scrive solo al tocco dell'utente sul toggle.
      */
@@ -551,7 +551,7 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * Titolo e titoli di sezione come intestazioni TalkBack (Piano N° 62): si navigano
-     * con il controllo «Intestazioni». Assorbe «Dispositivi» e «Per funzionare bene».
+     * con il controllo «Intestazioni». Include i sottotitoli dentro «Avanzate».
      */
     private fun setupHeadings() {
         for (id in listOf(
@@ -566,16 +566,16 @@ class MainActivity : AppCompatActivity() {
     // ---------- Sezioni collassabili (Piano N° 59) ----------
 
     /**
-     * Tre gruppi collassabili indipendenti (niente fisarmonica, niente
-     * animazione: solo GONE/VISIBLE): opzioni avanzate dentro «Servizio»,
-     * risveglio con dispositivo associato e diagnostica. Header, prima
-     * configurazione, introduzione, «App musicale», «Volume»,
-     * «Dispositivi», «Per funzionare bene», intervallo completo e
-     * «Controlla ora» restano sempre visibili.
+     * Un'unica sezione ripiegabile, «Avanzate» (solo GONE/VISIBLE, senza
+     * animazione): dentro stanno testo introduttivo, intervallo, volume
+     * sempre, schermo spento, opzioni del servizio, dispositivi, permessi,
+     * opzioni dell'app, risveglio, diagnostica e scorciatoie. In vista
+     * restano header, prima configurazione, «App musicale», «Volume» e la
+     * barra fissa.
      *
      * Stato iniziale da [SectionCollapsePolicy.resolve]: ripristinato da
      * [savedInstanceState] (id espansi, sconosciuti ignorati) > salvato
-     * nelle preferenze > configurazione attiva > collassato. Qui non si
+     * nelle preferenze > ripiegata. Qui non si
      * scrive nessuna preferenza: lo stato salvato si scrive solo al tocco
      * dell'utente sul toggle, altrimenti una prima installazione
      * sembrerebbe «vecchia» allo snapshot della prima configurazione
@@ -583,20 +583,10 @@ class MainActivity : AppCompatActivity() {
      */
     private fun setupCollapsibleSections(savedInstanceState: Bundle?) {
         sectionViews = mapOf(
-            CollapsibleSection.SERVICE_ADVANCED to SectionViews(
+            CollapsibleSection.ADVANCED to SectionViews(
                 findViewById(R.id.sectionServiceAdvanced),
                 findViewById(R.id.serviceAdvancedContent),
                 R.string.section_service_advanced,
-            ),
-            CollapsibleSection.COMPANION to SectionViews(
-                findViewById(R.id.sectionCompanion),
-                findViewById(R.id.companionContent),
-                R.string.section_companion_wake,
-            ),
-            CollapsibleSection.DIAGNOSTICS to SectionViews(
-                findViewById(R.id.sectionDiag),
-                findViewById(R.id.diagContent),
-                R.string.section_diag,
             ),
         )
         // Chiave assente nel bundle = nessuno stato ripristinato (null);
@@ -610,10 +600,8 @@ class MainActivity : AppCompatActivity() {
         }
         for (section in CollapsibleSection.entries) {
             val expanded = SectionCollapsePolicy.resolve(
-                section = section,
                 restored = restoredIds?.let { section in it },
                 saved = prefs.sectionExpanded(section),
-                hasActiveConfig = hasActiveSectionConfig(section),
             )
             applySectionExpanded(section, expanded)
             sectionViews.getValue(section).toggle.setOnClickListener { toggle ->
@@ -627,25 +615,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Configurazione attiva dentro una sezione: espande di default solo
-     * senza stato salvato. Avanzate del servizio: apri prima,
-     * ritorno alla Home, ore di silenzio o uscita diversa da
-     * solo esterni.
-     * Companion: risveglio attivo. Diagnostica: mai attiva.
-     */
-    private fun hasActiveSectionConfig(section: CollapsibleSection): Boolean = when (section) {
-        CollapsibleSection.SERVICE_ADVANCED ->
-            prefs.openAppFirst ||
-                prefs.homeReturnEnabled ||
-                prefs.quietSchedule.enabled || prefs.startOutput != OutputSetting.EXTERNAL_ONLY
-        CollapsibleSection.COMPANION -> prefs.companionWakeEnabled
-        CollapsibleSection.DIAGNOSTICS -> false
-    }
-
-    /**
      * Espansione forzata di navigazione (es. dalla prima configurazione):
      * con `persist = false` non scrive nelle preferenze, così alla prossima
-     * apertura vale di nuovo lo stato salvato o la configurazione attiva.
+     * apertura vale di nuovo lo stato salvato o, senza, ripiegata.
      */
     private fun expandSection(section: CollapsibleSection, persist: Boolean) {
         setSectionExpanded(section, expanded = true, persist = persist)
@@ -664,8 +636,8 @@ class MainActivity : AppCompatActivity() {
     /**
      * GONE/VISIBLE senza animazione, chevron e descrizione TalkBack
      * «titolo, sezione espansa/compressa» aggiornati. Al collasso, se il
-     * focus è dentro il contenuto, si sposta sul toggle prima del GONE,
-     * così non si perde.
+     * focus è dentro il contenuto, si sposta sul toggle prima del GONE
+     * (chiudendo la tastiera se era in un campo), così non si perde.
      */
     private fun applySectionExpanded(section: CollapsibleSection, expanded: Boolean) {
         val views = sectionViews.getValue(section)
@@ -674,7 +646,7 @@ class MainActivity : AppCompatActivity() {
             var focused: View? = currentFocus
             while (focused != null) {
                 if (focused == views.content) {
-                    views.toggle.requestFocus()
+                    currentFocus?.let { hideKeyboard(it, views.toggle) }
                     break
                 }
                 focused = focused.parent as? View
@@ -740,9 +712,8 @@ class MainActivity : AppCompatActivity() {
         }
         firstRunSecondary.setOnClickListener {
             // Espansione forzata di navigazione (Piano N° 59), mai persistita,
-            // prima di scroll e focus: oggi nessun passo punta a una sezione
-            // collassabile (app e permessi sono sempre visibili), la mappatura
-            // pura lo dichiara e qui resta il punto unico di espansione.
+            // prima di scroll e focus: il passo permessi punta dentro «Avanzate»
+            // (la mappatura pura lo dichiara), app e avvio no.
             SectionCollapsePolicy.sectionForFirstRunStep(firstRunStep)
                 ?.let { expandSection(it, persist = false) }
             when (firstRunStep) {

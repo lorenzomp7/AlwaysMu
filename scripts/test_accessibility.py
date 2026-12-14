@@ -368,9 +368,11 @@ class HeaderFissoTest(unittest.TestCase):
         self.assertEqual(len(intros), 1)
         intro = intros[0]
         self.assertIn(scroll, self.ancestors(intro))
-        # In cima allo scroll: prima della prima sezione.
+        # Piano N° 59 (D-3): il testo introduttivo è il primo elemento di «Avanzate»,
+        # prima del suo primo sottotitolo.
+        self.assertIn(by_id(self.root, "serviceAdvancedContent"), self.ancestors(intro))
         self.assertLess(
-            self.order[id(intro)], self.order[id(by_id(self.root, "sectionApp"))]
+            self.order[id(intro)], self.order[id(by_id(self.root, "sectionService"))]
         )
         check_now = by_id(self.root, "checkNowButton")
         self.assertNotIn(scroll, self.ancestors(check_now))

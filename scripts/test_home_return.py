@@ -207,9 +207,8 @@ class InterfacciaTest(unittest.TestCase):
         main = sorgente("MainActivity.kt")
         self.assertIn("R.id.homeReturn", main)
         self.assertIn("prefs.homeReturnEnabled", main)
-        attive = corpo(
-            main, "private fun hasActiveSectionConfig", "private fun expandSection")
-        self.assertIn("prefs.homeReturnEnabled", attive)
+        # Piano N° 59: «Avanzate» non si apre più da sola, niente configurazione attiva.
+        self.assertNotIn("hasActiveSectionConfig", main)
 
 
 class RegistroTest(unittest.TestCase):

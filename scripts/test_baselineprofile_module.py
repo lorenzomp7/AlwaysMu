@@ -100,6 +100,7 @@ class ModuloTest(unittest.TestCase):
             ("statusText", "activity_main.xml"),
             ("scroll", "activity_main.xml"),
             ("devicesButton", "activity_main.xml"),
+            ("sectionServiceAdvanced", "activity_main.xml"),
             ("devicesTitle", "activity_devices.xml"),
         ):
             self.assertIn(f'By.res(TARGET_PACKAGE, "{id_}")', percorso)
