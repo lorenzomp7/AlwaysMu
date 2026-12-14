@@ -96,24 +96,25 @@ c'è scritto «da completare con l'audit» il dato non è ancora stato letto dal
 
 ## Provato sul telefono
 
-Per ogni metodo: ✓ parte, ✗ non parte, – non provato. Prova con l'app chiusa
+Per ogni metodo: ✓ parte, ✗ non parte, – non provato. «Play dalla notifica» vale solo per la
+versione completa. Prova con l'app chiusa
 (rimossa dalle recenti) e schermo bloccato, poi con l'app in background.
 
-| App | Sessione | Browser `EXTRA_RECENT` | Tasto all'app | Tasto di sistema | Apertura + play | Ricerca vuota | Telefono / versione app | Note |
-|---|---|---|---|---|---|---|---|---|
-| Spotify | – | – | – | – | – | – | | |
-| Amazon Music | – | – | – | – | – | – | | |
-| Deezer | – | – | – | – | – | – | | |
-| Tidal | – | – | – | – | – | – | | |
-| Apple Music | – | – | – | – | – | – | | |
-| YouTube Music | – | – | – | – | – | – | | In background di norma suona solo con Premium (Piano, punto 21) |
-| SoundCloud | – | – | – | – | – | – | | |
-| Qobuz | – | – | – | – | – | – | | |
-| Idagio | – | – | – | – | – | – | | |
-| Mixcloud | – | – | – | – | – | – | | |
-| Audiomack | – | – | – | – | – | – | | |
-| Bandcamp | – | – | – | – | – | – | | |
-| Brave Browser | – | – | – | – | – | – | | Dipende dalla scheda aperta (Piano, punto 33) |
+| App | Sessione | Play dalla notifica | Browser `EXTRA_RECENT` | Tasto all'app | Tasto di sistema | Apertura + play | Ricerca vuota | Telefono / versione app | Note |
+|---|---|---|---|---|---|---|---|---|---|
+| Spotify | – | – | – | – | – | – | – | | |
+| Amazon Music | – | – | – | – | – | – | – | | |
+| Deezer | – | – | – | – | – | – | – | | |
+| Tidal | – | – | – | – | – | – | – | | |
+| Apple Music | – | – | – | – | – | – | – | | |
+| YouTube Music | – | – | – | – | – | – | – | | In background di norma suona solo con Premium (Piano, punto 21) |
+| SoundCloud | – | – | – | – | – | – | – | | |
+| Qobuz | – | – | – | – | – | – | – | | |
+| Idagio | – | – | – | – | – | – | – | | |
+| Mixcloud | – | – | – | – | – | – | – | | |
+| Audiomack | – | – | – | – | – | – | – | | |
+| Bandcamp | – | – | – | – | – | – | – | | |
+| Brave Browser | – | – | – | – | – | – | – | | Dipende dalla scheda aperta (Piano, punto 33) |
 
 Le differenze tra «dichiarato» e «provato» vanno spiegate nelle note (per esempio un
 MediaBrowserService esportato che rifiuta i client sconosciuti).
@@ -133,7 +134,7 @@ contesto «Adesso» (chiamata, fase, fascia di silenzio, pausa: solo informativo
 - **dichiarato / non dichiarato**: l'app dichiara o no quel modo (servizio multimediale per la
   ripresa, ricevitore MEDIA_BUTTON per il tasto diretto, icona nel launcher per l'apertura —
   «senza icona nel launcher» non vuol dire «non installata» —, attività play-from-search per la
-  ricerca vuota, con l'opzione per app accesa o spenta nel dettaglio). Il tasto di sistema è
+  ricerca vuota, con «Riproduci qualcosa» scelto o no per il dispositivo attivo nel dettaglio). Il tasto di sistema è
   sempre possibile da inviare, con esito non garantito. Per la pagina scelta U: nessuna pagina
   impostata = opzione spenta; pagina impostata e gestore https dichiarato nell'app = dichiarato;
   pagina impostata senza gestore = non dichiarato (al tentativo AlwaysMu apre l'app come sempre).
@@ -141,12 +142,12 @@ contesto «Adesso» (chiamata, fase, fascia di silenzio, pausa: solo informativo
   mai l'indirizzo o il sito. La sintesi non cambia per U.
 - **presente ora / assente ora**: sessione multimediale dell'app (solo versione completa con
   accesso alle notifiche, con il solo codice di stato, mai il titolo) o unico pulsante Play
-  sicuro sulla sua notifica multimediale (solo completa, solo con l'opzione per app accesa;
-  non si distingue tra pulsante ambiguo, Pause presente o nessun pulsante).
-- **non verificabile / permesso mancante / opzione spenta / non applicabile**: nella standard
-  la sessione è non verificabile (mai «assente»: senza accesso alle notifiche AlwaysMu non la
-  vede) e il Play dalla notifica non è applicabile; nella completa senza accesso è permesso
-  mancante, con l'opzione spenta le notifiche non vengono guardate.
+  sicuro sulle sue notifiche, con controlli multimediali o con pulsanti (solo completa con
+  l'accesso alle notifiche, senza opzioni per app; non si distingue tra pulsante ambiguo, Pause presente o nessun pulsante).
+- **non verificabile / permesso mancante / non applicabile**: nella standard la sessione è non
+  verificabile (mai «assente»: senza accesso alle notifiche AlwaysMu non la vede) e il Play
+  dalla notifica non è applicabile; nella completa senza accesso è permesso mancante. Un
+  controllo salvato da una versione con l'opzione per app può mostrare ancora «opzione spenta».
 
 Dichiarato non vuol dire provato, e presente ora non vuol dire che il comando faccia partire
 la musica: l'esito vero si vede solo sul telefono. La tabella «Ultimi controlli» in schermata
@@ -165,10 +166,11 @@ La prova attiva è la Fase B qui sotto.
 
 Dalla schermata «Prova questa app», il pulsante «Prova davvero i metodi» apre la schermata
 «Prova app» (non esportata). «Avvia la prova» prova uno alla volta i metodi del punto 9 —
-S sessione (nella standard solo se la sessione dell'app è visibile), R ripresa senza aprire
-l'app, B tasto all'app, K tasto di sistema, L apertura dell'app — prima tutti con l'**app
-chiusa**, poi tutti con l'**app in background**. Il Play dalla notifica no: è un'opzione per
-app, non un metodo dell'ordine.
+S sessione (nella standard solo se la sessione dell'app è visibile), N Play dalla notifica
+(solo versione completa), R ripresa senza aprire l'app, B tasto all'app, K tasto di sistema, L
+apertura dell'app — prima tutti con l'**app chiusa**, poi tutti con l'**app in background**: 12
+passi nella completa (fino a 5 minuti), 8 o 10 nella standard, senza N. Con l'app chiusa il Play
+dalla notifica è di norma «non disponibile» (la notifica non c'è) e non dà verdetto.
 
 Per ogni passo: pausa e attesa che la musica si fermi (al massimo 5 s); con l'app chiusa la
 chiusura dell'app, poi 1,5 s di attesa; volume al valore scelto per
@@ -224,70 +226,83 @@ delle righe corrispondenti.
 | App | Metodo | App chiusa | Chiusura | App in background | Note |
 |---|---|---|---|---|---|
 | Spotify | sessione | da provare | da provare | da provare |  |
+| Spotify | Play dalla notifica | da provare | da provare | da provare | Solo versione completa |
 | Spotify | ripresa senza aprire l'app | da provare | da provare | da provare |  |
 | Spotify | tasto all'app | da provare | da provare | da provare |  |
 | Spotify | tasto di sistema | da provare | da provare | da provare |  |
 | Spotify | apertura dell'app | da provare | da provare | da provare |  |
 | Amazon Music | sessione | da provare | da provare | da provare |  |
+| Amazon Music | Play dalla notifica | da provare | da provare | da provare | Solo versione completa |
 | Amazon Music | ripresa senza aprire l'app | da provare | da provare | da provare |  |
 | Amazon Music | tasto all'app | da provare | da provare | da provare |  |
 | Amazon Music | tasto di sistema | da provare | da provare | da provare |  |
 | Amazon Music | apertura dell'app | da provare | da provare | da provare |  |
 | Deezer | sessione | da provare | da provare | da provare |  |
+| Deezer | Play dalla notifica | da provare | da provare | da provare | Solo versione completa |
 | Deezer | ripresa senza aprire l'app | da provare | da provare | da provare |  |
 | Deezer | tasto all'app | da provare | da provare | da provare |  |
 | Deezer | tasto di sistema | da provare | da provare | da provare |  |
 | Deezer | apertura dell'app | da provare | da provare | da provare |  |
 | Tidal | sessione | da provare | da provare | da provare |  |
+| Tidal | Play dalla notifica | da provare | da provare | da provare | Solo versione completa |
 | Tidal | ripresa senza aprire l'app | da provare | da provare | da provare |  |
 | Tidal | tasto all'app | da provare | da provare | da provare |  |
 | Tidal | tasto di sistema | da provare | da provare | da provare |  |
 | Tidal | apertura dell'app | da provare | da provare | da provare |  |
 | Apple Music | sessione | da provare | da provare | da provare |  |
+| Apple Music | Play dalla notifica | da provare | da provare | da provare | Solo versione completa |
 | Apple Music | ripresa senza aprire l'app | da provare | da provare | da provare |  |
 | Apple Music | tasto all'app | da provare | da provare | da provare |  |
 | Apple Music | tasto di sistema | da provare | da provare | da provare |  |
 | Apple Music | apertura dell'app | da provare | da provare | da provare |  |
 | YouTube Music | sessione | da provare | da provare | da provare | Senza Premium di norma non suona in background |
+| YouTube Music | Play dalla notifica | da provare | da provare | da provare | Solo versione completa; Senza Premium di norma non suona in background |
 | YouTube Music | ripresa senza aprire l'app | da provare | da provare | da provare | Senza Premium di norma non suona in background |
 | YouTube Music | tasto all'app | da provare | da provare | da provare | Senza Premium di norma non suona in background |
 | YouTube Music | tasto di sistema | da provare | da provare | da provare | Senza Premium di norma non suona in background |
-| YouTube Music | apertura dell'app | da provare | da provare | da provare |  |
+| YouTube Music | apertura dell'app | da provare | da provare | da provare | Senza Premium di norma non suona in background |
 | SoundCloud | sessione | da provare | da provare | da provare |  |
+| SoundCloud | Play dalla notifica | da provare | da provare | da provare | Solo versione completa |
 | SoundCloud | ripresa senza aprire l'app | da provare | da provare | da provare |  |
 | SoundCloud | tasto all'app | da provare | da provare | da provare |  |
 | SoundCloud | tasto di sistema | da provare | da provare | da provare |  |
 | SoundCloud | apertura dell'app | da provare | da provare | da provare |  |
 | Qobuz | sessione | da provare | da provare | da provare |  |
+| Qobuz | Play dalla notifica | da provare | da provare | da provare | Solo versione completa |
 | Qobuz | ripresa senza aprire l'app | da provare | da provare | da provare |  |
 | Qobuz | tasto all'app | da provare | da provare | da provare |  |
 | Qobuz | tasto di sistema | da provare | da provare | da provare |  |
 | Qobuz | apertura dell'app | da provare | da provare | da provare |  |
 | Idagio | sessione | da provare | da provare | da provare |  |
+| Idagio | Play dalla notifica | da provare | da provare | da provare | Solo versione completa |
 | Idagio | ripresa senza aprire l'app | da provare | da provare | da provare |  |
 | Idagio | tasto all'app | da provare | da provare | da provare |  |
 | Idagio | tasto di sistema | da provare | da provare | da provare |  |
 | Idagio | apertura dell'app | da provare | da provare | da provare |  |
 | Mixcloud | sessione | da provare | da provare | da provare |  |
+| Mixcloud | Play dalla notifica | da provare | da provare | da provare | Solo versione completa |
 | Mixcloud | ripresa senza aprire l'app | da provare | da provare | da provare |  |
 | Mixcloud | tasto all'app | da provare | da provare | da provare |  |
 | Mixcloud | tasto di sistema | da provare | da provare | da provare |  |
 | Mixcloud | apertura dell'app | da provare | da provare | da provare |  |
 | Audiomack | sessione | da provare | da provare | da provare |  |
+| Audiomack | Play dalla notifica | da provare | da provare | da provare | Solo versione completa |
 | Audiomack | ripresa senza aprire l'app | da provare | da provare | da provare |  |
 | Audiomack | tasto all'app | da provare | da provare | da provare |  |
 | Audiomack | tasto di sistema | da provare | da provare | da provare |  |
 | Audiomack | apertura dell'app | da provare | da provare | da provare |  |
 | Bandcamp | sessione | da provare | da provare | da provare |  |
+| Bandcamp | Play dalla notifica | da provare | da provare | da provare | Solo versione completa |
 | Bandcamp | ripresa senza aprire l'app | da provare | da provare | da provare |  |
 | Bandcamp | tasto all'app | da provare | da provare | da provare |  |
 | Bandcamp | tasto di sistema | da provare | da provare | da provare |  |
 | Bandcamp | apertura dell'app | da provare | da provare | da provare |  |
-| Brave Browser | sessione | da provare | da provare | da provare | Dipende dalla scheda aperta con l'audio (punto 33) |
-| Brave Browser | ripresa senza aprire l'app | da provare | da provare | da provare | Dipende dalla scheda aperta con l'audio (punto 33) |
-| Brave Browser | tasto all'app | da provare | da provare | da provare | Dipende dalla scheda aperta con l'audio (punto 33) |
-| Brave Browser | tasto di sistema | da provare | da provare | da provare | Dipende dalla scheda aperta con l'audio (punto 33) |
-| Brave Browser | apertura dell'app | da provare | da provare | da provare | Dipende dalla scheda aperta con l'audio (punto 33) |
+| Brave Browser | sessione | da provare | da provare | da provare | Dipende dalla scheda aperta con l'audio, punto 33 |
+| Brave Browser | Play dalla notifica | da provare | da provare | da provare | Solo versione completa; Dipende dalla scheda aperta con l'audio, punto 33 |
+| Brave Browser | ripresa senza aprire l'app | da provare | da provare | da provare | Dipende dalla scheda aperta con l'audio, punto 33 |
+| Brave Browser | tasto all'app | da provare | da provare | da provare | Dipende dalla scheda aperta con l'audio, punto 33 |
+| Brave Browser | tasto di sistema | da provare | da provare | da provare | Dipende dalla scheda aperta con l'audio, punto 33 |
+| Brave Browser | apertura dell'app | da provare | da provare | da provare | Dipende dalla scheda aperta con l'audio, punto 33 |
 
 ## Ripresa automatica alla connessione (punto 47)
 
@@ -354,10 +369,10 @@ app è `MethodRanker.DEFAULT_ORDER`, sessione → Play dalla notifica → ripres
 l'app → tasto all'app → tasto di sistema → apertura (codici `S N R B K L`); nella standard
 il Play dalla notifica non c'è e l'ordine resta `S R B K L` (i dati salvati dalla 1.0.12,
 senza `R`, restano validi; le statistiche `N` si conservano anche nella standard, ma un
-preferito `N` lì si ignora). Il Play dalla notifica (punto 12) è solo completa e solo con
-l'opt-in per app acceso (spento di default): guarda solo i pulsanti della notifica
-multimediale di quell'app, una volta per tentativo; nessuna colonna nelle tabelle qui
-sopra, perché non ci sono ancora dati provati sul telefono per questo metodo. Sul telefono ogni app
+preferito `N` lì si ignora). Il Play dalla notifica (punto 12) è solo completa, senza opzioni per app: con
+l'accesso alle notifiche guarda solo i pulsanti delle notifiche di quell'app (con controlli
+multimediali o con pulsanti), una volta per tentativo, e la colonna «Play dalla notifica» di
+«Provato sul telefono» resta – finché non è provato sul telefono. Sul telefono ogni app
 impara da sola: prima l'ultimo metodo riuscito, dimenticato dopo 3 fallimenti di fila, ordine
 standard ogni 10 tentativi (opzione «Ricorda il metodo…», acceso di default). Un ordine iniziale
 diverso per app resta da decidere con i dati delle due tabelle.
@@ -369,7 +384,7 @@ comandi precedenti dello stesso tentativo e a tutti quelli prima di «Esito: nes
 dopo «apertura dell'app» il risultato vale per la colonna «Apertura + play». Annota telefono e
 versione dell'app; righe «Tentativo annullato» o «ancora in caricamento» non contano.
 
-La ripresa con `EXTRA_RECENT` dopo sessione e Play dalla notifica (solo completa con
-opt-in) è ora l'ordine standard per tutte le app che hanno un servizio esportato
-(punto 8); per Brave, senza servizio, non si prova. Con nulla da riprendere resta da
-fare la ricerca vuota (punto 13).
+La ripresa con `EXTRA_RECENT` dopo sessione e Play dalla notifica (solo completa) è ora l'ordine standard per tutte le app che hanno un servizio esportato
+(punto 8); per Brave, senza servizio, non si prova. Con nulla da riprendere vale la scelta del dispositivo (punto 13, senza scelta
+niente): ricerca vuota con `setPackage` e componente dell'app, prima dalla sessione nella
+completa, oppure playlist.

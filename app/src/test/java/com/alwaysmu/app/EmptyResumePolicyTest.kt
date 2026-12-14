@@ -10,15 +10,70 @@ class EmptyResumePolicyTest {
     @Test
     fun `matrice di resolve`() {
         val ok = "spotify:playlist:37i9dQZF1DXcBWIGoYBM5M"
-        for (optIn in listOf(false, true)) for (uri in listOf(null, ok, "intent:#Intent;end")) {
-            assertEquals(if (optIn) EmptyResume.Search else EmptyResume.None, EmptyResumePolicy.resolve(null, optIn, uri))
-            assertEquals(EmptyResume.None, EmptyResumePolicy.resolve(EmptyAction.NOTHING, optIn, uri))
-            assertEquals(EmptyResume.Search, EmptyResumePolicy.resolve(EmptyAction.PLAY_SOMETHING, optIn, uri))
+        for (uri in listOf(null, ok, "intent:#Intent;end")) {
+            assertEquals(EmptyResume.None, EmptyResumePolicy.resolve(EmptyAction.NOTHING, uri))
+            assertEquals(EmptyResume.Search, EmptyResumePolicy.resolve(EmptyAction.PLAY_SOMETHING, uri))
             assertEquals(
                 if (uri == ok) EmptyResume.Playlist(ok) else EmptyResume.None,
-                EmptyResumePolicy.resolve(EmptyAction.PLAYLIST, optIn, uri),
+                EmptyResumePolicy.resolve(EmptyAction.PLAYLIST, uri),
             )
         }
+    }
+
+    @Test
+    fun `resolve - senza scelta niente`() {
+        val ok = "spotify:playlist:37i9dQZF1DXcBWIGoYBM5M"
+        for (uri in listOf(null, ok, "intent:#Intent;end")) {
+            assertEquals(EmptyResume.None, EmptyResumePolicy.resolve(null, uri))
+        }
+    }
+
+    @Test
+    fun `forAttempt - senza dispositivo o senza scelta niente ricerca`() {
+        val key = DeviceKey(DeviceKind.BLUETOOTH, "Auto", "12:34")
+        val g = GlobalSettings("com.spotify.music", 50, false, 0, speakerEnabled = true, openAppFirst = false)
+        assertEquals(EmptyResume.None, EmptyResumePolicy.forAttempt(null))
+        assertEquals(EmptyResume.None, EmptyResumePolicy.forAttempt(DeviceProfiles.resolve(null, key, g)))
+        assertEquals(EmptyResume.None, EmptyResumePolicy.forAttempt(DeviceProfiles.resolve(DeviceProfile(key), key, g)))
+        assertEquals(
+            EmptyResume.Search,
+            EmptyResumePolicy.forAttempt(DeviceProfiles.resolve(DeviceProfile(key, emptyAction = EmptyAction.PLAY_SOMETHING), key, g)),
+        )
+        val ok = "spotify:playlist:x"
+        assertEquals(
+            EmptyResume.Playlist(ok),
+            EmptyResumePolicy.forAttempt(
+                DeviceProfiles.resolve(DeviceProfile(key, emptyAction = EmptyAction.PLAYLIST, playlistUri = ok), key, g),
+            ),
+        )
+    }
+
+    @Test
+    fun `intentSpec - pacchetto e componente della stessa app, query vuota`() {
+        val spec = PlayFromSearchPolicy.intentSpec("com.spotify.music", "com.spotify.music", "com.spotify.Search")
+        assertEquals(PlayFromSearchPolicy.ACTION, spec?.action)
+        assertEquals("com.spotify.music", spec?.pkg)
+        assertEquals("com.spotify.Search", spec?.className)
+        assertEquals("", spec?.query)
+        // Un componente di un'altra app non si usa.
+        assertNull(PlayFromSearchPolicy.intentSpec("com.spotify.music", "com.altra.app", "x.Y"))
+    }
+
+    @Test
+    fun `searchChosen - solo la scelta riproduci qualcosa del dispositivo attivo`() {
+        val a = DeviceKey(DeviceKind.BLUETOOTH, "Auto", "12:34")
+        val b = DeviceKey(DeviceKind.BLUETOOTH, "Cuffie", "56:78")
+        val profiles = listOf(
+            DeviceProfile(a, emptyAction = EmptyAction.PLAY_SOMETHING),
+            DeviceProfile(b, emptyAction = EmptyAction.PLAYLIST, playlistUri = "spotify:playlist:x"),
+        )
+        assertEquals(true, EmptyResumePolicy.searchChosen(profiles, a))
+        assertEquals(false, EmptyResumePolicy.searchChosen(profiles, b))
+        assertEquals(false, EmptyResumePolicy.searchChosen(profiles, null))
+        assertEquals(false, EmptyResumePolicy.searchChosen(emptyList(), a))
+        assertEquals(false, EmptyResumePolicy.searchChosen(listOf(DeviceProfile(a)), a))
+        assertEquals(false, EmptyResumePolicy.searchChosen(listOf(DeviceProfile(a, emptyAction = EmptyAction.NOTHING)), a))
+        assertEquals(false, EmptyResumePolicy.searchChosen(listOf(profiles[0]), b))
     }
 
     @Test
@@ -102,9 +157,11 @@ class EmptyResumePolicyTest {
         assertEquals(false, PlayFromSearchPolicy.actionsSupportSearch(null))
         assertEquals(2048L, PlayFromSearchPolicy.ACTION_PLAY_FROM_SEARCH)
         // Sessione fallita e intent impossibile: nessun comando, nessuna «Q».
-        assertEquals(false, PlayFromSearchPolicy.searchSent(viaSession = false, intentPossible = false))
-        assertEquals(true, PlayFromSearchPolicy.searchSent(viaSession = true, intentPossible = false))
-        assertEquals(true, PlayFromSearchPolicy.searchSent(viaSession = false, intentPossible = true))
+        assertEquals(SearchRoute.SESSION, PlayFromSearchPolicy.route(true, false, false))
+        assertEquals(SearchRoute.SESSION, PlayFromSearchPolicy.route(true, true, true))
+        assertEquals(SearchRoute.INTENT, PlayFromSearchPolicy.route(false, true, true))
+        assertEquals(SearchRoute.NONE, PlayFromSearchPolicy.route(false, false, true))
+        assertEquals(SearchRoute.NONE, PlayFromSearchPolicy.route(false, true, false))
         assertEquals(
             EmptyCommand.SEARCH,
             EmptyCommandPolicy.decide(EmptyResume.Search, false, true, false, false, false, false, sessionSearch = true),

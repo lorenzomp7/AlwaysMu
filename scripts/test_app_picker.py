@@ -247,7 +247,7 @@ class PuntiDUsoTest(unittest.TestCase):
         self.assertEqual(1, dialogo.count("fun showMainAppPicker("))
         pick = dialogo[dialogo.index("fun showMainAppPicker("):]
         self.assertIn("app.installedPackage(packageManager)", pick)
-        self.assertIn("AppPickerEntry(pkg, app.label, emptySearchOptIn = prefs.playFromSearch(app.key))", pick)
+        self.assertIn("AppPickerEntry(pkg, app.label, emptySearchOptIn = searchChosen)", pick)
         self.assertIn("Intent.CATEGORY_LAUNCHER", pick)
         self.assertIn(
             "AppSearchPolicy.mergeKnownAndInstalled(known, installed, context.packageName)", pick
@@ -266,11 +266,11 @@ class PuntiDUsoTest(unittest.TestCase):
             "loadLabel(packageManager)",
             "music.defaultMusicAppResolution()",
             "music.commandableEntries(",
-            "prefs.playFromSearch(",
+            "EmptyResumePolicy.searchChosen(",
         ):
             self.assertIn(query, load)
         prima = pick[:pick.index("return showAppPicker(")]
-        for query in ("queryIntentActivities", "commandableEntries", "prefs.playFromSearch"):
+        for query in ("queryIntentActivities", "commandableEntries", "EmptyResumePolicy.searchChosen"):
             self.assertNotIn(query, prima)
         self.assertIn("titleRes = R.string.other_app_title", pick)
         self.assertIn("AppSearchPolicy.musicAppFor(entry)", pick)

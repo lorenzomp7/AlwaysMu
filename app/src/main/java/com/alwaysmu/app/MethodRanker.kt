@@ -4,7 +4,7 @@ package com.alwaysmu.app
  * Metodi con cui un tentativo può far partire la musica, con il codice di una lettera usato nelle
  * preferenze e nel registro. LAUNCH è l'apertura dell'app e BROWSER la ripresa senza aprirla
  * (Piano N° 8, [BrowserResume]): nessun metodo di play. NOTIFICATION è il Play dalla
- * notifica multimediale (Piano N° 12, solo versione completa con opt-in per app): nella
+ * notifica (Piano N° 12, solo versione completa, senza opzione per app): nella
  * standard non è mai disponibile e un preferito N salvato si ignora, ma le sue statistiche
  * si conservano nel codec. R non c'è nei dati della 1.0.12, che scarta da sola una voce
  * R=… o un preferito R; allo stesso modo una versione vecchia senza N scarta una voce

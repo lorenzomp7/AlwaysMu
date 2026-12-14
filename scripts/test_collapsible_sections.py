@@ -44,8 +44,7 @@ GROUPS = {
             "devicesSectionTitle", "devicesNote", "devicesButton",
             "permSectionTitle", "permProgress", "permRows",
             "spotifyBroadcastNote", "playPauseFallback", "playPauseFallbackNote",
-            "playFromSearch", "playFromSearchNote", "notificationPlay",
-            "notificationPlayNote", "offlineContent", "browserUrlLayout",
+            "offlineContent", "browserUrlLayout",
             "browserUrlInput", "browserUrlNote", "browserUrlStatus",
             "browserUrlSave", "browserUrlDelete", "compatTryButton",
             "sectionCompanion", "companionContent", "companionUnavailable",
@@ -472,15 +471,14 @@ class MainActivityTest(unittest.TestCase):
 
 class ContenutiScaricatiTest(unittest.TestCase):
     """Piano N° 26: casella per app «Ha contenuti scaricati» in «App musicale» dopo
-    notificationPlay; via la casella globale dell'attesa della rete e la sua regola."""
+    il tasto di riserva; via la casella globale dell'attesa della rete e la sua regola."""
 
     def test_casella_per_app_e_globale_tolta(self):
         root = ET.parse(RES / "layout" / "activity_main.xml").getroot()
         ids = [el.get(f"{AND}id") or "" for el in root.iter()]
         self.assertNotIn("@+id/networkAwareRetry", ids)
         # Dopo la casella e il suo sottotitolo (Piano N° 61, docs/testi.md regola 2).
-        self.assertEqual(ids.index("@+id/notificationPlayNote") + 1, ids.index("@+id/offlineContent"))
-        self.assertEqual(ids.index("@+id/notificationPlay") + 1, ids.index("@+id/notificationPlayNote"))
+        self.assertEqual(ids.index("@+id/playPauseFallbackNote") + 1, ids.index("@+id/offlineContent"))
         code = (KT / "MainActivity.kt").read_text(encoding="utf-8")
         self.assertNotIn("networkAwareRetry", code)
         opzioni = corpo(code, "private fun refreshAppOptions()")

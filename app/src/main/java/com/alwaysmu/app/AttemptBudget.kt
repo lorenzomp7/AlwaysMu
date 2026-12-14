@@ -4,7 +4,7 @@ package com.alwaysmu.app
  * Comandi che un tentativo di avvio può dare. RESUME è la ripresa senza aprire l'app con
  * MediaBrowser ed EXTRA_RECENT (Piano N° 8, [BrowserResume]): asincrona, con un tetto proprio.
  * SEARCH è il play-from-search con ricerca vuota (Piano N° 13, [PlayFromSearchPolicy]): ultima
- * risorsa, solo con l'opt-in per app e dopo un'apertura. URL è la pagina
+ * risorsa, solo se il dispositivo ha scelto «Riproduci qualcosa» e dopo un'apertura. URL è la pagina
  * scelta da aprire al posto dell'app (Piano N° 33, [UrlFallbackPolicy]):
  * sostituisce LAUNCH nello stesso tetto di apertura ed esclude SEARCH.
  */
@@ -36,7 +36,7 @@ data class AttemptOutcome(
     val resumes: Int = 0,
     /** Ricerche vuote play-from-search (0 o 1, Piano N° 13). */
     val searches: Int = 0,
-    /** Play dalla notifica multimediale (0 o 1, Piano N° 12, solo completa con opt-in). */
+    /** Play dalla notifica multimediale (0 o 1, Piano N° 12, solo completa). */
     val notificationPlays: Int = 0,
     /** Pagine scelte aperte al posto dell'app (0 o 1, Piano N° 33); mai l'indirizzo. */
     val urls: Int = 0,
@@ -66,7 +66,7 @@ object PlayMethods {
  * Play dalla notifica multimediale con un tetto separato che non consuma i PLAY normali,
  * [maxResumes] riprese senza aprire l'app, [maxLaunches] aperture dell'app,
  * [maxPlayPauses] PLAY_PAUSE di riserva e [maxSearches] ricerche vuote play-from-search: al massimo
- * 7 comandi, e solo se il Play dalla notifica è usato con l'opt-in nella versione completa
+ * 7 comandi, e solo se il Play dalla notifica è usato nella versione completa
  * (altrimenti 6). La pagina scelta U (Piano N° 33) condivide il tetto di apertura con
  * LAUNCH (`launches + urls < 1`) ed esclude la ricerca vuota: totale invariato.
  * Nessun comando durante una chiamata o se la musica suona o sta già partendo.
@@ -109,7 +109,7 @@ class AttemptBudget(
      * PLAY_PAUSE solo con l'opzione dell'app accesa, dopo almeno un PLAY normale o dalla
      * notifica (la ripresa non conta; anche il solo Play dalla notifica lo abilita, Piano N° 12), una
      * volta e mai se è comparso un nuovo player (un secondo PLAY_PAUSE o uno su musica che parte la fermerebbe).
-     * SEARCH (ricerca vuota, Piano N° 13) solo con l'opt-in dell'app acceso ([searchEnabled]), dopo
+     * SEARCH (ricerca vuota, Piano N° 13) solo con la scelta del dispositivo ([searchEnabled]), dopo
      * almeno un'apertura dell'app (così la cadenza resta quella del backoff), mai dopo una
      * pagina scelta U (Piano N° 33) e una volta per tentativo. URL solo con pagina
      * configurata ([urlConfigured]) e apertura disponibile ([openingAvailable]: app
@@ -140,9 +140,8 @@ class AttemptBudget(
     /**
      * Un PLAY con questo [method] è ancora nel tetto? Solo a musica ferma e fuori
      * chiamata. Il Play dalla notifica (Piano N° 12) ha il tetto separato
-     * [maxNotificationPlays] e richiede l'opt-in dell'app acceso ora
-     * ([notificationEnabled], riletto fresco dal servizio; nella standard è sempre
-     * spento); gli altri metodi condividono [maxPlays].
+     * [maxNotificationPlays] e richiede [notificationEnabled] (riletto fresco dal
+     * servizio: vero solo nella completa); gli altri metodi condividono [maxPlays].
      */
     fun allowsPlay(
         method: PlayMethod,
@@ -161,7 +160,7 @@ class AttemptBudget(
     /**
      * Metodi da evitare ora per il solo budget (logica pura): PLAY normali esauriti
      * evitano sessione, tasto all'app e tasto di sistema ma non la notifica; Play
-     * dalla notifica esaurito o opt-in spento evita la notifica ma non gli altri.
+     * dalla notifica esaurito o non abilitato evita la notifica ma non gli altri.
      */
     fun avoidMethods(notificationEnabled: Boolean = false): Set<PlayMethod> = buildSet {
         if (plays >= maxPlays) {

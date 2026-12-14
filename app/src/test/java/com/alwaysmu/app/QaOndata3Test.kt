@@ -376,21 +376,21 @@ class QaOndata3Test {
     )
 
     @Test
-    fun `13 resolve - matrice completa profilo x opt-in x URI`() {
+    fun `13 resolve - matrice completa profilo x URI`() {
         val profiles = listOf<EmptyAction?>(null) + EmptyAction.entries
-        for (p in profiles) for (optIn in listOf(false, true)) for (u in uris) {
+        for (p in profiles) for (u in uris) {
             val expected = when (p) {
-                null -> if (optIn) EmptyResume.Search else EmptyResume.None
+                null -> EmptyResume.None
                 EmptyAction.NOTHING -> EmptyResume.None
                 EmptyAction.PLAY_SOMETHING -> EmptyResume.Search
                 EmptyAction.PLAYLIST -> PlaylistUriPolicy.validate(u)?.let { EmptyResume.Playlist(it) } ?: EmptyResume.None
             }
-            val got = EmptyResumePolicy.resolve(p, optIn, u)
-            assertEquals("$p $optIn $u", expected, got)
+            val got = EmptyResumePolicy.resolve(p, u)
+            assertEquals("$p $u", expected, got)
             if (got is EmptyResume.Playlist) assertEquals(got.uri, PlaylistUriPolicy.validate(got.uri))
         }
         assertEquals(EmptyResume.Playlist("https://open.spotify.com/playlist/x"),
-            EmptyResumePolicy.resolve(EmptyAction.PLAYLIST, false, "HTTPS://OPEN.SPOTIFY.COM:443/playlist/x"))
+            EmptyResumePolicy.resolve(EmptyAction.PLAYLIST, "HTTPS://OPEN.SPOTIFY.COM:443/playlist/x"))
     }
 
     // ------------------------------------------------------------------
@@ -525,7 +525,7 @@ class QaOndata3Test {
             val changed = ca != sa || cu != su
             val (a, u) = if (changed) ca to cu else ba to bu
             val expected = when {
-                a != EmptyAction.PLAYLIST -> a to null
+                a != EmptyAction.PLAYLIST -> (a.takeIf { it != EmptyAction.NOTHING }) to null
                 PlaylistUriPolicy.validate(u) == null -> null to null
                 else -> a to PlaylistUriPolicy.validate(u)
             }
@@ -543,7 +543,7 @@ class QaOndata3Test {
         val key = DeviceKey(DeviceKind.BLUETOOTH, "Cuffie", "12:34")
         val g = GlobalSettings("com.spotify.music", 50, false, 0, speakerEnabled = true, openAppFirst = false)
         val actions = listOf<EmptyAction?>(null) + EmptyAction.entries
-        for (a in actions) for (u in uris) for (optIn in listOf(false, true)) {
+        for (a in actions) for (u in uris) {
             val (sa, su) = DeviceRows.emptyToSave(null, null, a, u, null, null)
             val p = DeviceRows.edited(DeviceProfile(key), null, false, 0, false, null, null, emptyAction = sa, playlistUri = su)
             val back = DeviceProfiles.find(DeviceProfileCodec.parse(DeviceProfileCodec.write(listOf(p))), key)
@@ -558,15 +558,17 @@ class QaOndata3Test {
             }
             val prof = back ?: p
             val eff = DeviceProfiles.resolve(prof, key, g)
-            val action = EmptyResumePolicy.resolve(eff.emptyAction, optIn, eff.playlistUri)
+            val action = EmptyResumePolicy.resolve(eff.emptyAction, eff.playlistUri)
             val row = DeviceRows.build(listOf(prof), null, true).first { it.key == key }
             val shown = DeviceRows.summary(row).emptyAction
             assertEquals(ctx, sa, shown)
+            // «Niente» si salva come nessuna scelta: stessa azione all'avvio.
+            if (a == EmptyAction.NOTHING) assertNull(ctx, sa)
             when (shown) {
                 EmptyAction.PLAYLIST -> assertEquals(ctx, EmptyResume.Playlist(su!!), action)
                 EmptyAction.PLAY_SOMETHING -> assertEquals(ctx, EmptyResume.Search, action)
                 EmptyAction.NOTHING -> assertEquals(ctx, EmptyResume.None, action)
-                null -> assertEquals(ctx, if (optIn) EmptyResume.Search else EmptyResume.None, action)
+                null -> assertEquals(ctx, EmptyResume.None, action)
             }
         }
     }
@@ -578,7 +580,7 @@ class QaOndata3Test {
             val p = DeviceProfile(key, emptyAction = EmptyAction.PLAYLIST, playlistUri = u)
             val row = DeviceRows.build(listOf(p), null, true).first { it.key == key }
             val shown = DeviceRows.summary(row).emptyAction
-            val action = EmptyResumePolicy.resolve(DeviceProfiles.resolve(p, key, g).emptyAction, false,
+            val action = EmptyResumePolicy.resolve(DeviceProfiles.resolve(p, key, g).emptyAction,
                 DeviceProfiles.resolve(p, key, g).playlistUri)
             assertEquals("$key $u", action is EmptyResume.Playlist, shown == EmptyAction.PLAYLIST)
             assertEquals("$key $u", shown == null, DeviceRows.summary(row).isGlobal)

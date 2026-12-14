@@ -173,7 +173,6 @@ class GuardieComportamentoTest {
                     launcherDeclared = true,
                     emptySearchDeclared = false,
                     emptySearchOptIn = false,
-                    notificationOptIn = false,
                     installedDetected = true,
                     urlPageSet = set,
                     urlHandlerDeclared = handler,

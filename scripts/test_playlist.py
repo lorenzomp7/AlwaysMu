@@ -47,8 +47,8 @@ class RicercaVuotaSessioneTest(unittest.TestCase):
         self.assertIn("action is EmptyResume.Search && BuildConfig.HAS_MEDIA_LISTENER &&", send)
         self.assertIn("PlayFromSearchPolicy.actionsSupportSearch(music.sessionActions(pkg))", send)
         # Niente «Q» se né la sessione né l'intent sono partiti.
-        self.assertLess(send.index("PlayFromSearchPolicy.searchSent(viaSession, intentPossible)"),
-                        send.index('log(LogType.COMMAND, pkg, "Q")'))
+        self.assertLess(send.index("PlayFromSearchPolicy.route("), send.index('log(LogType.COMMAND, pkg, "Q")'))
+        self.assertIn("SearchRoute.NONE) return false", send)
         self.assertLess(send.index("music.playFromSearchViaSession(pkg)"), send.index("music.playFromSearch(pkg)"))
 
 

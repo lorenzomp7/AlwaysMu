@@ -89,7 +89,7 @@ data class DeviceProfile(
     val homeReturn: Boolean? = null,
     /** «Ignora le ore di silenzio» su questo dispositivo (Piano N° 16), spento di default. */
     val ignoreQuietHours: Boolean = false,
-    /** Cosa fare se non c'è niente da riprendere (Piano N° 13), null = generali. */
+    /** Cosa fare se non c'è niente da riprendere (Piano N° 13), null = Niente. */
     val emptyAction: EmptyAction? = null,
     /** Playlist da aprire con [EmptyAction.PLAYLIST] (Piano N° 13); mai nel registro. */
     val playlistUri: String? = null,
@@ -167,7 +167,7 @@ data class EffectiveSettings(
     val homeReturn: Boolean = false,
     /** Ore di silenzio ignorate su questo dispositivo (Piano N° 16). */
     val ignoreQuietHours: Boolean = false,
-    /** Azione senza niente da riprendere (Piano N° 13); null = scelta generale per app. */
+    /** Azione senza niente da riprendere (Piano N° 13); null = Niente. */
     val emptyAction: EmptyAction? = null,
     /** Playlist della [EmptyAction.PLAYLIST]; null con le altre azioni. */
     val playlistUri: String? = null,
@@ -481,7 +481,7 @@ object DeviceProfiles {
  * l'ultima nella sua posizione; al massimo [DeviceProfiles.MAX_DEVICES] righe (le ultime).
  * `AMDEV8` (Piano N° 13, 16, 28, 40) aggiunge dopo `nudge`: `ramp` e `home` (`-`/`0`/`1`,
  * salita graduale e ritorno alla Home, `-` = generali), `quiet` (`0`/`1`, «ignora le ore di
- * silenzio»), `empty` (`-`/`0`/`1`/`2` = generali/niente/riproduci qualcosa/playlist) ed
+ * silenzio»), `empty` (`-`/`0`/`1`/`2` = niente/niente/riproduci qualcosa/playlist; `-` è nessuna scelta) ed
  * `euri` (`-` o URI della playlist in base64url senza padding, al massimo
  * [MAX_EURI_CHARS] caratteri): `kind|addr|en|app|vol|enf|grace|open|ask|max|save|disc|nudge|
  * ramp|home|quiet|empty|euri|name`. Si scrive solo se un profilo usa questi campi, altrimenti
@@ -639,7 +639,7 @@ object DeviceProfileCodec {
     private fun writtenEuri(p: DeviceProfile): String? =
         encodeUri(p.playlistUri.takeIf { p.emptyAction == EmptyAction.PLAYLIST })
 
-    /** Campo empty come si scrive: la playlist senza URI scrivibile diventa «-» (generali). */
+    /** Campo empty come si scrive: la playlist senza URI scrivibile diventa «-» (nessuna scelta = Niente). */
     private fun writtenEmpty(p: DeviceProfile): EmptyAction? =
         if (p.emptyAction == EmptyAction.PLAYLIST && writtenEuri(p) == null) null else p.emptyAction
 

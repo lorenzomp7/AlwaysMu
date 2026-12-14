@@ -169,7 +169,7 @@ class AppTrialActivity : AppCompatActivity() {
         }
         target.text = if (label != p) getString(R.string.compat_target, label, p) else p
         val noteRes = when (p) {
-            YOUTUBE_MUSIC_PACKAGE -> R.string.trial_note_youtube_music
+            TrialTable.YOUTUBE_MUSIC_PACKAGE -> R.string.trial_note_youtube_music
             CompatibilityPolicy.BRAVE_PACKAGE -> R.string.trial_note_brave
             else -> 0
         }
@@ -321,18 +321,20 @@ class AppTrialActivity : AppCompatActivity() {
     /** Volume scelto e comando del metodo; false se il metodo non c'è per questa app ora. */
     private fun dispatch(p: String, method: StartMethod): Boolean {
         val browserTarget = if (method == StartMethod.BROWSER) music.browserTargets(p).firstOrNull() else null
-        val available = when (method) {
-            StartMethod.SESSION -> music.hasSessionFor(p)
-            StartMethod.BROWSER -> browserTarget != null
-            StartMethod.APP_BUTTON -> PlayMethod.APP_BUTTON in music.availablePlayMethods(p)
-            StartMethod.SYSTEM_KEY -> true
-            StartMethod.LAUNCH -> music.hasLaunchIntent(p)
-            StartMethod.NOTIFICATION -> false
+        val playMethods = if (method == StartMethod.NOTIFICATION || method == StartMethod.APP_BUTTON) {
+            music.availablePlayMethods(p)
+        } else {
+            emptySet()
         }
+        val available = MethodTrialPolicy.available(
+            method, method == StartMethod.SESSION && music.hasSessionFor(p), playMethods, browserTarget != null,
+            method == StartMethod.LAUNCH && music.hasLaunchIntent(p),
+        )
         if (!available) return false
         music.applyVolume(chosenVolume())
         return when (method) {
-            StartMethod.SESSION -> music.sendPlay(p, PlayMethod.SESSION)
+            StartMethod.SESSION, StartMethod.NOTIFICATION, StartMethod.APP_BUTTON, StartMethod.SYSTEM_KEY ->
+                music.sendPlay(p, MethodTrialPolicy.playMethodFor(method) ?: return false)
             StartMethod.BROWSER -> {
                 music.resumeViaBrowser(
                     browserTarget ?: return false,
@@ -350,14 +352,11 @@ class AppTrialActivity : AppCompatActivity() {
                 )
                 true
             }
-            StartMethod.APP_BUTTON -> music.sendPlay(p, PlayMethod.APP_BUTTON)
-            StartMethod.SYSTEM_KEY -> music.sendPlay(p, PlayMethod.SYSTEM_KEY)
             // Apertura rifiutata da Android: il metodo è stato provato e non ha funzionato.
             StartMethod.LAUNCH -> {
                 if (music.launchApp(p) == LaunchDispatch.FAILED) stepFailed = true
                 true
             }
-            StartMethod.NOTIFICATION -> false
         }
     }
 
@@ -618,7 +617,6 @@ class AppTrialActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_PACKAGE = "com.alwaysmu.app.extra.TRIAL_PACKAGE"
         const val EXTRA_LABEL = "com.alwaysmu.app.extra.TRIAL_LABEL"
-        private const val YOUTUBE_MUSIC_PACKAGE = "com.google.android.apps.youtube.music"
 
         fun intent(context: Context, pkg: String, label: String?): Intent =
             Intent(context, AppTrialActivity::class.java)

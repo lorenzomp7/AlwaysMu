@@ -360,6 +360,9 @@ class DevicesActivity : AppCompatActivity() {
 
         // App: null = come le impostazioni generali.
         var chosenApp: String? = start.appKey
+        // «Niente da riprendere» (Piano N° 13): dichiarata qui perché l'annotazione dell'app la legge.
+        var chosenEmpty: EmptyAction? = start.emptyAction
+        var chosenPlaylist: String? = start.playlistUri
         fun appText(key: String?): String =
             key?.let(::appLabel) ?: if (DefaultMusicAppPolicy.isDefaultKey(prefs.selectedApp.key)) {
                 // Niente parentesi annidate: «Come le impostazioni
@@ -384,6 +387,8 @@ class DevicesActivity : AppCompatActivity() {
             // predefinita) girano in background in loadEntries: il pannello
             // si apre subito con le righe-sagoma.
             val checkedKey = chosenApp
+            // Scelta corrente del profilo che si sta modificando (Piano N° 13), letta sul thread principale.
+            val searchChosen = chosenEmpty == EmptyAction.PLAY_SOMETHING
             val dialog = showAppPicker(
                 context = this,
                 titleRes = R.string.section_app,
@@ -397,15 +402,13 @@ class DevicesActivity : AppCompatActivity() {
                                 DefaultMusicAppPolicy.isDefaultKey(choice) -> defaultMusicAppEntry(
                                     this,
                                     resolution,
-                                    emptySearchOptIn = resolution.decision.packageName
-                                        ?.let { prefs.playFromSearch(MusicApp.findKnown(it)?.key ?: it) }
-                                        ?: false,
+                                    emptySearchOptIn = searchChosen && resolution.decision.packageName != null,
                                 )
                                 choice == null -> AppPickerEntry(null, appText(null))
                                 else -> AppPickerEntry(
                                     choice,
                                     appText(choice),
-                                    emptySearchOptIn = prefs.playFromSearch(choice),
+                                    emptySearchOptIn = searchChosen,
                                 )
                             }
                         },
@@ -511,15 +514,12 @@ class DevicesActivity : AppCompatActivity() {
                     .setNegativeButton(R.string.device_cancel, null)
             )
         }
-        // «Se non c'è niente da riprendere» (Piano N° 13): come le generali (opzione per app),
-        // niente, riproduci qualcosa o apri una playlist; l'URI si chiede e si valida subito.
+        // «Se non c'è niente da riprendere» (Piano N° 13): niente, riproduci qualcosa o apri una
+        // playlist (senza scelta vale Niente); l'URI si chiede e si valida subito.
         val emptyButton = view.findViewById<Button>(R.id.profEmpty)
-        var chosenEmpty: EmptyAction? = start.emptyAction
-        var chosenPlaylist: String? = start.playlistUri
         fun emptyText(value: EmptyAction?): String = getString(
             when (value) {
-                null -> R.string.device_empty_global
-                EmptyAction.NOTHING -> R.string.device_empty_nothing
+                null, EmptyAction.NOTHING -> R.string.device_empty_nothing
                 EmptyAction.PLAY_SOMETHING -> R.string.device_empty_search
                 EmptyAction.PLAYLIST -> R.string.device_empty_playlist
             }
@@ -529,12 +529,12 @@ class DevicesActivity : AppCompatActivity() {
         }
         showEmpty()
         emptyButton.setOnClickListener {
-            val choices = listOf(null, EmptyAction.NOTHING, EmptyAction.PLAY_SOMETHING, EmptyAction.PLAYLIST)
+            val choices = DeviceRows.EMPTY_CHOICES
             track(
                 AlertDialog.Builder(this)
                     .setTitle(name)
                     .setSingleChoiceItems(
-                        choices.map(::emptyText).toTypedArray(), choices.indexOf(chosenEmpty).coerceAtLeast(0)
+                        choices.map(::emptyText).toTypedArray(), choices.indexOf(DeviceRows.emptyShown(chosenEmpty))
                     ) { d, which ->
                         d.dismiss()
                         val pick = choices[which]

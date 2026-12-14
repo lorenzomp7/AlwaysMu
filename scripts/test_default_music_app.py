@@ -242,9 +242,11 @@ class PickerTest(unittest.TestCase):
         self.assertIn("R.string.app_capability_empty_search_off", testo)
         # I punti d'uso passano l'opt-in vero dell'app (o del pacchetto risolto).
         picker = sorgente("AppPickerDialog.kt")
-        self.assertIn("emptySearchOptIn = prefs.playFromSearch(pkg)", picker)
+        self.assertIn("emptySearchOptIn = searchChosen,", picker)
+        self.assertIn("EmptyResumePolicy.searchChosen(", picker)
         devices = sorgente("DevicesActivity.kt")
-        self.assertIn("emptySearchOptIn = prefs.playFromSearch(choice)", devices)
+        self.assertIn("val searchChosen = chosenEmpty == EmptyAction.PLAY_SOMETHING", devices)
+        self.assertIn("emptySearchOptIn = searchChosen,", devices)
 
 if __name__ == "__main__":
     unittest.main()

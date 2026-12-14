@@ -493,7 +493,7 @@ class UrlFallbackPolicyTest {
             notificationPlayPresent = false, browserDeclared = false,
             mediaButtonDeclared = false, launcherDeclared = true,
             emptySearchDeclared = false, emptySearchOptIn = false,
-            notificationOptIn = true, installedDetected = true,
+            installedDetected = true,
             urlPageSet = urlPageSet, urlHandlerDeclared = urlHandlerDeclared,
         )
 

@@ -293,11 +293,14 @@ class FirstRunActivity : AppCompatActivity() {
         appNote.text = noteText.orEmpty()
         appNote.visibility = if (noteText == null) View.GONE else View.VISIBLE
         // Suggerimento (Piano N° 42): solo se esattamente un'app nota installata è comandabile,
-        // con le sue capacità (ricerca vuota con opt-in spento segnalato). Sola annotazione:
+        // con le sue capacità (ricerca vuota non scelta nel dispositivo, segnalata). Sola annotazione:
         // l'app scelta non cambia da sola.
+        val searchChosen = EmptyResumePolicy.searchChosen(
+            DeviceProfileCodec.parse(prefs.deviceProfilesRaw), music.activeOutputKey(music.currentOutputKind(), null),
+        )
         val knownInstalled = MusicApp.KNOWN.mapNotNull { known ->
             known.installedPackage(packageManager)?.let { pkg ->
-                AppPickerEntry(pkg, known.label, emptySearchOptIn = prefs.playFromSearch(known.key))
+                AppPickerEntry(pkg, known.label, emptySearchOptIn = searchChosen)
             }
         }
         val single = CommandableAppsPolicy.singleKnownCommandable(

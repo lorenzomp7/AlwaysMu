@@ -41,8 +41,9 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   rubrica vuota e sovrascritta alla prima scrittura); pura e testata.
   Aggiornamento del 13/12/2026: `AMDEV8` aggiunge dopo `nudge` i campi `ramp` e `home`
   (`-`/`0`/`1`: salita graduale e ritorno alla Home, `-` = generali), `quiet` (`0`/`1`, «ignora
-  le fasce di silenzio», spento di default), `empty` (`-`/`0`/`1`/`2` = generali/niente/riproduci
-  qualcosa/playlist) ed `euri` (`-` o URI della playlist in base64url senza padding, al massimo
+  le fasce di silenzio», spento di default), `empty` (`-`/`0`/`1`/`2` = niente/niente/riproduci
+  qualcosa/playlist: senza scelta, `-`, vale Niente; `0` si legge ancora e al primo salvataggio da
+  «Dispositivi» diventa `-`) ed `euri` (`-` o URI della playlist in base64url senza padding, al massimo
   512 caratteri): `kind|addr|en|app|vol|enf|grace|open|ask|max|save|disc|nudge|ramp|home|quiet|
   empty|euri|name`. Si scrive solo se un profilo usa questi campi, altrimenti i formati
   precedenti restano byte identici; un valore fuori intervallo scarta la riga, un `euri` non
@@ -54,12 +55,18 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   prima» (come le generali, sì, no): «Alza il volume gradualmente: %1$s» (Piano N° 28) e «Torna
   alla Home dopo l'avvio: %1$s» (Piano N° 40, con nota sul limite); `DeviceRows.edited` conserva
   i campi AMDEV8. Poi (stesso giorno): interruttore «Ignora le fasce di silenzio» (Piano N° 16,
-  campo `quiet`) e riga «Niente da riprendere: %1$s» (Piano N° 13, 8d8b874; prima «Se non c'è niente da riprendere», accorciata dalla voce 61) con quattro
-  scelte (come le generali, niente, riproduci qualcosa, apri una playlist); con «Apri una
+  campo `quiet`) e riga «Niente da riprendere: %1$s» (Piano N° 13, 8d8b874; prima «Se non c'è niente da riprendere», accorciata dalla voce 61) con tre
+  scelte (Niente, Riproduci qualcosa, Apri una playlist: `DeviceRows.EMPTY_CHOICES`; senza
+  scelta salvata si mostra «Niente», `emptyShown`; «Niente» si salva come `-`, così le righe
+  AMDEV restano identiche; `0` e `-` si vedono uguali (il riassunto non mostra niente per tutti
+  e due). Downgrade: una versione precedente legge `-` come «come le generali» (la vecchia
+  casella per app) e `0` come niente; dopo un salvataggio da «Dispositivi» un `0` diventa `-`,
+  quindi tornando a una versione vecchia un dispositivo con «Niente» torna a seguire la casella
+  per app, che la versione nuova non legge più; Piano N° 13); con «Apri una
   playlist» si apre il campo dell'indirizzo e «Usa» lo accetta solo se `PlaylistUriPolicy` lo
   valida (errore sul campo, finestra aperta). Al salvataggio `DeviceRows.emptyToSave` tiene la
-  scelta dell'utente se cambiata, altrimenti quella del file; l'URI solo con la playlist e solo se
-  valido (campi `empty` ed `euri`). Il riassunto della riga mostra rampa, Home, fasce di silenzio e
+  scelta dell'utente se cambiata, altrimenti quella del file (Niente sempre come nessuna scelta);
+  l'URI solo con la playlist e solo se valido (campi `empty` ed `euri`). Il riassunto della riga mostra rampa, Home, fasce di silenzio e
   azione (3ea3821).
 - `DeviceRows.kt` e `DevicesActivity.kt` (non esportata): schermata «Dispositivi», dove compaiono i
   nomi dei dispositivi (fuori di qui solo l'avviso privato «Per le cuffie X apro prima l'app» del

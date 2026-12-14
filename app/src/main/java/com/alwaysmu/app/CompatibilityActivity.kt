@@ -215,14 +215,15 @@ class CompatibilityActivity : AppCompatActivity() {
         checkButton.isEnabled = false
         checkButton.text = getString(R.string.compat_checking)
         val optInKey = MusicApp.findKnown(pkg)?.key ?: pkg
-        val optInRicercaVuota = prefs.playFromSearch(optInKey)
-        val optInNotifica = prefs.notificationPlay(optInKey)
+        val optInRicercaVuota = EmptyResumePolicy.searchChosen(
+            DeviceProfileCodec.parse(prefs.deviceProfilesRaw), music.activeOutputKey(music.currentOutputKind(), null),
+        )
         // Pagina scelta (Piano N° 33): letta per la chiave dell'app, mai
         // mostrata o salvata qui; il probe ne ricava solo la riga U a codici.
         val urlPaginaScelta = prefs.browserUrl(optInKey)
         executor.execute {
             val result = try {
-                val probe = music.compatibilityProbe(pkg, optInRicercaVuota, optInNotifica, urlPaginaScelta)
+                val probe = music.compatibilityProbe(pkg, optInRicercaVuota, urlPaginaScelta)
                 val contextNow = contextNow()
                 if (!destroyed) {
                     val check = CompatibilityCheck(

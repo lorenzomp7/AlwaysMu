@@ -45,8 +45,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var appMenu: TextInputEditText
     private lateinit var appMenuNote: TextView
     private lateinit var playPauseFallback: CheckBox
-    private lateinit var playFromSearch: CheckBox
-    private lateinit var notificationPlay: CheckBox
     private lateinit var offlineContent: CheckBox
     private lateinit var browserUrlLayout: TextInputLayout
     private lateinit var browserUrlInput: TextInputEditText
@@ -224,12 +222,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.spotifyBroadcastNote).visibility =
             if (BuildConfig.HAS_MEDIA_LISTENER) View.GONE else View.VISIBLE
         playPauseFallback = findViewById(R.id.playPauseFallback)
-        playFromSearch = findViewById(R.id.playFromSearch)
-        notificationPlay = findViewById(R.id.notificationPlay)
         offlineContent = findViewById(R.id.offlineContent)
-        // Play dalla notifica (Piano N° 12): solo versione completa, nascosto nella standard.
-        notificationPlay.visibility = if (BuildConfig.HAS_MEDIA_LISTENER) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.notificationPlayNote).visibility = notificationPlay.visibility
         // Pagina scelta da aprire al posto dell'app (Piano N° 33): campo,
         // salvataggio esplicito con conferma e cancellazione immediata.
         browserUrlLayout = findViewById(R.id.browserUrlLayout)
@@ -668,40 +661,23 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Opzioni dell'app scelta («Tasto di riserva PLAY_PAUSE», «Ricerca vuota» play-from-search
-     * Piano N° 13 e «Play dalla notifica» Piano N° 12 solo completa), aggiornate quando
-     * cambia l'app.
+     * Opzioni dell'app scelta («Tasto di riserva PLAY_PAUSE» e «Ha contenuti scaricati»),
+     * aggiornate quando cambia l'app.
      */
     private fun refreshAppOptions() {
         // Predefinita: opzioni del pacchetto risolto; non risolta =
-        // disattivate, mai annotate sulla chiave speciale. Risolta
-        // senza launcher: la ricerca vuota richiede un'apertura e
-        // resta disattivata (PLAY_PAUSE di riserva e Play dalla notifica no).
+        // disattivate, mai annotate sulla chiave speciale.
         val selected = prefs.selectedApp
         val key = appOptionKey(selected)
-        val canOpen = !selected.isDefaultChoice ||
-            music.defaultMusicAppResolution().decision.canOpen
         playPauseFallback.setOnCheckedChangeListener(null)
-        playFromSearch.setOnCheckedChangeListener(null)
-        notificationPlay.setOnCheckedChangeListener(null)
         offlineContent.setOnCheckedChangeListener(null)
         playPauseFallback.isEnabled = key != null
-        playFromSearch.isEnabled = key != null && canOpen
-        notificationPlay.isEnabled = key != null
         offlineContent.isEnabled = key != null
         playPauseFallback.isChecked = key != null && prefs.playPauseFallback(key)
-        playFromSearch.isChecked = key != null && prefs.playFromSearch(key)
-        notificationPlay.isChecked = key != null && prefs.notificationPlay(key)
         offlineContent.isChecked = key != null && prefs.hasOfflineContent(key)
         if (key != null) {
             playPauseFallback.setOnCheckedChangeListener { _, checked ->
                 prefs.setPlayPauseFallback(key, checked)
-            }
-            playFromSearch.setOnCheckedChangeListener { _, checked ->
-                prefs.setPlayFromSearch(key, checked)
-            }
-            notificationPlay.setOnCheckedChangeListener { _, checked ->
-                prefs.setNotificationPlay(key, checked)
             }
             // «Ha contenuti scaricati» (Piano N° 26): il servizio lo rilegge a ogni tentativo.
             offlineContent.setOnCheckedChangeListener { _, checked ->

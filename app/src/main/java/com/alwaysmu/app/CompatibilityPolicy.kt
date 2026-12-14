@@ -124,7 +124,7 @@ enum class CompatibilitySynthesis {
 /**
  * Dati grezzi già letti da `MusicController` per costruire le righe.
  * [sessionStates] e [notificationPlayPresent] sono null quando non sono
- * stati guardati (standard, accesso mancante o opt-in spento): la policy li
+ * stati guardati (standard o accesso mancante): la policy li
  * ignora comunque fuori dalle condizioni in cui possono essere letti, così
  * nella standard la sessione non risulta mai «assente» e le notifiche non
  * risultano mai guardate.
@@ -138,8 +138,8 @@ data class CompatibilityProbeInput(
     val mediaButtonDeclared: Boolean,
     val launcherDeclared: Boolean,
     val emptySearchDeclared: Boolean,
+    /** Il dispositivo attivo ha scelto «Riproduci qualcosa» (Piano N° 13). */
     val emptySearchOptIn: Boolean,
-    val notificationOptIn: Boolean,
     val installedDetected: Boolean,
     /** Pagina scelta impostata per l'app (Piano N° 33); mai l'indirizzo qui. */
     val urlPageSet: Boolean = false,
@@ -213,12 +213,12 @@ object CompatibilityPolicy {
      * accesso, presente ora (con lo stato) o assente ora; completa senza
      * accesso, permesso mancante; standard, non verificabile (mai assente:
      * senza accesso alle notifiche AlwaysMu non può vederla). Play dalla
-     * notifica: solo completa e solo con l'opt-in per app acceso; spento =
-     * notifiche non guardate, standard = non applicabile. Ripresa e tasto
+     * notifica: solo completa (senza accesso, permesso mancante), standard =
+     * non applicabile; nessuna opzione per app. Ripresa e tasto
      * all'app dalle evidenze dichiarate ([CommandableEvidence], Piano N° 42),
      * apertura dall'icona nel launcher («senza icona» non vuol dire «non
      * installata»), tasto di sistema sempre inviabile con esito non
-     * garantito, ricerca vuota dichiarata o no con l'opt-in nel dettaglio.
+     * garantito, ricerca vuota dichiarata o no con la scelta del dispositivo nel dettaglio.
      */
     fun rows(input: CompatibilityProbeInput): List<CompatibilityRow> = listOf(
         sessionRow(input),
@@ -306,11 +306,6 @@ object CompatibilityPolicy {
             CompatibilityOutcome.NON_APPLICABILE,
             CompatibilityDetail.SOLO_COMPLETA,
         )
-        !input.notificationOptIn -> CompatibilityRow(
-            CompatibilityMethod.NOTIFICATION,
-            CompatibilityOutcome.OPT_IN_SPENTO,
-            CompatibilityDetail.NOTIFICHE_NON_GUARDATE,
-        )
         !input.notificationAccess -> CompatibilityRow(
             CompatibilityMethod.NOTIFICATION,
             CompatibilityOutcome.PERMESSO_MANCANTE,
@@ -373,7 +368,7 @@ object CompatibilityPolicy {
      * notifica); il tasto di sistema è sempre inviabile ma non è una
      * dichiarazione dell'app, e la ricerca vuota può aprire l'app, quindi
      * nessuno dei due basta per «dichiara modi senza aprirla». Se sessione o
-     * notifica non sono verificabili (standard, permesso o opt-in spento)
+     * notifica non sono verificabili (standard o permesso mancante)
      * la sintesi lo dice invece di affermare che non c'è nessun comando.
      */
     fun synthesis(rows: List<CompatibilityRow>, installedDetected: Boolean): CompatibilitySynthesis {

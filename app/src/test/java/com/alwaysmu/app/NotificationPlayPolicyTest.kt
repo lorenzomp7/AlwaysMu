@@ -54,11 +54,46 @@ class NotificationPlayPolicyTest {
             "Play-Pause", "Next", "Previous", "Stop", "Shuffle", "Play all",
             "Riproduci tutto", "Resume playback", "▶ Play", "Play ▶",
         )
+        // Con l'icona Play candidati solo i titoli senza parole vietate.
+        val withIcon = setOf("Resume playback", "▶ Play", "Play ▶")
         for (title in titles) {
             assertNull(title, pick(media(action(title = title))))
-            // Nemmeno con un'icona Play: titolo non vuoto e non Play mai candidato.
+            val expected = if (title in withIcon) 0 to 0 else null
+            assertEquals(title, expected, pick(media(action(title = title, iconName = "ic_play_arrow"))))
+        }
+    }
+
+    @Test
+    fun `titolo non riconosciuto con icona Play - candidato`() {
+        for (title in listOf("Odtwórz", "再生", "Resume playback", "▶ Play")) {
+            assertEquals(title, 0 to 0, pick(media(action(title = title, iconName = "ic_play_arrow"))))
+            // Senza icona Play il titolo ignoto non basta mai.
+            assertNull(title, pick(media(action(title = title))))
+            assertNull(title, pick(media(action(title = title, iconName = "ic_something"))))
+        }
+    }
+
+    @Test
+    fun `titolo con parola vietata e icona Play respinto`() {
+        val titles = listOf(
+            "Play next", "Replay", "Google Play", "Play playlist", "Play all", "Riproduci tutto",
+            "Shuffle play", "Play/Pause", "Riproduci tutti", "Successivo", "Precedente", "Casuale", "Ripeti",
+        )
+        for (title in titles) {
             assertNull(title, pick(media(action(title = title, iconName = "ic_play_arrow"))))
         }
+    }
+
+    @Test
+    fun `limiti di titolo e icona con icona Play`() {
+        val title64 = "Reproducir ya" + "x".repeat(51)
+        assertEquals(64, title64.length)
+        assertEquals(0 to 0, pick(media(action(title = title64, iconName = "ic_play_arrow"))))
+        assertNull(pick(media(action(title = title64 + "x", iconName = "ic_play_arrow"))))
+        val icon128 = "play_" + "x".repeat(123)
+        assertEquals(128, icon128.length)
+        assertEquals(0 to 0, pick(media(action(title = "Odtwórz", iconName = icon128))))
+        assertNull(pick(media(action(title = "Odtwórz", iconName = icon128 + "x"))))
     }
 
     @Test
@@ -100,11 +135,16 @@ class NotificationPlayPolicyTest {
     }
 
     @Test
-    fun `Pause di un'altra app o non multimediale non blocca`() {
+    fun `Pause di un'altra app non blocca, quella di una notifica non multimediale della stessa app si`() {
         assertEquals(
-            2 to 0,
+            1 to 0,
             pick(
                 media(action(title = "Pause"), forPkg = "com.altra.app"),
+                media(action(title = "Play")),
+            ),
+        )
+        assertNull(
+            pick(
                 NotificationCandidate(pkg, isMedia = false, actions = listOf(action(title = "Pause"))),
                 media(action(title = "Play")),
             ),
@@ -128,11 +168,70 @@ class NotificationPlayPolicyTest {
     }
 
     @Test
-    fun `notifica non multimediale o di altro pacchetto ignorata`() {
-        assertNull(pick(NotificationCandidate(pkg, isMedia = false, actions = listOf(action()))))
+    fun `notifica non multimediale con azioni dell'app - Play candidato`() {
+        assertEquals(0 to 0, pick(NotificationCandidate(pkg, isMedia = false, actions = listOf(action()))))
+    }
+
+    @Test
+    fun `notifica senza azioni o di altro pacchetto ignorata`() {
+        assertNull(pick(NotificationCandidate(pkg, isMedia = false, actions = emptyList())))
+        assertNull(pick(NotificationCandidate(pkg, isMedia = true, actions = emptyList())))
         assertNull(pick(media(action(), forPkg = "com.altra.app")))
+        assertNull(pick(NotificationCandidate("com.altra.app", isMedia = false, actions = listOf(action()))))
         assertNull(pick())
         assertNull(pick(media()))
+    }
+
+    @Test
+    fun `Play multimediale e Play non multimediale - vale il multimediale`() {
+        // Due livelli: con almeno una notifica multimediale valgono solo quelle.
+        assertEquals(
+            0 to 0,
+            pick(
+                media(action()),
+                NotificationCandidate(pkg, isMedia = false, actions = listOf(action())),
+            ),
+        )
+        assertEquals(
+            1 to 0,
+            pick(
+                NotificationCandidate(pkg, isMedia = false, actions = listOf(action(title = "Play"))),
+                media(action(title = "Resume")),
+            ),
+        )
+        // Senza multimediali valgono le notifiche con soli pulsanti, ma due Play sono ambigui.
+        assertNull(
+            pick(
+                NotificationCandidate(pkg, isMedia = false, actions = listOf(action())),
+                NotificationCandidate(pkg, isMedia = false, actions = listOf(action())),
+            ),
+        )
+        // Un Pause in una qualsiasi notifica dell'app blocca comunque tutto.
+        assertNull(
+            pick(
+                media(action()),
+                NotificationCandidate(pkg, isMedia = false, actions = listOf(action(title = "Pause"))),
+            ),
+        )
+    }
+
+    @Test
+    fun `titolo non riconosciuto su notifica non multimediale - nessun candidato`() {
+        val promo = NotificationCandidate(
+            pkg, isMedia = false, actions = listOf(action(title = "Odtwórz", iconName = "ic_play_arrow")),
+        )
+        assertNull(pick(promo))
+        // Lo stesso pulsante in una notifica multimediale è candidato.
+        assertEquals(0 to 0, pick(media(action(title = "Odtwórz", iconName = "ic_play_arrow"))))
+        // Titolo Play esatto in una notifica con soli pulsanti resta candidato.
+        assertEquals(0 to 0, pick(NotificationCandidate(pkg, isMedia = false, actions = listOf(action()))))
+    }
+
+    @Test
+    fun `parole vietate in piu - radio mix inizio episodio ascolta casualmente`() {
+        for (title in listOf("Play radio", "Riproduci mix", "Dall'inizio", "Play episodio", "Ascolta ora", "Play casualmente")) {
+            assertNull(title, pick(media(action(title = title, iconName = "ic_play_arrow"))))
+        }
     }
 
     @Test

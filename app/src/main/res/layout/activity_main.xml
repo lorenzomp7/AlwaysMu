@@ -521,35 +521,6 @@
                 android:text="@string/play_pause_fallback_note"
                 android:textSize="12sp" />
 
-            <CheckBox
-                android:id="@+id/playFromSearch"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/play_from_search" />
-
-            <TextView
-                android:id="@+id/playFromSearchNote"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/play_from_search_note"
-                android:textSize="12sp" />
-
-            <!-- Play dalla notifica (Piano N° 12): solo completa, visibile da MainActivity -->
-            <CheckBox
-                android:id="@+id/notificationPlay"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/notification_play"
-                android:visibility="gone" />
-
-            <TextView
-                android:id="@+id/notificationPlayNote"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/notification_play_note"
-                android:textSize="12sp"
-                android:visibility="gone" />
-
             <!-- Contenuti scaricati (Piano N° 26): per app, spento di default; acceso, senza
                  rete AlwaysMu continua a provare quell'app invece di aspettare la connessione. -->
             <CheckBox

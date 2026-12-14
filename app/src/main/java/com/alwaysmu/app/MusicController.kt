@@ -796,16 +796,13 @@ class MusicController(
 
     /**
      * Metodi di play possibili ora per [pkg]: il tasto di sistema c'è sempre. Il Play
-     * dalla notifica (Piano N° 12) c'è solo nella completa, con l'opt-in dell'app
-     * acceso ([notificationPlayEnabled]), l'accesso alle notifiche concesso e un
-     * unico pulsante Play sicuro ora ([NotificationPlayPolicy]); nella standard non
-     * è mai disponibile e le notifiche non si guardano.
+     * dalla notifica (Piano N° 12) c'è solo nella completa, con l'accesso alle notifiche
+     * concesso e un unico pulsante Play sicuro ora ([NotificationPlayPolicy]); nella
+     * standard non è mai disponibile e le notifiche non si guardano.
      */
-    fun availablePlayMethods(pkg: String, notificationPlayEnabled: Boolean = false): Set<PlayMethod> = buildSet {
+    fun availablePlayMethods(pkg: String): Set<PlayMethod> = buildSet {
         if (hasSession(pkg)) add(PlayMethod.SESSION)
-        if (BuildConfig.HAS_MEDIA_LISTENER && notificationPlayEnabled && hasNotificationAccess() &&
-            hasNotificationPlayCandidate(pkg)
-        ) {
+        if (BuildConfig.HAS_MEDIA_LISTENER && hasNotificationAccess() && hasNotificationPlayCandidate(pkg)) {
             add(PlayMethod.NOTIFICATION)
         }
         if (appButtonReceiver(pkg) != null) add(PlayMethod.APP_BUTTON)
@@ -823,14 +820,14 @@ class MusicController(
         }
     }
 
-    /** true se ora c'è un unico pulsante Play sicuro sulla notifica multimediale di [pkg]. */
+    /** true se ora c'è un unico pulsante Play sicuro sulle notifiche di [pkg]. */
     private fun hasNotificationPlayCandidate(pkg: String): Boolean {
         val mapped = mappedNotifications(pkg)
         return NotificationPlayPolicy.pickActionIndex(mapped.map { it.second }, pkg) != null
     }
 
     /**
-     * Preme Play sulla notifica multimediale di [pkg] (Piano N° 12): ri-scansiona e
+     * Preme Play sulla notifica di [pkg] (Piano N° 12): ri-scansiona e
      * ri-classifica subito prima dell'invio, così un pulsante sparito o diventato
      * ambiguo non si preme. Invia il PendingIntent del pulsante senza fill-in;
      * qualsiasi eccezione all'invio (annullato, rifiutato da Android o altro) =
@@ -1201,16 +1198,18 @@ class MusicController(
     }
 
     /**
-     * Chiede all'app di suonare con una ricerca vuota (Piano N° 13): intent esplicito verso
-     * [playFromSearchTarget], query vuota. Può aprire l'app in primo piano: da background serve
+     * Chiede all'app di suonare con una ricerca vuota (Piano N° 13): intent con `setPackage(pkg)`
+     * e componente esplicito [playFromSearchTarget], query vuota. Può aprire l'app in primo piano: da background serve
      * «Mostra sopra altre app» (lo controlla il servizio). false se non c'è un'attività adatta
      * o se Android rifiuta l'intent.
      */
     fun playFromSearch(pkg: String): Boolean {
         val target = playFromSearchTarget(pkg) ?: return false
-        val intent = Intent(PlayFromSearchPolicy.ACTION)
-            .setComponent(target)
-            .putExtra(SearchManager.QUERY, PlayFromSearchPolicy.QUERY)
+        val spec = PlayFromSearchPolicy.intentSpec(pkg, target.packageName, target.className) ?: return false
+        val intent = Intent(spec.action)
+            .setPackage(spec.pkg)
+            .setComponent(ComponentName(spec.pkg, spec.className))
+            .putExtra(SearchManager.QUERY, spec.query)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         // Stesso invio dell'apertura (Piano N° 23); il cancello overlay resta nel servizio.
         return startActivityWithBalOptIn(intent, REQ_LAUNCH) != LaunchDispatch.FAILED
@@ -1357,12 +1356,11 @@ class MusicController(
      * completa con accesso alle notifiche (stati di [sessionSnapshots]
      * filtrati sul pacchetto, mai il titolo); nella standard non verificabile
      * e nessun accesso alle notifiche. Play dalla notifica solo nella
-     * completa, solo con l'opt-in per app [optInNotifica] acceso e con
-     * l'accesso concesso: classificazione di
+     * completa, con l'accesso concesso: classificazione di
      * [NotificationPlayPolicy.pickActionIndex] (presente ora o assente ora,
-     * senza distinguere pulsante ambiguo o Pause); opt-in spento o standard
-     * = notifiche mai guardate. [optInRicercaVuota] è l'opt-in Piano N° 13
-     * dell'app, riportato nel dettaglio della riga Q. [urlPaginaScelta] è la
+     * senza distinguere pulsante ambiguo o Pause); standard = notifiche mai
+     * guardate. [optInRicercaVuota] è la scelta «Riproduci qualcosa» del
+     * dispositivo attivo (Piano N° 13), riportata nel dettaglio della riga Q. [urlPaginaScelta] è la
      * pagina scelta per l'app (Piano N° 33): solo se presente si interroga
      * il gestore VIEW dichiarato, e nella riga U finiscono solo codici
      * chiusi, mai l'indirizzo o l'host.
@@ -1375,7 +1373,6 @@ class MusicController(
     fun compatibilityProbe(
         pkg: String,
         optInRicercaVuota: Boolean,
-        optInNotifica: Boolean,
         urlPaginaScelta: String? = null,
     ): CompatibilityProbe {
         val completa = BuildConfig.HAS_MEDIA_LISTENER
@@ -1395,7 +1392,7 @@ class MusicController(
             null
         }
         val notificationPlayPresent =
-            if (completa && notificationAccess && optInNotifica) {
+            if (completa && notificationAccess) {
                 val mapped = mappedNotifications(pkg)
                 NotificationPlayPolicy.pickActionIndex(mapped.map { it.second }, pkg) != null
             } else {
@@ -1417,7 +1414,6 @@ class MusicController(
                 launcherDeclared = launcherDeclared,
                 emptySearchDeclared = pkg in evidence.playFromSearch,
                 emptySearchOptIn = optInRicercaVuota,
-                notificationOptIn = optInNotifica,
                 installedDetected = installedDetected,
                 urlPageSet = UrlFallbackPolicy.isValid(urlPaginaScelta),
                 urlHandlerDeclared = urlPaginaScelta

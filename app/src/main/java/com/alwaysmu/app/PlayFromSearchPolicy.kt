@@ -1,9 +1,12 @@
 package com.alwaysmu.app
 
+/** Strada della ricerca vuota (Piano N° 13): sessione, intent o nessuna. */
+enum class SearchRoute { SESSION, INTENT, NONE }
+
 /**
  * Play-from-search con ricerca vuota (Piano N° 13), logica pura: ultima risorsa quando non c'è
- * niente da riprendere, solo con l'opt-in per app acceso (spento di default, chiave
- * `play_from_search_pkgs` in [Prefs]), una volta per tentativo e solo dopo un'apertura
+ * niente da riprendere, solo se il dispositivo ha scelto «Riproduci qualcosa»
+ * ([EmptyResumePolicy]), una volta per tentativo e solo dopo un'apertura
  * ([AttemptBudget]: così la cadenza resta quella del backoff delle aperture). La query è vuota:
  * è l'app a scegliere che cosa suonare, e può aprirsi in primo piano. Non è un metodo di play
  * classificato ([MethodRanker]): un suo successo non premia nessun metodo. Senza dipendenze
@@ -32,6 +35,16 @@ object PlayFromSearchPolicy {
     fun useSession(hasMediaListener: Boolean, sessionAvailable: Boolean, sessionSupportsSearch: Boolean): Boolean =
         hasMediaListener && sessionAvailable && sessionSupportsSearch
 
+    /** Parametri dell'intent della ricerca vuota: azione, pacchetto, componente, query. */
+    data class IntentSpec(val action: String, val pkg: String, val className: String, val query: String)
+
+    /**
+     * Parametri dell'intent verso [pkg] (`setPackage` più componente esplicito): null se il
+     * componente [targetPkg] non è dell'app [pkg].
+     */
+    fun intentSpec(pkg: String, targetPkg: String, targetClass: String): IntentSpec? =
+        if (targetPkg == pkg) IntentSpec(ACTION, pkg, targetClass, QUERY) else null
+
     /** Copia di `PlaybackState.ACTION_PLAY_FROM_SEARCH`. */
     const val ACTION_PLAY_FROM_SEARCH = 1L shl 11
 
@@ -40,9 +53,13 @@ object PlayFromSearchPolicy {
         actions != null && (actions and ACTION_PLAY_FROM_SEARCH) != 0L
 
     /**
-     * La ricerca vuota conta come inviata (CMD «Q», slot del budget) solo se è partita dalla
-     * sessione ([viaSession]) o se l'intent si può inviare ([intentPossible]: overlay e
-     * attività). Altrimenti nessun comando e nessuna riga fittizia.
+     * Strada della ricerca vuota dopo la prova sulla sessione ([sessionSent], completa): la
+     * sessione se è partita; l'intent se overlay ([canLaunchFromBackground]) e attività
+     * ([searchTargetPresent]) ci sono; altrimenti nessuna (nessuna «Q» fittizia).
      */
-    fun searchSent(viaSession: Boolean, intentPossible: Boolean): Boolean = viaSession || intentPossible
+    fun route(sessionSent: Boolean, canLaunchFromBackground: Boolean, searchTargetPresent: Boolean): SearchRoute = when {
+        sessionSent -> SearchRoute.SESSION
+        canLaunchFromBackground && searchTargetPresent -> SearchRoute.INTENT
+        else -> SearchRoute.NONE
+    }
 }

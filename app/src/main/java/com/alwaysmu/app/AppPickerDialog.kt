@@ -443,9 +443,13 @@ fun showMainAppPicker(
         titleRes = R.string.other_app_title,
         loadEntries = {
             selectedKey = prefs.selectedApp.key
+            // Opzione del dispositivo attivo (Piano N° 13): la stessa per ogni app.
+            val searchChosen = EmptyResumePolicy.searchChosen(
+                DeviceProfileCodec.parse(prefs.deviceProfilesRaw), music.activeOutputKey(music.currentOutputKind(), null),
+            )
             val known = MusicApp.KNOWN.mapNotNull { app ->
                 app.installedPackage(packageManager)?.let { pkg ->
-                    AppPickerEntry(pkg, app.label, emptySearchOptIn = prefs.playFromSearch(app.key))
+                    AppPickerEntry(pkg, app.label, emptySearchOptIn = searchChosen)
                 }
             }
             val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -455,15 +459,14 @@ fun showMainAppPicker(
                     AppPickerEntry(
                         pkg,
                         it.loadLabel(packageManager).toString(),
-                        emptySearchOptIn = prefs.playFromSearch(pkg),
+                        emptySearchOptIn = searchChosen,
                     )
                 }
             val resolution = music.defaultMusicAppResolution()
             val defaultEntry = defaultMusicAppEntry(
                 context,
                 resolution,
-                emptySearchOptIn = resolution.decision.packageName
-                    ?.let { prefs.playFromSearch(MusicApp.findKnown(it)?.key ?: it) } ?: false,
+                emptySearchOptIn = searchChosen && resolution.decision.packageName != null,
             )
             music.commandableEntries(
                 listOf(defaultEntry) +

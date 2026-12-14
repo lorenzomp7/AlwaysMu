@@ -9,10 +9,10 @@ import android.service.notification.StatusBarNotification
 import java.lang.ref.WeakReference
 
 /**
- * Solo versione completa: sessioni multimediali dalle notifiche e, con l'opt-in per
- * app (Piano N° 12), pulsanti della notifica multimediale di quell'app per premere
- * Play ([NotificationPlayPolicy]). Non legge titolo o testo delle notifiche: delle
- * altre app non guarda nemmeno i pulsanti. Nessun avvio innescato da una notifica:
+ * Solo versione completa: sessioni multimediali dalle notifiche e, per il Play dalla
+ * notifica (Piano N° 12), le notifiche attive ([activeNotificationsSnapshot]) di cui si
+ * guardano solo i pulsanti dell'app scelta ([NotificationPlayPolicy]). Non legge titolo o
+ * testo delle notifiche: delle altre app non guarda nemmeno i pulsanti. Nessun avvio innescato da una notifica:
  * lo snapshot si legge solo dentro un tentativo già in corso.
  */
 class MediaListenerService : NotificationListenerService() {

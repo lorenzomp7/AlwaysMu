@@ -69,7 +69,7 @@ enum class AfterLaunch { CONTINUE, WAIT, STOP, FINISH }
 
 /**
  * Prova reale dei metodi (Piano N° 21, fase B), logica pura: per l'app scelta esegue in sequenza
- * ogni metodo del punto 9 (S, R, B, K, L; il Play dalla notifica no, è un'opzione dell'app) prima
+ * ogni metodo del punto 9 (S, N, R, B, K, L; N solo nella versione completa) prima
  * con l'app chiusa e poi con l'app in background, misura i ms dal comando alla prima nota con un
  * tetto per metodo e trasforma gli esiti nei verdetti delle statistiche del punto 9. Le chiamate
  * Android (comandi, chiusura dell'app, lettura della riproduzione) stanno in `MusicController`, la
@@ -153,17 +153,49 @@ object MethodTrialPolicy {
 
     /** Metodi del punto 9 nell'ordine della prova. */
     val METHODS = listOf(
-        StartMethod.SESSION, StartMethod.BROWSER, StartMethod.APP_BUTTON, StartMethod.SYSTEM_KEY, StartMethod.LAUNCH,
+        StartMethod.SESSION, StartMethod.NOTIFICATION, StartMethod.BROWSER,
+        StartMethod.APP_BUTTON, StartMethod.SYSTEM_KEY, StartMethod.LAUNCH,
     )
+
+    /** Metodo di play che esegue [m] (S, N, B, K); R e L non sono PLAY: null. */
+    fun playMethodFor(m: StartMethod): PlayMethod? = when (m) {
+        StartMethod.SESSION -> PlayMethod.SESSION
+        StartMethod.NOTIFICATION -> PlayMethod.NOTIFICATION
+        StartMethod.APP_BUTTON -> PlayMethod.APP_BUTTON
+        StartMethod.SYSTEM_KEY -> PlayMethod.SYSTEM_KEY
+        StartMethod.BROWSER, StartMethod.LAUNCH -> null
+    }
+
+    /**
+     * Il metodo [m] c'è ora per l'app provata: sessione ([sessionPresent]), ripresa
+     * ([browserTargetPresent]) e apertura ([launchIntentPresent]) dai loro dati; N e B dai metodi
+     * di play disponibili ora ([playMethods], per N serve accesso alle notifiche e candidato); K sempre.
+     */
+    fun available(
+        m: StartMethod, sessionPresent: Boolean, playMethods: Set<PlayMethod>,
+        browserTargetPresent: Boolean, launchIntentPresent: Boolean,
+    ): Boolean = when (m) {
+        StartMethod.SESSION -> sessionPresent
+        StartMethod.BROWSER -> browserTargetPresent
+        StartMethod.LAUNCH -> launchIntentPresent
+        StartMethod.SYSTEM_KEY -> true
+        StartMethod.NOTIFICATION, StartMethod.APP_BUTTON -> playMethodFor(m) in playMethods
+    }
 
     /**
      * Passi della prova: tutti i metodi con l'app chiusa, poi tutti con l'app in background.
      * Nella standard ([hasMediaListener] false) S c'è solo se una sessione dell'app è
-     * disponibile ora ([sessionAvailable]); nella completa sempre (la sessione può comparire
-     * quando l'app si avvia).
+     * disponibile ora ([sessionAvailable]) e N non c'è mai; nella completa sempre (la sessione
+     * può comparire quando l'app si avvia; N con l'app chiusa è di norma non disponibile).
      */
     fun steps(hasMediaListener: Boolean, sessionAvailable: Boolean): List<TrialStep> {
-        val methods = METHODS.filter { it != StartMethod.SESSION || hasMediaListener || sessionAvailable }
+        val methods = METHODS.filter {
+            when (it) {
+                StartMethod.SESSION -> hasMediaListener || sessionAvailable
+                StartMethod.NOTIFICATION -> hasMediaListener
+                else -> true
+            }
+        }
         return TrialPhase.entries.flatMap { phase -> methods.map { TrialStep(phase, it) } }
     }
 
@@ -415,13 +447,24 @@ object TrialTable {
         TrialClose.NONE, null -> "non chiusa"
     }
 
-    /** Nota della riga: nella standard il tasto di sistema si mostra ma non conta. */
-    fun note(m: StartMethod, sessionsVisible: Boolean): String =
-        if (m == StartMethod.SYSTEM_KEY && !sessionsVisible) {
-            "va all'ultima app che ha suonato: non entra nei metodi ricordati"
-        } else {
-            ""
-        }
+    const val YOUTUBE_MUSIC_PACKAGE = "com.google.android.apps.youtube.music"
+
+    /**
+     * Nota della riga (testi senza parentesi, più note separate da «; »): «Solo versione
+     * completa» per il Play dalla notifica, note fisse per app
+     * (YouTube Music: Premium; Brave: la scheda aperta, punto 33) e, nella standard, quella del
+     * tasto di sistema, che si mostra ma non conta.
+     */
+    fun note(pkg: String, m: StartMethod, sessionsVisible: Boolean): String = listOfNotNull(
+        "Solo versione completa".takeIf { m == StartMethod.NOTIFICATION },
+        when (pkg) {
+            YOUTUBE_MUSIC_PACKAGE -> "Senza Premium di norma non suona in background"
+            CompatibilityPolicy.BRAVE_PACKAGE -> "Dipende dalla scheda aperta con l'audio, punto 33"
+            else -> null
+        },
+        "va all'ultima app che ha suonato: non entra nei metodi ricordati"
+            .takeIf { m == StartMethod.SYSTEM_KEY && !sessionsVisible },
+    ).joinToString("; ")
 
     fun methodName(m: StartMethod): String = when (m) {
         StartMethod.SESSION -> "sessione"
@@ -453,7 +496,7 @@ object TrialTable {
                 sb.append("\n| ").append(labelFor(pkg)).append(" | ").append(methodName(m))
                     .append(" | ").append(outcomeText(closed)).append(" | ").append(closeText(closed))
                     .append(" | ").append(outcomeText(bg))
-                    .append(" | ").append(note(m, sessionsVisible)).append(" |")
+                    .append(" | ").append(note(pkg, m, sessionsVisible)).append(" |")
             }
         }
         return sb.toString()

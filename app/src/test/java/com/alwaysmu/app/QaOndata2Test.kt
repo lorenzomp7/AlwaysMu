@@ -475,16 +475,16 @@ class QaOndata2Test {
 
     @Test
     fun `13 resolve - URI malformati con la playlist non ripiegano mai sulla ricerca`() {
-        for (optIn in listOf(false, true)) for (bad in badUris + listOf<String?>(null, "", "  ")) {
-            assertEquals("$optIn $bad", EmptyResume.None, EmptyResumePolicy.resolve(EmptyAction.PLAYLIST, optIn, bad))
-            // NOTHING e PLAY_SOMETHING ignorano l'URI e l'opt-in dell'app.
-            assertEquals(EmptyResume.None, EmptyResumePolicy.resolve(EmptyAction.NOTHING, optIn, bad))
-            assertEquals(EmptyResume.Search, EmptyResumePolicy.resolve(EmptyAction.PLAY_SOMETHING, optIn, bad))
+        for (bad in badUris + listOf<String?>(null, "", "  ")) {
+            assertEquals("$bad", EmptyResume.None, EmptyResumePolicy.resolve(EmptyAction.PLAYLIST, bad))
+            // NOTHING e PLAY_SOMETHING ignorano l'URI.
+            assertEquals(EmptyResume.None, EmptyResumePolicy.resolve(EmptyAction.NOTHING, bad))
+            assertEquals(EmptyResume.Search, EmptyResumePolicy.resolve(EmptyAction.PLAY_SOMETHING, bad))
         }
         // https si normalizza (schema e host minuscoli) prima di aprire.
         assertEquals(
             EmptyResume.Playlist("https://open.spotify.com/playlist/x"),
-            EmptyResumePolicy.resolve(EmptyAction.PLAYLIST, false, " HTTPS://OPEN.SPOTIFY.COM/playlist/x "),
+            EmptyResumePolicy.resolve(EmptyAction.PLAYLIST, " HTTPS://OPEN.SPOTIFY.COM/playlist/x "),
         )
     }
 
@@ -601,10 +601,10 @@ class QaOndata2Test {
                 DeviceProfile(bt(), emptyAction = EmptyAction.NOTHING, playlistUri = "spotify:x"), bt(), g,
             )
             assertNull(eff.playlistUri)
-            assertEquals(EmptyResume.None, EmptyResumePolicy.resolve(eff.emptyAction, true, eff.playlistUri))
-            // Senza profilo: l'opt-in dell'app decide.
+            assertEquals(EmptyResume.None, EmptyResumePolicy.resolve(eff.emptyAction, eff.playlistUri))
+            // Senza profilo: niente (Piano N° 13, nessuna opzione generale per app).
             val none = DeviceProfiles.resolve(null, bt(), g)
-            assertEquals(EmptyResume.Search, EmptyResumePolicy.resolve(none.emptyAction, true, none.playlistUri))
+            assertEquals(EmptyResume.None, EmptyResumePolicy.resolve(none.emptyAction, none.playlistUri))
         }
     }
 
@@ -658,7 +658,6 @@ class QaOndata2Test {
                 DeviceProfile(key, gradualVolume = true), DeviceProfile(key, gradualVolume = false),
                 DeviceProfile(key, homeReturn = true), DeviceProfile(key, homeReturn = false),
                 DeviceProfile(key, ignoreQuietHours = true),
-                DeviceProfile(key, emptyAction = EmptyAction.NOTHING),
                 DeviceProfile(key, emptyAction = EmptyAction.PLAY_SOMETHING),
                 DeviceProfile(key, emptyAction = EmptyAction.PLAYLIST, playlistUri = "spotify:x"),
             )
@@ -688,7 +687,7 @@ class QaOndata2Test {
         val p = DeviceProfileCodec.parse(raw).single()
         val g = GlobalSettings(spotify, 50, false, 0, true, false)
         val eff = DeviceProfiles.resolve(p, p.key, g)
-        val action = EmptyResumePolicy.resolve(eff.emptyAction, true, eff.playlistUri)
+        val action = EmptyResumePolicy.resolve(eff.emptyAction, eff.playlistUri)
         assertEquals(EmptyResume.None, action)
         val s = DeviceRows.summary(DeviceRows.build(listOf(p), null, true).first { it.key == p.key })
         // Il riassunto non promette una playlist che all'avvio non si aprirebbe.

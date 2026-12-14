@@ -45,27 +45,35 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
 - `NotificationSessionRegistry.kt`: sessioni multimediali recuperate dalle notifiche (solo completa,
   `MediaListenerService`): token per chiave della notifica, aggiunti, tolti e sostituiti in blocco,
   aggiunti alle sessioni attive in `MusicController`; pura e testata.
-- `NotificationPlayPolicy.kt`: Play dalla notifica multimediale (Piano N° 12, solo completa
-  con opt-in per app `notification_play_pkgs` spento di default, stessa chiave app di
-  PLAY_PAUSE/ricerca vuota, mai `@default_music_app`, corrotto = spento): metodo separato
-  N (`PlayMethod.NOTIFICATION`/`StartMethod.NOTIFICATION`), ordine completa SNRBKL e
+- `NotificationPlayPolicy.kt`: Play dalla notifica (Piano N° 12, solo completa, senza
+  opzione per app: la chiave `notification_play_pkgs` non è più letta né scritta e resta nel
+  file per il downgrade; `notificationPlayEnabled()` vale `BuildConfig.HAS_MEDIA_LISTENER`):
+  metodo separato N (`PlayMethod.NOTIFICATION`/`StartMethod.NOTIFICATION`), ordine completa SNRBKL e
   standard SRBKL invariato (preferito N salvato ignorato nella standard, statistiche N
-  conservate nel codec AMMETH1 invariato, UI nascosta nella standard); classificazione
-  pura fail-closed dei soli pulsanti delle notifiche multimediali dell'app scelta
-  (filtro pacchetto esatto prima dei pulsanti in `MusicController`, mai titolo/testo
-  della notifica né content/delete/fullScreenIntent): titolo Play esatto da whitelist
-  multilingue normalizzata o titolo vuoto con icona Play, esattamente un candidato con
+  conservate nel codec AMMETH1 invariato, nessuna casella); classificazione
+  pura fail-closed dei soli pulsanti delle notifiche dell'app scelta con MediaStyle o con
+  pulsanti, su due livelli (scelta dichiarata: se l'app ha almeno una notifica multimediale
+  valgono solo quelle; le notifiche con soli pulsanti valgono solo se di multimediali non ce ne
+  sono, e lì un titolo non riconosciuto non basta: solo titolo Play esatto o titolo vuoto con
+  icona Play; un Pause in una qualsiasi notifica con pulsanti dell'app blocca tutto, così un
+  «Play radio» promozionale o il «Play» di un download non rendono N ambiguo) (filtro pacchetto esatto prima dei pulsanti in `MusicController`, mai titolo/testo
+  della notifica né content/delete/fullScreenIntent): «titolo o icona», cioè titolo Play esatto
+  da whitelist multilingue normalizzata, titolo vuoto con icona Play, oppure titolo non
+  riconosciuto (altra lingua, al massimo 64 caratteri) con icona Play e nessuna parola vietata
+  (`FORBIDDEN_TITLE_TOKENS`: quelle delle icone più all, tutto, tutti, playlist, google,
+  successivo, precedente, casuale, casualmente, ripeti, radio, mix, inizio, episodio, ascolta;
+  confronto a parole intere, quindi una parola non in elenco passa); esattamente un candidato con
   PendingIntent creato dalla stessa app e senza RemoteInput, un Pause riconosciuto in
-  qualsiasi notifica multimediale dell'app blocca tutto; snapshot solo da
+  qualsiasi notifica dell'app blocca tutto; snapshot solo da
   `MediaListenerService.activeNotificationsSnapshot` (istanza WeakReference, guard
   `HAS_MEDIA_LISTENER`, nessun trigger da notifica né polling), ri-scansione subito
   prima di `PendingIntent.send()` senza fill-in; fail-closed sulle eccezioni
   (qualsiasi `Exception` nella mappatura = lista vuota, qualsiasi eccezione
   all'invio = false) e guardia finale dopo la ri-classificazione, immediatamente
   prima dell'invio (`!isInCall()` e fase STOPPED nel controller; nel servizio
-  guardia fresca attivo/fuori silenzio/opt-in ancora acceso, budget e CMD N già
+  guardia fresca attivo/fuori silenzio/solo completa, budget e CMD N già
   registrati accettabili); tetto separato 1 che non consuma i
-  2 PLAY normali (massimo 7 comandi solo con N usato con opt-in completa, altrimenti 6;
+  2 PLAY normali (massimo 7 comandi solo con N usato nella completa, altrimenti 6;
   PLAY_PAUSE di riserva anche dopo il solo N, mai Play dalla notifica per il PLAY_PAUSE),
   passo dopo il primo PLAY fallito prima di ripresa/apertura se N precede L nel piano
   (verifica 4 s, nessuna scansione preliminare ridondante nel passo: disponibilità
@@ -90,13 +98,13 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   sta partendo), attesa iniziale di 6 s per le app note auto-riprendenti e 3 s per le altre; pure
   e testate.
 - `AttemptBudget.kt`: tetto ai comandi per tentativo (2 PLAY normali, 1 Play dalla
-  notifica con tetto separato solo completa con opt-in, 1 ripresa senza aprire l'app,
+  notifica con tetto separato solo completa, 1 ripresa senza aprire l'app,
   1 apertura (L o pagina scelta U Piano N° 33, stesso tetto `launches + urls < 1`),
   1 PLAY_PAUSE di riserva solo con l'opzione dell'app, 1 ricerca vuota
   play-from-search oppure 1 apertura della playlist (Piano N° 13, stesso slot, secondo
-  l'azione del profilo o l'opt-in dell'app), dopo un'apertura L e mai dopo U:
+  l'azione del dispositivo, senza scelta niente), dopo un'apertura L e mai dopo U:
   al massimo 7 comandi
-  solo se N è usato con opt-in completa, altrimenti 6), scelta del metodo di play
+  solo se N è usato nella completa, altrimenti 6), scelta del metodo di play
   (`PlayMethods.pick` null se esaurito, mai ripiego K fuori budget), esito del tentativo
   (l'attesa tra due aperture è in `RelaunchBackoff`),
   blocco della riserva dopo un PLAY_PAUSE inutile
@@ -194,13 +202,17 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   capacità INTERNET), UNKNOWN fail-open (captive portal, INTERNET non validata, capacità non leggibili),
   ricontrollo immediato OFFLINE → ONLINE via `registerDefaultNetworkCallback` senza mai azzerare il
   backoff delle aperture; pura e testata, le chiamate Android stanno in `MusicController`.
-- `EmptyResumePolicy.kt` (Piano N° 13, fb833b8, 8ca4bba, 8d8b874): `resolve(profile, appOptIn,
-  uri)` → niente, ricerca vuota o playlist; la scelta del profilo (campo `empty` di AMDEV8) vince,
-  null = opt-in per app della ricerca vuota; playlist con URI non valido = niente (fail-closed).
+- `EmptyResumePolicy.kt` (Piano N° 13, fb833b8, 8ca4bba, 8d8b874): `resolve(profile, uri)`
+  → niente, ricerca vuota o playlist; decide solo la scelta del profilo (campo `empty` di
+  AMDEV8), senza scelta (null) = niente: l'opzione per app `play_from_search_pkgs` non c'è più
+  (chiave non letta né scritta); `forAttempt(eff)` è la scelta usata dal servizio (senza dispositivo o scelta, niente);
+  `searchChosen(profili, chiave)` dice se il dispositivo attivo ha
+  scelto «Riproduci qualcosa» (annotazioni e controlli); playlist con URI non valido = niente (fail-closed).
   `PlaylistUriPolicy.validate`: https tramite `UrlFallbackPolicy` o schema di un'app, vietati
   intent, file, content, javascript, data, http, android-app; al massimo 512 caratteri; l'URI non
   va mai nel registro. Nel servizio (`sendSearch`) l'azione viene da `EmptyResumePolicy.resolve`
-  («come le generali» = l'opt-in per app di prima, nessun cambiamento per chi aggiorna) e il
+  (senza scelta niente: chi aveva l'opzione per app accesa e nessuna scelta nel dispositivo la
+  perde) e il
   comando da `EmptyCommandPolicy.decide`: mai in chiamata, tetto dei comandi (la playlist usa lo
   slot della ricerca), ricerca dietro «Mostra sopra altre app» come prima, playlist dietro il
   privilegio delle altre aperture (overlay, companion o finestra del tocco della 39) e
@@ -212,11 +224,16 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   `status_opening_playlist`; la Home (40) si arma anche dopo la playlist. Scelta in
   «Dispositivi» in docs/profili-dispositivo.md. Test `EmptyResumePolicyTest`,
   `EventLogFormatTest`, guardia `scripts/test_playlist.py`.
-- `PlayFromSearchPolicy.kt`: play-from-search con ricerca vuota (Piano N° 13), opt-in per app
-  `play_from_search_pkgs` spento di default: ultima risorsa dopo PLAY, ripresa, apertura e
+- `PlayFromSearchPolicy.kt`: play-from-search con ricerca vuota (Piano N° 13), solo se il
+  dispositivo ha scelto «Riproduci qualcosa»: ultima risorsa dopo PLAY, ripresa, apertura e
   PLAY_PAUSE di riserva, una per tentativo e solo dopo un'apertura (cadenza del backoff), non
-  classificata in `MethodRanker` (codice `Q` nel registro); pura e testata, le chiamate Android
-  (`queryIntentActivities` e intent esplicito con query vuota) stanno in `MusicController`.
+  classificata in `MethodRanker` (codice `Q` nel registro). `intentSpec(pkg, pacchettoComponente, classe)` fissa i parametri dell'intent
+  (azione, `setPackage`, componente, query vuota; null se il componente non è dell'app); `route(sessionSent,
+  canLaunchFromBackground, searchTargetPresent)` sceglie la strada (`SearchRoute`: sessione se la
+  prova `transportControls.playFromSearch("", null)` è partita, nella completa e se la
+  sessione dichiara la ricerca; intent se overlay e attività ci sono; altrimenti nessuna, senza
+  «Q»); pura e testata, le chiamate Android (`queryIntentActivities` e intent con
+  `setPackage(pkg)` più componente esplicito e query vuota) stanno in `MusicController`.
 - `CommandableAppsPolicy.kt` e `DefaultMusicAppPolicy.kt`: scoperta delle app comandabili e
   voce «App musicale predefinita» (Piano N° 42). Annotazione senza auto-scelta: `selected_app`
   non cambia mai da solo. `CommandableAppsPolicy` pura e testata: evidenze come insiemi di
@@ -232,8 +249,8 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   pari punteggio spareggio della ricerca (etichetta normalizzata, originale, chiave; la ricerca
   resta sull'etichetta, il sottotitolo non è cercabile), `singleKnownCommandable` solo con
   esattamente una nota comandabile installata, `emptySearchNeedsOptInNote`: l'annotazione
-  «ricerca vuota» segnala «(opzione spenta)» se l'opt-in Piano N° 13 per quell'app (o per il
-  pacchetto risolto della predefinita) è spento, in dialogo e suggerimento prima configurazione.
+  «ricerca vuota» segnala «(opzione spenta)» se «Riproduci qualcosa» non è scelto per il
+  dispositivo attivo (Piano N° 13; nella finestra di un profilo, per quel profilo), in dialogo e suggerimento prima configurazione.
   Query PackageManager in `MusicController` (`commandableEvidence`/`commandableEntries`
   all'apertura del dialogo e al passo app della prima configurazione, nessuna cache né in memoria
   né persistente, query fallita = nessuna evidenza di quel tipo); nella prima configurazione il
@@ -258,8 +275,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   apertura (sessione/ripresa/tasto diretto/di sistema e PLAY_PAUSE di riserva; niente
   apertura, ricerca vuota, backoff delle aperture o consiglio overlay, stato finale
   dedicato `status_default_music_app_no_launcher`, sessione/pausa/attribuzione sul
-  pacchetto risolto via `packageFor`/`effectivePackage`, opzione ricerca vuota
-  disattivata in «App musicale»). Alla connessione `openConnectGrace`
+  pacchetto risolto via `packageFor`/`effectivePackage`). Alla connessione `openConnectGrace`
   deriva `resolvedPackage` una sola volta: con la chiave speciale
   `packages = listOfNotNull(resolvedPackage)` e
   `connectedAppKey = resolvedPackage.orEmpty()` (vuoti se non risolta),

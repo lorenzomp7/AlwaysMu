@@ -14,18 +14,24 @@ sealed class EmptyResume {
 
 /**
  * Scelta dell'azione senza niente da riprendere (Piano N° 13), per dispositivo: la scelta del
- * profilo ([EmptyAction], AMDEV8) vince; senza scelta (null = come le generali) vale l'opt-in
- * per app della ricerca vuota ([Prefs.playFromSearch]). Una playlist con URI non valido non
- * apre nulla (fail-closed): non si ripiega da soli sulla ricerca.
+ * profilo ([EmptyAction], AMDEV8) decide; senza scelta (null) vale «Niente», nessuna opzione
+ * per app. Una playlist con URI non valido non apre nulla (fail-closed): non si ripiega da
+ * soli sulla ricerca.
  */
 object EmptyResumePolicy {
 
-    fun resolve(profile: EmptyAction?, appOptIn: Boolean, uri: String?): EmptyResume = when (profile) {
-        null -> if (appOptIn) EmptyResume.Search else EmptyResume.None
-        EmptyAction.NOTHING -> EmptyResume.None
+    fun resolve(profile: EmptyAction?, uri: String?): EmptyResume = when (profile) {
+        null, EmptyAction.NOTHING -> EmptyResume.None
         EmptyAction.PLAY_SOMETHING -> EmptyResume.Search
         EmptyAction.PLAYLIST -> PlaylistUriPolicy.validate(uri)?.let { EmptyResume.Playlist(it) } ?: EmptyResume.None
     }
+
+    /** Azione del tentativo dalle impostazioni effettive del dispositivo; senza dispositivo o scelta, niente. */
+    fun forAttempt(eff: EffectiveSettings?): EmptyResume = resolve(eff?.emptyAction, eff?.playlistUri)
+
+    /** Il dispositivo [key] ha scelto «Riproduci qualcosa» (per annotazioni e controlli). */
+    fun searchChosen(profiles: List<DeviceProfile>, key: DeviceKey?): Boolean =
+        DeviceProfiles.find(profiles, key)?.emptyAction == EmptyAction.PLAY_SOMETHING
 }
 
 /** Comando da inviare quando non c'è niente da riprendere (Piano N° 13). */

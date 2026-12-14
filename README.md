@@ -49,7 +49,7 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
   disponibile».
 - *Dispositivi*: profili per dispositivo con app, «apri l'app prima», volume, tetto al volume,
   attesa e attivo sì/no per auto, cuffie, casse e altoparlante (dove non scegli nulla valgono le
-  impostazioni generali). Il *tetto al volume* (spento di default, anche per l'altoparlante) fa
+  impostazioni generali; per *Niente da riprendere* non scegliere vuol dire *Niente*). Il *tetto al volume* (spento di default, anche per l'altoparlante) fa
   applicare il volume scelto al massimo al tetto e a ogni controllo abbassa un volume corrente
   sopra il tetto, anche alzato a mano, senza mai alzarlo; non agisce durante chiamate o squillo
   né su un dispositivo escluso. Per
@@ -104,8 +104,8 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
   dedicata per questa diagnostica: nella versione standard, e nella completa senza accesso alle
   notifiche, non si legge nessun titolo o artista e la riga non viene scritta.
 - *Ricorda il metodo per app* (acceso di default): per ogni app prova per primo il metodo che ha
-  funzionato l'ultima volta (sessione, Play dalla notifica — solo versione completa e
-  solo con l'opzione accesa per quell'app —, ripresa senza aprire l'app, tasto all'app,
+  funzionato l'ultima volta (sessione, Play dalla notifica — solo versione completa —,
+  ripresa senza aprire l'app, tasto all'app,
   tasto di sistema o apertura dell'app);
   lo dimentica dopo 3 fallimenti di fila e ogni 10 tentativi riprova l'ordine standard.
   L'apertura dell'app va per prima solo dopo 2 successi di fila; prima resta il secondo passo.
@@ -129,8 +129,8 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
   senza avviare la musica e senza aprirla, e salva l'esito in una tabella *Ultimi controlli*
   di sola lettura. Nella versione standard, senza accesso alle notifiche, la sessione risulta
   non verificabile e il Play dalla notifica non è applicabile; nella completa la sessione si
-  vede con l'accesso concesso e i pulsanti della notifica si guardano solo con l'opzione per
-  quell'app accesa. Dichiarato non vuol dire provato: l'esito vero si vede solo sul telefono.
+  vede con l'accesso concesso e i pulsanti della notifica si guardano con l'accesso
+  concesso. Dichiarato non vuol dire provato: l'esito vero si vede solo sul telefono.
 
 ## Come fa partire la musica
 
@@ -147,12 +147,12 @@ iniziale. In pratica, a ogni tentativo:
    tentativo: di norma la sessione multimediale dell'app (versione completa).
 2. Se il primo PLAY non fa partire la musica e nel piano del tentativo N viene
    prima dell'apertura (L), il passo successivo è il **Play dalla notifica**,
-   prima della ripresa e dell'apertura: solo nella versione completa e solo se
-   accendi l'opzione per quell'app in *App musicale*, AlwaysMu preme Play sulla
-   notifica multimediale dell'app. Guarda solo i pulsanti della notifica
-   multimediale di quell'app (mai il contenuto delle altre notifiche), una volta
-   per tentativo e mai durante una chiamata; se il pulsante Play è ambiguo o c'è
-   un pulsante Pause, non preme nulla.
+   prima della ripresa e dell'apertura: solo nella versione completa, con l'accesso
+   alle notifiche concesso, AlwaysMu preme Play sulla notifica dell'app (con i
+   controlli multimediali o con pulsanti). Guarda solo i pulsanti delle notifiche di
+   quell'app (mai il contenuto delle altre notifiche), una volta per tentativo e
+   mai durante una chiamata; se il pulsante Play è ambiguo o c'è un pulsante
+   Pause, non preme nulla.
 3. Poi prova a **riprenderla senza aprirla** collegandosi al suo servizio
    multimediale (come il pulsante «riprendi» dei controlli multimediali di
    Android), se l'app lo permette e non ha una sessione attiva; quindi il tasto
@@ -214,14 +214,17 @@ La sezione *«Per funzionare bene»* ha una riga per permesso, con lo stato (*Fa
 | Notifica di AlwaysMu | Mostrare la notifica del servizio (Android 13+). Si chiede da *«Concedi»* o da *«Avvia»*, non più all'apertura dell'app |
 | Mostra sopra altre app | Aprire l'app musicale mentre AlwaysMu è in background (senza, e senza un dispositivo companion associato, l'apertura in background non è possibile: il PendingIntent di Android 14+ non crea il privilegio) |
 | Batteria senza limitazioni | Evitare che Android chiuda AlwaysMu a schermo spento |
-| Accesso alle notifiche | Solo nella versione completa: vedere quali app stanno suonando e premere play. Solo se accendi l'opzione per un'app, AlwaysMu guarda i pulsanti della sua notifica multimediale; non legge il contenuto delle altre notifiche. Con l'accesso concesso, per la diagnostica del brano in *Ultimi comandi* legge anche titolo e artista del brano della sola app scelta, solo in memoria per il confronto e mai salvati o mostrati (vedi *Ultimi comandi*). Facoltativo, ma contato nel totale |
+| Accesso alle notifiche | Solo nella versione completa: vedere quali app stanno suonando e premere play. Per il Play dalla notifica AlwaysMu guarda solo i pulsanti delle notifiche dell'app scelta; non legge il contenuto delle altre notifiche. Con l'accesso concesso, per la diagnostica del brano in *Ultimi comandi* legge anche titolo e artista del brano della sola app scelta, solo in memoria per il confronto e mai salvati o mostrati (vedi *Ultimi comandi*). Facoltativo, ma contato nel totale |
 
 L'opzione *Controlla a schermo spento* (attiva di default) tiene sveglia la CPU,
 così il controllo resta regolare anche a schermo spento. Consuma più batteria, tranne quando
 aspetta cuffie o auto o è in pausa fino alla connessione: si risveglia da solo al collegamento.
 
 > Nota: l'app musicale riprende l'ultima coda o playlist. Se non c'è niente da riprendere
-> (es. app appena installata o senza login), apre l'app ma potrebbe non suonare.
+> (es. app appena installata o senza login), apre l'app ma potrebbe non suonare. In
+> *Dispositivi*, per ogni dispositivo, *Niente da riprendere* ha tre scelte:
+> *Niente* (la predefinita), *Riproduci qualcosa* (una ricerca vuota, come gli assistenti
+> vocali, una volta per tentativo e dopo un'apertura) e *Apri una playlist*.
 
 ## Compilazione
 
@@ -244,7 +247,7 @@ Struttura del codice (`app/src/main/java/com/alwaysmu/app/`):
   lettura («Prova questa app») e tabella degli ultimi controlli
 - `UrlFallbackPolicy.kt`: pagina scelta https da aprire al posto dell'app (validazione,
   persistenza fuori dal backup, decisione dell'apertura)
-- `MediaListenerService.kt`: sessioni multimediali e, solo con l'opt-in per app, pulsanti della sua notifica multimediale
+- `MediaListenerService.kt`: sessioni multimediali e, per il Play dalla notifica, pulsanti delle notifiche dell'app scelta
 - `BootReceiver.kt`: riavvio automatico dopo il boot
 
 ## Versione standard e versione completa
@@ -260,8 +263,7 @@ Ogni release contiene due APK:
   appena colleghi cuffie o auto.
 - **`AlwaysMu-1.0.N-completa.apk`**: in più usa l'accesso alle notifiche per vedere
   le sessioni multimediali e premere play direttamente sull'app scelta, anche senza aprirla.
-  Solo con l'opzione accesa per un'app guarda anche i pulsanti della sua notifica
-  multimediale per premere Play. Con l'accesso concesso scrive anche la riga di diagnostica
+  Guarda anche i pulsanti delle notifiche dell'app scelta per premere Play. Con l'accesso concesso scrive anche la riga di diagnostica
   del brano osservato in *Ultimi comandi*, leggendo titolo e artista del
   brano della sola app scelta solo in memoria per il confronto, mai salvati o mostrati e
   senza un'opzione dedicata. Play Protect può bloccarne l'installazione.

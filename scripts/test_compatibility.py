@@ -103,10 +103,13 @@ class SolaLetturaTest(unittest.TestCase):
             "notificationAccess = if (completa) notificationAccess else null", self.probe
         )
 
-    def test_notifiche_solo_completa_accesso_e_opt_in(self):
-        guardia = "if (completa && notificationAccess && optInNotifica)"
-        self.assertIn(guardia, self.probe)
-        self.assertLess(self.probe.index(guardia), self.probe.index("mappedNotifications(pkg)"))
+    def test_notifiche_solo_completa_e_accesso_senza_opzione(self):
+        # Piano N° 12: nessuna opzione per app, il probe guarda le notifiche con l'accesso.
+        guardia = "if (completa && notificationAccess)"
+        self.assertEqual(2, self.probe.count(guardia))
+        self.assertLess(self.probe.rindex(guardia), self.probe.index("mappedNotifications(pkg)"))
+        self.assertNotIn("optInNotifica", self.probe)
+        self.assertNotIn("notificationOptIn", self.probe)
         self.assertIn("NotificationPlayPolicy.pickActionIndex", self.probe)
         # Una sola ispezione delle notifiche nel probe.
         self.assertEqual(1, self.probe.count("mappedNotifications("))
@@ -130,7 +133,7 @@ class SolaLetturaTest(unittest.TestCase):
         run = corpo(self.activity, "private fun runCheck()")
         self.assertIn("executor.execute", run)
         self.assertIn("checkButton.isEnabled = false", run)
-        self.assertIn("music.compatibilityProbe(pkg, optInRicercaVuota, optInNotifica, urlPaginaScelta)", run)
+        self.assertIn("music.compatibilityProbe(pkg, optInRicercaVuota, urlPaginaScelta)", run)
         self.assertIn("if (!destroyed)", run)
         self.assertIn("if (destroyed || isFinishing) return@runOnUiThread", run)
         # Persistenza solo dopo controllo esplicito riuscito, solo codici.

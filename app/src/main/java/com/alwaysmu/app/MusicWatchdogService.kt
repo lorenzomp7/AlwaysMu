@@ -136,9 +136,8 @@ class MusicWatchdogService : Service() {
     /** canOpen della risoluzione dell'app (42), indipendente dall'errore (41). */
     private var attemptDefaultCanOpen = true
     /**
-     * Chiave dell'app del tentativo per le opzioni per-app (Piano N° 12): app nota o
-     * pacchetto risolto della predefinita, mai la chiave speciale. L'opt-in del Play
-     * dalla notifica si rilegge fresco a ogni uso ([notificationPlayEnabled]).
+     * Chiave dell'app del tentativo per le opzioni per-app: app nota o pacchetto risolto
+     * della predefinita, mai la chiave speciale.
      */
     private var attemptAppKey = ""
     /**
@@ -4516,13 +4515,8 @@ class MusicWatchdogService : Service() {
         }
     }
 
-    /**
-     * Opt-in del Play dalla notifica (Piano N° 12) per l'app del tentativo, riletto
-     * fresco a ogni uso: solo completa, chiave nota o pacchetto risolto della
-     * predefinita ([attemptAppKey]), mai la chiave speciale. Spento nella standard.
-     */
-    private fun notificationPlayEnabled(): Boolean =
-        BuildConfig.HAS_MEDIA_LISTENER && attemptAppKey.isNotEmpty() && prefs.notificationPlay(attemptAppKey)
+    /** Play dalla notifica (Piano N° 12): sempre nella completa, mai nella standard; nessuna opzione per app. */
+    private fun notificationPlayEnabled(): Boolean = BuildConfig.HAS_MEDIA_LISTENER
 
     /**
      * Primo comando senza aprire nulla, nell'ordine del metodo ricordato (Piano N° 9). L'app si apre
@@ -4546,7 +4540,7 @@ class MusicWatchdogService : Service() {
         val canLaunchNow = attemptCanOpenApp && noSession && music.hasBackgroundLaunchPrivilege() &&
             RelaunchBackoff.canLaunch(relaunchBackoffState(), System.currentTimeMillis())
         browserTargets = if (noSession) music.browserTargets(pkg) else emptyList()
-        val avail = music.availablePlayMethods(pkg, notificationPlayEnabled()).map(StartMethod::of).toSet() +
+        val avail = music.availablePlayMethods(pkg).map(StartMethod::of).toSet() +
             (if (canLaunchNow) setOf(StartMethod.LAUNCH) else emptySet()) +
             (if (browserTargets.isNotEmpty()) setOf(StartMethod.BROWSER) else emptySet())
         // Pagina scelta attiva (Piano N° 33): «apri l'app prima» e apertura
@@ -4591,7 +4585,7 @@ class MusicWatchdogService : Service() {
     /**
      * Play dalla notifica multimediale (Piano N° 12) dopo il primo PLAY fallito,
      * prima di ripresa e apertura: solo se non è già stato usato nel tentativo,
-     * l'opt-in dell'app è acceso ora e nel piano N viene prima dell'apertura.
+     * nel piano N viene prima dell'apertura (solo completa).
      * Invio solo-N, verifica [VERIFY_DELAY_MS], poi [resumeOrOpen]. Nessuna
      * scansione preliminare qui: la disponibilità del candidato la verifica
      * [sendPlay] (e [MusicController.playViaNotification] ri-scansiona prima
@@ -5063,8 +5057,8 @@ class MusicWatchdogService : Service() {
 
     /**
      * Ultima risorsa (Piano N° 13, [PlayFromSearchPolicy]): ricerca vuota play-from-search, solo
-     * con l'opt-in dell'app acceso e dopo un'apertura in questo tentativo ([AttemptBudget], così
-     * la cadenza resta quella del backoff); altrimenti la verifica finale.
+     * se il dispositivo ha scelto «Riproduci qualcosa» e dopo un'apertura in questo tentativo
+     * ([AttemptBudget], cadenza del backoff); altrimenti la verifica finale.
      */
     private fun searchOrFinish(app: MusicApp, pkg: String, extra: String = "") {
         if (!sendSearch(app, pkg)) {
@@ -5082,13 +5076,13 @@ class MusicWatchdogService : Service() {
      * Un PLAY se il tetto lo permette; restituisce il metodo usato o null se non
      * inviato. Solo a musica ferma e fuori chiamata ([AttemptBudget.allowsPlay]).
      * L'avoid effettivo unisce [avoid] e il budget: PLAY normali esauriti evitano
-     * S/B/K ma non N, N esaurito o opt-in spento evita N ma non gli altri. Metodo
+     * S/B/K ma non N, N esaurito o non disponibile evita N ma non gli altri. Metodo
      * scelto non disponibile o non consentito = null, mai un ripiego sul tasto di
      * sistema fuori budget; il ripiego su K vale solo se sessione o tasto all'app
      * spariscono all'invio e K è ancora consentito. Per N budget e registro si
      * scrivono prima dell'invio e si restituisce N anche se l'invio fallisce o
      * se la guardia fresca immediatamente prima dell'invio (servizio attivo,
-     * fuori dalle ore di silenzio, opt-in dell'app ancora acceso) lo blocca:
+     * fuori dalle ore di silenzio, nella completa) lo blocca:
      * la verifica successiva passa da [postAttempt], che annulla il tentativo
      * se nel frattempo è iniziata la fascia o il servizio è stato fermato.
      */
@@ -5097,7 +5091,7 @@ class MusicWatchdogService : Service() {
         val notificationEnabled = notificationPlayEnabled()
         val effectiveAvoid = avoid + budget.avoidMethods(notificationEnabled)
         val method = PlayMethods.pick(
-            music.availablePlayMethods(pkg, notificationEnabled),
+            music.availablePlayMethods(pkg),
             effectiveAvoid,
             MethodRanker.playOrder(plan),
         ) ?: return null
@@ -5148,15 +5142,15 @@ class MusicWatchdogService : Service() {
     }
 
     /**
-     * Niente da riprendere (Piano N° 13): l'azione del dispositivo attivo, altrimenti l'opt-in
-     * per app della ricerca vuota ([EmptyResumePolicy.resolve]); il comando lo decide
+     * Niente da riprendere (Piano N° 13): l'azione del dispositivo attivo, senza scelta niente
+     * ([EmptyResumePolicy.resolve]); il comando lo decide
      * [EmptyCommandPolicy] (tetto dei comandi, chiamata, privilegi). Ricerca vuota (CMD Q) come
      * prima; playlist (CMD P, mai l'URI) con lo stesso invio delle altre aperture
      * ([MusicController.openPlaylist]), nello slot della ricerca. false se nessun comando inviato.
      */
     private fun sendSearch(app: MusicApp, pkg: String): Boolean {
         val eff = attemptEff
-        val action = EmptyResumePolicy.resolve(eff?.emptyAction, prefs.playFromSearch(app.key), eff?.playlistUri)
+        val action = EmptyResumePolicy.forAttempt(eff)
         if (action == EmptyResume.None) return false
         val inCall = music.isInCall()
         // Completa con sessione dell'app: prima transportControls.playFromSearch("", null).
@@ -5193,9 +5187,8 @@ class MusicWatchdogService : Service() {
                 // l'intent come prima, solo con overlay e attività. Senza nessuna delle due
                 // nessun comando: niente «Q» fittizio nel registro.
                 val viaSession = sessionSearch && music.playFromSearchViaSession(pkg)
-                val intentPossible = !viaSession &&
-                    music.canLaunchFromBackground() && music.playFromSearchTarget(pkg) != null
-                if (!PlayFromSearchPolicy.searchSent(viaSession, intentPossible)) return false
+                val route = PlayFromSearchPolicy.route(viaSession, music.canLaunchFromBackground(), music.playFromSearchTarget(pkg) != null)
+                if (route == SearchRoute.NONE) return false
                 // Anche un intent rifiutato conta: una sola ricerca vuota per tentativo.
                 budget.record(StartCommand.SEARCH)
                 log(LogType.COMMAND, pkg, "Q")

@@ -23,7 +23,6 @@ class CompatibilityPolicyTest {
         launcherDeclared: Boolean = true,
         emptySearchDeclared: Boolean = false,
         emptySearchOptIn: Boolean = false,
-        notificationOptIn: Boolean = true,
         installedDetected: Boolean = true,
     ) = CompatibilityProbeInput(
         completa = completa,
@@ -35,7 +34,6 @@ class CompatibilityPolicyTest {
         launcherDeclared = launcherDeclared,
         emptySearchDeclared = emptySearchDeclared,
         emptySearchOptIn = emptySearchOptIn,
-        notificationOptIn = notificationOptIn,
         installedDetected = installedDetected,
     )
 
@@ -111,51 +109,34 @@ class CompatibilityPolicyTest {
     }
 
     @Test
-    fun `notifica solo completa con opt-in acceso e accesso`() {
+    fun `Play dalla notifica senza opzione - completa con accesso guarda la notifica`() {
         val presente = row(input(notificationPlayPresent = true), CompatibilityMethod.NOTIFICATION)
         assertEquals(CompatibilityOutcome.PRESENTE_ORA, presente.outcome)
         assertEquals(CompatibilityDetail.PLAY_UNICO_PRESENTE, presente.detail)
         val assente = row(input(notificationPlayPresent = false), CompatibilityMethod.NOTIFICATION)
         assertEquals(CompatibilityOutcome.ASSENTE_ORA, assente.outcome)
         assertEquals(CompatibilityDetail.NESSUN_PLAY_UNICO, assente.detail)
-    }
-
-    @Test
-    fun `notifica opt-in spento non ispezionata`() {
-        // Anche con un candidato presente nei dati grezzi: non guardata.
-        val r = row(
-            input(notificationOptIn = false, notificationPlayPresent = true),
-            CompatibilityMethod.NOTIFICATION,
+        val senzaAccesso = row(
+            input(notificationAccess = false, notificationPlayPresent = null), CompatibilityMethod.NOTIFICATION,
         )
-        assertEquals(CompatibilityOutcome.OPT_IN_SPENTO, r.outcome)
-        assertEquals(CompatibilityDetail.NOTIFICHE_NON_GUARDATE, r.detail)
-    }
-
-    @Test
-    fun `notifica standard non applicabile mai guardata`() {
-        for (optIn in listOf(false, true)) {
-            val r = row(
-                input(
-                    completa = false,
-                    notificationAccess = false,
-                    notificationOptIn = optIn,
-                    notificationPlayPresent = true,
-                ),
-                CompatibilityMethod.NOTIFICATION,
-            )
-            assertEquals(CompatibilityOutcome.NON_APPLICABILE, r.outcome)
-            assertEquals(CompatibilityDetail.SOLO_COMPLETA, r.detail)
+        assertEquals(CompatibilityOutcome.PERMESSO_MANCANTE, senzaAccesso.outcome)
+        assertEquals(CompatibilityDetail.ACCESSO_NOTIFICHE_MANCANTE, senzaAccesso.detail)
+        // Mai «opzione spenta» per N: l'opzione per app non esiste più.
+        for (access in listOf(false, true)) for (present in listOf(null, false, true)) {
+            val r = row(input(notificationAccess = access, notificationPlayPresent = present), CompatibilityMethod.NOTIFICATION)
+            assertTrue(r.outcome != CompatibilityOutcome.OPT_IN_SPENTO)
+            assertTrue(r.detail != CompatibilityDetail.NOTIFICHE_NON_GUARDATE)
         }
     }
 
     @Test
-    fun `notifica completa opt-in acceso senza accesso permesso mancante`() {
+    fun `notifica standard non applicabile mai guardata`() {
         val r = row(
-            input(notificationAccess = false, notificationPlayPresent = null),
+            input(completa = false, notificationAccess = false, notificationPlayPresent = true),
             CompatibilityMethod.NOTIFICATION,
         )
-        assertEquals(CompatibilityOutcome.PERMESSO_MANCANTE, r.outcome)
-        assertEquals(CompatibilityDetail.ACCESSO_NOTIFICHE_MANCANTE, r.detail)
+        assertEquals(CompatibilityOutcome.NON_APPLICABILE, r.outcome)
+        assertEquals(CompatibilityDetail.SOLO_COMPLETA, r.detail)
     }
 
     @Test
@@ -320,12 +301,10 @@ class CompatibilityPolicyTest {
                 installedDetected = true,
             ),
         )
+        // Completa con accesso concesso: N non rende la sintesi «non verificabile».
         assertEquals(
-            CompatibilitySynthesis.NON_VERIFICABILE_SENZA_APERTURA,
-            CompatibilityPolicy.synthesis(
-                CompatibilityPolicy.rows(input(notificationOptIn = false)),
-                installedDetected = true,
-            ),
+            CompatibilitySynthesis.NESSUN_DICHIARATO_SENZA_APERTURA,
+            CompatibilityPolicy.synthesis(CompatibilityPolicy.rows(input()), installedDetected = true),
         )
     }
 
@@ -349,7 +328,7 @@ class CompatibilityPolicyTest {
         val rows = CompatibilityPolicy.rows(
             input(
                 sessionStates = listOf(PlaybackPhases.STATE_PAUSED),
-                notificationOptIn = false,
+                notificationPlayPresent = true,
                 browserDeclared = true,
                 emptySearchDeclared = true,
                 emptySearchOptIn = true,
@@ -358,9 +337,14 @@ class CompatibilityPolicyTest {
         val original = check(rows = rows)
         val raw = CompatibilityChecksCodec.write(listOf(original))
         assertTrue(raw.startsWith("AMCOMP1\ncom.esempio.app;1700000000000;C;42;S=PRE.SPA,"))
-        assertTrue(raw.contains("N=OPT.NNG"))
+        assertTrue(raw.contains("N=PRE.PUP"))
         assertTrue(raw.contains("Q=DIC.OAC"))
         assertEquals(listOf(original), CompatibilityChecksCodec.parse(raw))
+        // Un controllo salvato da una versione con l'opzione per app (N=OPT.NNG) si legge ancora.
+        val old = CompatibilityChecksCodec.parse(raw.replace("N=PRE.PUP", "N=OPT.NNG")).single()
+        val oldN = old.rows.first { it.method == CompatibilityMethod.NOTIFICATION }
+        assertEquals(CompatibilityOutcome.OPT_IN_SPENTO, oldN.outcome)
+        assertEquals(CompatibilityDetail.NOTIFICHE_NON_GUARDATE, oldN.detail)
         // Flavor standard e versione ignota.
         val standard = check(completa = false, versionCode = -1L)
         val rawStandard = CompatibilityChecksCodec.write(listOf(standard))

@@ -361,18 +361,6 @@ class Prefs(context: Context) {
     }
 
     /**
-     * «Ricerca vuota» play-from-search (Piano N° 13, [PlayFromSearchPolicy]), per app (chiave di
-     * [MusicApp.key]): spento di default, ultima risorsa quando non c'è niente da riprendere.
-     */
-    fun playFromSearch(appKey: String): Boolean =
-        appKey in (sp.getStringSet(KEY_PLAY_FROM_SEARCH, null) ?: emptySet())
-
-    fun setPlayFromSearch(appKey: String, on: Boolean) {
-        val saved = sp.getStringSet(KEY_PLAY_FROM_SEARCH, null) ?: emptySet()
-        sp.edit().putStringSet(KEY_PLAY_FROM_SEARCH, withPackage(saved, appKey, on)).apply()
-    }
-
-    /**
      * «Ha contenuti scaricati» (Piano N° 26), per app (chiave di [MusicApp.key]): spento di
      * default; acceso, l'app può suonare anche senza rete e AlwaysMu non aspetta la connessione.
      */
@@ -382,27 +370,6 @@ class Prefs(context: Context) {
     fun setHasOfflineContent(appKey: String, on: Boolean) {
         val saved = sp.getStringSet(KEY_OFFLINE_CONTENT, null) ?: emptySet()
         sp.edit().putStringSet(KEY_OFFLINE_CONTENT, withPackage(saved, appKey, on)).apply()
-    }
-
-    /**
-     * «Play dalla notifica multimediale» (Piano N° 12, [NotificationPlayPolicy]), per app
-     * con la stessa chiave delle opzioni PLAY_PAUSE e ricerca vuota (app nota o pacchetto
-     * risolto della predefinita, mai la chiave speciale `@default_music_app`): spento di
-     * default, vale solo nella versione completa. Valore corrotto = spento (fail-closed).
-     */
-    fun notificationPlay(appKey: String): Boolean = try {
-        appKey in (sp.getStringSet(KEY_NOTIFICATION_PLAY, null) ?: emptySet())
-    } catch (_: ClassCastException) {
-        false
-    }
-
-    fun setNotificationPlay(appKey: String, on: Boolean) {
-        val saved = try {
-            sp.getStringSet(KEY_NOTIFICATION_PLAY, null) ?: emptySet()
-        } catch (_: ClassCastException) {
-            emptySet()
-        }
-        sp.edit().putStringSet(KEY_NOTIFICATION_PLAY, withPackage(saved, appKey, on)).apply()
     }
 
     /** Numero di boot del telefono quando è stata salvata la pausa a tempo o «fino alla connessione» (-1 = sconosciuto). */
@@ -610,6 +577,7 @@ class Prefs(context: Context) {
         const val KEY_SNOOZE_BOOT = "snooze_boot"
         const val KEY_CONNECT_GRACE_S = "connect_grace_seconds"
         const val KEY_PLAY_PAUSE_FALLBACK = "play_pause_fallback_pkgs"
+        // Chiavi dismesse (Piani N° 12 e 13): non più lette né scritte, restano per il downgrade.
         const val KEY_PLAY_FROM_SEARCH = "play_from_search_pkgs"
         const val KEY_OFFLINE_CONTENT = "offline_content_pkgs"
         const val KEY_NOTIFICATION_PLAY = "notification_play_pkgs"

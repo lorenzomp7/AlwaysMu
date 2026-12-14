@@ -151,27 +151,22 @@ class PlayDallaNotificaTest(unittest.TestCase):
         )
         self.assertNotIn("com.alwaysmu.app.MediaListenerService", componenti["standard"])
 
-    def test_casella_dopo_ricerca_vuota_nascosta_di_default(self):
+    def test_nessuna_casella_per_ricerca_vuota_e_play_dalla_notifica(self):
+        # Piani N° 12 e 13: niente opzioni per app, ricerca vuota per dispositivo, Play sempre nella completa.
         main = testo(RES / "layout" / "activity_main.xml")
-        self.assertLess(main.index("@+id/playFromSearch"), main.index("@+id/notificationPlay"))
-        blocco = main[main.index("@+id/notificationPlay"):]
-        blocco = blocco[:blocco.index("/>")]
-        self.assertIn('android:visibility="gone"', blocco)
-        self.assertIn("@string/notification_play", blocco)
+        for tolto in ("playFromSearch", "notificationPlay"):
+            self.assertNotIn(tolto, main)
+        s = strings_xml()
+        for tolta in ("play_from_search", "play_from_search_note", "notification_play", "notification_play_note"):
+            self.assertNotIn(f'<string name="{tolta}">', s)
 
     def test_testi_permessi_e_metodo(self):
         s = strings_xml()
-        self.assertIn(
-            "Solo nella versione completa. Se la sessione non basta, premo Play sulla notifica "
-            "multimediale di questa app: guardo solo i pulsanti della sua notifica, una volta "
-            "per tentativo e mai durante una chiamata.",
-            s,
-        )
         self.assertIn('<string name="method_notification">Play dalla notifica</string>', s)
         self.assertIn(
             "Così AlwaysMu vede le app musicali attive e preme play su quella giusta. "
-            "Solo se accendi l\\'opzione per un\\'app, guarda i pulsanti della sua notifica "
-            "multimediale; non legge il contenuto delle altre notifiche.",
+            "Per il Play dalla notifica guarda solo i pulsanti delle notifiche dell\\'app scelta; "
+            "non legge il contenuto delle altre notifiche.",
             s,
         )
         self.assertNotIn("non legge le tue notifiche", s)
@@ -238,7 +233,7 @@ class PaginaSceltaTest(unittest.TestCase):
             for el in self.main.iter()
             if el.get(f"{AND}id")
         ]
-        self.assertLess(ids.index("notificationPlay"), ids.index("browserUrlLayout"))
+        self.assertLess(ids.index("offlineContent"), ids.index("browserUrlLayout"))
         self.assertLess(ids.index("browserUrlLayout"), ids.index("browserUrlSave"))
         self.assertLess(ids.index("browserUrlDelete"), ids.index("compatTryButton"))
         layout_el = by_id(self.main, "browserUrlLayout")
@@ -387,7 +382,7 @@ class AppComandabiliTest(unittest.TestCase):
         self.assertEqual("tasto diretto", testi["app_capability_direct_button"])
         self.assertEqual("ricerca vuota", testi["app_capability_empty_search"])
         self.assertEqual(
-            "ricerca vuota, opzione spenta", testi["app_capability_empty_search_off"]
+            "ricerca vuota, non scelta nel dispositivo", testi["app_capability_empty_search_off"]
         )
         self.assertIn("Unica app nota installata", testi["first_run_commandable_suggestion"])
         self.assertIn("Non viene scelta da sola", testi["first_run_commandable_suggestion"])
@@ -473,7 +468,7 @@ class CompatibilitaTest(unittest.TestCase):
             for el in main.iter()
             if el.get(f"{AND}id")
         ]
-        self.assertLess(ids.index("notificationPlay"), ids.index("compatTryButton"))
+        self.assertLess(ids.index("offlineContent"), ids.index("compatTryButton"))
         # Piano N° 59: le opzioni dell'app stanno in «Avanzate», prima di «Risveglio».
         self.assertLess(ids.index("compatTryButton"), ids.index("sectionCompanion"))
         button = by_id(main, "compatTryButton")

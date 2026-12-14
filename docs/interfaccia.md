@@ -4,7 +4,7 @@ Dettagli spostati così come sono da `AGENTS.md` (sezione «Struttura», 13/12/2
 Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione diversa.
 
 - Casella per app «Ha contenuti scaricati» (Piano N° 26, ondata 2 del 13/12/2026): in «App
-  musicale» subito dopo «Play dalla notifica», chiave per app (`appOptionKey`, disattivata con la
+  musicale» subito dopo «Tasto di riserva», chiave per app (`appOptionKey`, disattivata con la
   predefinita non risolta), `prefs.setHasOfflineContent(key, …)` e riavvio del controllo se attivo;
   tolta la casella globale `networkAwareRetry` dalle opzioni avanzate e dalla regola delle sezioni
   attive. Logica nel servizio in docs/avvio-e-comandi.md.
@@ -210,7 +210,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   volume ora», schermo spento, le opzioni del servizio (apri prima, salita graduale, ritorno
   Home, fasce di silenzio, «Avvia la musica su», pausa automatica e attesa dopo la
   connessione, punto 3), «Dispositivi» (punto 10), «Per funzionare bene», le opzioni dell'app
-  (tasto di riserva, ricerca vuota, Play dalla notifica, contenuti scaricati, pagina di
+  (tasto di riserva, contenuti scaricati, pagina di
   riserva, «Prova questa app», nota Spotify), «Risveglio con dispositivo associato»
   (`sectionCompanion`), «Diagnostica» (`sectionDiag`; «Ultimi comandi» apre la schermata
   «Registro», `EventLogActivity`, Piano N° 7: uscendo dalla principale un azzeramento in
@@ -319,7 +319,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   all'apertura (anche a rotazione via `savedInstanceState`): app selezionata, predefinita
   risolta fresca con etichetta+pacchetto; non risolta/AlwaysMu stessa/selettore = schermata
   esplicativa, controllo disabilitato, nessuna persistenza, mai `@default_music_app` in
-  tabella. `MusicController.compatibilityProbe(pkg, optInRicercaVuota, optInNotifica)` riusa
+  tabella. `MusicController.compatibilityProbe(pkg, optInRicercaVuota)` riusa
   `commandableEvidence` (Piano N° 42) in sola lettura: righe S N R B K L + Q + U (pagina scelta Piano N° 33) con enum chiusa
   DICHIARATO/NON_DICHIARATO/PRESENTE_ORA/ASSENTE_ORA/NON_VERIFICABILE/PERMESSO_MANCANTE/
   OPT_IN_SPENTO/SEMPRE_POSSIBILE/NON_APPLICABILE e dettagli a codici chiusi, poi permessi
@@ -333,10 +333,10 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   legge, versione vecchia ignora U), installazione rilevata/non rilevata da `getPackageInfo` senza affermazioni
   assolute. S: completa+accesso sessioni filtrate sul pacchetto con solo codice di stato,
   completa senza accesso permesso mancante, standard non verificabile mai assente e nessun
-  accesso notifiche. N: solo completa, solo opt-in Piano N° 12 acceso e accesso concesso,
+  accesso notifiche. N: solo completa e accesso concesso (nessuna opzione per app, Piano N° 12),
   classificazione `NotificationPlayPolicy.pickActionIndex` presente/assente ora senza
-  distinguere ambiguo/Pause; opt-in spento = notifiche mai guardate, standard = non
-  applicabile. Mai PLAY/PLAY_PAUSE/tasti/PendingIntent/aperture/collegamento MediaBrowser/
+  distinguere ambiguo/Pause; senza accesso permesso mancante, standard = non applicabile;
+  Q: «Riproduci qualcosa» scelto o no per il dispositivo attivo (Piano N° 13). Mai PLAY/PLAY_PAUSE/tasti/PendingIntent/aperture/collegamento MediaBrowser/
   cambi di app, opt-in o metodo/righe di registro come tentativo/permessi chiesti in
   schermata; `method_stats` mai toccato, #21 non spuntato (Fase B = decisione Lorenzo +
   Pixel). Controllo fuori dal thread UI, pulsante disabilitato durante, risultato scartato
@@ -354,10 +354,10 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   `scripts/test_compatibility.py`; significato dichiarato/presente-ora/non verificabile in
   `docs/compatibilita.md` (celle «provato» restano –, trascrizione solo dopo prova reale).
 - `AppTrialActivity.kt` (non esportata, da «Prova davvero i metodi» in «Prova questa app»),
-  `MethodTrialPolicy.kt`: «Prova app» (#21 fase B), prova reale S R B K L con app chiusa poi
+  `MethodTrialPolicy.kt`: «Prova app» (#21 fase B), prova reale S N R B K L (N solo completa) con app chiusa poi
   in background, tetto 15 s, annullamento per chiamata, uscita cambiata o «Annulla»,
   `TrialGate` mette in pausa il servizio; verdetti in `method_stats`, risultati in
-  `trial_results` (`AMTRY1`) in `alwaysmu_diag`, azzerati con la diagnostica; esportazione
+  `trial_results` (`AMTRY2`) in `alwaysmu_diag`, azzerati con la diagnostica; esportazione
   Markdown per `docs/compatibilita.md`. Test JVM `MethodTrialPolicyTest`.
 - `Prefs.kt`, `MusicApp.kt`: impostazioni e catalogo app; la logica nel companion è testata.
 - `MainActivity.kt`: interfaccia e permessi. Interfaccia (Piano N° 66): predictive back

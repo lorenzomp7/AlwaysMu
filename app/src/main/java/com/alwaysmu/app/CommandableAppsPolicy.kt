@@ -171,9 +171,9 @@ object CommandableAppsPolicy {
     }
 
     /**
-     * L'annotazione «ricerca vuota» deve segnalare l'opt-in spento
-     * (Piano N° 13): true solo se la capacità è presente e l'opt-in per
-     * quell'app è spento, così il sottotitolo non promette un comando
+     * L'annotazione «ricerca vuota» deve segnalare che non è scelta nel
+     * dispositivo (Piano N° 13): true solo se la capacità è presente e
+     * «Riproduci qualcosa» non è scelto (parametro [emptySearchOptIn]), così il sottotitolo non promette un comando
      * che AlwaysMu non invierà.
      */
     fun emptySearchNeedsOptInNote(

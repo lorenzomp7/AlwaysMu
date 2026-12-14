@@ -611,6 +611,10 @@ class DeviceRowsTest {
         assertTrue(s.ignoreQuietHours)
         assertEquals(EmptyAction.PLAY_SOMETHING, s.emptyAction)
         assertNull(DeviceRows.summary(row(DeviceProfile(key, emptyAction = EmptyAction.PLAYLIST))).emptyAction)
+        // «0» letto da un file vecchio e «-» (nessuna scelta) si vedono uguali: Niente, come le generali.
+        val zero = DeviceRows.summary(row(DeviceProfile(key, emptyAction = EmptyAction.NOTHING)))
+        assertNull(zero.emptyAction)
+        assertTrue(zero.isGlobal)
         assertFalse(DeviceRows.summary(row(DeviceProfile(key, gradualVolume = true))).isGlobal)
     }
 
@@ -625,14 +629,27 @@ class DeviceRowsTest {
         // Cambiato solo l'URI.
         assertEquals(EmptyAction.PLAYLIST to "spotify:y",
             DeviceRows.emptyToSave(EmptyAction.PLAYLIST, ok, EmptyAction.PLAYLIST, "spotify:y", EmptyAction.PLAYLIST, ok))
-        // Playlist con URI non valido: non si salva, torna come le generali.
+        // Playlist con URI non valido: non si salva, torna Niente.
         assertEquals(null to null, DeviceRows.emptyToSave(null, null, EmptyAction.PLAYLIST, "tel:1", null, null))
-        // Altre azioni: niente URI.
-        assertEquals(EmptyAction.NOTHING to null, DeviceRows.emptyToSave(EmptyAction.PLAYLIST, ok, EmptyAction.NOTHING, ok, null, null))
+        // Altre azioni: niente URI; «Niente» si salva come nessuna scelta.
+        assertEquals(null to null, DeviceRows.emptyToSave(EmptyAction.PLAYLIST, ok, EmptyAction.NOTHING, ok, null, null))
+        assertEquals(EmptyAction.PLAY_SOMETHING to null,
+            DeviceRows.emptyToSave(EmptyAction.PLAYLIST, ok, EmptyAction.PLAY_SOMETHING, ok, null, null))
+        // Anche un valore letto dal file (AMDEV con 0) diventa nessuna scelta.
+        assertEquals(null to null, DeviceRows.emptyToSave(EmptyAction.NOTHING, null, EmptyAction.NOTHING, null, EmptyAction.NOTHING, null))
         val key = DeviceKey(DeviceKind.BLUETOOTH, "Cuffie", "12:34")
         val e = DeviceRows.edited(DeviceProfile(key), null, false, 0, null, null, null,
             emptyAction = EmptyAction.NOTHING, playlistUri = ok)
         assertEquals(EmptyAction.NOTHING, e.emptyAction)
         assertNull(e.playlistUri)
+    }
+
+    @Test
+    fun `niente da riprendere - esattamente tre scelte, null mostrato come Niente`() {
+        assertEquals(listOf(EmptyAction.NOTHING, EmptyAction.PLAY_SOMETHING, EmptyAction.PLAYLIST), DeviceRows.EMPTY_CHOICES)
+        assertEquals(EmptyAction.NOTHING, DeviceRows.emptyShown(null))
+        assertEquals(EmptyAction.NOTHING, DeviceRows.emptyShown(EmptyAction.NOTHING))
+        assertEquals(EmptyAction.PLAY_SOMETHING, DeviceRows.emptyShown(EmptyAction.PLAY_SOMETHING))
+        assertEquals(EmptyAction.PLAYLIST, DeviceRows.emptyShown(EmptyAction.PLAYLIST))
     }
 }

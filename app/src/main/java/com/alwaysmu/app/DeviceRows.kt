@@ -49,7 +49,7 @@ data class RowSummary(
     val homeReturn: Boolean? = null,
     /** «Ignora le ore di silenzio» (Piano N° 16). */
     val ignoreQuietHours: Boolean = false,
-    /** Azione senza niente da riprendere (Piano N° 13); null = come le generali. */
+    /** Azione senza niente da riprendere (Piano N° 13); null = Niente (nessuna scelta). */
     val emptyAction: EmptyAction? = null,
 ) {
     val isGlobal: Boolean
@@ -148,11 +148,18 @@ object DeviceRows {
         return effective.takeIf { it > graceSec }
     }
 
+    /** Le tre scelte di «Se non c'è niente da riprendere» (Piano N° 13). */
+    val EMPTY_CHOICES = listOf(EmptyAction.NOTHING, EmptyAction.PLAY_SOMETHING, EmptyAction.PLAYLIST)
+
+    /** Scelta mostrata: senza scelta salvata vale «Niente». */
+    fun emptyShown(action: EmptyAction?): EmptyAction = action ?: EmptyAction.NOTHING
+
     /**
      * Azione senza niente da riprendere e URI da salvare (Piano N° 13), come [keptChoice] ma
      * sulla coppia: se l'utente ha cambiato azione o URI vale la sua scelta, altrimenti quella
      * riletta dal file. L'URI resta solo con la playlist e solo se [PlaylistUriPolicy] lo
-     * accetta: una playlist senza URI valido non si salva (torna «come le generali»).
+     * accetta: una playlist senza URI valido non si salva (torna «Niente»). «Niente» si salva
+     * sempre come nessuna scelta (null), così le righe AMDEV restano identiche.
      */
     fun emptyToSave(
         startAction: EmptyAction?, startUri: String?,
@@ -161,7 +168,7 @@ object DeviceRows {
     ): Pair<EmptyAction?, String?> {
         val changed = chosenAction != startAction || chosenUri != startUri
         val (action, uri) = if (changed) chosenAction to chosenUri else baseAction to baseUri
-        if (action != EmptyAction.PLAYLIST) return action to null
+        if (action != EmptyAction.PLAYLIST) return action.takeIf { it != EmptyAction.NOTHING } to null
         val valid = PlaylistUriPolicy.validate(uri) ?: return null to null
         return action to valid
     }
@@ -246,8 +253,10 @@ object DeviceRows {
             homeReturn = p?.homeReturn,
             ignoreQuietHours = p?.ignoreQuietHours == true,
             // Una playlist senza URI valido non apre nulla (EmptyResumePolicy): non si mostra.
+            // Niente («0» di un file vecchio) e nessuna scelta («-») si vedono uguali: non si mostra.
             emptyAction = p?.emptyAction?.takeIf {
-                it != EmptyAction.PLAYLIST || PlaylistUriPolicy.validate(p.playlistUri) != null
+                it != EmptyAction.NOTHING &&
+                    (it != EmptyAction.PLAYLIST || PlaylistUriPolicy.validate(p.playlistUri) != null)
             },
         )
     }

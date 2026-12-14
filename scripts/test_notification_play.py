@@ -1,8 +1,7 @@
 """Guardie sul Piano N° 12: python3 -m unittest discover -s scripts
 
-Play dalla notifica multimediale solo nella versione completa e solo con
-l'opt-in per app (spento di default): si guardano solo i pulsanti della
-notifica multimediale di quell'app, mai titolo o testo della notifica né
+Play dalla notifica solo nella versione completa, senza opzione per app: si
+guardano solo i pulsanti delle notifiche di quell'app, mai titolo o testo della notifica né
 delle altre app, una volta per tentativo e mai in chiamata. Fail-closed sulle
 eccezioni (mappatura vuota, invio falso) e guardia finale chiamata/fase
 immediatamente prima dell'invio. Logica pura in NotificationPlayPolicyTest;
@@ -131,13 +130,12 @@ class MappaturaTest(unittest.TestCase):
         self.assertNotIn("NOTIFICATION", reserve)
         self.assertNotIn("playViaNotification", reserve)
 
-    def test_disponibilita_solo_completa_opt_in_e_candidato(self):
+    def test_disponibilita_solo_completa_accesso_e_candidato(self):
         controller = sorgente("MusicController.kt")
         avail = corpo(controller, "fun availablePlayMethods", "fun sendPlay(")
-        self.assertIn("BuildConfig.HAS_MEDIA_LISTENER && notificationPlayEnabled", avail)
-        self.assertIn("hasNotificationAccess()", avail)
+        self.assertIn("BuildConfig.HAS_MEDIA_LISTENER && hasNotificationAccess()", avail)
         self.assertIn("hasNotificationPlayCandidate(pkg)", avail)
-        self.assertIn("notificationPlayEnabled: Boolean = false", avail)
+        self.assertNotIn("notificationPlayEnabled", avail)
 
 
 class ServizioTest(unittest.TestCase):
@@ -150,7 +148,7 @@ class ServizioTest(unittest.TestCase):
         self.assertIn("attemptAppKey = app.key", servizio)
         enabled = corpo(servizio, "private fun notificationPlayEnabled", "private fun sendFirstPlay")
         self.assertIn("BuildConfig.HAS_MEDIA_LISTENER", enabled)
-        self.assertIn("prefs.notificationPlay(attemptAppKey)", enabled)
+        self.assertNotIn("prefs.notificationPlay", enabled)
         step = corpo(
             servizio,
             "private fun notificationThenResumeOrOpen",
@@ -188,7 +186,7 @@ class ServizioTest(unittest.TestCase):
         )
         self.assertIn("StartMethod.NOTIFICATION.code.toString()", send)
         # B2 guardia fresca del servizio immediatamente prima dell'invio N:
-        # servizio attivo, fuori dalle ore di silenzio, opt-in ancora acceso.
+        # servizio attivo, fuori dalle ore di silenzio, solo nella completa.
         guardia = (
             "if (!destroyed && prefs.enabled && !isQuietNow() && notificationPlayEnabled())"
         )
@@ -209,27 +207,23 @@ class ServizioTest(unittest.TestCase):
 
 
 class UiPrefsTest(unittest.TestCase):
-    def test_checkbox_solo_completa_dopo_ricerca_vuota(self):
+    def test_nessuna_casella_e_nessuna_opzione_per_app(self):
+        # Piano N° 12: il Play dalla notifica non ha più l'opzione per app.
         main = sorgente("MainActivity.kt")
-        self.assertIn(
-            "notificationPlay.visibility = if (BuildConfig.HAS_MEDIA_LISTENER) View.VISIBLE else View.GONE",
-            main,
-        )
-        refresh = corpo(main, "private fun refreshAppOptions", "private fun setupBrowserUrl")
-        self.assertIn("notificationPlay.setOnCheckedChangeListener(null)", refresh)
-        self.assertIn("notificationPlay.isEnabled = key != null", refresh)
-        self.assertIn("prefs.notificationPlay(key)", refresh)
-        self.assertIn("prefs.setNotificationPlay(key, checked)", refresh)
-        self.assertIn("BuildConfig.HAS_MEDIA_LISTENER,\n            )\n        }", main)
+        self.assertNotIn("notificationPlay", main)
+        self.assertNotIn("prefs.notificationPlay", main)
         self.assertIn("StartMethod.NOTIFICATION -> R.string.method_notification", main)
+        layout = (ROOT / "app/src/main/res/layout/activity_main.xml").read_text(encoding="utf-8")
+        self.assertNotIn("notificationPlay", layout)
 
-    def test_opt_in_per_app_spento_e_fail_closed(self):
+    def test_opzione_per_app_non_piu_letta_ne_scritta(self):
         prefs = sorgente("Prefs.kt")
-        self.assertIn('KEY_NOTIFICATION_PLAY = "notification_play_pkgs"', prefs)
-        getter = corpo(prefs, "fun notificationPlay(", "fun setNotificationPlay")
-        self.assertIn("getStringSet(KEY_NOTIFICATION_PLAY, null)", getter)
-        self.assertIn("catch (_: ClassCastException)", getter)
-        self.assertIn("false", getter)
+        self.assertNotIn("fun notificationPlay(", prefs)
+        self.assertNotIn("fun setNotificationPlay(", prefs)
+        # La chiave resta (downgrade sicuro) ma nessuno la legge.
+        self.assertNotIn("getStringSet(KEY_NOTIFICATION_PLAY", prefs)
+        for name in ("MusicWatchdogService.kt", "MusicController.kt", "CompatibilityActivity.kt"):
+            self.assertNotIn("notificationPlay(", sorgente(name).replace("notificationPlayEnabled(", ""))
 
 
 class DocumentiTest(unittest.TestCase):
@@ -237,7 +231,7 @@ class DocumentiTest(unittest.TestCase):
         readme = re.sub(r"\s+", " ", (ROOT / "README.md").read_text(encoding="utf-8"))
         self.assertNotIn("Le notifiche non vengono lette", readme)
         self.assertIn("Play dalla notifica", readme)
-        self.assertIn("solo i pulsanti della notifica multimediale di quell'app", readme)
+        self.assertIn("solo i pulsanti delle notifiche di quell'app", readme)
         compat = (ROOT / "docs/compatibilita.md").read_text(encoding="utf-8")
         self.assertIn("S N R B K L", compat)
         self.assertIn("S R B K L", compat)
