@@ -124,3 +124,5 @@ jobs:
           path: |
             misure/
             baselineprofile/build/outputs/connected_android_test_additional_output/
+            baselineprofile/build/reports/androidTests/
+            baselineprofile/build/outputs/androidTest-results/

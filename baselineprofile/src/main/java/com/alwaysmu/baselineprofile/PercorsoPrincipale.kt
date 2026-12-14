@@ -53,9 +53,10 @@ internal fun MacrobenchmarkScope.percorsoPrincipale() {
  * tardi». Il benchmark la chiude una volta prima delle misure (i test connected disinstallano la
  * copia alla fine, quindi ogni esecuzione riparte senza impostazioni).
  */
-internal fun MacrobenchmarkScope.chiudiGuidaSePresente() {
-    device.wait(Until.hasObject(By.res(TARGET_PACKAGE, "firstRunLater")), 2_000L)
+internal fun MacrobenchmarkScope.chiudiGuidaSePresente(attesaMs: Long = 2_000L) {
+    device.wait(Until.hasObject(By.res(TARGET_PACKAGE, "firstRunLater")), attesaMs)
     device.findObject(By.res(TARGET_PACKAGE, "firstRunLater"))?.click()
+    device.waitForIdle()
 }
 
 /** Cerca il pulsante «Dispositivi» scorrendo verso il basso fino a [SCORRIMENTI_MASSIMI] volte. */

@@ -194,7 +194,9 @@ class BaselineWorkflowTest(unittest.TestCase):
 
     def test_emulatore_profilo_e_artifact(self):
         for voce in ("suppressErrors=EMULATOR", "generateStandardReleaseBaselineProfile",
-                     "generateCompletaReleaseBaselineProfile", "upload-artifact"):
+                     "generateCompletaReleaseBaselineProfile", "upload-artifact",
+                     "baselineprofile/build/reports/androidTests/",
+                     "baselineprofile/build/outputs/androidTest-results/"):
             self.assertIn(voce, self.w)
 
     def test_non_pubblica_nulla(self):

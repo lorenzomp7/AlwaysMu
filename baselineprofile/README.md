@@ -53,7 +53,7 @@ riassunto nell'output di Gradle: confrontare `timeToInitialDisplayMs` (mediana) 
 `startupSenzaProfilo` e `startupConProfilo`, prima e dopo il passo 2.
 
 Limite del benchmark: per chiudere la guida si avvia una volta l'app prima delle misure
-(`startActivityAndWait` e poi `killProcess`, solo alla prima iterazione), quindi la prima
+(`am start` della guida, «Più tardi» e `killProcess`, prima delle misure), quindi la prima
 iterazione parte con la cache di sistema già calda e non è un avvio «da zero» in senso stretto.
 Con 10 iterazioni e la mediana l'effetto è piccolo; non è corretto nel codice.
 

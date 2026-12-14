@@ -42,8 +42,12 @@ class StartupBenchmark {
                 // La guida compare solo sulla copia nuova: la si chiude una volta per test, così
                 // nessuna delle 10 iterazioni misura anche la prima configurazione.
                 if (!guidaChiusa) {
-                    startActivityAndWait()
-                    chiudiGuidaSePresente()
+                    // Sulla copia nuova MainActivity apre subito la guida e non disegna un frame
+                    // suo: startActivityAndWait non confermerebbe l'avvio. La guida si apre
+                    // direttamente con la shell (può avviare anche attività non esportate; le
+                    // classi restano com.alwaysmu.app.*, solo l'applicationId è .benchmark).
+                    device.executeShellCommand("am start -W -n $TARGET_PACKAGE/$GUIDA")
+                    chiudiGuidaSePresente(attesaMs = 10_000L)
                     killProcess()
                     guidaChiusa = true
                 }
@@ -56,5 +60,8 @@ class StartupBenchmark {
 
     private companion object {
         const val ITERAZIONI = 10
+
+        /** Prima configurazione: classe del namespace dell'app, non dell'applicationId. */
+        const val GUIDA = "com.alwaysmu.app.FirstRunActivity"
     }
 }
