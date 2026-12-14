@@ -1,12 +1,13 @@
 """Guardie sul fix QA Piano N° 41 e N° 27: python3 -m unittest discover -s scripts
 
 Il testo libero sanificato (messaggio d'errore della sessione, titolo Spotify) va
-solo nello stato live in memoria (LiveStatus, mostrato nell'app a controllo attivo);
+solo nello stato live in memoria (unica eccezione, scelta di Lorenzo: il titolo Spotify a
+40 caratteri nella riga NAME del registro, come il nome del dispositivo) (LiveStatus, mostrato nell'app a controllo attivo);
 in prefs.lastStatus e nella notifica va solo il generico senza testo libero
 (StatusText.persisted). setStatus è l'unico punto che scrive lo stato e separa le
 due versioni. Minori: broadcast Spotify ignorati a controllo fermo (sticky
 interrogati per singola azione che seminano stato/dedup e titolo senza riga
-SPOT: la registrazione a due azioni restituisce un solo Intent sticky),
+SPOT (col titolo solo in NAME): la registrazione a due azioni restituisce un solo Intent sticky),
 listener live che a live azzerato fa solo refresh silenzioso senza cancellare
 l'aggiornamento ritardato dello stato (niente dettaglio stantio né doppio annuncio),
 FreeTextPolicy senza caratteri tag e con tetto di scansione dell'ingresso.

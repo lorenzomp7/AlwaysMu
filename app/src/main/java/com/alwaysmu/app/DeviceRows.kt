@@ -219,6 +219,9 @@ object DeviceRows {
             playlistUri = playlistUri.takeIf { emptyAction == EmptyAction.PLAYLIST },
         )
 
+    /** Indice della scelta «Alla connessione» (Piano N° 25): 0 Automatico, 1 Chiedi; l'altoparlante sempre Automatico. */
+    fun askChoiceIndex(ask: Boolean, speaker: Boolean): Int = if (ask && !speaker) 1 else 0
+
     /** Riassunto della riga: spento prima di tutto, poi le scelte proprie. */
     fun summary(row: DeviceRow): RowSummary {
         val p = row.profile

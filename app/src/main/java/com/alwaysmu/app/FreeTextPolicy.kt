@@ -4,8 +4,10 @@ package com.alwaysmu.app
  * Testo libero che arriva da un'altra app (messaggio d'errore della sessione scelta, titolo
  * dal broadcast Spotify) e finisce solo nello stato live in memoria ([LiveStatus]):
  * sanificato e troncato prima di mostrarlo, mai nel generico persistito
- * (`prefs.lastStatus`), mai nella notifica, mai nel registro «Ultimi comandi» (copiabile
- * e condivisibile: lì solo codici chiusi), mai in log Android. Pura e testata.
+ * (`prefs.lastStatus`), mai nella notifica, mai in log Android. Nel registro «Ultimi comandi»
+ * (copiabile e condivisibile) solo codici chiusi, con l'unica eccezione del titolo Spotify
+ * (Piano N° 27, scelta di Lorenzo): riga NAME di al massimo 40 caratteri, come il nome del
+ * dispositivo ([SpotifyBroadcastPolicy.logTitle]). Pura e testata.
  */
 object FreeTextPolicy {
     /** Tetto per il messaggio d'errore della sessione (Piano N° 41). */

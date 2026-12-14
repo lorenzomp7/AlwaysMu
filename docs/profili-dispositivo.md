@@ -10,8 +10,8 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   l'altoparlante attivo = «Avvia la musica su»; «apri l'app prima» scelta manuale tri-stato per profilo
   (Piano N° 24: null = generali, sì, no; anche altoparlante; dal 13/12/2026 anche
   auto-apprendimento con `CallLikeLearnPolicy`, solo da null, vedi docs/avvio-e-comandi.md), scritta in
-  AMDEV2 solo se almeno un profilo la imposta; «chiedi alla connessione» opt-in per profilo (Piano N° 25:
-  spento di default, solo uscite esterne, mai altoparlante), scritta in AMDEV3 (`ask` 0/1 dopo `open`)
+  AMDEV2 solo se almeno un profilo la imposta; «chiedi alla connessione» per profilo (Piano N° 25: scelta «Alla connessione: Automatico / Chiedi»
+  in un pulsante con due voci, Automatico di default, solo uscite esterne, mai altoparlante), scritta in AMDEV3 (`ask` 0/1 dopo `open`)
   solo se almeno un profilo non altoparlante la accende (il solo altoparlante con ask acceso resta
   AMDEV2/AMDEV1 secondo `open`; in lettura un ask 1 sull'altoparlante si normalizza a spento),
   altrimenti AMDEV2/AMDEV1 come prima; tetto al volume opt-in per profilo (Piano N° 29:
@@ -83,5 +83,5 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   dell'altoparlante ripristinate · Annulla», mai il nome del dispositivo; dettagli di
   `restoreDevice` in docs/interfaccia.md (`SnackbarPolicy`). Testi del dialogo accorciati dalla
   voce 61 (docs/testi.md): «Volume sempre a ogni controllo», «Salva come volume proprio», «Tetto
-  al volume proprio», «Chiedi prima di avviare», «Apri l'app prima di play: %1$s», con la
+  al volume proprio», «Alla connessione: Automatico / Chiedi», «Apri l'app prima di play: %1$s», con la
   spiegazione nei sottotitoli.

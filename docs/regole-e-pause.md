@@ -18,16 +18,20 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   spegnerlo in «Dispositivi» risveglia con `ACTION_CHECK_NOW` e il controllo chiude subito
   l'episodio), domanda presentata al primo controllo che altrimenti avvierebbe (dopo
   finestra, chiamata, pausa, errore di sessione, attesa all'avvio e rete; STARTING rimanda, la musica
-  partita da sola chiude); «Avvia» chiude e ricontrolla, «Non ora»/swipe/timeout 120 s sopprimono gli
-  avvii finché il dispositivo resta collegato (uscite: «Riprendi», scollegamento vero, opzione spenta,
+  partita da sola chiude); «Avvia musica» chiude e ricontrolla, «Non ora»/swipe sopprimono gli
+  avvii fino alla riconnessione, cioè finché il dispositivo resta collegato; la domanda non scade
+  (nessun timeout: senza risposta resta in attesa e non parte nulla, voce 25 rev. G3) (uscite: «Riprendi», scollegamento vero, opzione spenta,
   musica a mano); uno scollegamento breve (rimozione/noisy, ricollegamento entro 5 s `RECONNECT_BLIP`)
-  conserva episodio, notifica e scadenza originale senza avviare sull'uscita di ripiego, anche dopo un
+  conserva episodio e notifica senza avviare sull'uscita di ripiego, anche dopo un
   «Non ora» (oltre la finestra chiude e ricontrolla; CPU sveglia durante il lampo); audio spostato su
   altoparlante/altro già collegato senza evento recente (cambio instradamento visto in `refreshOutput`)
   chiude subito l'episodio e ricontrolla; notifiche o canale disattivati = fail-closed; mai il nome del dispositivo, solo
   tipo d'uscita e app; pura e testata. Notifica sul canale `ask_on_connect` (id 3), azioni
-  `ACTION_ASK_PLAY`/`ACTION_ASK_SKIP` con id episodio, `deleteIntent` = «Non ora».
-- `WakePolicy.kt`: quando tenere il wake lock (rilasciato in attesa di cuffie o auto, con la pausa
+  `ACTION_ASK_PLAY`/`ACTION_ASK_SKIP` con id episodio, `deleteIntent` = «Non ora»; tre pulsanti
+  «Avvia musica», «Non ora», «Apri app» (solo se l'app ha un'attività di avvio).
+- `WakePolicy.kt`: quando tenere il wake lock e `waitStatus` (Piano N° 18: in attesa di un'uscita lo stato è
+  «Risparmio: in attesa di un dispositivo», `status_saving_wait`, in app e notifica; il lampo di
+  «chiedi» tiene «In attesa di cuffie o auto»); wake lock rilasciato (in attesa di un'uscita, con la pausa
   «fino alla connessione», in attesa di risposta a «chiedi alla connessione» o dopo un «Non ora»
   (`askHold`), in una fascia di silenzio (`quietHold`, Piano N° 16) e con la pausa a tempo il cui
   allarme di fine pausa è armato (`timedSnoozeHold`, Piano N° 18; il servizio lo passa solo
@@ -37,7 +41,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
 - `IdleCheckPolicy.kt`: prossimo controllo a riposo: nessuno in una fascia di silenzio (`quietHold`,
   Piano N° 16, priorità massima anche su tetto e chiamata: risveglia l'allarme di fine fascia),
   con la pausa «fino alla connessione» o con `askHold` (Piano N° 25; lo risveglia l'evento di
-  sistema: connessione, risposta, scollegamento, scadenza) e con la pausa a tempo con allarme
+  sistema: connessione, risposta, scollegamento) e con la pausa a tempo con allarme
   armato (`timedSnoozeAlarmArmed`, Piano N° 18: risveglia l'allarme alla scadenza); eccezioni
   periodiche in pausa a tempo alla cadenza pianificata attuale (ogni intervallo, l'ultimo alla
   scadenza: `SnoozePolicy.nextCheckDelayMs`): tetto al volume attivo sul dispositivo

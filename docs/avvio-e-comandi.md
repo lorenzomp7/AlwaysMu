@@ -28,7 +28,9 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   N° 27: anche `metadatachanged`, solo extra `track` sanificato e troncato a 80 caratteri
   (`FreeTextPolicy`), titolo solo in memoria nel controller e solo nello stato live
   «Spotify: <titolo>» (`LiveStatus`) finché il segnale di riproduzione è valido (mai artista/album,
-  mai nel generico persistito `prefs.lastStatus`, nella notifica, nel registro o in log Android;
+  mai nel generico persistito `prefs.lastStatus`, nella notifica o in log Android, e nel registro
+  solo come riga `NAME` di 40 caratteri (eccezione dichiarata in docs/registro-e-privacy.md);
+  un nuovo titolo si mostra subito nello stato «in riproduzione» (`titleRefresh`, `playingStatusText`);
   in pausa il titolo resta in memoria per la ripresa, a «Ferma»/servizio distrutto si azzera);
   broadcast ignorati a controllo fermo, sticky alla registrazione interrogati per singola
   azione (`ContextCompat.registerReceiver(this, null, IntentFilter(azione),
@@ -36,7 +38,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   registrazione col filtro a due azioni restituisce un solo Intent sticky, o stato o
   titolo, mai entrambi; anche l'interrogazione sticky vuole il flag, la forma nuda senza
   flag con targetSdk 35 su azioni non di sistema rischia `SecurityException` su Android
-  14+) che seminano stato/dedup e titolo senza riga; nel registro righe `SPOT` con codice chiuso PLAY|PAUSE ai cambi di stato, al massimo
+  14+) che seminano stato/dedup e titolo senza riga; nel registro righe `SPOT` con codice chiuso PLAY|PAUSE ai cambi di stato o di brano, al massimo
   una ogni 30 s e solo a controllo attivo contro gli spam da broadcast falsi; suggerimento
   «Device Broadcast Status» in «App musicale» visibile solo nello standard; pura e testata,
   guardie in `scripts/test_spotify_broadcast.py` e `scripts/test_free_text_status.py`.

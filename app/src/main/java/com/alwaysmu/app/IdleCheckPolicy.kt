@@ -18,7 +18,7 @@ object IdleCheckPolicy {
      * eventi di aggiunta o rimozione. La pausa fino alla connessione aspetta l'evento
      * di sistema. In attesa di risposta a «chiedi alla connessione» o dopo un «Non
      * ora» (Piano N° 25, [askHold]) nessun controllo periodico: risvegliano la
-     * risposta, lo scollegamento o la scadenza della domanda. Nelle ore di silenzio
+     * risposta o lo scollegamento. Nelle ore di silenzio
      * ([quietHold], Piano N° 16) nessun controllo periodico, con priorità massima
      * anche su pausa a tempo, tetto al volume e chiamata: risveglia l'allarme di
      * fine fascia (o un evento di sistema, che ricontrolla senza avviare nulla); il

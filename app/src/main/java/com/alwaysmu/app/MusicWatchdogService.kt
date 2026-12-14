@@ -124,6 +124,8 @@ class MusicWatchdogService : Service() {
     private var attemptEndedAtMs = 0L
     /** Scritture dello stato ([setStatus]), solo in memoria. */
     private var statusSeq = 0L
+    private var playingStatusSeq = -1L
+    private var lastTitleRefreshAtMs: Long? = null
     /**
      * L'app del tentativo si può aprire: false per la predefinita senza icona (42) e per la
      * riprova con l'app scelta in errore (41): comandi sì, aperture e ricerca vuota no.
@@ -270,7 +272,6 @@ class MusicWatchdogService : Service() {
     private val askPendingKeys = LinkedHashSet<DeviceKey>()
     private var askSeq = 0L
     private var askDeclinedNoNotif = false
-    private val askTimeoutRunnable = Runnable { onAskTimeout() }
     /**
      * Lampo in corso (Piano N° 25): fine della finestra entro cui il dispositivo della domanda
      * può ricollegarsi conservando l'episodio (0 = nessun lampo). Fase, notifica presentata e
@@ -473,7 +474,7 @@ class MusicWatchdogService : Service() {
     private var spotifyBroadcastRegistered = false
 
     /** Ultima riga SPOT nel registro (codice e istante elapsedRealtime): dedup e anti-spam N° 27. */
-    private var lastSpotifyLogDetail: String? = null
+    private var lastSpotifyLogKey: String? = null
     private var lastSpotifyLogAtMs: Long? = null
 
     /** La riproduzione è cambiata da un secondo: si guarda il flusso audio. */
@@ -504,8 +505,9 @@ class MusicWatchdogService : Service() {
         if (destroyed) return
         if (!sticky && !prefs.enabled) return
         if (intent.action == SpotifyBroadcastPolicy.ACTION_METADATA_CHANGED) {
-            // Solo il titolo, sanificato e in memoria per lo stato live (Piano N° 27):
-            // nessun controllo anticipato, nessuna riga nel registro col titolo.
+            // Titolo sanificato in memoria per lo stato live (Piano N° 27), mostrato subito se
+            // lo stato è «in riproduzione»; nessun controllo anticipato.
+            val shown = music.spotifyTrackTitleForStatus()
             music.updateSpotifyTrackTitle(
                 SpotifyBroadcastPolicy.trackTitle(
                     action = intent.action,
@@ -513,6 +515,10 @@ class MusicWatchdogService : Service() {
                     rawTitle = intent.getStringExtra(SpotifyBroadcastPolicy.EXTRA_TRACK),
                 ),
             )
+            if (SpotifyBroadcastPolicy.logOnTitleChange(sticky, shown, music.spotifyTrackTitleForStatus())) {
+                logSpotifyBroadcast(playing = true)
+            }
+            refreshTitleStatus(sticky, shown)
             return
         }
         val playing = SpotifyBroadcastPolicy.playingState(
@@ -522,37 +528,57 @@ class MusicWatchdogService : Service() {
         ) ?: return
         // Solo per attribuire a Spotify l'audio locale attivo ([SpotifyBroadcastPolicy]): il
         // ricevitore è esportato, quindi nessun controllo anticipato e nessun blocco dell'avvio.
+        val shown = music.spotifyTrackTitleForStatus()
         music.updateSpotifyBroadcastState(playing)
         logSpotifyBroadcast(playing, seedOnly = sticky)
+        refreshTitleStatus(sticky, shown)
         handler.removeCallbacks(pauseProbeRunnable)
         handler.postDelayed(pauseProbeRunnable, PAUSE_PROBE_DELAY_MS)
     }
 
+    /** Titolo nuovo nello stato «in riproduzione» subito, non più di uno ogni 3 s ([SpotifyBroadcastPolicy.titleRefresh]). */
+    private fun refreshTitleStatus(sticky: Boolean, shown: String?) {
+        val now = SystemClock.elapsedRealtime()
+        val title = music.spotifyTrackTitleForStatus()
+        if (SpotifyBroadcastPolicy.titleRefresh(
+                sticky, playingStatusSeq == statusSeq, shown, title, lastTitleRefreshAtMs, now,
+            )
+        ) {
+            setStatus(playingStatusText())
+            playingStatusSeq = statusSeq
+            lastTitleRefreshAtMs = now
+        }
+    }
+
     /**
-     * Riga SPOT nel registro (Piano N° 27): codice chiuso PLAY|PAUSE ai cambi di stato, al
-     * massimo una ogni 30 s e solo a controllo attivo ([SpotifyBroadcastPolicy.shouldLog]);
-     * mai il titolo. Con [seedOnly] (sticky alla registrazione) semina solo il dedup:
+     * Riga SPOT nel registro (Piano N° 27): codice chiuso PLAY|PAUSE ai cambi di stato o di
+     * brano, al massimo una ogni 30 s e solo a controllo attivo ([SpotifyBroadcastPolicy.shouldLog]);
+     * il titolo solo nella riga NAME (`name`, 40 caratteri). Con [seedOnly] (sticky alla registrazione) semina solo il dedup:
      * nessuna riga per uno stato che non è un cambio, e il primo cambio vero registra
      * subito (istante dell'ultima riga non seminato).
      */
     private fun logSpotifyBroadcast(playing: Boolean, seedOnly: Boolean = false) {
-        val detail = SpotifyBroadcastPolicy.logDetail(playing)
+        val title = music.spotifyTrackTitle()
+        val key = SpotifyBroadcastPolicy.logKey(playing, title)
         if (seedOnly) {
-            lastSpotifyLogDetail = detail
+            lastSpotifyLogKey = key
             return
         }
         val now = SystemClock.elapsedRealtime()
         val shouldLog = SpotifyBroadcastPolicy.shouldLog(
             enabled = prefs.enabled,
-            previousDetail = lastSpotifyLogDetail,
+            previousKey = lastSpotifyLogKey,
             lastLogAtMs = lastSpotifyLogAtMs,
-            detail = detail,
+            key = key,
             nowMs = now,
         )
         if (!shouldLog) return
-        lastSpotifyLogDetail = detail
+        lastSpotifyLogKey = key
         lastSpotifyLogAtMs = now
-        log(LogType.SPOTIFY, pkg = SpotifyBroadcastPolicy.SPOTIFY_PACKAGE, detail = detail)
+        log(
+            LogType.SPOTIFY, pkg = SpotifyBroadcastPolicy.SPOTIFY_PACKAGE,
+            detail = SpotifyBroadcastPolicy.logDetail(playing), name = SpotifyBroadcastPolicy.logTitle(title),
+        )
         flushLog()
     }
 
@@ -693,17 +719,17 @@ class MusicWatchdogService : Service() {
             // Sticky per singola azione: la registrazione col filtro a due azioni
             // restituisce un solo Intent sticky (o stato o titolo, mai entrambi),
             // quindi si interrogano gli sticky azione per azione con ricevitore
-            // nullo; seminano stato/dedup e titolo senza riga SPOT (vedi
+            // nullo, prima il titolo e poi lo stato (il dedup SPOT nasce col titolo); seminano stato/dedup e titolo senza riga SPOT (vedi
             // handleSpotifyBroadcast). Anche l'interrogazione passa da
             // ContextCompat con RECEIVER_EXPORTED: con targetSdk 35 la forma
             // nuda senza flag su azioni non di sistema rischia una
             // SecurityException su Android 14+ già in onCreate.
             ContextCompat.registerReceiver(
-                this, null, IntentFilter(SpotifyBroadcastPolicy.ACTION_PLAYBACK_STATE_CHANGED),
+                this, null, IntentFilter(SpotifyBroadcastPolicy.ACTION_METADATA_CHANGED),
                 ContextCompat.RECEIVER_EXPORTED,
             )?.let { handleSpotifyBroadcast(it, sticky = true) }
             ContextCompat.registerReceiver(
-                this, null, IntentFilter(SpotifyBroadcastPolicy.ACTION_METADATA_CHANGED),
+                this, null, IntentFilter(SpotifyBroadcastPolicy.ACTION_PLAYBACK_STATE_CHANGED),
                 ContextCompat.RECEIVER_EXPORTED,
             )?.let { handleSpotifyBroadcast(it, sticky = true) }
         }
@@ -824,7 +850,7 @@ class MusicWatchdogService : Service() {
             // Titolo Spotify e dedup SPOT azzerati subito, anche se l'istanza sopravvive
             // fino a onDestroy: un riavvio riparte dallo sticky, non dal testo di prima.
             music.clearSpotifyBroadcastState()
-            lastSpotifyLogDetail = null
+            lastSpotifyLogKey = null
             lastSpotifyLogAtMs = null
             CheckSchedule.clear()
             setStatus(getString(R.string.status_service_stopped))
@@ -964,7 +990,7 @@ class MusicWatchdogService : Service() {
             spotifyBroadcastRegistered = false
         }
         music.clearSpotifyBroadcastState()
-        lastSpotifyLogDetail = null
+        lastSpotifyLogKey = null
         lastSpotifyLogAtMs = null
         // Stato live azzerato: nell'app resta il generico persistito, senza testo libero.
         LiveStatus.clear()
@@ -1201,16 +1227,16 @@ class MusicWatchdogService : Service() {
     private fun bootCount(): Int = Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, -1)
 
     /** Testo di stato per una decisione che non permette di avviare la musica. */
-    private fun statusFor(decision: OutputDecision, now: Long): String? = when (decision) {
-        OutputDecision.ALLOW -> null
-        OutputDecision.WAIT_FOR_OUTPUT -> getString(R.string.status_wait_output)
-        OutputDecision.HOLD_AFTER_NOISY -> {
+    private fun statusFor(decision: OutputDecision, now: Long): String? = when (WakePolicy.waitStatus(decision)) {
+        null -> null
+        WaitStatus.SAVING -> getString(R.string.status_saving_wait)
+        WaitStatus.HOLD_AFTER_NOISY -> {
             // Con un'uscita esterna ancora vista subito dopo il noisy restano al massimo 2 s, non 5 min.
             val leftS = ((OutputPolicy.holdRemainingMs(outputKind, lastNoisyAt, now) + 999) / 1000).toInt()
             getString(R.string.status_hold_after_noisy, Prefs.formatInterval(leftS))
         }
         // Solo il tipo d'uscita, mai il nome del dispositivo.
-        OutputDecision.DEVICE_OFF -> getString(R.string.status_device_off, outputLabel(outputKind))
+        WaitStatus.DEVICE_OFF -> getString(R.string.status_device_off, outputLabel(outputKind))
     }
 
     /**
@@ -3277,13 +3303,12 @@ class MusicWatchdogService : Service() {
         askPendingKeys.removeAll { matchesKey(it, key) }
     }
 
-    /** Episodio chiuso: domanda cancellata, scadenza e attesa del lampo rimosse. Lo stato lo scrive chi chiama. */
+    /** Episodio chiuso: domanda cancellata e attesa del lampo rimossa. Lo stato lo scrive chi chiama. */
     private fun clearAskEpisode() {
         askEpisode = AskEpisode()
         askKey = null
         askDeclinedNoNotif = false
         askBlipUntilMs = 0L
-        handler.removeCallbacks(askTimeoutRunnable)
         handler.removeCallbacks(askBlipRunnable)
         getSystemService(NotificationManager::class.java)?.cancel(ASK_NOTIFICATION_ID)
     }
@@ -3412,7 +3437,7 @@ class MusicWatchdogService : Service() {
      * true se ha rimandato di poco perché la musica sta partendo da sola (STARTING): il
      * ricontrollo breve non va cancellato dal calcolo dell'inattività.
      */
-    private fun askGateThenStart(eff: EffectiveSettings, selectedApp: MusicApp, now: Long): Boolean {
+    private fun askGateThenStart(eff: EffectiveSettings, selectedApp: MusicApp): Boolean {
         // Ore di silenzio (Piano N° 16): la domanda non si presenta mai nella fascia;
         // l'episodio ARMED o DECLINED resta com'è e si rivaluta a fine fascia.
         if (isQuietNow()) {
@@ -3430,7 +3455,7 @@ class MusicWatchdogService : Service() {
         val phaseStopped = music.playbackPhase() == PlaybackPhase.STOPPED
         when (
             AskOnConnectPolicy.gate(
-                askEpisode, sameAskDevice(), eff.askOnConnect, phaseStopped, now,
+                askEpisode, sameAskDevice(), eff.askOnConnect, phaseStopped,
                 blipPending = askBlipPending(),
             )
         ) {
@@ -3441,7 +3466,7 @@ class MusicWatchdogService : Service() {
                 clearAskEpisode()
                 startPlayback()
             }
-            AskGate.PRESENT -> presentAsk(selectedApp, now)
+            AskGate.PRESENT -> presentAsk(selectedApp)
             AskGate.WAIT -> setStatus(
                 // Durante un lampo l'uscita attiva è quella di ripiego: stato d'attesa (o il
                 // «Non ora» già dato), non «aspetto la tua risposta» sull'uscita sbagliata.
@@ -3453,14 +3478,6 @@ class MusicWatchdogService : Service() {
                 }
             )
             AskGate.SUPPRESSED -> {
-                // Domanda scaduta vista qui prima della scadenza programmata: vale «Non ora».
-                if (AskOnConnectPolicy.isExpired(askEpisode, now)) {
-                    askEpisode = AskOnConnectPolicy.expire(askEpisode, now)
-                    handler.removeCallbacks(askTimeoutRunnable)
-                    getSystemService(NotificationManager::class.java).cancel(ASK_NOTIFICATION_ID)
-                    log(LogType.ASK, detail = "TIMEOUT")
-                    flushLog()
-                }
                 setStatus(askDeclinedStatus())
                 updateWakeLock()
             }
@@ -3500,7 +3517,7 @@ class MusicWatchdogService : Service() {
      * Presenta la domanda, una volta sola per episodio. Presentazione impossibile (notifiche o
      * canale disattivati): fail-closed, episodio DECLINED come un «Non ora», stato e registro.
      */
-    private fun presentAsk(selectedApp: MusicApp, now: Long) {
+    private fun presentAsk(selectedApp: MusicApp) {
         if (!canPresentAsk()) {
             askEpisode = AskOnConnectPolicy.declined(askEpisode)
             askDeclinedNoNotif = true
@@ -3527,12 +3544,11 @@ class MusicWatchdogService : Service() {
             .apply { askOpenAction(selectedApp, episodeId)?.let { addAction(0, getString(R.string.ask_open), it) } }
             // Swipe via = «Non ora»; il corpo apre l'app e la domanda resta.
             .setDeleteIntent(askAction(ACTION_ASK_SKIP, REQ_ASK_DELETE, episodeId))
-            .setTimeoutAfter(AskOnConnectPolicy.TIMEOUT_MS)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build()
-        askEpisode = AskOnConnectPolicy.presented(askEpisode, now)
+        askEpisode = AskOnConnectPolicy.presented(askEpisode)
         try {
             getSystemService(NotificationManager::class.java).notify(ASK_NOTIFICATION_ID, notification)
         } catch (_: Exception) {
@@ -3547,8 +3563,6 @@ class MusicWatchdogService : Service() {
         }
         log(LogType.ASK, detail = "SHOWN")
         flushLog()
-        handler.removeCallbacks(askTimeoutRunnable)
-        handler.postDelayed(askTimeoutRunnable, AskOnConnectPolicy.TIMEOUT_MS)
         setStatus(askWaitingStatus(selectedApp))
         updateWakeLock()
     }
@@ -3580,15 +3594,9 @@ class MusicWatchdogService : Service() {
 
     /**
      * Risposta alla domanda: vecchia o non presentata si ignora (il controllo postato da
-     * onStartCommand passa dal cancello e non avvia). Scaduta vale «Non ora» anche se arriva
-     * «Avvia». «Avvia» chiude l'episodio: avvia il controllo postato, rivalutando i guard.
+     * onStartCommand passa dal cancello e non avvia). «Avvia» chiude l'episodio: avvia il controllo postato, rivalutando i guard.
      */
     private fun onAskAnswer(episodeId: Long, play: Boolean, opened: Boolean = false) {
-        val now = SystemClock.elapsedRealtime()
-        if (AskOnConnectPolicy.isExpired(askEpisode, now)) {
-            onAskTimeout()
-            return
-        }
         val answered = AskOnConnectPolicy.answer(askEpisode, episodeId, play)
         if (answered == null) {
             // «Non ora» (o swipe) arrivato senza episodio, es. processo morto mentre la domanda
@@ -3615,33 +3623,11 @@ class MusicWatchdogService : Service() {
         } else {
             askEpisode = answered
             askDeclinedNoNotif = false
-            handler.removeCallbacks(askTimeoutRunnable)
             getSystemService(NotificationManager::class.java).cancel(ASK_NOTIFICATION_ID)
             setStatus(askDeclinedStatus())
             updateWakeLock()
         }
     }
-
-    /** Scadenza della domanda (120 s senza risposta): come «Non ora», finché resta collegato. */
-    private fun onAskTimeout() {
-        if (destroyed || !prefs.enabled) return
-        val now = SystemClock.elapsedRealtime()
-        if (askEpisode.phase != AskPhase.PRESENTED) return
-        if (!AskOnConnectPolicy.isExpired(askEpisode, now)) {
-            handler.postDelayed(
-                askTimeoutRunnable,
-                AskOnConnectPolicy.TIMEOUT_MS - (now - askEpisode.presentedAtMs),
-            )
-            return
-        }
-        askEpisode = AskOnConnectPolicy.expire(askEpisode, now)
-        getSystemService(NotificationManager::class.java).cancel(ASK_NOTIFICATION_ID)
-        log(LogType.ASK, detail = "TIMEOUT")
-        flushLog()
-        setStatus(askDeclinedStatus())
-        updateWakeLock()
-    }
-
 
     // ------------------------------------------------------------------
     // Avviso di ripartenza (Piano N° 39)
@@ -4126,6 +4112,11 @@ class MusicWatchdogService : Service() {
         if (awaitingFirstNote) noteFirstMusic(FirstNote.who(false, afterStillStarting))
         // Musica locale vista suonare: la riserva PLAY_PAUSE torna disponibile (non per Connect/Cast).
         playPauseLock.onMusicSeen(music.isLocalMusicActive())
+        return playingStatusText()
+    }
+
+    /** Testo di stato «in riproduzione» (con titolo Spotify nello stato live): senza effetti, rileggibile. */
+    private fun playingStatusText(): StatusText {
         val whoPkg = music.playingPackage()
         val who = whoPkg?.let { MusicApp.labelFor(it) ?: it }
         val generic = if (who != null) getString(R.string.status_playing_app, who) else getString(R.string.status_playing)
@@ -4315,11 +4306,15 @@ class MusicWatchdogService : Service() {
             // temporanea, prima di errore di sessione, conferma di pausa, uscita, attesa
             // all'avvio, rete e domanda alla connessione. La musica che suona non si ferma
             // mai: contabilità e testo di riproduzione come sempre; ferma, stato della fascia.
-            quiet && playing -> setStatus(notePlaying(now, selectedPackage))
+            quiet && playing -> {
+                setStatus(notePlaying(now, selectedPackage))
+                playingStatusSeq = statusSeq
+            }
             quiet -> setStatus(quietStatus())
             playing -> {
                 val text = notePlaying(now, selectedPackage)
                 setStatus(sessionErrorStatus ?: text)
+                if (sessionErrorStatus == null) playingStatusSeq = statusSeq
             }
             SessionErrorPolicy.showsStatus(errorAction) && sessionErrorStatus != null -> {
                 setStatus(sessionErrorStatus)
@@ -4373,7 +4368,7 @@ class MusicWatchdogService : Service() {
                                     // Ultimo cancello (Piano N° 25): qui il controllo avvierebbe,
                                     // dopo finestra, chiamata, pausa, errore di sessione, attesa
                                     // all'avvio e rete. La domanda si presenta solo ora.
-                                    askDeferred = askGateThenStart(eff, selectedApp, now)
+                                    askDeferred = askGateThenStart(eff, selectedApp)
                                 }
                             }
                         }
@@ -5836,7 +5831,7 @@ class MusicWatchdogService : Service() {
             reconnectSnooze = prefs.snoozeUntilReconnect,
             decision = decision,
             // In attesa di risposta o dopo un «Non ora» il telefono può dormire (Piano N° 25):
-            // risvegliano la risposta, lo scollegamento o la scadenza della domanda. Durante un
+            // risvegliano la risposta o lo scollegamento. Durante un
             // lampo no: la finestra è breve e la sua scadenza deve scattare puntuale.
             askHold = AskOnConnectPolicy.askHold(askEpisode) && !askBlipPending(),
             // Nella fascia il telefono dorme salvo lavoro in corso (Piano N° 16):

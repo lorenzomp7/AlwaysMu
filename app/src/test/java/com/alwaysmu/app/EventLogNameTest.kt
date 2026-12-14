@@ -56,7 +56,7 @@ class EventLogNameTest {
     }
 
     @Test
-    fun `nome solo per OUT+, OUT- e LRN, mai per gli altri tipi`() {
+    fun `nome solo per OUT+, OUT-, LRN e SPOT, mai per gli altri tipi`() {
         val e = LogEvent(t0, LogType.OUTPUT_DUP, detail = "BLUETOOTH", name = sony).sanitized()
         assertEquals("", e.name)
         val text = EventLog.write(listOf(LogEvent(t0, LogType.COMMAND, "com.spotify.music", "S", name = sony)))
@@ -160,5 +160,68 @@ class EventLogNameTest {
         )
         assertEquals("Imparato: apro prima l'app su WH-1000XM4, l'audio usciva come una chiamata", lrn)
         assertFalse(lrn.contains("("))
+    }
+
+    private val spotify = "com.spotify.music"
+
+    @Test
+    fun `SPOT con titolo - andata e ritorno, riga NAME dopo l'evento`() {
+        val e = LogEvent(t0, LogType.SPOTIFY, spotify, "PLAY", name = "Bohemian Rhapsody")
+        val text = EventLog.write(listOf(e))
+        val lines = text.split('\n')
+        assertEquals("$t0|SPOT|$spotify|PLAY|0", lines[1])
+        assertEquals("$t0|NAME|Bohemian Rhapsody", lines[2])
+        assertEquals(listOf(e), EventLog.parse(text))
+        // La riga dell'evento non contiene mai il titolo.
+        assertFalse(lines[1].contains("Bohemian"))
+    }
+
+    @Test
+    fun `SPOT con titolo strano - barra, percento, a capo, bidi`() {
+        val raw = "A|B 100%\nC\u202E"
+        val title = SpotifyBroadcastPolicy.logTitle(raw)
+        assertFalse(title.contains('\u202E'))
+        val e = LogEvent(t0, LogType.SPOTIFY, spotify, "PLAY", name = title)
+        val text = EventLog.write(listOf(e))
+        assertEquals(3, text.split('\n').size)
+        assertEquals(3, text.split('\n')[2].split('|').size)
+        assertEquals("A|B 100% C", EventLog.parse(text).single().name)
+    }
+
+    @Test
+    fun `SPOT vecchie senza titolo si leggono come prima, e una versione vecchia tiene la riga SPOT`() {
+        val old = raw("$t0|SPOT|$spotify|PAUSE|0")
+        assertEquals(listOf(LogEvent(t0, LogType.SPOTIFY, spotify, "PAUSE")), EventLog.parse(old))
+        val text = EventLog.write(listOf(LogEvent(t0, LogType.SPOTIFY, spotify, "PLAY", name = "Brano")))
+        val lines = text.split('\n')
+        val oldReadable = lines.drop(1).map { it.split('|') }.filter { it.size == 5 && LogType.fromCode(it[1]) != null }
+        assertEquals(listOf(listOf("$t0", "SPOT", spotify, "PLAY", "0")), oldReadable)
+        assertTrue(lines.drop(1).filter { it.split('|').size != 5 }.all { it.startsWith("$t0|NAME|") })
+    }
+
+    @Test
+    fun `200 SPOT col titolo massimo restano sotto il tetto`() {
+        val title = SpotifyBroadcastPolicy.logTitle("\u2028".repeat(10) + "x".repeat(200))
+        assertTrue(title.length <= 40)
+        val events = (0 until 200).map {
+            LogEvent(EventLog.MAX_AT_MS - it, LogType.SPOTIFY, spotify, "PLAY", EventLog.MAX_VALUE, name = "x" + "\u2028".repeat(38) + "y")
+        }.sortedBy { it.atMs }
+        val text = EventLog.write(events)
+        assertTrue(text.length <= EventLog.MAX_RAW_CHARS)
+        assertEquals(200, EventLog.parse(text).size)
+    }
+
+    @Test
+    fun `testo SPOT con titolo`() {
+        assertEquals(
+            "Spotify (broadcast): in riproduzione · Bohemian Rhapsody",
+            EventLogFormat.text(LogEvent(t0, LogType.SPOTIFY, spotify, "PLAY", name = "Bohemian Rhapsody")),
+        )
+        assertEquals(
+            "Spotify (broadcast): in pausa · Bohemian Rhapsody",
+            EventLogFormat.text(LogEvent(t0, LogType.SPOTIFY, spotify, "PAUSE", name = "Bohemian Rhapsody")),
+        )
+        // Senza titolo come prima.
+        assertEquals("Spotify (broadcast): in riproduzione", EventLogFormat.text(LogEvent(t0, LogType.SPOTIFY, spotify, "PLAY")))
     }
 }

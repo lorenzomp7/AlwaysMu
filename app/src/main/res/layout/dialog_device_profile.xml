@@ -247,12 +247,13 @@
             android:text="@string/grace_note"
             android:textSize="12sp" />
 
-        <CheckBox
+        <Button
             android:id="@+id/profAsk"
+            style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="@string/device_ask_on_connect" />
+            android:minHeight="48dp"
+            android:layout_marginTop="8dp" />
 
         <TextView
             android:id="@+id/profAskNote"

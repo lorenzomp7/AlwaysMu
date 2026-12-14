@@ -6,17 +6,12 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** «Chiedi alla connessione» per dispositivo (Piano N° 25): armamento, cancello, risposte, scadenza. */
+/** «Chiedi alla connessione» per dispositivo (Piano N° 25): armamento, cancello, risposte, nessuna scadenza. */
 class AskOnConnectPolicyTest {
 
     private val armed = AskEpisode(AskPhase.ARMED, episodeId = 7L)
-    private val presented = AskEpisode(AskPhase.PRESENTED, episodeId = 7L, presentedAtMs = 10_000L)
-    private val declined = AskEpisode(AskPhase.DECLINED, episodeId = 7L, presentedAtMs = 10_000L)
-
-    @Test
-    fun `timeout di 120 secondi`() {
-        assertEquals(120_000L, AskOnConnectPolicy.TIMEOUT_MS)
-    }
+    private val presented = AskEpisode(AskPhase.PRESENTED, episodeId = 7L)
+    private val declined = AskEpisode(AskPhase.DECLINED, episodeId = 7L)
 
     @Test
     fun `arm - solo opt-in acceso e dispositivo attivo`() {
@@ -57,7 +52,7 @@ class AskOnConnectPolicyTest {
                     AskPhase.PRESENTED -> AskGate.WAIT
                     else -> AskGate.SUPPRESSED
                 },
-                AskOnConnectPolicy.gate(ep, true, true, true, 20_000L),
+                AskOnConnectPolicy.gate(ep, true, true, true),
             )
         }
     }
@@ -66,20 +61,20 @@ class AskOnConnectPolicyTest {
     fun `scenario - A rifiutato, B si collega non attivo, su A non parte nulla`() {
         // «Non ora» su A, poi B (opt-in o no) si collega mentre A resta attivo: episodio di A
         // conservato, cancello ancora soppresso su A; B opt-in resta in attesa.
-        var ep = AskOnConnectPolicy.presented(armed, 10_000L)
+        var ep = AskOnConnectPolicy.presented(armed)
         ep = AskOnConnectPolicy.answer(ep, 7L, play = false)!!
         assertEquals(
             AskConnect.DEFER,
             AskOnConnectPolicy.onConnect(false, newIsActive = false, blipPending = false, true, true),
         )
         assertEquals(declined, ep)
-        assertEquals(AskGate.SUPPRESSED, AskOnConnectPolicy.gate(ep, true, true, true, 30_000L))
+        assertEquals(AskGate.SUPPRESSED, AskOnConnectPolicy.gate(ep, true, true, true))
         assertEquals(
             AskConnect.IGNORE,
             AskOnConnectPolicy.onConnect(false, newIsActive = false, blipPending = false, false, true),
         )
         assertEquals(declined, ep)
-        assertEquals(AskGate.SUPPRESSED, AskOnConnectPolicy.gate(ep, true, true, true, 30_000L))
+        assertEquals(AskGate.SUPPRESSED, AskOnConnectPolicy.gate(ep, true, true, true))
     }
 
     @Test
@@ -100,7 +95,7 @@ class AskOnConnectPolicyTest {
             AskOnConnectPolicy.onActive(true, AskEpisode(), sameDevice = false, true, true),
         )
         val epB = AskOnConnectPolicy.arm(askEnabled = true, deviceEnabled = true, episodeId = 8L)
-        assertEquals(AskGate.PRESENT, AskOnConnectPolicy.gate(epB, true, true, true, 50_000L))
+        assertEquals(AskGate.PRESENT, AskOnConnectPolicy.gate(epB, true, true, true))
         // Opt-in spento o dispositivo disattivato mentre B aspettava: attesa consumata, avvio
         // come sempre sul nuovo attivo.
         for ((ask, enabled) in listOf(false to true, true to false, false to false)) {
@@ -109,7 +104,7 @@ class AskOnConnectPolicyTest {
                 AskOnConnectPolicy.onActive(true, AskEpisode(), sameDevice = false, ask, enabled),
             )
         }
-        assertEquals(AskGate.START, AskOnConnectPolicy.gate(AskEpisode(), true, false, true, 50_000L))
+        assertEquals(AskGate.START, AskOnConnectPolicy.gate(AskEpisode(), true, false, true))
     }
 
     @Test
@@ -201,58 +196,47 @@ class AskOnConnectPolicyTest {
         for (same in listOf(true, false)) for (ask in listOf(true, false)) for (stopped in listOf(true, false)) {
             assertEquals(
                 "$same $ask $stopped", AskGate.START,
-                AskOnConnectPolicy.gate(AskEpisode(), same, ask, stopped, 0L),
+                AskOnConnectPolicy.gate(AskEpisode(), same, ask, stopped),
             )
         }
     }
 
     @Test
     fun `gate - armato e fermo presenta, in partenza rimanda`() {
-        assertEquals(AskGate.PRESENT, AskOnConnectPolicy.gate(armed, true, true, true, 0L))
-        assertEquals(AskGate.DEFER, AskOnConnectPolicy.gate(armed, true, true, false, 0L))
+        assertEquals(AskGate.PRESENT, AskOnConnectPolicy.gate(armed, true, true, true))
+        assertEquals(AskGate.DEFER, AskOnConnectPolicy.gate(armed, true, true, false))
     }
 
     @Test
     fun `gate - dispositivo diverso o opzione spenta chiude e avvia, in ogni fase`() {
         for (ep in listOf(armed, presented, declined)) {
-            assertEquals("$ep diverso", AskGate.CLEAR_START, AskOnConnectPolicy.gate(ep, false, true, true, 0L))
-            assertEquals("$ep spenta", AskGate.CLEAR_START, AskOnConnectPolicy.gate(ep, true, false, true, 0L))
+            assertEquals("$ep diverso", AskGate.CLEAR_START, AskOnConnectPolicy.gate(ep, false, true, true))
+            assertEquals("$ep spenta", AskGate.CLEAR_START, AskOnConnectPolicy.gate(ep, true, false, true))
             // Anche mentre la musica sta partendo: l'episodio non riguarda più questo avvio.
-            assertEquals("$ep diverso partenza", AskGate.CLEAR_START, AskOnConnectPolicy.gate(ep, false, true, false, 0L))
-            assertEquals("$ep spenta partenza", AskGate.CLEAR_START, AskOnConnectPolicy.gate(ep, true, false, false, 0L))
+            assertEquals("$ep diverso partenza", AskGate.CLEAR_START, AskOnConnectPolicy.gate(ep, false, true, false))
+            assertEquals("$ep spenta partenza", AskGate.CLEAR_START, AskOnConnectPolicy.gate(ep, true, false, false))
         }
     }
 
     @Test
-    fun `gate - presentato aspetta, scaduto sopprime, rifiutato sopprime`() {
-        assertEquals(AskGate.WAIT, AskOnConnectPolicy.gate(presented, true, true, true, 10_000L))
-        assertEquals(
-            AskGate.WAIT,
-            AskOnConnectPolicy.gate(presented, true, true, true, 10_000L + AskOnConnectPolicy.TIMEOUT_MS - 1),
-        )
-        assertEquals(
-            AskGate.SUPPRESSED,
-            AskOnConnectPolicy.gate(presented, true, true, true, 10_000L + AskOnConnectPolicy.TIMEOUT_MS),
-        )
-        assertEquals(AskGate.SUPPRESSED, AskOnConnectPolicy.gate(declined, true, true, true, 999_999L))
+    fun `gate - presentato aspetta senza scadere mai, rifiutato sopprime`() {
+        // Nessuna scadenza (Piano N° 25, decisione di Lorenzo): il cancello non dipende dal tempo.
+        repeat(3) { assertEquals(AskGate.WAIT, AskOnConnectPolicy.gate(presented, true, true, true)) }
+        assertEquals(AskGate.SUPPRESSED, AskOnConnectPolicy.gate(declined, true, true, true))
+        assertEquals(AskGate.START, AskOnConnectPolicy.gate(AskEpisode(), true, true, true))
     }
 
     @Test
     fun `gate - presentato o rifiutato con musica in partenza rimanda`() {
-        assertEquals(AskGate.DEFER, AskOnConnectPolicy.gate(presented, true, true, false, 20_000L))
-        assertEquals(AskGate.DEFER, AskOnConnectPolicy.gate(declined, true, true, false, 20_000L))
-        // Scaduto ma in partenza: prima si vede se parte da sola, poi sopprime.
-        assertEquals(
-            AskGate.DEFER,
-            AskOnConnectPolicy.gate(presented, true, true, false, 10_000L + AskOnConnectPolicy.TIMEOUT_MS),
-        )
+        assertEquals(AskGate.DEFER, AskOnConnectPolicy.gate(presented, true, true, false))
+        assertEquals(AskGate.DEFER, AskOnConnectPolicy.gate(declined, true, true, false))
     }
 
     @Test
-    fun `presented - solo da armato, con ora di presentazione`() {
-        assertEquals(presented, AskOnConnectPolicy.presented(armed, 10_000L))
+    fun `presented - solo da armato`() {
+        assertEquals(presented, AskOnConnectPolicy.presented(armed))
         for (ep in listOf(AskEpisode(), presented, declined)) {
-            assertEquals("$ep", ep, AskOnConnectPolicy.presented(ep, 99_000L))
+            assertEquals("$ep", ep, AskOnConnectPolicy.presented(ep))
         }
     }
 
@@ -279,27 +263,6 @@ class AskOnConnectPolicyTest {
         assertEquals(declined, AskOnConnectPolicy.declined(presented))
         assertEquals(AskEpisode(), AskOnConnectPolicy.declined(AskEpisode()))
         assertEquals(declined, AskOnConnectPolicy.declined(declined))
-    }
-
-    @Test
-    fun `expire - solo presentato e solo a scadenza raggiunta`() {
-        assertEquals(presented, AskOnConnectPolicy.expire(presented, 10_000L))
-        assertEquals(
-            presented,
-            AskOnConnectPolicy.expire(presented, 10_000L + AskOnConnectPolicy.TIMEOUT_MS - 1),
-        )
-        assertEquals(
-            declined,
-            AskOnConnectPolicy.expire(presented, 10_000L + AskOnConnectPolicy.TIMEOUT_MS),
-        )
-        assertEquals(declined, AskOnConnectPolicy.expire(presented, 999_999L))
-        // Orologio indietro rispetto alla presentazione: non è scaduto.
-        assertEquals(presented, AskOnConnectPolicy.expire(presented, 5_000L))
-        assertFalse(AskOnConnectPolicy.isExpired(presented, 5_000L))
-        for (ep in listOf(AskEpisode(), armed, declined)) {
-            assertEquals("$ep", ep, AskOnConnectPolicy.expire(ep, 999_999L))
-            assertFalse("$ep", AskOnConnectPolicy.isExpired(ep, 999_999L))
-        }
     }
 
     @Test
@@ -372,40 +335,39 @@ class AskOnConnectPolicyTest {
         for (ep in listOf(armed, presented, declined)) {
             assertEquals(
                 "$ep", AskGate.WAIT,
-                AskOnConnectPolicy.gate(ep, false, true, true, 52_000L, blipPending = true),
+                AskOnConnectPolicy.gate(ep, false, true, true, blipPending = true),
             )
             // Anche con l'opt-in dell'uscita di ripiego spento: decide la fine del lampo.
             assertEquals(
                 "$ep ripiego senza ask", AskGate.WAIT,
-                AskOnConnectPolicy.gate(ep, false, false, true, 52_000L, blipPending = true),
+                AskOnConnectPolicy.gate(ep, false, false, true, blipPending = true),
             )
             // Fuori dal lampo lo stesso cambio chiude e avvia (cambio instradamento).
             assertEquals(
                 "$ep fuori lampo", AskGate.CLEAR_START,
-                AskOnConnectPolicy.gate(ep, false, true, true, 52_000L, blipPending = false),
+                AskOnConnectPolicy.gate(ep, false, true, true, blipPending = false),
             )
         }
         // Tornato lui durante il lampo: cancello normale, fase conservata.
-        assertEquals(AskGate.PRESENT, AskOnConnectPolicy.gate(armed, true, true, true, 52_000L, blipPending = true))
-        assertEquals(AskGate.WAIT, AskOnConnectPolicy.gate(presented, true, true, true, 52_000L, blipPending = true))
-        assertEquals(AskGate.SUPPRESSED, AskOnConnectPolicy.gate(declined, true, true, true, 52_000L, blipPending = true))
+        assertEquals(AskGate.PRESENT, AskOnConnectPolicy.gate(armed, true, true, true, blipPending = true))
+        assertEquals(AskGate.WAIT, AskOnConnectPolicy.gate(presented, true, true, true, blipPending = true))
+        assertEquals(AskGate.SUPPRESSED, AskOnConnectPolicy.gate(declined, true, true, true, blipPending = true))
     }
 
     @Test
-    fun `lampo intero - non ora conservato, scadenza originale, poi sopprime`() {
+    fun `lampo intero - non ora conservato, poi sopprime`() {
         // Presentata a 10 s, «Non ora», rimozione a 20 s, ricollegamento entro 5 s: resta rifiutato.
-        var ep = AskOnConnectPolicy.presented(armed, 10_000L)
+        var ep = AskOnConnectPolicy.presented(armed)
         ep = AskOnConnectPolicy.answer(ep, 7L, play = false)!!
         assertEquals(AskDetach.WAIT_BLIP, AskOnConnectPolicy.detach(ep, true, false, false, 20_000L, 20_000L))
-        assertEquals(AskGate.WAIT, AskOnConnectPolicy.gate(ep, false, true, true, 22_000L, blipPending = true))
+        assertEquals(AskGate.WAIT, AskOnConnectPolicy.gate(ep, false, true, true, blipPending = true))
         assertEquals(AskDetach.KEEP, AskOnConnectPolicy.detach(ep, false, true, true, 20_000L, 24_000L))
         assertEquals(declined, ep)
-        assertEquals(AskGate.SUPPRESSED, AskOnConnectPolicy.gate(ep, true, true, true, 24_000L))
-        // Presentata senza risposta: il lampo non allunga la scadenza originale.
-        val shown = AskOnConnectPolicy.presented(armed, 10_000L)
+        assertEquals(AskGate.SUPPRESSED, AskOnConnectPolicy.gate(ep, true, true, true))
+        // Presentata senza risposta: il lampo la conserva, e non scade mai.
+        val shown = AskOnConnectPolicy.presented(armed)
         assertEquals(AskDetach.WAIT_BLIP, AskOnConnectPolicy.detach(shown, true, false, false, 20_000L, 20_000L))
-        assertFalse(AskOnConnectPolicy.isExpired(shown, 10_000L + AskOnConnectPolicy.TIMEOUT_MS - 1))
-        assertTrue(AskOnConnectPolicy.isExpired(shown, 10_000L + AskOnConnectPolicy.TIMEOUT_MS))
+        assertEquals(AskGate.WAIT, AskOnConnectPolicy.gate(shown, true, true, true))
     }
 
     @Test
@@ -432,7 +394,7 @@ class AskOnConnectPolicyTest {
             assertTrue(
                 "$ep", AskOnConnectPolicy.recheckOnBlipReturn(ep, true, enabled = true, attemptInProgress = false),
             )
-            assertEquals("$ep cancello", gate, AskOnConnectPolicy.gate(ep, true, true, true, 20_000L))
+            assertEquals("$ep cancello", gate, AskOnConnectPolicy.gate(ep, true, true, true))
             assertEquals("$ep askHold", hold, AskOnConnectPolicy.askHold(ep, blipPending = false))
             // Servizio fermo o tentativo in corso: niente ricontrollo postato.
             assertFalse(
@@ -455,16 +417,16 @@ class AskOnConnectPolicyTest {
     @Test
     fun `episodio intero - arma, presenta una volta, non ora sopprime finche collegato`() {
         var ep = AskOnConnectPolicy.arm(askEnabled = true, deviceEnabled = true, episodeId = 1L)
-        assertEquals(AskGate.PRESENT, AskOnConnectPolicy.gate(ep, true, true, true, 1_000L))
-        ep = AskOnConnectPolicy.presented(ep, 1_000L)
+        assertEquals(AskGate.PRESENT, AskOnConnectPolicy.gate(ep, true, true, true))
+        ep = AskOnConnectPolicy.presented(ep)
         // Secondo controllo: non si ripresenta.
-        assertEquals(AskGate.WAIT, AskOnConnectPolicy.gate(ep, true, true, true, 2_000L))
+        assertEquals(AskGate.WAIT, AskOnConnectPolicy.gate(ep, true, true, true))
         ep = AskOnConnectPolicy.answer(ep, 1L, play = false)!!
-        assertEquals(AskGate.SUPPRESSED, AskOnConnectPolicy.gate(ep, true, true, true, 3_000L))
-        assertEquals(AskGate.SUPPRESSED, AskOnConnectPolicy.gate(ep, true, true, true, 3_600_000L))
+        assertEquals(AskGate.SUPPRESSED, AskOnConnectPolicy.gate(ep, true, true, true))
+        assertEquals(AskGate.SUPPRESSED, AskOnConnectPolicy.gate(ep, true, true, true))
         // Uscite: dispositivo diverso o opzione spenta chiudono e avviano.
-        assertEquals(AskGate.CLEAR_START, AskOnConnectPolicy.gate(ep, false, true, true, 3_600_000L))
-        assertEquals(AskGate.CLEAR_START, AskOnConnectPolicy.gate(ep, true, false, true, 3_600_000L))
+        assertEquals(AskGate.CLEAR_START, AskOnConnectPolicy.gate(ep, false, true, true))
+        assertEquals(AskGate.CLEAR_START, AskOnConnectPolicy.gate(ep, true, false, true))
     }
 
     @Test

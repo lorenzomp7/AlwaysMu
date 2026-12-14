@@ -251,6 +251,9 @@ class MusicController(
         spotifyTrackTitle = title
     }
 
+    /** Titolo tenuto dall'ultimo broadcast (sanificato), per la riga NAME del registro. */
+    fun spotifyTrackTitle(): String? = spotifyTrackTitle
+
     /** Titolo per lo stato live «Spotify: <titolo>», solo se Spotify suona davvero ora. */
     fun spotifyTrackTitleForStatus(): String? = SpotifyBroadcastPolicy.statusTitle(
         spotifyBroadcast, spotifyTrackTitle, SystemClock.elapsedRealtime(),

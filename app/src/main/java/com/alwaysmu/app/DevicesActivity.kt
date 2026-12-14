@@ -355,7 +355,7 @@ class DevicesActivity : AppCompatActivity() {
         val maxLabel = view.findViewById<TextView>(R.id.profMaxLabel)
         val maxBar = view.findViewById<SeekBar>(R.id.profMax)
         val graceInput = view.findViewById<EditText>(R.id.profGrace)
-        val ask = view.findViewById<CheckBox>(R.id.profAsk)
+        val ask = view.findViewById<Button>(R.id.profAsk)
         val askNoNotif = view.findViewById<TextView>(R.id.profAskNoNotif)
 
         // App: null = come le impostazioni generali.
@@ -678,17 +678,39 @@ class DevicesActivity : AppCompatActivity() {
         // l'altoparlante come l'attesa. Con le notifiche disattivate, o col canale della
         // domanda disattivato (importanza NONE, se il canale esiste già), la domanda non si
         // può presentare e AlwaysMu non avvia (fail-closed): avviso quando l'opzione è accesa.
-        ask.isChecked = start.askOnConnect && !speaker
+        var chosenAsk: Boolean = start.askOnConnect && !speaker
+        fun showAsk() {
+            ask.text = getString(
+                R.string.device_ask_mode,
+                getString(if (chosenAsk) R.string.device_ask_ask else R.string.device_ask_auto),
+            )
+        }
         fun showAskWarning() {
             val channelOff = getSystemService(NotificationManager::class.java)
                 ?.getNotificationChannel(MusicWatchdogService.ASK_CHANNEL_ID)
                 ?.importance == NotificationManager.IMPORTANCE_NONE
-            askNoNotif.visibility = if (!speaker && ask.isChecked &&
+            askNoNotif.visibility = if (!speaker && chosenAsk &&
                 (!NotificationManagerCompat.from(this).areNotificationsEnabled() || channelOff)
             ) View.VISIBLE else View.GONE
         }
+        showAsk()
         showAskWarning()
-        ask.setOnCheckedChangeListener { _, _ -> showAskWarning() }
+        ask.setOnClickListener {
+            track(
+                AlertDialog.Builder(this)
+                    .setTitle(name)
+                    .setSingleChoiceItems(
+                        arrayOf(getString(R.string.device_ask_auto), getString(R.string.device_ask_ask)),
+                        DeviceRows.askChoiceIndex(chosenAsk, speaker),
+                    ) { d, which ->
+                        chosenAsk = which == 1
+                        showAsk()
+                        showAskWarning()
+                        d.dismiss()
+                    }
+                    .setNegativeButton(R.string.device_cancel, null)
+            )
+        }
         if (speaker) {
             for (id in listOf(
                 R.id.profGraceLabel, R.id.profGrace, R.id.profGraceEmptyNote, R.id.profGraceNote,
@@ -727,7 +749,7 @@ class DevicesActivity : AppCompatActivity() {
                         base, chosenApp, volumeOwn.isChecked, volumeBar.progress,
                         DeviceRows.keptChoice(start.enforceVolume, chosenEnforce, base.enforceVolume),
                         grace,
-                        DeviceRows.keptChoice(start.openAppFirst, chosenOpenFirst, base.openAppFirst), ask.isChecked,
+                        DeviceRows.keptChoice(start.openAppFirst, chosenOpenFirst, base.openAppFirst), chosenAsk,
                         maxVolumePercent = if (maxOwn.isChecked) maxBar.progress else null,
                         saveManualVolume = saveManual.isChecked,
                         disconnectVolumeMode = chosenDisconnect,

@@ -342,6 +342,33 @@ class DeviceRowsTest {
     }
 
     @Test
+    fun `askChoiceIndex - 0 Automatico, 1 Chiedi, altoparlante sempre Automatico`() {
+        assertEquals(0, DeviceRows.askChoiceIndex(ask = false, speaker = false))
+        assertEquals(1, DeviceRows.askChoiceIndex(ask = true, speaker = false))
+        assertEquals(0, DeviceRows.askChoiceIndex(ask = true, speaker = true))
+        assertEquals(0, DeviceRows.askChoiceIndex(ask = false, speaker = true))
+    }
+
+    @Test
+    fun `scelta Automatico o Chiedi - Chiedi scrive AMDEV3, Automatico AMDEV1 identico, altoparlante sempre Automatico`() {
+        val car = b("Autoradio", "AB:CD")
+        fun save(key: DeviceKey, chosenAsk: Boolean) = DeviceProfileCodec.write(
+            listOf(
+                DeviceRows.edited(
+                    p(key), "com.spotify.music", volumeOwn = false, volume = 20, enforce = null, grace = null,
+                    openAppFirst = null, askOnConnect = chosenAsk,
+                ),
+            ),
+        )
+        // Chiedi su un'uscita esterna: AMDEV3 con ask = 1.
+        assertEquals("AMDEV3\nB|AB:CD|1|com.spotify.music|-|-|-|-|1|Autoradio", save(car, true))
+        // Automatico: nessun campo ask, AMDEV1 come prima del Piano N° 25.
+        assertEquals("AMDEV1\nB|AB:CD|1|com.spotify.music|-|-|-|Autoradio", save(car, false))
+        // Altoparlante: anche scegliendo Chiedi resta Automatico.
+        assertEquals("AMDEV1\nS||1|com.spotify.music|-|-|-|", save(DeviceKey.SPEAKER, true))
+    }
+
+    @Test
     fun `summary ask - solo esterne accese, non come le generali, altoparlante mai`() {
         val row = DeviceRows.build(
             listOf(DeviceProfile(w("USB"), askOnConnect = true)), null, speakerEnabled = true,

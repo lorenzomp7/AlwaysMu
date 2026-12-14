@@ -1,6 +1,8 @@
 package com.alwaysmu.app
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -81,5 +83,28 @@ class WakePolicyTest {
             assertTrue("$d busy", WakePolicy.shouldHold(true, true, false, d, quietHold = true))
         }
         assertTrue(WakePolicy.shouldHold(true, false, false, OutputDecision.ALLOW, quietHold = false))
+    }
+
+    @Test
+    fun `waitStatus - un testo per ogni decisione, solo l'attesa d'uscita e il risparmio`() {
+        // Piano N° 18: «Risparmio: in attesa di un dispositivo» solo in attesa di un'uscita.
+        assertNull(WakePolicy.waitStatus(OutputDecision.ALLOW))
+        assertEquals(WaitStatus.SAVING, WakePolicy.waitStatus(OutputDecision.WAIT_FOR_OUTPUT))
+        assertEquals(WaitStatus.HOLD_AFTER_NOISY, WakePolicy.waitStatus(OutputDecision.HOLD_AFTER_NOISY))
+        assertEquals(WaitStatus.DEVICE_OFF, WakePolicy.waitStatus(OutputDecision.DEVICE_OFF))
+        assertEquals(all.size, all.map { WakePolicy.waitStatus(it) }.toSet().size)
+    }
+
+    @Test
+    fun `risparmio - mai wake lock senza lavoro in corso, su tutte le combinazioni`() {
+        val flags = listOf(true, false)
+        for (d in all) if (WakePolicy.waitStatus(d) == WaitStatus.SAVING) {
+            for (keep in flags) for (reconnect in flags) for (ask in flags) for (quiet in flags) for (timed in flags) {
+                assertFalse(
+                    "$d $keep $reconnect $ask $quiet $timed",
+                    WakePolicy.shouldHold(keep, false, reconnect, d, ask, quiet, timed),
+                )
+            }
+        }
     }
 }

@@ -7,10 +7,11 @@ in test_free_text_status.py); sticky interrogati per singola azione via
 ContextCompat con RECEIVER_EXPORTED (la registrazione a due azioni
 restituisce un solo Intent sticky, o stato o titolo; la forma nuda senza
 flag con targetSdk 35 rischia SecurityException su Android 14+); nel registro solo righe SPOT con codice chiuso
-PLAY|PAUSE ai cambi, al massimo una ogni 30 s, mai il titolo. Suggerimento
+PLAY|PAUSE ai cambi di stato o di brano, al massimo una ogni 30 s, col titolo (40 caratteri)
+solo nella riga NAME, come il nome del dispositivo (scelta di Lorenzo). Suggerimento
 «Device Broadcast Status» visibile solo nello standard. Logica pura nei
 test JVM SpotifyBroadcastPolicyTest/FreeTextPolicyTest; codice SPOT e
-registro senza titolo in GuardieComportamentoTest; testi e layout in
+registro col titolo solo in NAME in GuardieComportamentoTest; testi e layout in
 test_manifest.py. Qui resta il cablaggio nel servizio, nel controller e in
 MainActivity (registrazione dei ricevitori, punti di log), che non è una
 policy pura.
@@ -64,6 +65,8 @@ class BroadcastTest(unittest.TestCase):
         servizio = sorgente("MusicWatchdogService.kt")
         self.assertIn("R.string.status_playing_track", servizio)
         self.assertIn("music.spotifyTrackTitleForStatus()", servizio)
+        # Unica eccezione: la riga NAME della SPOT, titolo ripulito a 40 caratteri (sotto).
+        eccezione = "name = SpotifyBroadcastPolicy.logTitle("
         for riga in servizio.splitlines():
             if "log(" in riga:
                 self.assertNotIn("title", riga.lower())
@@ -79,6 +82,9 @@ class BroadcastTest(unittest.TestCase):
         corpo = servizio[inizio:servizio.index("private val pauseConfirmRunnable", inizio)]
         self.assertIn("LogType.SPOTIFY", corpo)
         self.assertIn("SpotifyBroadcastPolicy.shouldLog", corpo)
+        # Il titolo entra nel registro solo come name ripulito, mai in detail o pkg.
+        self.assertEqual(servizio.count(eccezione), 1)
+        self.assertIn("detail = SpotifyBroadcastPolicy.logDetail(playing), " + eccezione, corpo)
         # Nessuna persistenza del titolo: solo campo in memoria del controller.
         controller = sorgente("MusicController.kt")
         self.assertIn("private var spotifyTrackTitle: String? = null", controller)

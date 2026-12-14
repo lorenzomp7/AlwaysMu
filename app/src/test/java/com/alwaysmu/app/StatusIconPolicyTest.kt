@@ -54,6 +54,7 @@ class StatusIconPolicyTest {
         for (other in listOf(
             "Nessuna musica dopo il play su Spotify",
             "In attesa di cuffie o auto",
+            "Risparmio: in attesa di un dispositivo",
             "Nessuna musica: apro Spotify…",
             " in riproduzione",
             "",

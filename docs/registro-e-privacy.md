@@ -7,7 +7,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   titolo Spotify N° 27) solo per lo stato live in memoria: sanificato (via controlli, zero-width,
   bidi, caratteri tag e selettori di variazione; spazi compattati; scansione dell'ingresso al
   massimo 4096 punti di codice) e troncato per punti di codice con «…», mai nel registro
-  condivisibile. `StatusText(live, persisted)`: `setStatus` è l'unico punto che scrive lo stato e
+  condivisibile, salvo l'eccezione dichiarata qui sotto (titolo Spotify, voce 27). `StatusText(live, persisted)`: `setStatus` è l'unico punto che scrive lo stato e
   separa le versioni — live col testo libero solo in `LiveStatus` (mostrato in `MainActivity` a
   controllo attivo, listener registrato in onResume/onPause, annuncio TalkBack come da
   `KEY_STATUS` senza doppio annuncio solo con un live nuovo presente: a live azzerato
@@ -27,7 +27,8 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   formato a righe, chiave `event_log`
   nel file di preferenze a parte `alwaysmu_diag` con `method_stats` e `diag_generation`; azzeramento
   per generazione, `DiagGeneration`, non per orario;
-  tipo di uscita e, dal Piano N° 7 alla lettera, nome del dispositivo per OUT+, OUT- e LRN,
+  tipo di uscita e, dal Piano N° 7 alla lettera, nome del dispositivo per OUT+, OUT- e LRN
+  (e, voce 27, titolo del brano per SPOT: vedi sotto),
   pacchetti, orari, durate e codici chiusi), buffer in memoria, prima nota dopo
   la connessione, righe `QUIET` START|END solo ai cambi delle fasce di silenzio osservati dal
   controllo (Piano N° 16: il primo controllo di un'istanza inizializza lo stato senza riga, niente
@@ -60,6 +61,17 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
     (`DeviceProfiles.sanitizeName`: niente caratteri di controllo, spazi compattati, al massimo
     40 caratteri). Senza nome resta solo il tipo, come prima. Mai l'indirizzo; nessun nome per
     gli altri tipi di riga (`EventLog.NAMED`).
+- Aggiornamento del 14/12/2026 (Piano N° 27, scelta di Lorenzo, **eccezione dichiarata** alla regola
+  «mai testo libero nel registro»): le righe `SPOT` hanno anche il titolo del brano di Spotify,
+  come il nome del dispositivo della voce 7.
+  - **Titolo**: dal broadcast `metadatachanged`, ripulito da `FreeTextPolicy` (controlli, zero-width,
+  bidi, tag) e di al massimo 40 caratteri (`SpotifyBroadcastPolicy.logTitle`), in una riga `NAME`
+  a parte subito dopo la `SPOT` (`EventLog.NAMED`, formato AMLOG1 invariato: una versione vecchia scarta la
+  riga NAME e legge la SPOT). Mai in `detail` o `pkg`; una riga anche al cambio di brano, al massimo una
+  ogni 30 s e solo a controllo attivo. Testo: «Spotify (broadcast): in riproduzione · <titolo>».
+  - **Resta fuori**: stato salvato (`prefs.lastStatus`), notifica, log Android, artista e album. Il
+  file `alwaysmu_diag` è già escluso da backup e trasferimento; il registro condiviso a mano porta
+  però il titolo, come porta il nome del dispositivo.
   - **Formato**: il nome va in una riga a parte subito dopo quella dell'evento,
     `atMs|NAME|nome`, codificato con `EventLog.encodeName` (`%`, `|`, a capo e caratteri di
     controllo come `%XX`, U+2028 e U+2029 come `%uXXXX`). Intestazione `AMLOG1` e righe degli

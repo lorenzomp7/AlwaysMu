@@ -5,14 +5,12 @@ enum class AskPhase { NONE, ARMED, PRESENTED, DECLINED }
 
 /**
  * Episodio «chiedi alla connessione» (Piano N° 25), solo in memoria: [episodeId] distingue le
- * risposte vecchie da quella corrente, [presentedAtMs] è quando la notifica è stata presentata
- * (elapsedRealtime, 0 = mai). Quale dispositivo riguarda lo sa il servizio, non questa classe:
- * qui arriva solo se è ancora quello attivo.
+ * risposte vecchie da quella corrente. Quale dispositivo riguarda lo sa il servizio, non questa
+ * classe: qui arriva solo se è ancora quello attivo.
  */
 data class AskEpisode(
     val phase: AskPhase = AskPhase.NONE,
     val episodeId: Long = 0L,
-    val presentedAtMs: Long = 0L,
 )
 
 /** Esito del cancello al momento in cui il controllo avvierebbe la musica. */
@@ -55,16 +53,15 @@ enum class AskDetach { KEEP, WAIT_BLIP, CLOSE }
  * DECLINED che sia): con l'opt-in acceso la sua domanda resta in attesa ([AskConnect.DEFER]) e
  * si arma quando diventa attivo, prima del primo avvio su di lui, anche se l'instradamento ci
  * arriva senza una nuova connessione; senza opt-in si ignora. La domanda si presenta al primo
- * controllo che altrimenti avvierebbe la musica. Senza risposta entro [TIMEOUT_MS] vale «Non
- * ora»: niente avvii finché il dispositivo resta collegato. Uno scollegamento breve (lampo,
- * entro [ConnectGrace.RECONNECT_BLIP_MS]) non chiude l'episodio: fase, scadenza originale e
+ * controllo che altrimenti avvierebbe la musica. Non scade: senza risposta resta in attesa e la
+ * musica non parte, e con «Non ora» non parte finché il dispositivo resta collegato (fino alla
+ * riconnessione). Uno scollegamento breve (lampo,
+ * entro [ConnectGrace.RECONNECT_BLIP_MS]) non chiude l'episodio: fase e
  * notifica restano, e al ricollegamento dello stesso dispositivo tutto riprende com'era (anche
  * dopo un «Non ora»); oltre la finestra lo scollegamento è vero e l'episodio si chiude.
  * L'opt-in spento vince sempre: a connessione, all'attivazione dell'attesa e a episodio in corso.
  */
 object AskOnConnectPolicy {
-    const val TIMEOUT_MS = 120_000L
-
     /**
      * Pacchetto da aprire con «Apri app» (Piano N° 25): solo un nome di pacchetto valido,
      * altrimenti null (si chiude l'episodio come «Non ora» senza aprire nulla).
@@ -133,10 +130,10 @@ object AskOnConnectPolicy {
      * sola chiude l'episodio fuori da qui); [blipPending]: il dispositivo è sparito da poco e
      * potrebbe ricollegarsi entro la finestra del lampo, si aspetta senza avviare altrove.
      * Dispositivo diverso (fuori dal lampo) o opzione spenta chiudono l'episodio e si avvia come
-     * sempre; una domanda presentata e scaduta sopprime l'avvio.
+     * sempre; una domanda presentata aspetta senza scadere, un «Non ora» sopprime l'avvio.
      */
     fun gate(
-        episode: AskEpisode, sameDevice: Boolean, askEnabledNow: Boolean, phaseStopped: Boolean, nowMs: Long,
+        episode: AskEpisode, sameDevice: Boolean, askEnabledNow: Boolean, phaseStopped: Boolean,
         blipPending: Boolean = false,
     ): AskGate = when {
         episode.phase == AskPhase.NONE -> AskGate.START
@@ -146,15 +143,13 @@ object AskOnConnectPolicy {
         !sameDevice || !askEnabledNow -> AskGate.CLEAR_START
         !phaseStopped -> AskGate.DEFER
         episode.phase == AskPhase.ARMED -> AskGate.PRESENT
-        episode.phase == AskPhase.PRESENTED ->
-            if (isExpired(episode, nowMs)) AskGate.SUPPRESSED else AskGate.WAIT
+        episode.phase == AskPhase.PRESENTED -> AskGate.WAIT
         else -> AskGate.SUPPRESSED
     }
 
-    /** Notifica presentata: da ARMED a PRESENTED, con l'ora per la scadenza. Altre fasi invariate. */
-    fun presented(episode: AskEpisode, nowMs: Long): AskEpisode =
-        if (episode.phase == AskPhase.ARMED) episode.copy(phase = AskPhase.PRESENTED, presentedAtMs = nowMs)
-        else episode
+    /** Notifica presentata: da ARMED a PRESENTED. Altre fasi invariate. */
+    fun presented(episode: AskEpisode): AskEpisode =
+        if (episode.phase == AskPhase.ARMED) episode.copy(phase = AskPhase.PRESENTED) else episode
 
     /**
      * Risposta alla notifica: null se è di un episodio vecchio o non presentato (si ignora).
@@ -173,15 +168,6 @@ object AskOnConnectPolicy {
         } else {
             episode
         }
-
-    /** true se la domanda presentata è scaduta (timeout = «Non ora»). */
-    fun isExpired(episode: AskEpisode, nowMs: Long): Boolean =
-        episode.phase == AskPhase.PRESENTED && nowMs >= episode.presentedAtMs &&
-            nowMs - episode.presentedAtMs >= TIMEOUT_MS
-
-    /** Scadenza: PRESENTED → DECLINED; prima della scadenza o in altre fasi invariato. */
-    fun expire(episode: AskEpisode, nowMs: Long): AskEpisode =
-        if (isExpired(episode, nowMs)) episode.copy(phase = AskPhase.DECLINED) else episode
 
     /**
      * Il dispositivo attivo è cambiato ([wasAskDevice] prima, [isAskDevice] ora): se quello della
@@ -221,8 +207,8 @@ object AskOnConnectPolicy {
 
     /**
      * In attesa di risposta, dopo un «Non ora» o durante un lampo: niente controlli periodici, lo
-     * risvegliano la risposta, il ricollegamento, la fine della finestra del lampo o la scadenza
-     * della domanda. ARMED senza lampo segue la cadenza normale. Il wake lock durante il lampo
+     * risvegliano la risposta, il ricollegamento, la fine della finestra del lampo.
+     * ARMED senza lampo segue la cadenza normale. Il wake lock durante il lampo
      * lo decide il servizio (finestra breve: CPU sveglia perché la scadenza scatti puntuale).
      */
     fun askHold(episode: AskEpisode, blipPending: Boolean = false): Boolean =

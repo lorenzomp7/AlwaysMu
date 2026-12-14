@@ -22,8 +22,9 @@ enum class LogType(val code: String) {
  * Un evento del registro. [pkg] è un nome di pacchetto, [detail] un codice chiuso (OutputKind,
  * metodo, esito…), [value] ms o minuti; mai indirizzi dei dispositivi. L'unico testo libero è
  * [name], il nome del dispositivo (Piano N° 7 alla lettera: «connessione/scollegamento uscita,
- * tipo e nome»), solo per OUT+, OUT- e LRN ([EventLog.NAMED]): ripulito come nei profili
- * ([DeviceProfiles.sanitizeName], al massimo 40 caratteri), vuoto se non c'è. Il registro sta nel
+ * tipo e nome») o, per SPOT, il titolo del brano di Spotify (Piano N° 27, scelta di Lorenzo:
+ * stessa eccezione del nome del dispositivo), solo per OUT+, OUT-, LRN e SPOT ([EventLog.NAMED]):
+ * ripulito come nei profili ([DeviceProfiles.sanitizeName], al massimo 40 caratteri), vuoto se non c'è. Il registro sta nel
  * file diag, escluso da backup e trasferimento.
  * - OUT+/DUP/OUT-: detail = OutputKind, name per OUT+ e OUT-; GRACE: value = ms; SNOOZE: detail M15|M60|RECONNECT|AUTO, value = minuti;
  * - TRY: pkg, detail = ordine ([MethodRanker.codes], SNRBKL nella completa e SRBKL nella standard), value 1 se esplorazione; CMD: pkg, detail S|N|R|B|K|L|PP|Q|U|P (P = playlist scelta, Piano N° 13, mai l'URI; N = Play dalla notifica, Piano N° 12, solo completa con opt-in; Q = ricerca vuota play-from-search, Piano N° 13; U = apertura della pagina scelta, Piano N° 33, mai indirizzo o host); mai titolo o icona della notifica;
@@ -31,13 +32,15 @@ enum class LogType(val code: String) {
  * - BRW: pkg, detail = [BrowserResume.logDetail] (esito e tipo di servizio, mai la classe), value = ms;
  * - RES: pkg, detail = [AttemptResult], value = durata ms.
  * - HOLD: detail = [StartReason] arrivato BOOT|UPDATE, value = ms dell'attesa del solo motivo arrivato (Piano N° 37).
- * - ASK: detail = SHOWN|YES|NO|TIMEOUT|NONOTIF («chiedi alla connessione», Piano N° 25); mai il nome del dispositivo.
+ * - ASK: detail = SHOWN|YES|NO|TIMEOUT|NONOTIF («chiedi alla connessione», Piano N° 25); TIMEOUT solo
+ *   nelle righe vecchie, non più scritto (voce 25, scadenza tolta); mai il nome del dispositivo.
  * - QUIET: detail = START|END (fasce di silenzio, Piano N° 16), solo ai cambi di stato osservati
  *   dal controllo: il primo controllo di un'istanza inizializza lo stato senza riga.
  * - ERR: pkg = app scelta in STATE_ERROR, detail = MSG|NONE (c'era un messaggio o no, Piano
  *   N° 41), value = 0 (le righe salvate prima hanno 180000: si leggono e il valore si ignora); mai il messaggio, che sta solo nello stato live in memoria.
  * - SPOT: pkg = Spotify, detail = PLAY|PAUSE dal suo broadcast (solo standard, Piano N° 27),
- *   ai cambi di stato e al massimo una riga ogni 30 s; mai il titolo, solo nello stato live in memoria.
+ *   ai cambi di stato o di brano e al massimo una riga ogni 30 s; name = titolo (al massimo 40
+ *   caratteri, riga NAME), mai in detail o pkg, mai artista o album.
  * - LNCH: P_FAILED|P_BLOCKED|P_NOAPP = playlist non aperta (Piano N° 13: invio fallito, nessun
  *   privilegio di apertura, l'app scelta non gestisce l'indirizzo), mai l'URI;
  * - LNCH: pkg = app da aprire, detail = PI|DIRECT (invio accettato, Piano N° 23: PendingIntent
@@ -81,7 +84,7 @@ data class LogEvent(
     val pkg: String = "",
     val detail: String = "",
     val value: Long = 0L,
-    /** Nome del dispositivo (solo OUT+, OUT-, LRN), vuoto se non c'è. */
+    /** Nome del dispositivo (OUT+, OUT-, LRN) o titolo del brano (SPOT), vuoto se non c'è. */
     val name: String = "",
 ) {
     /**
@@ -122,8 +125,8 @@ object EventLog {
     private val DETAIL = Regex("^[A-Z0-9_]{0,16}$")
     const val NAME_CODE = "NAME"
 
-    /** Tipi con il nome del dispositivo. */
-    val NAMED = setOf(LogType.OUTPUT_ON, LogType.OUTPUT_OFF, LogType.LEARN)
+    /** Tipi con la riga NAME: nome del dispositivo, o titolo del brano per SPOT (Piano N° 27). */
+    val NAMED = setOf(LogType.OUTPUT_ON, LogType.OUTPUT_OFF, LogType.LEARN, LogType.SPOTIFY)
 
     fun isValidDetail(d: String): Boolean = DETAIL.matches(d)
 
@@ -405,6 +408,7 @@ object EventLogFormat {
             "YES" -> "Risposta alla domanda: avvia la musica"
             "NO" -> "Risposta alla domanda: non ora"
             "OPEN" -> "Risposta alla domanda: apri l'app, AlwaysMu non avvia la musica"
+            // Solo righe vecchie: la scadenza della domanda non esiste più (voce 25), non si scrive.
             "TIMEOUT" -> "Nessuna risposta alla domanda: musica non avviata"
             "NONOTIF" -> "Notifiche disattivate: domanda non mostrata, musica non avviata"
             else -> "Domanda alla connessione"
@@ -419,8 +423,8 @@ object EventLogFormat {
             "Errore segnalato da ${app(e.pkg)}$msg"
         }
         LogType.SPOTIFY -> when (e.detail) {
-            "PLAY" -> "Spotify (broadcast): in riproduzione"
-            "PAUSE" -> "Spotify (broadcast): in pausa"
+            "PLAY" -> "Spotify (broadcast): in riproduzione${spotifyTitle(e)}"
+            "PAUSE" -> "Spotify (broadcast): in pausa${spotifyTitle(e)}"
             else -> "Spotify (broadcast)"
         }
         LogType.LAUNCH -> when (e.detail) {
@@ -596,6 +600,8 @@ object EventLogFormat {
 
     /** « nome» dopo il tipo d'uscita, se il nome c'è (Piano N° 7). */
     private fun named(e: LogEvent): String = if (e.name.isEmpty()) "" else " ${e.name}"
+
+    private fun spotifyTitle(e: LogEvent): String = if (e.name.isEmpty()) "" else " · ${e.name}"
 
     private fun minutes(m: Long): String = Prefs.formatInterval((m.coerceIn(0L, 24 * 60L) * 60).toInt())
 

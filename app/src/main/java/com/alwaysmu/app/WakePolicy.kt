@@ -1,5 +1,8 @@
 package com.alwaysmu.app
 
+/** Cosa mostrare in attesa di un'uscita o con il dispositivo disattivato (Piano N° 18). */
+enum class WaitStatus { SAVING, HOLD_AFTER_NOISY, DEVICE_OFF }
+
 /**
  * Quando tenere il wake lock parziale (logica pura, testata sulla JVM).
  * In attesa di un'uscita, con il dispositivo attivo disattivato (Piano N° 10), con la pausa
@@ -12,6 +15,17 @@ package com.alwaysmu.app
  * l'allarme alla scadenza, senza wake lock né controlli periodici.
  */
 object WakePolicy {
+    /**
+     * Stato per una decisione che non permette di avviare (null = ammessa). In attesa di
+     * un'uscita il telefono non resta sveglio ([shouldHold]): lo stato lo dice, «Risparmio».
+     */
+    fun waitStatus(decision: OutputDecision): WaitStatus? = when (decision) {
+        OutputDecision.ALLOW -> null
+        OutputDecision.WAIT_FOR_OUTPUT -> WaitStatus.SAVING
+        OutputDecision.HOLD_AFTER_NOISY -> WaitStatus.HOLD_AFTER_NOISY
+        OutputDecision.DEVICE_OFF -> WaitStatus.DEVICE_OFF
+    }
+
     /**
      * [busy]: tentativo in corso, sorveglianza dopo una perdita, conferma di pausa in attesa, chiamata.
      * [timedSnoozeHold] lo passa il servizio solo con pausa a tempo attiva, allarme armato

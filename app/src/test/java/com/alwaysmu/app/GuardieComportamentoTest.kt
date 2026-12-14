@@ -92,6 +92,19 @@ class GuardieComportamentoTest {
     }
 
     @Test
+    fun `il titolo di Spotify sta solo nella riga NAME, mai in dettaglio o pacchetto`() {
+        // Piano N° 27 (a): eccezione dichiarata come il nome del dispositivo (registro-e-privacy.md).
+        val title = "Bohemian Rhapsody"
+        val raw = EventLog.write(listOf(LogEvent(1L, LogType.SPOTIFY, spotify, "PLAY", name = title)))
+        val lines = raw.split('\n')
+        assertFalse(lines[1].contains(title))
+        assertEquals("1|NAME|$title", lines[2])
+        // Come testo libero nel dettaglio o nel pacchetto si scarta come prima.
+        val libero = EventLog.write(listOf(LogEvent(1L, LogType.SPOTIFY, title, title, 0L, name = title)))
+        assertFalse(libero.split('\n')[1].contains(title))
+    }
+
+    @Test
     fun `righe LNCH dell'avviso senza etichetta dell'app`() {
         for (detail in listOf("SHOWN", "TAP", "DISMISS", "TIMEOUT", "NONOTIF")) {
             val line = text(LogType.LAUNCH, spotify, detail, 3_000L)

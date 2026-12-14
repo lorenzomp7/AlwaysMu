@@ -53,9 +53,9 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
   applicare il volume scelto al massimo al tetto e a ogni controllo abbassa un volume corrente
   sopra il tetto, anche alzato a mano, senza mai alzarlo; non agisce durante chiamate o squillo
   né su un dispositivo escluso. Per
-  auto, cuffie e casse puoi anche accendere *Chiedi prima di avviare la musica su questo dispositivo*
-  (spento di default): alla connessione AlwaysMu chiede con una notifica (*Avvia* / *Non ora*) e senza
-  risposta entro 2 minuti non avvia la musica finché il dispositivo resta collegato; se le notifiche
+  auto, cuffie e casse puoi anche scegliere *Alla connessione: Chiedi* (di default *Automatico*):
+  alla connessione AlwaysMu chiede con una notifica (*Avvia musica* / *Non ora* / *Apri app*); senza
+  risposta, o con *Non ora*, non avvia la musica fino alla riconnessione; se le notifiche
   sono disattivate non avvia. Per auto, cuffie e casse puoi anche scegliere cosa fare col
   *volume alla disconnessione* (di default non viene toccato): *Ripristina* riporta l'uscita
   precedente al volume che aveva prima della connessione, solo tornando a quell'uscita
