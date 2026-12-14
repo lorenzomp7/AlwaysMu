@@ -57,16 +57,4 @@ object SectionCollapsePolicy {
      */
     fun parseExpandedIds(ids: Collection<String?>?): Set<CollapsibleSection> =
         ids.orEmpty().mapNotNull { fromId(it) }.toSet()
-
-    /**
-     * Sezione da espandere (senza persistere) prima di scroll e focus
-     * quando la prima configurazione (Piano N° 57) porta l'utente a una
-     * parte della schermata: «App musicale» sta in vista, i permessi stanno
-     * dentro «Avanzate» e il passo finale non naviga.
-     */
-    fun sectionForFirstRunStep(step: FirstRunStep): CollapsibleSection? = when (step) {
-        FirstRunStep.APP -> null
-        FirstRunStep.PERMISSIONS -> CollapsibleSection.ADVANCED
-        FirstRunStep.START -> null
-    }
 }

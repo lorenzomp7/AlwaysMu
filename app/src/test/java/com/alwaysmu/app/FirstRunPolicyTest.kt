@@ -1,6 +1,9 @@
 package com.alwaysmu.app
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FirstRunPolicyTest {
@@ -68,22 +71,61 @@ class FirstRunPolicyTest {
     }
 
     @Test
-    fun `indietro avvio permessi app e al primo resta il primo`() {
-        assertEquals(FirstRunStep.PERMISSIONS, FirstRunPolicy.previous(FirstRunStep.START))
-        assertEquals(FirstRunStep.APP, FirstRunPolicy.previous(FirstRunStep.PERMISSIONS))
-        assertEquals(FirstRunStep.APP, FirstRunPolicy.previous(FirstRunStep.APP))
+    fun `indietro avvio permessi app e dal primo si chiude`() {
+        assertEquals(FirstRunStep.PERMISSIONS, FirstRunPolicy.back(FirstRunStep.START))
+        assertEquals(FirstRunStep.APP, FirstRunPolicy.back(FirstRunStep.PERMISSIONS))
+        // D3: «Indietro» al primo passo non dà un passo, la guida si chiude senza segnarla.
+        assertNull(FirstRunPolicy.back(FirstRunStep.APP))
+    }
+
+    @Test
+    fun `due volte indietro dall avvio arriva al primo passo`() {
+        val once = FirstRunPolicy.back(FirstRunStep.START)!!
+        assertEquals(FirstRunStep.APP, FirstRunPolicy.back(once))
     }
 
     @Test
     fun `avanti e indietro sono inversi sui passi interni`() {
         for (step in FirstRunStep.entries) {
             if (step != FirstRunStep.START) {
-                assertEquals(step, FirstRunPolicy.previous(FirstRunPolicy.next(step)))
+                assertEquals(step, FirstRunPolicy.back(FirstRunPolicy.next(step)))
             }
             if (step != FirstRunStep.APP) {
-                assertEquals(step, FirstRunPolicy.next(FirstRunPolicy.previous(step)))
+                assertEquals(step, FirstRunPolicy.next(FirstRunPolicy.back(step)!!))
             }
         }
+    }
+
+    @Test
+    fun `il pulsante indietro non c e al primo passo`() {
+        assertFalse(FirstRunPolicy.showBack(FirstRunStep.APP))
+        assertTrue(FirstRunPolicy.showBack(FirstRunStep.PERMISSIONS))
+        assertTrue(FirstRunPolicy.showBack(FirstRunStep.START))
+    }
+
+    // ---------- apertura e pulsante principale ----------
+
+    @Test
+    fun `la guida si apre solo se mostrare e non in ripristino`() {
+        assertTrue(FirstRunPolicy.shouldLaunch(FirstRunDecision.SHOW, restoring = false))
+        assertFalse(FirstRunPolicy.shouldLaunch(FirstRunDecision.SHOW, restoring = true))
+        assertFalse(FirstRunPolicy.shouldLaunch(FirstRunDecision.HIDE_DONE, restoring = false))
+        assertFalse(FirstRunPolicy.shouldLaunch(FirstRunDecision.HIDE_LEGACY_MARK_DONE, restoring = false))
+        assertFalse(FirstRunPolicy.shouldLaunch(FirstRunDecision.HIDE_DONE, restoring = true))
+    }
+
+    @Test
+    fun `ai primi due passi il principale e avanti con servizio fermo o attivo`() {
+        for (enabled in listOf(false, true)) {
+            assertEquals(FirstRunPrimary.NEXT, FirstRunPolicy.primary(FirstRunStep.APP, enabled))
+            assertEquals(FirstRunPrimary.NEXT, FirstRunPolicy.primary(FirstRunStep.PERMISSIONS, enabled))
+        }
+    }
+
+    @Test
+    fun `all ultimo passo il principale avvia se fermo e finisce se attivo`() {
+        assertEquals(FirstRunPrimary.START, FirstRunPolicy.primary(FirstRunStep.START, serviceEnabled = false))
+        assertEquals(FirstRunPrimary.DONE, FirstRunPolicy.primary(FirstRunStep.START, serviceEnabled = true))
     }
 
     @Test

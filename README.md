@@ -9,8 +9,8 @@ e imposta il **volume** scelto.
 ## App supportate
 
 Spotify, Amazon Music, Deezer, Tidal, Apple Music, YouTube Music, SoundCloud, Qobuz,
-Idagio, Mixcloud, Audiomack, Bandcamp, Brave Browser. Con **"Altra app…"** si può
-scegliere qualsiasi altra app installata.
+Idagio, Mixcloud, Audiomack, Bandcamp, Brave Browser. Dal campo **«App da avviare»**,
+che apre un pannello con ricerca, si può scegliere qualsiasi app installata.
 
 Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
 

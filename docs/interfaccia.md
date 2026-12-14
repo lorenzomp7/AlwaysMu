@@ -123,7 +123,11 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   cancella il vecchio file dei token `alwaysmu_shortcuts`. Test JVM `ShortcutPolicyTest`;
   manifest, xml e testi in `scripts/test_manifest.py`; cablaggio in `scripts/test_shortcuts.py`.
 - `PermissionRows.kt`: righe della sezione «Per funzionare bene» (stato, contatore, impostazioni con
-  limitazioni dopo una richiesta, chiave `perm_asked`); pura e testata.
+  limitazioni dopo una richiesta, chiave `perm_asked`); pura e testata. `PermissionPanel.kt`
+  (Piano N° 56, spostata da `MainActivity` per la voce 57): righe da `item_permission.xml`,
+  contatore, «Concedi», launcher delle notifiche, `startControlFromUi()`; la usano la pagina
+  principale e il passo 2 della prima configurazione; si costruisce in `onCreate`, prima di
+  `onStart`.
 - `StatusAnnounce.kt`: testo di stato per lo schermo e per TalkBack (Piano N° 62), senza ●/○
   iniziale e senza orari `[HH:mm:ss]` ovunque; pura e testata (`cleaned`, `heading`,
   `shouldAnnounce`, `shouldAnnounceLiveChange`, `ENABLED_ANNOUNCE_DELAY_MS`). Dal 13/12/2026
@@ -168,37 +172,39 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   animazioni di sistema spente (`ANIMATOR_DURATION_SCALE` 0) = niente animazione ma vibrazione
   sì, vibrazione di sistema spenta = solo animazione; pura e testata, guardie in
   `scripts/test_success_feedback.py`.
-- `FirstRunPolicy.kt`: prima configurazione (Piano N° 57), carta inline non modale in cima allo
-  scroll di `MainActivity`, in cima a «App musicale»; l'introduzione ora sta dentro «Avanzate» (`gone` di default, header fisso sempre
-  raggiungibile, resto della schermata usabile), tre passi app/permessi/avvio con avanzamento
-  sempre consentito, «Salta» a ogni passo e «Indietro» dal secondo; dettaglio app scelta o non
-  installata con «Scegli app» che scrolla e mette il focus sul menù esistente (la scelta aggiorna
-  il dettaglio e torna alla carta senza avanzare), dettaglio permessi col contatore condiviso
-  `permissionProgressText` (`PermissionRows.build(currentPermStates())`, testi `perm_progress*`)
-  e «Vai a «Per funzionare bene»» che scrolla alla sezione, riepilogo finale con nota sull'uscita
-  Bluetooth/cuffie o altoparlante secondo «Avvia la musica su». Decisione da snapshot in
-  `onCreate` subito dopo `Prefs(this)`, prima di `setContentView` e dei setup
-  (che scrivono preferenze): chiave `first_run_setup_done` in `Prefs`
-  (assente = null, tipo corrotto = true, scrittura con commit sincrono) e
-  `hasAnySavedPreference()` su `sp`/`diag`/`devices` non vuoti, file `shortcuts` escluso perché
-  i token li genera l'app da sola; true = nascosta, false = mostrata sempre, null senza
-  preferenze = mostrata e segnata false (prima installazione; anche un utente vecchio senza
-  nessuna preferenza salvata la vede una volta sola), null con preferenze = utente di una
-  versione precedente, segnata true in silenzio e mai mostrata. Salto e fine scrivono true e
-  nascondono senza toccare altro, con focus sul titolo principale; la fine annuncia a TalkBack,
-  il salto mostra invece una snackbar senza azione (Piano N° 60: non è un'azione distruttiva)
-  senza annuncio duplicato; «Avvia
-  controllo e finisci» usa `startServiceFromUi()` condivisa col toggle dell'header
-  (`askNotificationPermission` + `clearSnooze` + avvio, annuncio dal listener di stato, Piano
-  N° 62), «Finisci senza avviare» chiude soltanto e a servizio già attivo il primario è «Fatto»
-  senza riavvio; passo in `savedInstanceState` col nome dell'enum, titolo intestazione TalkBack
-  in `setupHeadings`, `onResume` e cambio di `enabled` aggiornano il dettaglio senza riscrollare;
-  pura e testata, guardie in `scripts/test_first_run.py`.
+- `FirstRunPolicy.kt` e `FirstRunActivity.kt`: prima configurazione (Piano N° 57), tre schermate
+  in `FirstRunActivity` (non esportata, un solo layout `activity_first_run.xml`, un contenitore
+  di passo visibile alla volta), aperta da `MainActivity.onCreate` solo alla prima apertura
+  (`FirstRunPolicy.shouldLaunch`: decisione SHOW e mai a una ricreazione). In alto titolo,
+  «Più tardi», «Passo X di 3» e barra di avanzamento; in basso la barra fissa con «Indietro» e il
+  pulsante principale. Passo 1: campo «App da avviare» che apre il pannello dal basso della voce 63
+  (`showMainAppPicker`; la scelta non fa avanzare), avviso se l'app non è installata o la
+  predefinita non si risolve e suggerimento dell'unica app comandabile (voce 42); passo 2: la lista
+  dei permessi della voce 56 (`PermissionPanel`, contatore «x di y fatti»); passo 3: riepilogo,
+  nota sull'uscita audio e «Avvia AlwaysMu» (`startControlFromUi()`, la stessa del pulsante
+  Avvia: notifiche, pause tolte, servizio), oppure «Fatto» a servizio già attivo. «Più tardi»
+  (a ogni passo) scrive `first_run_setup_done` = true e chiude senza toccare servizio, pause né
+  impostazioni, e la guida non si ripresenta; «Indietro» (pulsante e gesto) torna al passo
+  precedente e al passo 1 chiude senza segnare la guida (ricompare alla prossima apertura a
+  freddo). Rotazione: il passo resta (`savedInstanceState`, nome dell'enum), un pannello aperto si
+  chiude; `onResume` e il cambio di `enabled` aggiornano i testi. Funzioni pure `decide`, `next`,
+  `back`, `showBack`, `shouldLaunch`, `primary`, `restore` (test JVM `FirstRunPolicyTest`).
+  Decisione da snapshot in `MainActivity.onCreate` subito dopo `Prefs(this)`, prima di
+  `setContentView` e dei setup (che scrivono preferenze): chiave `first_run_setup_done` in
+  `Prefs` (assente = null, tipo corrotto = true, scrittura con commit sincrono, nessuna chiave
+  nuova) e `hasAnySavedPreference()` su `sp`/`diag`/`devices` non vuoti, file `shortcuts`
+  escluso perché i token li genera l'app da sola; true = nascosta, false = mostrata, null senza
+  preferenze = mostrata e segnata false (prima installazione), null con preferenze = utente di
+  una versione precedente, segnata true in silenzio e mai mostrata; chi aveva false vede le tre
+  schermate alla prossima apertura a freddo. TalkBack (Piano N° 62): titolo della finestra,
+  titoli come intestazioni, titolo di pannello «Passo X di 3: …» al cambio di passo (nessun
+  annuncio manuale), barra a passi nascosta, campo app letto come pulsante. Guardie su layout,
+  manifest e policy in `scripts/test_first_run.py`.
 - `SectionCollapsePolicy.kt`: «Avanzate» ripiegabile (Piano N° 59), l'unica sezione
   ripiegabile (niente animazione, solo GONE/VISIBLE), subito sotto «Volume»; contenitore
   `serviceAdvancedContent` `gone` di default, toggle `sectionServiceAdvanced` (stringa
   `section_service_advanced` = «Avanzate»), id interni invariati. In vista restano header,
-  prima configurazione, «App musicale» (menù e avviso «app mancante»), «Volume» (etichetta e
+  «App musicale» (campo che apre il pannello e avviso «app mancante»), «Volume» (etichetta e
   slider) e la barra fissa (Avvia/Ferma, «Controlla ora»). Dentro «Avanzate», in ordine: testo
   introduttivo, «Servizio» con l'intervallo, «Volume sempre a ogni controllo» con «Applica
   volume ora», schermo spento, le opzioni del servizio (apri prima, salita graduale, ritorno
@@ -223,12 +229,9 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   con `apply`), scritta SOLO al tocco dell'utente, mai in setup/init, per non rompere lo
   snapshot della prima configurazione (Piano N° 57). Le chiavi `section_expanded_companion` e
   `section_expanded_diagnostics` non si leggono, non si scrivono e non si cancellano (restano
-  orfane e innocue). Espansione forzata di navigazione non persistita
-  (`expandSection(persist = false)` prima di scroll/focus nella prima configurazione:
-  `sectionForFirstRunStep` dà «Avanzate» al passo permessi, nessuna sezione ai passi app e
-  avvio; sopravvive solo alla rotazione via bundle); nota finale che «Avvia la musica su» sta
-  in «Avanzate». `scrollToChild` accumula `top` risalendo i genitori fino al contenuto dello
-  ScrollView dentro `post`. «La pagina sta in uno schermo senza scorrere» non si prova sulla
+  orfane e innocue). La prima configurazione non apre più «Avanzate» (non c'è più la
+  mappatura per passo): ha una schermata sua. La nota finale della guida dice che «Avvia la musica su» sta
+  in «Avanzate». «La pagina sta in uno schermo senza scorrere» non si prova sulla
   JVM: `scripts/test_collapsible_sections.py` ha l'elenco chiuso delle viste in vista
   (`test_in_vista_solo_l_essenziale`) e una stima dell'altezza sotto 700 dp al 130 % di testo
   (`test_stima_altezza_in_vista`); la prova vera resta sul Pixel 9a. Pura e testata, guardie in
@@ -267,15 +270,21 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   (`SnackbarPlan`), `decide(case, changed)` null se invariato. La conferma prima di attivare una
   pagina (Piano N° 33) resta: abilita, non cancella. Guardie in `scripts/test_snackbars.py`.
 - `AppSearchPolicy.kt` e `AppPickerDialog.kt`: pannello dal basso di scelta app con ricerca e
-  sezioni (Piano N° 63, rifatto il 13/12/2026), solo nel pannello condiviso `showAppPicker`
-  («Altra app…» in `MainActivity` e pulsante app del profilo in `DevicesActivity`, registrato in
-  `openDialogs`); menù principale non modificabile (`inputType="none"`). `AppSearchPolicy` pura e
+  sezioni (Piano N° 63, rifatto il 13/12/2026), nel pannello condiviso `showAppPicker`. Dal
+  14/12/2026 (voci 57 e 63) la scelta ordinaria dell'app musicale passa dal pannello: il campo
+  «App da avviare» della pagina principale (`TextInputEditText` di sola lettura con freccia,
+  letto da TalkBack come pulsante, `bindAppField`) e il passo 1 della prima configurazione aprono
+  `showMainAppPicker` (stesso caricamento in background di prima, spostato da
+  `MainActivity.pickOtherApp`; registrato in `openDialogs`); non c'è più il menù a tendina né la
+  voce «Altra app…», e il controllo riparte solo se l'app cambia. Il pulsante app del profilo in
+  `DevicesActivity` usa ancora `showAppPicker`, invariato. `AppSearchPolicy` pura e
   testata: `AppPickerEntry(key, label, capabilities)` (capacità Piano N° 42 annotate all'apertura,
   mai cercate), normalizzazione (spazi ridotti, minuscolo `Locale.ROOT`, NFD senza segni Mn),
   filtro a parole in AND come sottostringa dell'etichetta (ricerca vuota = tutte in ordine),
   `mergeKnownAndInstalled` con deduplica per pacchetto ed etichetta canonica delle note installate
   (pacchetto reale), AlwaysMu esclusa, ordine per etichetta normalizzata con spareggio etichetta
-  originale e chiave; `sections(entries, query, catalogKeys)`: voci di testa (chiave null = come le
+  originale e chiave; `isSelectedMain` (voce selezionata) e `musicAppFor` (voce → app da salvare);
+  `sections(entries, query, catalogKeys)`: voci di testa (chiave null = come le
   generali, «App musicale predefinita») in cima senza intestazione, poi «App del catalogo»,
   «Comandabili senza aprirla» (capacità non vuote) e «Altre app» (tre sezioni come l'Excel; la
   valutazione ne chiedeva due), ogni voce nella prima sezione utile e in una sola, ordine interno
@@ -381,7 +390,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   a mano di 30–60 regole HRF (solo classi `com/alwaysmu/app`, niente wildcard, niente
   `MediaListenerService` o classi di flavor: vale per entrambi) sul percorso d'avvio
   (`MainActivity.onCreate`/`onResume`, `Prefs`, policy di prima configurazione/intervallo/
-  fasce di silenzio/sezioni/permessi, `MusicController`, `ShortcutPolicy` e `MainActivity.handleShortcut`, `R` e classi
+  fasce di silenzio/sezioni/permessi, `FirstRunActivity` e `PermissionPanel`, `MusicController`, `ShortcutPolicy` e `MainActivity.handleShortcut`, `R` e classi
   interne; `DevicesActivity` e dialogo scelta app solo post-avvio). Limiti onesti: è
   manuale e **non misurato** (nessuna generazione da Macrobenchmark su telefono), quindi
   il beneficio è presunto, non dimostrato; è **inerte sugli APK debug distribuiti** finora

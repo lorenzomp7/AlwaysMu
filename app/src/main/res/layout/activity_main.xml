@@ -78,113 +78,7 @@
         android:paddingHorizontal="@dimen/page_padding"
         android:paddingBottom="20dp">
 
-        <!-- Prima configurazione (Piano N° 57): carta inline non modale in cima allo
-             scroll, prima dell'introduzione; gone di default, la mostra MainActivity
-             solo alla prima installazione. L'header fisso resta sempre raggiungibile
-             e il resto della schermata si può usare mentre la carta è visibile.
-             Testi di passo, dettaglio e nota li imposta MainActivity da strings.xml. -->
-        <LinearLayout
-            android:id="@+id/firstRunCard"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:layout_marginBottom="8dp"
-            android:background="?attr/colorSurfaceContainer"
-            android:orientation="vertical"
-            android:padding="16dp"
-            android:visibility="gone">
-
-            <TextView
-                android:id="@+id/firstRunTitle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/first_run_title"
-                android:textSize="18sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/firstRunProgress"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:textSize="14sp" />
-
-            <TextView
-                android:id="@+id/firstRunStepTitle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:textSize="16sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/firstRunBody"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:textSize="14sp" />
-
-            <TextView
-                android:id="@+id/firstRunDetail"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:textSize="14sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/firstRunNote"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:textSize="14sp"
-                android:visibility="gone" />
-
-            <Button
-                android:id="@+id/firstRunPrimaryButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:minHeight="48dp"
-                android:text="@string/first_run_continue" />
-
-            <Button
-                android:id="@+id/firstRunSecondaryButton"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:minHeight="48dp"
-                android:text="@string/first_run_choose_app" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:orientation="horizontal">
-
-                <Button
-                    android:id="@+id/firstRunBackButton"
-                    style="@style/Widget.Material3.Button.TextButton"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:minHeight="48dp"
-                    android:text="@string/first_run_back"
-                    android:visibility="gone" />
-
-                <Button
-                    android:id="@+id/firstRunSkipButton"
-                    style="@style/Widget.Material3.Button.TextButton"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:minHeight="48dp"
-                    android:text="@string/first_run_skip" />
-            </LinearLayout>
-        </LinearLayout>
-
-        <!-- App musicale: menù a tendina -->
+        <!-- App musicale (Piano N° 63): campo di sola lettura che apre il pannello di scelta dal basso -->
         <TextView
             android:id="@+id/sectionApp"
             style="@style/SectionTitle"
@@ -192,16 +86,24 @@
 
         <com.google.android.material.textfield.TextInputLayout
             android:id="@+id/appMenuLayout"
-            style="@style/Widget.Material3.TextInputLayout.OutlinedBox.ExposedDropdownMenu"
+            style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="@string/app_menu_hint">
+            android:hint="@string/app_menu_hint"
+            app:endIconContentDescription="@string/app_menu_choose"
+            app:endIconDrawable="@drawable/ic_expand_more"
+            app:endIconMode="custom">
 
-            <com.google.android.material.textfield.MaterialAutoCompleteTextView
+            <com.google.android.material.textfield.TextInputEditText
                 android:id="@+id/appMenu"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:clickable="true"
+                android:cursorVisible="false"
+                android:focusable="false"
+                android:importantForAutofill="no"
                 android:inputType="none"
+                android:longClickable="false"
                 android:textSize="16sp" />
         </com.google.android.material.textfield.TextInputLayout>
 

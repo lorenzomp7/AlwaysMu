@@ -18,6 +18,11 @@ job della CI lo avvia. Il tipo debug del modulo è spento, quindi `testStandardD
   profilo, il «prima») e con `CompilationMode.Partial(BaselineProfileMode.Require)` (con il
   profilo, il «dopo»).
 
+La copia di prova parte senza impostazioni: alla prima apertura compare la prima configurazione
+(Piano N° 57). Il generatore la chiude da solo con «Più tardi»; nel benchmark la prima
+iterazione può misurare la guida, quindi lancia prima il generatore o tocca «Più tardi» a mano
+sulla copia.
+
 ## Comandi sul Pixel
 
 Telefono collegato con il debug USB attivo (`adb devices` lo mostra), schermo sbloccato.

@@ -300,7 +300,7 @@ scadere un solo controllo: se la musica è già partita non invia nulla.
 | Spotify | `BluetoothConnectionStateReceiver` (A2DP e LE Audio) | – | |
 | YouTube Music | `BluetoothA2dpReceiver` | – | |
 | Amazon Music | `BluetoothHeadsetReceiver` | – | |
-| Poweramp | impostazione `ignore_bt_sec` | – | Non nel catalogo: si sceglie con «Altra app…» |
+| Poweramp | impostazione `ignore_bt_sec` | – | Non nel catalogo: si sceglie dal pannello del campo «App da avviare» |
 
 Fonte: APK analizzati il 24/11/2026 (rev. 24).
 

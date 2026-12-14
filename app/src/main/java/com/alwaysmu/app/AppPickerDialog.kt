@@ -3,6 +3,7 @@ package com.alwaysmu.app
 import android.app.Activity
 import android.app.Dialog
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
@@ -28,8 +29,10 @@ import android.widget.ListView
 import android.widget.TextView
 import androidx.annotation.StringRes
 import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.google.android.material.textfield.TextInputLayout
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -196,9 +199,9 @@ private fun loadAppIcon(pm: PackageManager, entry: AppPickerEntry): Drawable? {
 
 /**
  * Pannello dal basso condiviso di scelta app con ricerca e sezioni (Piano
- * N° 63), usato da «Altra app…» in [MainActivity] e dal pulsante app del
- * profilo in [DevicesActivity]. Il menù principale resta non modificabile
- * (`inputType="none"`): la ricerca vive solo qui; il pannello si apre
+ * N° 63), usato da [showMainAppPicker] (campo «App da avviare» e prima
+ * configurazione) e dal pulsante app del profilo in [DevicesActivity].
+ * La ricerca vive solo qui; il pannello si apre
  * aperto del tutto (niente stato intermedio) e senza tastiera, che compare
  * solo toccando il campo.
  *
@@ -410,4 +413,107 @@ fun showAppPicker(
         }
     }
     return dialog
+}
+
+/**
+ * Pannello di scelta dell'app musicale (Piano N° 63), usato dal campo «App da avviare» della
+ * pagina principale e dal passo 1 della prima configurazione (Piano N° 57): app note installate
+ * (pacchetto reale, etichetta canonica) unite a quelle del launcher, senza AlwaysMu, con le
+ * capacità dichiarate annotate e le comandabili prima (Piano N° 42, evidenze fresche
+ * all'apertura, nessuna cache; ricerca vuota con opt-in spento segnalato), voce «App musicale
+ * predefinita» in testa con etichetta risolta se nota e capacità del pacchetto risolto.
+ * Tutte le query (PackageManager, etichette, capacità, app predefinita) e le letture delle
+ * preferenze girano in `loadEntries` sull'executor del pannello, mai sul thread principale.
+ * Sola annotazione: l'app scelta cambia solo al tocco dell'utente; [onPicked] riceve se l'app
+ * è cambiata. Chi lo apre lo registra e lo chiude con la schermata.
+ */
+fun showMainAppPicker(
+    context: Context,
+    prefs: Prefs,
+    music: MusicController,
+    onPicked: (changed: Boolean) -> Unit,
+    onCancel: () -> Unit,
+): Dialog {
+    // Scritta dentro loadEntries; letta in isChecked dopo che il risultato è tornato
+    // sul thread principale (passaggio per la coda dei messaggi).
+    var selectedKey = ""
+    val packageManager = context.packageManager
+    return showAppPicker(
+        context = context,
+        titleRes = R.string.other_app_title,
+        loadEntries = {
+            selectedKey = prefs.selectedApp.key
+            val known = MusicApp.KNOWN.mapNotNull { app ->
+                app.installedPackage(packageManager)?.let { pkg ->
+                    AppPickerEntry(pkg, app.label, emptySearchOptIn = prefs.playFromSearch(app.key))
+                }
+            }
+            val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            val installed = packageManager.queryIntentActivities(launcher, 0)
+                .map {
+                    val pkg = it.activityInfo.packageName
+                    AppPickerEntry(
+                        pkg,
+                        it.loadLabel(packageManager).toString(),
+                        emptySearchOptIn = prefs.playFromSearch(pkg),
+                    )
+                }
+            val resolution = music.defaultMusicAppResolution()
+            val defaultEntry = defaultMusicAppEntry(
+                context,
+                resolution,
+                emptySearchOptIn = resolution.decision.packageName
+                    ?.let { prefs.playFromSearch(MusicApp.findKnown(it)?.key ?: it) } ?: false,
+            )
+            music.commandableEntries(
+                listOf(defaultEntry) +
+                    AppSearchPolicy.mergeKnownAndInstalled(known, installed, context.packageName),
+            )
+        },
+        isChecked = { entry -> AppSearchPolicy.isSelectedMain(entry.key, selectedKey) },
+        onPick = { entry ->
+            val app = AppSearchPolicy.musicAppFor(entry) ?: return@showAppPicker
+            val changed = app.key != prefs.selectedApp.key
+            prefs.selectedApp = app
+            onPicked(changed)
+        },
+        onCancel = onCancel,
+    )
+}
+
+/**
+ * Testo del campo «App da avviare» (Piano N° 63): la predefinita (Piano N° 42) con l'etichetta
+ * risolta se nota, «Altra app: …» per un'app fuori catalogo, «…, non installata» se manca.
+ */
+fun selectedMainAppLabel(context: Context, music: MusicController, selected: MusicApp): String =
+    when {
+        selected.isDefaultChoice -> defaultMusicAppLabel(context, music.defaultMusicAppResolution())
+        MusicApp.findKnown(selected.key) == null ->
+            context.getString(R.string.other_app_selected, selected.label)
+        !selected.isInstalled(context.packageManager) ->
+            context.getString(R.string.not_installed, selected.label)
+        else -> selected.label
+    }
+
+/**
+ * Collega un campo di sola lettura e la sua freccia al pannello di scelta app: tocco sul campo o
+ * sulla freccia chiama [onOpen]. Per TalkBack il campo si legge come pulsante e l'azione di tocco
+ * dice «Scegli l'app musicale» (Piano N° 62).
+ */
+fun bindAppField(layout: TextInputLayout, field: View, onOpen: () -> Unit) {
+    field.setOnClickListener { onOpen() }
+    layout.setEndIconOnClickListener { onOpen() }
+    // Si estende il delegato di Material (non lo si sostituisce): l'etichetta «App da avviare» resta letta.
+    layout.setTextInputAccessibilityDelegate(object : TextInputLayout.AccessibilityDelegate(layout) {
+        override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfoCompat) {
+            super.onInitializeAccessibilityNodeInfo(host, info)
+            info.className = android.widget.Button::class.java.name
+            info.addAction(
+                AccessibilityNodeInfoCompat.AccessibilityActionCompat(
+                    AccessibilityNodeInfoCompat.ACTION_CLICK,
+                    host.context.getString(R.string.app_menu_choose),
+                ),
+            )
+        }
+    })
 }

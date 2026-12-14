@@ -203,14 +203,17 @@ class PickerTest(unittest.TestCase):
     def test_voce_in_testa_main_dialogo_e_first_run(self):
         main = sorgente("MainActivity.kt")
         menu = corpo(main, "private fun refreshAppList()")
-        self.assertIn("mutableListOf<MusicApp?>(MusicApp.DEFAULT)", menu)
-        self.assertIn("defaultMusicAppLabel(this, music.defaultMusicAppResolution())", menu)
-        pick = corpo(main, "private fun pickOtherApp()")
+        self.assertIn("selectedMainAppLabel(this, music, selected)", menu)
+        dialogo = sorgente("AppPickerDialog.kt")
+        etichetta = corpo(dialogo, "fun selectedMainAppLabel(")
+        self.assertIn("defaultMusicAppLabel(context, music.defaultMusicAppResolution())", etichetta)
+        pick = dialogo[dialogo.index("fun showMainAppPicker("):]
         self.assertIn("defaultMusicAppEntry(", pick)
         self.assertIn("listOf(defaultEntry) +", pick)
-        self.assertIn("MusicApp.DEFAULT", pick)
-        # La prima configurazione punta allo stesso menù e mostra il fallback.
-        render = corpo(main, "private fun renderFirstRun()")
+        policy = sorgente("AppSearchPolicy.kt")
+        self.assertIn("MusicApp.DEFAULT", policy)
+        # La prima configurazione usa lo stesso pannello e mostra il fallback.
+        render = corpo(sorgente("FirstRunActivity.kt"), "private fun renderApp()")
         self.assertIn("R.string.first_run_app_detail_default_unresolved", render)
         self.assertIn("defaultMusicAppLabel(this, defaultResolution)", render)
 
@@ -238,8 +241,8 @@ class PickerTest(unittest.TestCase):
         self.assertIn("emptySearchNeedsOptInNote(capabilities, emptySearchOptIn)", testo)
         self.assertIn("R.string.app_capability_empty_search_off", testo)
         # I punti d'uso passano l'opt-in vero dell'app (o del pacchetto risolto).
-        main = sorgente("MainActivity.kt")
-        self.assertIn("emptySearchOptIn = prefs.playFromSearch(pkg)", main)
+        picker = sorgente("AppPickerDialog.kt")
+        self.assertIn("emptySearchOptIn = prefs.playFromSearch(pkg)", picker)
         devices = sorgente("DevicesActivity.kt")
         self.assertIn("emptySearchOptIn = prefs.playFromSearch(choice)", devices)
 

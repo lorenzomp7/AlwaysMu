@@ -1,19 +1,14 @@
 package com.alwaysmu.app
 
-import android.Manifest
-import android.annotation.SuppressLint
 import android.app.Activity
-import android.content.ActivityNotFoundException
+import android.app.Dialog
 import android.content.DialogInterface
 import android.content.Intent
 import android.content.SharedPreferences
-import android.content.pm.PackageManager
 import android.content.pm.ShortcutManager
 import android.content.res.ColorStateList
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.text.Editable
@@ -23,10 +18,8 @@ import android.util.TypedValue
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.RadioGroup
-import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.TimePicker
@@ -37,21 +30,19 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import androidx.appcompat.app.AlertDialog
-import androidx.core.app.NotificationManagerCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import com.google.android.material.textfield.MaterialAutoCompleteTextView
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var prefs: Prefs
     private lateinit var music: MusicController
 
-    private lateinit var appMenu: MaterialAutoCompleteTextView
+    private lateinit var appMenuLayout: TextInputLayout
+    private lateinit var appMenu: TextInputEditText
     private lateinit var appMenuNote: TextView
     private lateinit var playPauseFallback: CheckBox
     private lateinit var playFromSearch: CheckBox
@@ -87,7 +78,7 @@ class MainActivity : AppCompatActivity() {
     /** Riga ultimo/prossimo controllo e spunta di successo (Piano N° 55 e 67, [StatusPanel]). */
     private lateinit var statusPanel: StatusPanel
     private lateinit var methodSummary: TextView
-    private lateinit var permProgress: TextView
+    private lateinit var permissions: PermissionPanel
     private lateinit var startOutputGroup: RadioGroup
     private lateinit var companionUnavailable: TextView
     private lateinit var companionControls: View
@@ -118,24 +109,6 @@ class MainActivity : AppCompatActivity() {
 
     /** true tra [onResume] e [onPause]: la spunta e il ticker solo in primo piano. */
     private var foreground = false
-
-    /**
-     * Prima configurazione (Piano N° 57, [FirstRunPolicy]): visibilità decisa
-     * dallo snapshot in [onCreate] prima di qualsiasi scrittura delle
-     * preferenze; passo corrente ripristinato da `savedInstanceState`.
-     */
-    private var firstRunVisible = false
-    private var firstRunStep = FirstRunStep.APP
-    private lateinit var firstRunCard: View
-    private lateinit var firstRunProgress: TextView
-    private lateinit var firstRunStepTitle: TextView
-    private lateinit var firstRunBody: TextView
-    private lateinit var firstRunDetail: TextView
-    private lateinit var firstRunNote: TextView
-    private lateinit var firstRunPrimary: Button
-    private lateinit var firstRunSecondary: Button
-    private lateinit var firstRunBack: Button
-    private lateinit var firstRunSkip: Button
 
     /**
      * Sezione ripiegabile «Avanzate» (Piano N° 59, [SectionCollapsePolicy]): viste di
@@ -175,37 +148,6 @@ class MainActivity : AppCompatActivity() {
     private var sectionViews: Map<CollapsibleSection, SectionViews> = emptyMap()
     private val expandedSections = mutableSetOf<CollapsibleSection>()
 
-    /** Viste di una riga di «Per funzionare bene» (item_permission.xml). */
-    private class PermRowViews(
-        val icon: ImageView,
-        val group: View,
-        val grant: Button,
-        val restricted: View,
-        val restrictedButton: View,
-    )
-
-    private var permViews: Map<PermKind, PermRowViews> = emptyMap()
-
-    /** Live region del contatore attivata dopo il primo aggiornamento: niente annuncio a ogni apertura. */
-    private var permLiveRegionOn = false
-
-    /** Ora (elapsedRealtime) della richiesta delle notifiche partita da «Concedi»; 0 = da «Avvia» o nessuna. */
-    private var notifRequestFromGrantAt = 0L
-
-    private val requestNotifications =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            val launchedAt = notifRequestFromGrantAt
-            notifRequestFromGrantAt = 0L
-            val rationale = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
-            // Rifiutate per sempre: Android chiude la richiesta senza mostrarla → impostazioni delle notifiche.
-            val next = PermissionRows.afterNotificationResult(
-                granted, rationale, SystemClock.elapsedRealtime() - launchedAt, fromGrant = launchedAt > 0L
-            )
-            if (next == NotifGrant.OPEN_SETTINGS) openNotificationSettings()
-            refreshPermissions()
-        }
-
     private val companionPicker =
         registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && result.resultCode == Activity.RESULT_OK) {
@@ -229,10 +171,6 @@ class MainActivity : AppCompatActivity() {
                 scheduleStatusRefresh()
                 // Ultimo/prossimo controllo (Piano N° 55): riga e ticker seguono Avvia/Ferma.
                 statusPanel.updateCheckTimesTicker()
-                // Carta della prima configurazione (Piano N° 57): all'ultimo passo
-                // il primario diventa «Fatto» se il controllo è già attivo (es.
-                // avviato dalla barra in basso mentre la carta è visibile), senza riscrollare.
-                renderFirstRun()
             }
             Prefs.KEY_METHOD_STATS -> runOnUiThread { refreshMethodSummary() }
         }
@@ -267,17 +205,18 @@ class MainActivity : AppCompatActivity() {
         // precedente con preferenze salvate la segna completata in silenzio.
         val setupDone = prefs.firstRunSetupDone
         val firstRunDecision = FirstRunPolicy.decide(setupDone, prefs.hasAnySavedPreference())
-        firstRunVisible = firstRunDecision == FirstRunDecision.SHOW
         when (firstRunDecision) {
             FirstRunDecision.SHOW -> if (setupDone == null) prefs.firstRunSetupDone = false
             FirstRunDecision.HIDE_LEGACY_MARK_DONE -> prefs.firstRunSetupDone = true
             FirstRunDecision.HIDE_DONE -> Unit
         }
-        firstRunStep = FirstRunPolicy.restore(savedInstanceState?.getString(KEY_FIRST_RUN_STEP))
         setContentView(R.layout.activity_main)
         notices = UiNotices(findViewById(R.id.root), R.id.bottomBar)
         music = MusicController(this)
+        // Lista dei permessi (Piano N° 56): costruita qui, prima di onStart, per il suo launcher.
+        permissions = PermissionPanel(this, prefs, music)
 
+        appMenuLayout = findViewById(R.id.appMenuLayout)
         appMenu = findViewById(R.id.appMenu)
         appMenuNote = findViewById(R.id.appMenuNote)
         // Suggerimento «Device Broadcast Status» (Piano N° 27): solo standard, la completa
@@ -322,7 +261,6 @@ class MainActivity : AppCompatActivity() {
 
         setupHeadings()
         setupCollapsibleSections(savedInstanceState)
-        setupFirstRun()
         setupAppChoice()
         setupVolume()
 
@@ -400,10 +338,15 @@ class MainActivity : AppCompatActivity() {
 
         setupDevices()
         setupCompanionWake()
-        setupPermissionRows()
+        permissions.bind(findViewById(R.id.permRows), findViewById(R.id.permProgress))
         setupDiagnostics()
         // Le notifiche non si chiedono più all'apertura (Piano N° 56): da «Concedi» o da «Avvia».
 
+        // Prima configurazione (Piano N° 57): tre schermate in FirstRunActivity, solo alla
+        // prima apertura e mai a una ricreazione; la decisione è lo snapshot preso sopra.
+        if (FirstRunPolicy.shouldLaunch(firstRunDecision, restoring = savedInstanceState != null)) {
+            startActivity(Intent(this, FirstRunActivity::class.java))
+        }
         // Solo alla prima creazione, non a una ricreazione (rotazione).
         if (savedInstanceState == null) {
             // Rete di sicurezza se il broadcast di aggiornamento si è perso (Piano N° 64):
@@ -461,9 +404,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        // Passo della prima configurazione (Piano N° 57): nome dell'enum, così
-        // rotazione e ricreazione riprendono dallo stesso passo.
-        if (firstRunVisible) outState.putString(KEY_FIRST_RUN_STEP, firstRunStep.name)
         // «Personalizza» scelta (Piano N° 58): a rotazione il contatore resta aperto.
         interval.onSaveInstanceState(outState)
         // Sezioni espanse (Piano N° 59): id stabili, ripristino con
@@ -501,11 +441,7 @@ class MainActivity : AppCompatActivity() {
         refreshQuietHours()
         refreshCompanionWake()
         restoreCompanionObservation()
-        refreshPermissions()
-        // Carta della prima configurazione (Piano N° 57): dettaglio aggiornato
-        // al ritorno dalle impostazioni dei permessi o da «Dispositivi», senza
-        // riscrollare (renderFirstRun non sposta mai lo scroll).
-        renderFirstRun()
+        permissions.refresh()
         // All'apertura niente annuncio: lo stato si legge navigando (Piano N° 62).
         refreshStatus()
         // Errore di un'azione rinviata compiuta uscendo dalla schermata: si mostra ora.
@@ -555,7 +491,7 @@ class MainActivity : AppCompatActivity() {
      */
     private fun setupHeadings() {
         for (id in listOf(
-            R.id.mainTitle, R.id.firstRunTitle, R.id.sectionApp, R.id.sectionVolume,
+            R.id.mainTitle, R.id.sectionApp, R.id.sectionVolume,
             R.id.devicesSectionTitle, R.id.sectionCompanion, R.id.permSectionTitle,
             R.id.sectionService, R.id.sectionServiceAdvanced, R.id.sectionDiag,
         )) {
@@ -615,18 +551,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Espansione forzata di navigazione (es. dalla prima configurazione):
-     * con `persist = false` non scrive nelle preferenze, così alla prossima
-     * apertura vale di nuovo lo stato salvato o, senza, ripiegata.
-     */
-    private fun expandSection(section: CollapsibleSection, persist: Boolean) {
-        setSectionExpanded(section, expanded = true, persist = persist)
-    }
-
-    /**
      * Applica lo stato espanso e, solo con [persist] (tocco dell'utente
-     * sul toggle), lo salva nelle preferenze. Setup, init ed espansione di
-     * navigazione passano `persist = false` e non scrivono mai.
+     * sul toggle), lo salva nelle preferenze. Setup e init passano
+     * `persist = false` e non scrivono mai.
      */
     private fun setSectionExpanded(section: CollapsibleSection, expanded: Boolean, persist: Boolean) {
         applySectionExpanded(section, expanded)
@@ -670,295 +597,41 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    // ---------- Prima configurazione (Piano N° 57) ----------
-
-    /**
-     * Carta inline non modale in cima allo scroll: la visibilità l'ha decisa
-     * lo snapshot in [onCreate] ([FirstRunPolicy.decide]); qui si collegano
-     * le viste e i pulsanti. Avanzamento sempre consentito (anche con app non
-     * installata o permessi mancanti), «Salta» a ogni passo, «Indietro» dal
-     * secondo. L'header fisso e il resto della schermata restano usabili.
-     */
-    private fun setupFirstRun() {
-        firstRunCard = findViewById(R.id.firstRunCard)
-        firstRunProgress = findViewById(R.id.firstRunProgress)
-        firstRunStepTitle = findViewById(R.id.firstRunStepTitle)
-        firstRunBody = findViewById(R.id.firstRunBody)
-        firstRunDetail = findViewById(R.id.firstRunDetail)
-        firstRunNote = findViewById(R.id.firstRunNote)
-        firstRunPrimary = findViewById(R.id.firstRunPrimaryButton)
-        firstRunSecondary = findViewById(R.id.firstRunSecondaryButton)
-        firstRunBack = findViewById(R.id.firstRunBackButton)
-        firstRunSkip = findViewById(R.id.firstRunSkipButton)
-
-        firstRunPrimary.setOnClickListener {
-            when (firstRunStep) {
-                FirstRunStep.APP, FirstRunStep.PERMISSIONS -> {
-                    firstRunStep = FirstRunPolicy.next(firstRunStep)
-                    renderFirstRun()
-                    announceFirstRunStep()
-                }
-                FirstRunStep.START -> if (prefs.enabled) {
-                    // Già attivo: «Fatto» chiude soltanto, niente riavvio.
-                    finishFirstRun(R.string.first_run_finished_announce)
-                } else {
-                    // Percorso avvio: niente annuncio qui, lo stato nuovo lo
-                    // annuncia il listener delle preferenze (Piano N° 62).
-                    finishFirstRun(null)
-                    startServiceFromUi()
-                    refreshStatus()
-                }
-            }
-        }
-        firstRunSecondary.setOnClickListener {
-            // Espansione forzata di navigazione (Piano N° 59), mai persistita,
-            // prima di scroll e focus: il passo permessi punta dentro «Avanzate»
-            // (la mappatura pura lo dichiara), app e avvio no.
-            SectionCollapsePolicy.sectionForFirstRunStep(firstRunStep)
-                ?.let { expandSection(it, persist = false) }
-            when (firstRunStep) {
-                // Al menù esistente: scroll alla sezione e focus sul menù.
-                FirstRunStep.APP -> {
-                    scrollToChild(findViewById(R.id.sectionApp))
-                    appMenu.post { appMenu.requestFocus() }
-                }
-                FirstRunStep.PERMISSIONS -> scrollToChild(findViewById(R.id.permSectionTitle))
-                FirstRunStep.START -> finishFirstRun(R.string.first_run_finished_announce)
-            }
-        }
-        firstRunBack.setOnClickListener {
-            firstRunStep = FirstRunPolicy.previous(firstRunStep)
-            renderFirstRun()
-            announceFirstRunStep()
-        }
-        // Salta: segna completata e nasconde, senza toccare nient'altro
-        // (né servizio, né pause, né impostazioni), con una snackbar senza
-        // azione (Piano N° 60, vedi skipFirstRun).
-        firstRunSkip.setOnClickListener { skipFirstRun() }
-        renderFirstRun()
-    }
-
-    /**
-     * Testi e pulsanti del passo corrente dai valori freschi (app scelta,
-     * permessi, uscita, servizio attivo). Non sposta mai lo scroll: la
-     * richiamano anche [onResume] e il listener di `enabled`.
-     */
-    private fun renderFirstRun() {
-        if (!firstRunVisible) {
-            firstRunCard.visibility = View.GONE
-            return
-        }
-        firstRunCard.visibility = View.VISIBLE
-        firstRunProgress.text = getString(
-            R.string.first_run_progress, firstRunStep.position, FirstRunStep.entries.size
-        )
-        firstRunSkip.visibility = View.VISIBLE
-        firstRunBack.visibility =
-            if (firstRunStep == FirstRunStep.APP) View.GONE else View.VISIBLE
-        when (firstRunStep) {
-            FirstRunStep.APP -> {
-                val app = prefs.selectedApp
-                firstRunStepTitle.setText(R.string.first_run_step_app_title)
-                firstRunBody.setText(R.string.first_run_step_app_body)
-                // Predefinita (Piano N° 42): etichetta risolta se nota,
-                // altrimenti dettaglio onesto senza «non installata».
-                val defaultResolution =
-                    if (app.isDefaultChoice) music.defaultMusicAppResolution() else null
-                firstRunDetail.text = getString(
-                    when {
-                        defaultResolution?.decision?.fallback != null ->
-                            R.string.first_run_app_detail_default_unresolved
-                        app.isInstalled(packageManager) || defaultResolution != null ->
-                            R.string.first_run_app_detail
-                        else -> R.string.first_run_app_detail_not_installed
-                    },
-                    if (defaultResolution != null) {
-                        defaultMusicAppLabel(this, defaultResolution)
-                    } else {
-                        app.label
-                    },
-                )
-                // Suggerimento (Piano N° 42): solo se esattamente un'app
-                // nota installata è comandabile, con le sue capacità
-                // (ricerca vuota con opt-in spento segnalato). Sola
-                // annotazione: l'app scelta non cambia da sola.
-                val knownInstalled = MusicApp.KNOWN.mapNotNull { known ->
-                    known.installedPackage(packageManager)?.let { pkg ->
-                        AppPickerEntry(pkg, known.label, emptySearchOptIn = prefs.playFromSearch(known.key))
-                    }
-                }
-                val suggestion = CommandableAppsPolicy.singleKnownCommandable(
-                    knownInstalled, music.commandableEvidence(), packageName,
-                )
-                val suggestionText = suggestion?.let { entry ->
-                    commandCapabilityText(this, entry.capabilities, entry.emptySearchOptIn)?.let { capabilities ->
-                        getString(
-                            if (MusicApp.findKnown(entry.key.orEmpty())?.key ==
-                                (defaultResolution?.decision?.packageName ?: app.key)
-                            ) {
-                                R.string.first_run_commandable_selected
-                            } else {
-                                R.string.first_run_commandable_suggestion
-                            },
-                            entry.label,
-                            capabilities,
-                        )
-                    }
-                }
-                firstRunNote.text = suggestionText.orEmpty()
-                firstRunNote.visibility =
-                    if (suggestionText == null) View.GONE else View.VISIBLE
-                firstRunPrimary.setText(R.string.first_run_continue)
-                firstRunSecondary.setText(R.string.first_run_choose_app)
-                firstRunSecondary.visibility = View.VISIBLE
-            }
-            FirstRunStep.PERMISSIONS -> {
-                firstRunStepTitle.setText(R.string.first_run_step_permissions_title)
-                firstRunBody.setText(R.string.first_run_step_permissions_body)
-                // Stesso contatore della sezione «Per funzionare bene».
-                firstRunDetail.text =
-                    permissionProgressText(PermissionRows.build(currentPermStates()))
-                firstRunNote.visibility = View.GONE
-                firstRunPrimary.setText(R.string.first_run_continue)
-                firstRunSecondary.setText(R.string.first_run_go_permissions)
-                firstRunSecondary.visibility = View.VISIBLE
-            }
-            FirstRunStep.START -> {
-                val app = prefs.selectedApp
-                firstRunStepTitle.setText(R.string.first_run_step_start_title)
-                firstRunBody.setText(R.string.first_run_step_start_body)
-                val defaultResolution =
-                    if (app.isDefaultChoice) music.defaultMusicAppResolution() else null
-                firstRunDetail.text = getString(
-                    when {
-                        defaultResolution?.decision?.fallback != null ->
-                            R.string.first_run_summary_default_unresolved
-                        app.isInstalled(packageManager) || defaultResolution != null ->
-                            R.string.first_run_summary
-                        else -> R.string.first_run_summary_not_installed
-                    },
-                    if (defaultResolution != null) {
-                        defaultMusicAppLabel(this, defaultResolution)
-                    } else {
-                        app.label
-                    },
-                    prefs.volumePercent,
-                    Prefs.formatInterval(prefs.intervalSeconds),
-                )
-                firstRunNote.setText(
-                    if (prefs.startOutput == OutputSetting.ALSO_SPEAKER) {
-                        R.string.first_run_output_note_speaker
-                    } else {
-                        R.string.first_run_output_note_external
-                    }
-                )
-                firstRunNote.visibility = View.VISIBLE
-                if (prefs.enabled) {
-                    firstRunPrimary.setText(R.string.first_run_done)
-                    firstRunSecondary.visibility = View.GONE
-                } else {
-                    firstRunPrimary.setText(R.string.first_run_start_and_finish)
-                    firstRunSecondary.setText(R.string.first_run_finish_without_starting)
-                    firstRunSecondary.visibility = View.VISIBLE
-                }
-            }
-        }
-    }
-
-    /** Passo nuovo annunciato a TalkBack: il contenuto cambia sotto il focus. */
-    private fun announceFirstRunStep() {
-        val progress = getString(
-            R.string.first_run_progress, firstRunStep.position, FirstRunStep.entries.size
-        )
-        firstRunCard.announceForAccessibility("$progress: ${firstRunStepTitle.text}")
-    }
-
-    /**
-     * Fine o salto: segna completata (commit sincrono in [Prefs]) e nasconde
-     * la carta. Con [announceRes] il focus torna sul titolo principale e
-     * TalkBack annuncia la chiusura; il percorso avvio passa null perché
-     * l'annuncio è quello dello stato nuovo (Piano N° 62).
-     */
-    private fun finishFirstRun(announceRes: Int?) {
-        prefs.firstRunSetupDone = true
-        firstRunVisible = false
-        firstRunCard.visibility = View.GONE
-        if (announceRes != null) {
-            val title = findViewById<TextView>(R.id.mainTitle)
-            title.isFocusable = true
-            title.requestFocus()
-            title.announceForAccessibility(getString(announceRes))
-        }
-    }
-
-    /**
-     * Salto della prima configurazione (Piano N° 60): come la fine segna
-     * completata (commit sincrono in [Prefs]) e nasconde la carta senza
-     * toccare altro, col focus sul titolo principale, ma il testo di salto
-     * lo mostra una snackbar senza azione invece dell'annuncio TalkBack di
-     * [finishFirstRun], così non viene annunciato due volte.
-     */
-    private fun skipFirstRun() {
-        prefs.firstRunSetupDone = true
-        firstRunVisible = false
-        firstRunCard.visibility = View.GONE
-        val title = findViewById<TextView>(R.id.mainTitle)
-        title.isFocusable = true
-        title.requestFocus()
-        // Avviso senza azione (Piano N° 60: «Annulla» solo nei tre casi dell'Excel); il
-        // testo del salto sta nella snackbar, senza annuncio duplicato.
-        showInfo(R.string.first_run_skipped_announce)
-    }
-
-    /**
-     * App scelta dal menù o da «Altra app…» durante la prima configurazione:
-     * dettaglio aggiornato e ritorno alla carta, senza avanzare di passo.
-     * Fuori dal primo passo si aggiorna solo il riepilogo, senza riscrollare.
-     */
-    private fun onFirstRunAppChosen() {
-        if (!firstRunVisible) return
-        renderFirstRun()
-        if (firstRunStep == FirstRunStep.APP) scrollToChild(firstRunCard)
-    }
-
-    /**
-     * Scroll morbido a una vista dentro lo ScrollView, anche annidata in un
-     * contenitore collassabile (Piano N° 59): si accumula `top` risalendo i
-     * genitori fino al contenuto dello ScrollView, dentro `post` così il
-     * layout dopo un'eventuale espansione è già misurato.
-     */
-    private fun scrollToChild(child: View) {
-        val scroll = findViewById<ScrollView>(R.id.scroll)
-        scroll.post {
-            val content = scroll.getChildAt(0)
-            var y = 0
-            var view: View? = child
-            while (view != null && view != content) {
-                y += view.top
-                view = view.parent as? View
-            }
-            scroll.smoothScrollTo(0, y)
-        }
-    }
-
     // ---------- Scelta app ----------
 
-    /** Voci del menù: app installate (+ eventuale app scelta con "Altra app…"); null = "Altra app…". */
-    private var menuEntries: List<MusicApp?> = emptyList()
+    /** Pannello di scelta app aperto dalla pagina principale (Piano N° 63): uno alla volta. */
+    private var appPicker: Dialog? = null
 
+    /**
+     * Il campo «App da avviare» e la sua freccia aprono il pannello dal basso (Piano N° 63):
+     * non c'è più il menù a tendina. Il campo è di sola lettura, letto come pulsante.
+     */
     private fun setupAppChoice() {
-        appMenu.setOnItemClickListener { _, _, position, _ ->
-            val app = menuEntries.getOrNull(position)
-            if (app == null) {
-                pickOtherApp()
-                return@setOnItemClickListener
-            }
-            if (app.key != prefs.selectedApp.key) {
-                prefs.selectedApp = app
-                restartIfRunning()
-            }
-            refreshAppList()
-            onFirstRunAppChosen()
+        bindAppField(appMenuLayout, appMenu) { pickApp() }
+    }
+
+    /**
+     * Pannello di scelta dell'app musicale ([showMainAppPicker]), aperto subito con le sagome;
+     * registrato in [openDialogs] e chiuso in [onDestroy]. Il controllo riparte solo se l'app
+     * cambia; il campo si riscrive in ogni caso.
+     */
+    private fun pickApp() {
+        if (appPicker?.isShowing == true) return
+        val dialog = showMainAppPicker(
+            context = this,
+            prefs = prefs,
+            music = music,
+            onPicked = { changed ->
+                if (changed) restartIfRunning()
+                refreshAppList()
+            },
+            onCancel = { refreshAppList() },
+        )
+        appPicker = dialog
+        openDialogs += dialog
+        dialog.setOnDismissListener {
+            openDialogs.remove(it)
+            if (appPicker === dialog) appPicker = null
         }
     }
 
@@ -976,33 +649,14 @@ class MainActivity : AppCompatActivity() {
         }
 
     /**
-     * Ricostruisce il menù a tendina: voce «App musicale predefinita» in
-     * testa (Piano N° 42, etichetta risolta se nota; anche in prima
-     * configurazione, che punta a questo menù), app installate e scelta
-     * attuale.
+     * Riscrive il campo con l'app scelta (Piano N° 63): la predefinita (Piano N° 42) con
+     * l'etichetta risolta se nota, «Altra app: …» per un'app fuori catalogo, «…, non installata»
+     * se manca, e la nota sulle app note non installate.
      */
     private fun refreshAppList() {
         val selected = prefs.selectedApp
-        val (installed, missing) = MusicApp.KNOWN.partition { it.isInstalled(packageManager) }
-        val entries = mutableListOf<MusicApp?>(MusicApp.DEFAULT)
-        entries += installed
-        if (entries.none { it?.key == selected.key }) entries += selected
-        entries += null
-        menuEntries = entries
-
-        val defaultLabel = defaultMusicAppLabel(this, music.defaultMusicAppResolution())
-        val labels = entries.map { app ->
-            when {
-                app == null -> getString(R.string.other_app)
-                app.isDefaultChoice -> defaultLabel
-                MusicApp.findKnown(app.key) == null -> getString(R.string.other_app_selected, app.label)
-                !app.isInstalled(packageManager) -> getString(R.string.not_installed, app.label)
-                else -> app.label
-            }
-        }
-        appMenu.setSimpleItems(labels.toTypedArray())
-        val idx = entries.indexOfFirst { it?.key == selected.key }
-        appMenu.setText(labels.getOrNull(idx) ?: selected.label, false)
+        val missing = MusicApp.KNOWN.filterNot { it.isInstalled(packageManager) }
+        appMenu.setText(selectedMainAppLabel(this, music, selected))
 
         appMenuNote.text = if (missing.isEmpty()) "" else
             getString(R.string.app_menu_note, missing.joinToString(", ") { it.label })
@@ -1242,81 +896,6 @@ class MainActivity : AppCompatActivity() {
         } else {
             showBrowserUrlError(R.string.browser_url_error_save_failed)
         }
-    }
-
-    /**
-     * Elenco cercabile di tutte le app installate (Piano N° 63), per scegliere
-     * un'app non presente nella lista: app note installate (pacchetto reale,
-     * etichetta canonica) unite a quelle del launcher, senza AlwaysMu, con le
-     * capacità dichiarate annotate e le comandabili prima (Piano N° 42,
-     * evidenze fresche all'apertura, nessuna cache; ricerca vuota con
-     * opt-in spento segnalato), voce «App musicale predefinita» in testa
-     * con etichetta risolta se nota e capacità del pacchetto risolto.
-     * Sola annotazione: l'app scelta cambia solo al tocco dell'utente.
-     */
-    /**
-     * «Altra app…» (Piano N° 63): pannello dal basso aperto subito con le sagome; tutte
-     * le query (PackageManager, etichette, capacità comandabili, app predefinita) e le
-     * letture delle preferenze girano in [loadEntries] sull'executor del pannello, mai
-     * sul thread principale. Pannello registrato e chiuso in [onDestroy].
-     */
-    private fun pickOtherApp() {
-        // Scritta dentro loadEntries; letta in isChecked dopo che il risultato è tornato
-        // sul thread principale (passaggio per la coda dei messaggi).
-        var selected: MusicApp? = null
-        val dialog = showAppPicker(
-            context = this,
-            titleRes = R.string.other_app_title,
-            loadEntries = {
-                selected = prefs.selectedApp
-                val known = MusicApp.KNOWN.mapNotNull { app ->
-                    app.installedPackage(packageManager)?.let { pkg ->
-                        AppPickerEntry(pkg, app.label, emptySearchOptIn = prefs.playFromSearch(app.key))
-                    }
-                }
-                val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-                val installed = packageManager.queryIntentActivities(launcher, 0)
-                    .map {
-                        val pkg = it.activityInfo.packageName
-                        AppPickerEntry(
-                            pkg,
-                            it.loadLabel(packageManager).toString(),
-                            emptySearchOptIn = prefs.playFromSearch(pkg),
-                        )
-                    }
-                val resolution = music.defaultMusicAppResolution()
-                val defaultEntry = defaultMusicAppEntry(
-                    this,
-                    resolution,
-                    emptySearchOptIn = resolution.decision.packageName
-                        ?.let { prefs.playFromSearch(MusicApp.findKnown(it)?.key ?: it) } ?: false,
-                )
-                music.commandableEntries(
-                    listOf(defaultEntry) +
-                        AppSearchPolicy.mergeKnownAndInstalled(known, installed, packageName),
-                )
-            },
-            isChecked = { entry ->
-                val key = entry.key
-                val sel = selected
-                key != null && sel != null &&
-                    (key == sel.key || MusicApp.findKnown(key)?.key == sel.key)
-            },
-            onPick = { entry ->
-                val pkg = entry.key ?: return@showAppPicker
-                prefs.selectedApp = if (DefaultMusicAppPolicy.isDefaultKey(pkg)) {
-                    MusicApp.DEFAULT
-                } else {
-                    MusicApp.findKnown(pkg) ?: MusicApp(entry.label, listOf(pkg))
-                }
-                restartIfRunning()
-                refreshAppList()
-                onFirstRunAppChosen()
-            },
-            onCancel = { refreshAppList() },
-        )
-        openDialogs += dialog
-        dialog.setOnDismissListener { openDialogs.remove(it) }
     }
 
     /** Android 15 disegna l'app sotto barra di stato e di navigazione: lasciamo lo spazio giusto. */
@@ -1981,184 +1560,6 @@ class MainActivity : AppCompatActivity() {
         volumeLabel.text = getString(R.string.volume_label, p)
     }
 
-    // ---------- Per funzionare bene (Piano N° 56) ----------
-
-    private fun titleRes(kind: PermKind): Int = when (kind) {
-        PermKind.NOTIFICATIONS -> R.string.perm_notifications_title
-        PermKind.OVERLAY -> R.string.perm_overlay_title
-        PermKind.BATTERY -> R.string.perm_battery_title
-        PermKind.NOTIF_ACCESS -> R.string.perm_notif_access_title
-    }
-
-    private fun whyRes(kind: PermKind): Int = when (kind) {
-        PermKind.NOTIFICATIONS -> R.string.perm_notifications_why
-        PermKind.OVERLAY -> R.string.perm_overlay_why
-        PermKind.BATTERY -> R.string.perm_battery_why
-        PermKind.NOTIF_ACCESS -> R.string.perm_notif_access_why
-    }
-
-    private fun stateRes(state: PermState): Int = when (state) {
-        PermState.DONE -> R.string.perm_state_done
-        PermState.TODO -> R.string.perm_state_todo
-        PermState.OPTIONAL -> R.string.perm_state_optional
-    }
-
-    private fun iconRes(state: PermState): Int = when (state) {
-        PermState.DONE -> R.drawable.ic_perm_done
-        PermState.TODO -> R.drawable.ic_perm_todo
-        PermState.OPTIONAL -> R.drawable.ic_perm_optional
-    }
-
-    /** Righe create una volta sola, in ordine fisso; stato e visibilità li aggiorna [refreshPermissions]. */
-    private fun setupPermissionRows() {
-        permProgress = findViewById(R.id.permProgress)
-        val container = findViewById<LinearLayout>(R.id.permRows)
-        val views = LinkedHashMap<PermKind, PermRowViews>()
-        for (kind in PermissionRows.kinds(BuildConfig.HAS_MEDIA_LISTENER)) {
-            val row = layoutInflater.inflate(R.layout.item_permission, container, false)
-            row.findViewById<TextView>(R.id.permTitle).setText(titleRes(kind))
-            row.findViewById<TextView>(R.id.permReason).setText(whyRes(kind))
-            val v = PermRowViews(
-                icon = row.findViewById(R.id.permIcon),
-                group = row.findViewById(R.id.permRow),
-                grant = row.findViewById(R.id.permGrant),
-                restricted = row.findViewById(R.id.permRestricted),
-                restrictedButton = row.findViewById(R.id.permRestrictedButton),
-            )
-            v.grant.setOnClickListener { onGrant(kind) }
-            v.restrictedButton.contentDescription = getString(R.string.perm_restricted_open_cd, getString(titleRes(kind)))
-            v.restrictedButton.setOnClickListener {
-                openSettings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
-            }
-            container.addView(row)
-            views[kind] = v
-        }
-        permViews = views
-    }
-
-    private fun currentPermStates(): PermStates = PermStates(
-        sdkInt = Build.VERSION.SDK_INT,
-        hasMediaListener = BuildConfig.HAS_MEDIA_LISTENER,
-        notificationsEnabled = NotificationManagerCompat.from(this).areNotificationsEnabled(),
-        overlayGranted = music.canLaunchFromBackground(),
-        batteryUnrestricted = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName),
-        notifAccessGranted = music.hasNotificationAccess(),
-        asked = PermissionRows.parseAsked(prefs.permAskedRaw),
-    )
-
-    /**
-     * Contatore «x di y fatti» di «Per funzionare bene», riusato dal passo
-     * permessi della prima configurazione (Piano N° 57): stesso testo ovunque.
-     */
-    private fun permissionProgressText(summary: PermissionSummary): String = getString(
-        when {
-            summary.allDone -> R.string.perm_progress_all
-            summary.requiredDone -> R.string.perm_progress_required
-            else -> R.string.perm_progress
-        },
-        summary.done, summary.total,
-    )
-
-    private fun refreshPermissions() {
-        val read = currentPermStates()
-        val asked = PermissionRows.prune(read.asked, read)
-        if (asked != read.asked) prefs.permAskedRaw = PermissionRows.writeAsked(asked)
-        val summary = PermissionRows.build(read.copy(asked = asked))
-        for (row in summary.rows) {
-            val v = permViews[row.kind] ?: continue
-            val title = getString(titleRes(row.kind))
-            val stateLabel = getString(stateRes(row.state))
-            v.icon.setImageResource(iconRes(row.state))
-            // Icona descritta con lo stato (Piano N° 62) dentro la riga permRow, letta come un elemento
-            // solo: titolo, stato e perché nella descrizione della riga, così lo stato si sente una
-            // volta. Qui niente stateDescription (TalkBack lo leggerebbe due volte): lo usa solo il
-            // pulsante principale Avvia/Ferma (refreshControls, Piano N° 62).
-            v.icon.contentDescription = stateLabel
-            v.group.contentDescription = getString(R.string.perm_row_cd, title, stateLabel, getString(whyRes(row.kind)))
-            v.grant.visibility = if (row.showGrant) View.VISIBLE else View.GONE
-            v.grant.contentDescription = getString(R.string.perm_grant_cd, title)
-            val hint = if (row.restrictedHint) View.VISIBLE else View.GONE
-            v.restricted.visibility = hint
-            v.restrictedButton.visibility = hint
-        }
-        val progress = permissionProgressText(summary)
-        // Solo se cambia: la regione live lo annuncia a TalkBack (attivata dopo il primo testo).
-        if (permProgress.text.toString() != progress) permProgress.text = progress
-        if (!permLiveRegionOn) {
-            ViewCompat.setAccessibilityLiveRegion(permProgress, View.ACCESSIBILITY_LIVE_REGION_POLITE)
-            permLiveRegionOn = true
-        }
-    }
-
-    /** «Concedi»: la riga è segnata come chiesta prima di aprire la richiesta o le impostazioni. */
-    private fun onGrant(kind: PermKind) {
-        val asked = PermissionRows.parseAsked(prefs.permAskedRaw)
-        prefs.permAskedRaw = PermissionRows.writeAsked(asked + kind)
-        when (kind) {
-            PermKind.NOTIFICATIONS -> {
-                val runtimeGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-                    ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
-                    PackageManager.PERMISSION_GRANTED
-                val rationale = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                    shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
-                val how = PermissionRows.notificationGrant(
-                    Build.VERSION.SDK_INT, runtimeGranted, PermKind.NOTIFICATIONS in asked, rationale
-                )
-                if (how == NotifGrant.RUNTIME_REQUEST) {
-                    notifRequestFromGrantAt = SystemClock.elapsedRealtime()
-                    requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-                } else {
-                    openNotificationSettings()
-                }
-            }
-            PermKind.OVERLAY ->
-                openSettings(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
-            PermKind.BATTERY -> requestIgnoreBatteryOptimizations()
-            PermKind.NOTIF_ACCESS -> openSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-        }
-    }
-
-    /** Da «Avvia»: richiesta del sistema se manca il permesso (la riga risulta chiesta). */
-    private fun askNotificationPermission() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
-            != PackageManager.PERMISSION_GRANTED
-        ) {
-            val asked = PermissionRows.parseAsked(prefs.permAskedRaw)
-            if (PermKind.NOTIFICATIONS !in asked) {
-                prefs.permAskedRaw = PermissionRows.writeAsked(asked + PermKind.NOTIFICATIONS)
-            }
-            notifRequestFromGrantAt = 0L
-            requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-    }
-
-    @SuppressLint("BatteryLife")
-    private fun requestIgnoreBatteryOptimizations() {
-        val pm = getSystemService(PowerManager::class.java)
-        if (pm.isIgnoringBatteryOptimizations(packageName)) {
-            openSettings(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-        } else {
-            openSettings(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
-        }
-    }
-
-    private fun openSettings(action: String, data: Uri? = null) =
-        openIntent(Intent(action).apply { if (data != null) this.data = data })
-
-    private fun openNotificationSettings() = openIntent(
-        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-    )
-
-    /** Se la schermata non esiste sul telefono, le Impostazioni generali. */
-    private fun openIntent(intent: Intent) {
-        try {
-            startActivity(intent)
-        } catch (e: ActivityNotFoundException) {
-            startActivity(Intent(Settings.ACTION_SETTINGS))
-        }
-    }
-
     // ---------- Stato servizio ----------
 
     /**
@@ -2216,16 +1617,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Avvio del controllo dall'interfaccia, condiviso tra il pulsante
-     * Avvia/Ferma della barra in basso e «Avvia controllo e finisci» della prima
-     * configurazione (Piano N° 57): richiesta delle notifiche se manca,
-     * pause temporanee tolte (si riparte senza pause) e avvio del servizio.
+     * Avvio del controllo dall'interfaccia, condiviso tra il pulsante Avvia/Ferma della barra in
+     * basso e «Avvia AlwaysMu» della prima configurazione (Piano N° 57): vedi
+     * [PermissionPanel.startControlFromUi].
      */
-    private fun startServiceFromUi() {
-        askNotificationPermission()
-        prefs.clearSnooze()
-        MusicWatchdogService.start(this)
-    }
+    private fun startServiceFromUi() = permissions.startControlFromUi()
 
     /** Pulsante Avvia/Ferma, suo stato per TalkBack e «Controlla ora», subito. */
     private fun refreshControls() {
@@ -2288,9 +1684,6 @@ class MainActivity : AppCompatActivity() {
          * mostrato alla riapertura: vive con il processo, anche se l'attività viene distrutta.
          */
         var deferredError: CharSequence? = null
-
-        /** Passo della prima configurazione in savedInstanceState (Piano N° 57): nome dell'enum. */
-        const val KEY_FIRST_RUN_STEP = "first_run_step"
 
         /** Id stabili delle sezioni espanse in savedInstanceState (Piano N° 59). */
         const val KEY_EXPANDED_SECTIONS = "expanded_sections"

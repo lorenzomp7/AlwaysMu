@@ -116,8 +116,9 @@ class BalTest(unittest.TestCase):
                       self.servizio)
         self.assertIn("canLaunchFromBackground = canLaunchFromBackground(),",
                       self.controller)
+        # La lista dei permessi (voce 56) sta in PermissionPanel (voce 57).
         self.assertIn("overlayGranted = music.canLaunchFromBackground(),",
-                      sorgente("MainActivity.kt"))
+                      sorgente("PermissionPanel.kt"))
 
     def test_registro_lnch_invio_e_contabilita_invariata(self):
         launch = corpo(self.servizio, "private fun launch(pkg: String)",

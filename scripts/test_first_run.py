@@ -1,12 +1,11 @@
 """Guardie sulla prima configurazione (Piano N° 57): python3 -m unittest discover -s scripts
 
-Verifica senza telefono: carta inline gone di default in cima allo scroll
-prima dell'introduzione, pulsanti di almeno 48dp con testi da strings.xml,
-decisione presa dallo snapshot prima di setContentView e dei setup,
-salto e fine che scrivono true, avvio condiviso col
-toggle via startServiceFromUi, policy pura senza Android, chiave letterale
-e snapshot delle preferenze senza il file delle scorciatoie. La logica
-(decide, next, previous, restore) è nei test JVM FirstRunPolicyTest.
+Verifica senza telefono: layout delle tre schermate (contenitori di passo,
+pulsanti di almeno 48dp con testi da strings.xml), activity non esportata,
+decisione presa dallo snapshot prima di setContentView e dei setup, policy
+pura senza Android, chiave letterale e snapshot delle preferenze senza il file
+delle scorciatoie. La logica (decide, next, back, primary, restore) è nei
+test JVM FirstRunPolicyTest.
 """
 
 import re
@@ -21,10 +20,9 @@ RES = MAIN / "res"
 AND = "{http://schemas.android.com/apk/res/android}"
 
 BUTTONS = (
-    "firstRunPrimaryButton",
-    "firstRunSecondaryButton",
-    "firstRunBackButton",
-    "firstRunSkipButton",
+    "firstRunPrimary",
+    "firstRunBack",
+    "firstRunLater",
 )
 
 
@@ -58,34 +56,33 @@ def corpo(source: str, firma: str) -> str:
     raise AssertionError(f"corpo non chiuso per {firma!r}")
 
 
-class CartaLayoutTest(unittest.TestCase):
+def layout_first_run() -> ET.Element:
+    return ET.parse(RES / "layout" / "activity_first_run.xml").getroot()
+
+
+def stringhe() -> dict:
+    root = ET.parse(RES / "values" / "strings.xml").getroot()
+    return {el.get("name"): el.text for el in root.iter("string")}
+
+
+class SchermateLayoutTest(unittest.TestCase):
     def setUp(self):
-        self.root = layout_main()
-        self.elements = list(self.root.iter())
-        self.order = {id(el): index for index, el in enumerate(self.elements)}
-        self.parents = {child: parent for parent in self.elements for child in parent}
+        self.root = layout_first_run()
 
-    def ancestors(self, el: ET.Element) -> list[ET.Element]:
-        result = []
-        while el in self.parents:
-            el = self.parents[el]
-            result.append(el)
-        return result
+    def test_tre_contenitori_di_passo_e_barra_fissa(self):
+        for view_id in ("firstRunStepApp", "firstRunStepPermissions", "firstRunStepStart"):
+            with self.subTest(id=view_id):
+                by_id(self.root, view_id)
+        # Solo il primo passo è visibile di default; la barra sta fuori dallo scroll.
+        self.assertIsNone(by_id(self.root, "firstRunStepApp").get(f"{AND}visibility"))
+        self.assertEqual(by_id(self.root, "firstRunStepPermissions").get(f"{AND}visibility"), "gone")
+        self.assertEqual(by_id(self.root, "firstRunStepStart").get(f"{AND}visibility"), "gone")
+        scroll = by_id(self.root, "firstRunScroll")
+        bar = by_id(self.root, "firstRunBottomBar")
+        self.assertNotIn(bar, list(scroll.iter()))
+        self.assertEqual(by_id(self.root, "firstRunProgressBar").get(f"{AND}max"), "3")
 
-    def test_carta_gone_in_cima_allo_scroll_prima_dell_intro(self):
-        card = by_id(self.root, "firstRunCard")
-        self.assertEqual(card.get(f"{AND}visibility"), "gone")
-        # Inline nello scroll, non nell'header fisso (che resta raggiungibile).
-        self.assertIn(by_id(self.root, "scroll"), self.ancestors(card))
-        self.assertNotIn(by_id(self.root, "header"), self.ancestors(card))
-        intros = [el for el in self.elements if el.get(f"{AND}text") == "@string/intro"]
-        self.assertEqual(len(intros), 1)
-        self.assertLess(self.order[id(card)], self.order[id(intros[0])])
-        self.assertLess(
-            self.order[id(card)], self.order[id(by_id(self.root, "sectionApp"))]
-        )
-
-    def test_pulsanti_almeno_48dp_e_indietro_gone_di_default(self):
+    def test_pulsanti_almeno_48dp_con_testi_da_strings(self):
         for view_id in BUTTONS:
             with self.subTest(id=view_id):
                 el = by_id(self.root, view_id)
@@ -94,46 +91,35 @@ class CartaLayoutTest(unittest.TestCase):
                 self.assertIsNotNone(min_height)
                 self.assertTrue(min_height.endswith("dp"), min_height)
                 self.assertGreaterEqual(float(min_height[:-2]), 48)
+                self.assertTrue(el.get(f"{AND}text").startswith("@string/first_run_"))
         # «Indietro» solo dal secondo passo: nel layout parte gone.
-        self.assertEqual(
-            by_id(self.root, "firstRunBackButton").get(f"{AND}visibility"), "gone"
-        )
-        self.assertEqual(by_id(self.root, "firstRunNote").get(f"{AND}visibility"), "gone")
+        self.assertEqual(by_id(self.root, "firstRunBack").get(f"{AND}visibility"), "gone")
 
-    def test_testi_statici_della_carta_da_strings(self):
-        card = by_id(self.root, "firstRunCard")
-        for el in card.iter():
-            testo = el.get(f"{AND}text")
-            if testo is not None:
-                with self.subTest(id=el.get(f"{AND}id"), text=testo):
-                    self.assertTrue(testo.startswith("@string/first_run_"), testo)
-            descrizione = el.get(f"{AND}contentDescription")
-            if descrizione is not None:
-                with self.subTest(id=el.get(f"{AND}id"), cd=descrizione):
-                    self.assertTrue(descrizione.startswith("@string/"), descrizione)
+    def test_testi_e_descrizioni_statici_da_strings(self):
+        for el in self.root.iter():
+            for attr in ("text", "contentDescription", "hint"):
+                valore = el.get(f"{AND}{attr}")
+                if valore is not None:
+                    with self.subTest(id=el.get(f"{AND}id"), attr=attr):
+                        self.assertTrue(valore.startswith("@string/"), valore)
 
-    def test_stringhe_first_run_presenti(self):
-        strings = ET.parse(RES / "values" / "strings.xml").getroot()
-        nomi = {
-            el.get("name")
-            for el in strings.iter("string")
-            if (el.get("name") or "").startswith("first_run_")
-        }
-        self.assertGreaterEqual(len(nomi), 20)
-        for atteso in (
-            "first_run_title",
-            "first_run_progress",
-            "first_run_choose_app",
-            "first_run_go_permissions",
-            "first_run_start_and_finish",
-            "first_run_finish_without_starting",
-            "first_run_done",
-            "first_run_continue",
-            "first_run_back",
-            "first_run_skip",
-        ):
-            with self.subTest(stringa=atteso):
-                self.assertIn(atteso, nomi)
+    def test_testi_della_guida(self):
+        testi = stringhe()
+        self.assertEqual(testi["first_run_later"], "Più tardi")
+        self.assertEqual(testi["first_run_start"], "Avvia AlwaysMu")
+        for vecchia in ("first_run_skip", "first_run_start_and_finish", "first_run_finish_without_starting"):
+            with self.subTest(vecchia=vecchia):
+                self.assertNotIn(vecchia, testi)
+
+    def test_activity_non_esportata_e_fuori_dai_componenti_esportati(self):
+        manifest = ET.parse(MAIN / "AndroidManifest.xml").getroot()
+        trovate = [
+            el for el in manifest.iter("activity") if el.get(f"{AND}name") == ".FirstRunActivity"
+        ]
+        self.assertEqual(len(trovate), 1)
+        self.assertEqual(trovate[0].get(f"{AND}exported"), "false")
+        elenco = ROOT / "scripts" / "componenti-esportati.json"
+        self.assertNotIn("FirstRunActivity", elenco.read_text(encoding="utf-8"))
 
 
 class PolicyTest(unittest.TestCase):
@@ -151,7 +137,10 @@ class PolicyTest(unittest.TestCase):
             "HIDE_LEGACY_MARK_DONE",
             "fun decide(setupDone: Boolean?, hasAnySavedPreference: Boolean)",
             "fun next(",
-            "fun previous(",
+            "fun back(",
+            "fun showBack(",
+            "fun shouldLaunch(",
+            "fun primary(",
             "fun restore(name: String?)",
         ):
             with self.subTest(atteso=atteso):
@@ -232,150 +221,6 @@ class DecisioneSnapshotTest(unittest.TestCase):
         decisione = self.on_create.split("setContentView", 1)[0]
         self.assertNotIn("Toast", decisione)
         self.assertNotIn("announceForAccessibility", decisione)
-
-    def test_passo_salvato_e_ripristinato_col_nome_dell_enum(self):
-        self.assertIn(
-            "FirstRunPolicy.restore(savedInstanceState?.getString(KEY_FIRST_RUN_STEP))",
-            self.on_create,
-        )
-        salva = corpo(self.code, "override fun onSaveInstanceState(outState: Bundle)")
-        self.assertIn("if (firstRunVisible)", salva)
-        self.assertIn("outState.putString(KEY_FIRST_RUN_STEP, firstRunStep.name)", salva)
-
-    def test_titolo_carta_intestazione_talkback(self):
-        headings = corpo(self.code, "private fun setupHeadings()")
-        self.assertIn("R.id.firstRunTitle", headings)
-        self.assertIn("setAccessibilityHeading", headings)
-
-
-class FlussiTest(unittest.TestCase):
-    def setUp(self):
-        self.code = sorgente("MainActivity.kt")
-        self.setup = corpo(self.code, "private fun setupFirstRun()")
-        self.render = corpo(self.code, "private fun renderFirstRun()")
-        self.finish = corpo(self.code, "private fun finishFirstRun(announceRes: Int?)")
-
-    def test_salto_e_fine_scrivono_true_e_nascondono(self):
-        self.assertIn("prefs.firstRunSetupDone = true", self.finish)
-        self.assertIn("firstRunVisible = false", self.finish)
-        self.assertIn("firstRunCard.visibility = View.GONE", self.finish)
-        # Salta a ogni passo: il listener salta con una snackbar senza azione
-        # (Piano N° 60), il testo di salto sta nella snackbar senza
-        # annuncio duplicato (guardie in test_snackbars.py).
-        self.assertIn(
-            "firstRunSkip.setOnClickListener { skipFirstRun() }",
-            self.setup,
-        )
-        skip = corpo(self.code, "private fun skipFirstRun()")
-        self.assertIn("prefs.firstRunSetupDone = true", skip)
-        self.assertIn("firstRunVisible = false", skip)
-        self.assertIn("firstRunCard.visibility = View.GONE", skip)
-        self.assertIn("R.string.first_run_skipped_announce", skip)
-        self.assertNotIn("announceForAccessibility", skip)
-        # Il salto non tocca servizio, pause o impostazioni.
-        salto = self.setup.split("firstRunSkip.setOnClickListener", 1)[1]
-        for vietato in ("clearSnooze", "MusicWatchdogService", "prefs.enabled ="):
-            with self.subTest(vietato=vietato):
-                self.assertNotIn(vietato, salto)
-        self.assertIn("firstRunSkip.visibility = View.VISIBLE", self.render)
-
-    def test_fine_salto_focus_titolo_e_annuncio_tranne_avvio(self):
-        self.assertIn("findViewById<TextView>(R.id.mainTitle)", self.finish)
-        self.assertIn("title.requestFocus()", self.finish)
-        self.assertIn("title.announceForAccessibility(getString(announceRes))", self.finish)
-        # Percorso avvio: chiusura senza annuncio, poi avvio condiviso.
-        avvio = self.setup.split("finishFirstRun(null)", 1)[1]
-        self.assertLess(avvio.index("startServiceFromUi()"), avvio.index("refreshStatus"))
-        self.assertNotIn("announceForAccessibility", avvio.split("}", 1)[0])
-
-    def test_avvio_condiviso_col_toggle_via_start_service_from_ui(self):
-        body = corpo(self.code, "private fun startServiceFromUi()")
-        ordine = [
-            body.index("askNotificationPermission()"),
-            body.index("prefs.clearSnooze()"),
-            body.index("MusicWatchdogService.start(this)"),
-        ]
-        self.assertEqual(ordine, sorted(ordine))
-        # Un solo clearSnooze in MainActivity: dentro startServiceFromUi.
-        self.assertEqual(self.code.count("prefs.clearSnooze()"), 1)
-        # Toggle della barra in basso e primario della carta passano da lì.
-        self.assertGreaterEqual(self.code.count("startServiceFromUi()"), 3)
-
-    def test_gia_attivo_primario_fatto_senza_riavvio(self):
-        self.assertIn("if (prefs.enabled)", self.setup)
-        self.assertIn("finishFirstRun(R.string.first_run_finished_announce)", self.setup)
-        self.assertIn("R.string.first_run_done", self.render)
-        self.assertIn("R.string.first_run_start_and_finish", self.render)
-        self.assertIn("R.string.first_run_finish_without_starting", self.render)
-
-    def test_avanzamento_sempre_consentito_e_indietro_dal_secondo(self):
-        # Il primario non si disabilita mai: app non installata o permessi
-        # mancanti non bloccano Continua.
-        self.assertNotIn("firstRunPrimary.isEnabled", self.code)
-        self.assertIn("FirstRunPolicy.next(firstRunStep)", self.setup)
-        self.assertIn("FirstRunPolicy.previous(firstRunStep)", self.setup)
-        self.assertIn("if (firstRunStep == FirstRunStep.APP) View.GONE else View.VISIBLE", self.render)
-
-    def test_passo_app_dettaglio_e_scegli_app_scroll_focus_menu(self):
-        self.assertIn("R.string.first_run_app_detail", self.render)
-        self.assertIn("R.string.first_run_app_detail_not_installed", self.render)
-        self.assertIn("app.isInstalled(packageManager)", self.render)
-        self.assertIn("scrollToChild(findViewById(R.id.sectionApp))", self.setup)
-        self.assertIn("appMenu.requestFocus()", self.setup)
-
-    def test_scelta_app_aggiorna_e_torna_alla_carta_senza_avanzare(self):
-        # Definizione più le due chiamate: menù a tendina e «Altra app…».
-        self.assertEqual(self.code.count("onFirstRunAppChosen()"), 3)
-        body = corpo(self.code, "private fun onFirstRunAppChosen()")
-        self.assertIn("renderFirstRun()", body)
-        self.assertIn("scrollToChild(firstRunCard)", body)
-        self.assertNotIn("FirstRunPolicy.next", body)
-        self.assertIsNone(re.search(r"firstRunStep\s*=(?!=)", body))
-
-    def test_passo_permessi_dettaglio_condiviso_e_vai_alla_sezione(self):
-        self.assertIn(
-            "permissionProgressText(PermissionRows.build(currentPermStates()))",
-            self.render,
-        )
-        self.assertIn("scrollToChild(findViewById(R.id.permSectionTitle))", self.setup)
-        helper = corpo(self.code, "private fun permissionProgressText(summary: PermissionSummary): String")
-        for atteso in ("R.string.perm_progress_all", "R.string.perm_progress_required", "R.string.perm_progress"):
-            with self.subTest(atteso=atteso):
-                self.assertIn(atteso, helper)
-        refresh = corpo(self.code, "private fun refreshPermissions()")
-        self.assertIn("permissionProgressText(summary)", refresh)
-
-    def test_passo_avvio_riepilogo_e_nota_uscita(self):
-        for atteso in (
-            "R.string.first_run_summary",
-            "R.string.first_run_summary_not_installed",
-            "R.string.first_run_output_note_external",
-            "R.string.first_run_output_note_speaker",
-            "OutputSetting.ALSO_SPEAKER",
-            "prefs.volumePercent",
-            "Prefs.formatInterval(prefs.intervalSeconds)",
-        ):
-            with self.subTest(atteso=atteso):
-                self.assertIn(atteso, self.render)
-
-    def test_on_resume_aggiorna_senza_riscrollare(self):
-        on_resume = corpo(self.code, "override fun onResume()")
-        self.assertIn("renderFirstRun()", on_resume)
-        self.assertNotIn("scrollToChild", self.render)
-        self.assertNotIn("smoothScrollTo", self.render)
-
-    def test_testi_dinamici_solo_da_strings(self):
-        # Nessun testo hardcoded assegnato alle viste della carta.
-        self.assertIsNone(re.search(r"firstRun\w+\.text\s*=\s*\"", self.code))
-        self.assertIsNone(re.search(r"firstRun\w+\.setText\(\s*\"", self.code))
-        for atteso in (
-            "getString(\n            R.string.first_run_progress",
-            "setText(R.string.first_run_continue)",
-            "setText(R.string.first_run_choose_app)",
-            "setText(R.string.first_run_go_permissions)",
-        ):
-            with self.subTest(atteso=atteso):
-                self.assertIn(atteso, self.render)
 
 
 if __name__ == "__main__":

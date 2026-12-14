@@ -5,7 +5,7 @@ Verifica senza telefono di ciò che i test JVM non vedono: manifest e
 risorse (layout del pannello, righe-sagoma, intestazioni, stringhe e
 dimensioni), il pannello dal basso (aperto del tutto, caricamento in
 background con risultato solo a pannello aperto, vecchia firma che chiama
-la nuova) e i due soli punti d'uso («Altra app…» e pulsante app del
+la nuova) e i punti d'uso (campo «App da avviare», prima configurazione e pulsante app del
 profilo). Le regole (normalizzazione, filtro, unione, sezioni) sono nei
 test JVM AppSearchPolicyTest.
 """
@@ -81,7 +81,8 @@ class PannelloTest(unittest.TestCase):
             "onCancel: () -> Unit,",
         ):
             self.assertIn(pezzo, self.dialogo)
-        self.assertEqual(2, self.dialogo.count("): Dialog {"))
+        # Le due firme di showAppPicker più showMainAppPicker (voci 57 e 63).
+        self.assertEqual(3, self.dialogo.count("): Dialog {"))
         self.assertIn("import android.app.Dialog", self.dialogo)
         self.assertIn("loadEntries = { entries },", self.dialogo)
         self.assertNotIn("androidx.appcompat.app.AlertDialog", self.dialogo)
@@ -241,19 +242,19 @@ class PuntiDUsoTest(unittest.TestCase):
         self.assertNotIn("app_picker", testo)
 
     def test_main_solo_altra_app(self):
-        main = sorgente("MainActivity.kt")
-        self.assertEqual(1, main.count("showAppPicker("))
-        pick = corpo(main, "private fun pickOtherApp()")
+        # Voci 57 e 63: il corpo che era in MainActivity.pickOtherApp sta in showMainAppPicker.
+        dialogo = sorgente("AppPickerDialog.kt")
+        self.assertEqual(1, dialogo.count("fun showMainAppPicker("))
+        pick = dialogo[dialogo.index("fun showMainAppPicker("):]
         self.assertIn("app.installedPackage(packageManager)", pick)
         self.assertIn("AppPickerEntry(pkg, app.label, emptySearchOptIn = prefs.playFromSearch(app.key))", pick)
         self.assertIn("Intent.CATEGORY_LAUNCHER", pick)
         self.assertIn(
-            "AppSearchPolicy.mergeKnownAndInstalled(known, installed, packageName)", pick
+            "AppSearchPolicy.mergeKnownAndInstalled(known, installed, context.packageName)", pick
         )
         # Annotazione comandabili all'apertura (Piano N° 42).
         self.assertIn("music.commandableEntries(", pick)
-        self.assertIn("key == sel.key", pick)
-        self.assertIn("MusicApp.findKnown(key)?.key == sel.key", pick)
+        self.assertIn("AppSearchPolicy.isSelectedMain(entry.key, selectedKey)", pick)
         # Piano N° 63: overload con caricamento in background; tutte le query e le
         # letture delle preferenze dentro loadEntries, nessun elenco pronto.
         self.assertNotIn("checkedIndex", pick)
@@ -268,21 +269,26 @@ class PuntiDUsoTest(unittest.TestCase):
             "prefs.playFromSearch(",
         ):
             self.assertIn(query, load)
-        prima = pick[:pick.index("showAppPicker(")]
-        for query in ("queryIntentActivities", "commandableEntries", "prefs."):
+        prima = pick[:pick.index("return showAppPicker(")]
+        for query in ("queryIntentActivities", "commandableEntries", "prefs.playFromSearch"):
             self.assertNotIn(query, prima)
-        # Pannello registrato e chiuso in onDestroy.
-        self.assertIn("openDialogs += dialog", pick)
-        self.assertIn("dialog.setOnDismissListener { openDialogs.remove(it) }", pick)
+        self.assertIn("titleRes = R.string.other_app_title", pick)
+        self.assertIn("AppSearchPolicy.musicAppFor(entry)", pick)
+        # Chiamata dalla pagina principale e dalla prima configurazione, pannello
+        # registrato e chiuso in onDestroy.
+        main = sorgente("MainActivity.kt")
+        self.assertEqual(0, main.count("showAppPicker("))
+        self.assertEqual(1, main.count("showMainAppPicker("))
+        pick_main = corpo(main, "private fun pickApp()")
+        self.assertIn("openDialogs += dialog", pick_main)
+        self.assertIn("restartIfRunning()", pick_main)
+        self.assertIn("refreshAppList()", pick_main)
+        self.assertIn("onCancel = { refreshAppList() }", pick_main)
         destroy = corpo(main, "override fun onDestroy()")
         self.assertIn("openDialogs.toList().forEach { it.dismiss() }", destroy)
-        self.assertIn("titleRes = R.string.other_app_title", pick)
-        self.assertIn("MusicApp.findKnown(pkg) ?: MusicApp(entry.label, listOf(pkg))", pick)
-        self.assertIn("DefaultMusicAppPolicy.isDefaultKey(pkg)", pick)
-        self.assertIn("restartIfRunning()", pick)
-        self.assertIn("refreshAppList()", pick)
-        self.assertIn("onFirstRunAppChosen()", pick)
-        self.assertIn("onCancel = { refreshAppList() }", pick)
+        first_run = sorgente("FirstRunActivity.kt")
+        self.assertEqual(1, first_run.count("showMainAppPicker("))
+        self.assertIn("openDialogs += dialog", corpo(first_run, "private fun pickApp()"))
 
     def test_dispositivi_solo_scelte_profilo(self):
         devices = sorgente("DevicesActivity.kt")

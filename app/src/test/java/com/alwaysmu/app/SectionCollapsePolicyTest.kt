@@ -98,17 +98,4 @@ class SectionCollapsePolicyTest {
             ),
         )
     }
-
-    // ---------- mappatura prima configurazione ----------
-
-    @Test
-    fun `prima configurazione apre Avanzate solo al passo permessi`() {
-        // App sta in vista, i permessi stanno dentro «Avanzate», l'avvio non naviga.
-        assertNull(SectionCollapsePolicy.sectionForFirstRunStep(FirstRunStep.APP))
-        assertEquals(
-            CollapsibleSection.ADVANCED,
-            SectionCollapsePolicy.sectionForFirstRunStep(FirstRunStep.PERMISSIONS),
-        )
-        assertNull(SectionCollapsePolicy.sectionForFirstRunStep(FirstRunStep.START))
-    }
 }

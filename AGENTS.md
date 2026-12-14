@@ -44,13 +44,13 @@ Regole e pause → [docs/regole-e-pause.md](docs/regole-e-pause.md)
 Interfaccia → [docs/interfaccia.md](docs/interfaccia.md) (le 5 regole dei testi: [docs/testi.md](docs/testi.md))
 - `MainActivity.kt`, `Prefs.kt`, `MusicApp.kt`: interfaccia, permessi, impostazioni e catalogo app;
   `BootReceiver.kt` (riavvio dopo boot o aggiornamento) è descritto con `MainActivity`.
-- `IntervalSteps.kt`, `IntervalSection.kt`, `SectionCollapsePolicy.kt`, `FirstRunPolicy.kt`: intervallo (salvato e applicato subito), sezione «Avanzate», prima configurazione.
+- `IntervalSteps.kt`, `IntervalSection.kt`, `SectionCollapsePolicy.kt`, `FirstRunPolicy.kt`, `FirstRunActivity.kt`: intervallo (salvato e applicato subito), sezione «Avanzate», prima configurazione a tre schermate.
 - `StatusPanel.kt`, `StatusIconPolicy.kt`, `CheckTimesPolicy.kt`: icona di stato sempre presente, spunta quando lo stato passa a «in riproduzione» (nessuna con le animazioni spente), riga ultimo/prossimo controllo.
 - `UiNotices.kt`, `SnackbarPolicy.kt`, `PendingCommit.kt`: snackbar sopra la barra fissa al posto dei Toast; i tre casi dell'Excel (volume, «Ferma» con `SnoozePolicy.restoreAfterUndo`, «non risponde · Riprova») e niente finestre di conferma: ogni azione distruttiva ha «Annulla» (o si compie alla chiusura se non si può disfare).
 - `VolumeSliderCommit.kt`: quando salvare il volume dello slider (tocco, tastiera, TalkBack): un salvataggio, un riavvio e una snackbar per gesto.
-- `PermissionRows.kt`, `StatusAnnounce.kt`: righe dei permessi e testo di stato, letto da TalkBack tramite la regione live (nessun annuncio manuale).
+- `PermissionRows.kt`, `PermissionPanel.kt`, `StatusAnnounce.kt`: righe dei permessi (pagina principale e prima configurazione) e testo di stato, letto da TalkBack tramite la regione live (nessun annuncio manuale).
 - `AppStatsText.kt`: statistiche dell'app in «Diagnostica» (metodo ricordato, «Ripresa diversa: N volte»).
-- `AppSearchPolicy.kt`, `AppPickerDialog.kt`: scelta dell'app con ricerca.
+- `AppSearchPolicy.kt`, `AppPickerDialog.kt`: scelta dell'app musicale con ricerca (pannello dal basso).
 - `TilePolicy.kt`, `AlwaysMuTileService.kt`, `ShortcutPolicy.kt`, `LegacyShortcuts.kt`, `res/xml/shortcuts.xml`: riquadro e scorciatoie statiche.
 - `CompatibilityPolicy.kt`, `CompatibilityActivity.kt`: controllo di compatibilità.
 - `MethodTrialPolicy.kt` (`TrialResultCodec`, `TrialTable`, `TrialGate`), `AppTrialActivity.kt`: «Prova app», prova reale dei metodi (#21 fase B, dettagli in `docs/compatibilita.md`).

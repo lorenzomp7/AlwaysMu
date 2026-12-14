@@ -215,7 +215,7 @@ class UiPrefsTest(unittest.TestCase):
             "notificationPlay.visibility = if (BuildConfig.HAS_MEDIA_LISTENER) View.VISIBLE else View.GONE",
             main,
         )
-        refresh = corpo(main, "private fun refreshAppOptions", "private fun pickOtherApp")
+        refresh = corpo(main, "private fun refreshAppOptions", "private fun setupBrowserUrl")
         self.assertIn("notificationPlay.setOnCheckedChangeListener(null)", refresh)
         self.assertIn("notificationPlay.isEnabled = key != null", refresh)
         self.assertIn("prefs.notificationPlay(key)", refresh)

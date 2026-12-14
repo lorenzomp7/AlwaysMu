@@ -100,11 +100,12 @@ class UiTest(unittest.TestCase):
         self.assertIn("AppSearchPolicy.sections(entries,", dialogo)
 
     def test_punti_duso_annotano_all_apertura(self):
-        main = sorgente("MainActivity.kt")
-        pick = corpo(main, "private fun pickOtherApp()")
+        # Il corpo che era in MainActivity.pickOtherApp sta in showMainAppPicker (voci 57 e 63).
+        dialogo = sorgente("AppPickerDialog.kt")
+        pick = dialogo[dialogo.index("fun showMainAppPicker("):]
         self.assertIn("music.commandableEntries(", pick)
         self.assertIn(
-            "AppSearchPolicy.mergeKnownAndInstalled(known, installed, packageName)",
+            "AppSearchPolicy.mergeKnownAndInstalled(known, installed, context.packageName)",
             pick,
         )
         devices = sorgente("DevicesActivity.kt")
@@ -113,8 +114,8 @@ class UiTest(unittest.TestCase):
         self.assertIn("isChecked = { it.key == checkedKey }", edit)
 
     def test_first_run_suggerimento_senza_cambiare_scelta(self):
-        main = sorgente("MainActivity.kt")
-        render = corpo(main, "private fun renderFirstRun()")
+        first_run = sorgente("FirstRunActivity.kt")
+        render = corpo(first_run, "private fun renderApp()")
         self.assertIn("CommandableAppsPolicy.singleKnownCommandable(", render)
         self.assertIn("music.commandableEvidence()", render)
         self.assertIn("known.installedPackage(packageManager)", render)

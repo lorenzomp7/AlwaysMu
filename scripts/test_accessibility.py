@@ -263,7 +263,7 @@ class IntestazioniERegioniLiveTest(unittest.TestCase):
     def test_id_intestazioni_e_setup_in_main(self):
         main = layout("activity_main.xml")
         heading_ids = (
-            "mainTitle", "firstRunTitle", "sectionApp", "sectionVolume",
+            "mainTitle", "sectionApp", "sectionVolume",
             "devicesSectionTitle", "sectionCompanion", "permSectionTitle",
             "sectionService", "sectionServiceAdvanced", "sectionDiag",
         )
@@ -543,7 +543,8 @@ class AnnuncioStatoTest(unittest.TestCase):
         self.assertEqual(values["perm_state_done"], "concesso")
         self.assertEqual(values["perm_state_todo"], "da concedere")
         self.assertTrue(values["perm_state_optional"].startswith("da concedere"))
-        self.assertIn("R.string.perm_row_cd, title, stateLabel", self.code)
+        panel = (MAIN_KT.parent / "PermissionPanel.kt").read_text(encoding="utf-8")
+        self.assertIn("R.string.perm_row_cd, title, stateLabel", panel)
 
     def test_aggiornamento_ritardato_cancellato_in_on_pause(self):
         on_pause = re.search(r"override fun onPause\(\) \{(.*?)\n    \}", self.code, re.S)

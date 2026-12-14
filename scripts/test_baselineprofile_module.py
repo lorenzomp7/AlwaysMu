@@ -97,6 +97,7 @@ class ModuloTest(unittest.TestCase):
         self.assertIn('internal const val TARGET_PACKAGE = "com.alwaysmu.app.benchmark"', percorso)
         # Id reali dei layout: scorrimento della principale e apertura di «Dispositivi».
         for id_, layout in (
+            ("firstRunLater", "activity_first_run.xml"),
             ("statusText", "activity_main.xml"),
             ("scroll", "activity_main.xml"),
             ("devicesButton", "activity_main.xml"),

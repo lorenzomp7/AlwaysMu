@@ -54,3 +54,7 @@ PLcom/alwaysmu/app/DevicesActivity;->onResume()V
 Lcom/alwaysmu/app/DevicesActivity;
 PLcom/alwaysmu/app/AppPickerDialogKt;->showAppPicker(Landroid/content/Context;ILkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;)Landroid/app/Dialog;
 Lcom/alwaysmu/app/AppPickerDialogKt;
+HSPLcom/alwaysmu/app/FirstRunActivity;->onCreate(Landroid/os/Bundle;)V
+Lcom/alwaysmu/app/FirstRunActivity;
+HSPLcom/alwaysmu/app/PermissionPanel;->refresh()V
+Lcom/alwaysmu/app/PermissionPanel;

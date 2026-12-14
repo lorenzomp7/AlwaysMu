@@ -19,11 +19,16 @@ private const val SCORRIMENTI_MASSIMI = 12
 /**
  * Percorso principale (Piano N° 65): schermata principale aperta, scorrimento fino a
  * «Dispositivi» (aprendo «Avanzate» se serve), apertura della schermata «Dispositivi» e ritorno.
- * Non tocca Avvia/Ferma. Unica impostazione toccata: il tocco su «Avanzate» salva
- * `section_expanded_service_advanced` = true sul dispositivo di prova. Se un elemento non compare (layout diverso), si ferma lì senza
- * far fallire la generazione: il profilo raccoglie comunque l'avvio.
+ * Non tocca Avvia/Ferma. Altre impostazioni toccate sulla copia di prova: «Più tardi» nella
+ * prima configurazione (Piano N° 57) salva `first_run_setup_done` = true, e il tocco su
+ * «Avanzate» salva `section_expanded_service_advanced` = true. Se un elemento non compare
+ * (layout diverso), si ferma lì senza far fallire la generazione: il profilo raccoglie comunque
+ * l'avvio.
  */
 internal fun MacrobenchmarkScope.percorsoPrincipale() {
+    // Prima configurazione (Piano N° 57): su una copia nuova compare la guida; si chiude con «Più tardi».
+    device.wait(Until.hasObject(By.res(TARGET_PACKAGE, "firstRunLater")), 2_000L)
+    device.findObject(By.res(TARGET_PACKAGE, "firstRunLater"))?.click()
     device.wait(Until.hasObject(By.res(TARGET_PACKAGE, "statusText")), ATTESA_MS)
     val scroll = device.findObject(By.res(TARGET_PACKAGE, "scroll")) ?: return
     // Margini per non toccare le barre di sistema durante il gesto.

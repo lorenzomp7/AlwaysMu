@@ -1,6 +1,10 @@
 package com.alwaysmu.app
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AppSearchPolicyTest {
@@ -296,5 +300,39 @@ class AppSearchPolicyTest {
     fun `le voci di testa seguono il filtro`() {
         val sections = AppSearchPolicy.sections(all, "predefinita", catalog)
         assertEquals(listOf(AppPickerSection(AppPickerSectionKind.HEAD, listOf(defaultApp))), sections)
+    }
+
+    // ---------- scelta dell'app musicale dal pannello (voci 57 e 63) ----------
+
+    @Test
+    fun `isSelectedMain chiave uguale o pacchetto di app nota uguale alla scelta`() {
+        assertTrue(AppSearchPolicy.isSelectedMain("com.example.radio", "com.example.radio"))
+        assertTrue(AppSearchPolicy.isSelectedMain("com.spotify.music", MusicApp.findKnown("com.spotify.music")!!.key))
+        assertFalse(AppSearchPolicy.isSelectedMain("com.spotify.music", "deezer.android.app"))
+        assertFalse(AppSearchPolicy.isSelectedMain(null, "com.spotify.music"))
+    }
+
+    @Test
+    fun `isSelectedMain con la predefinita`() {
+        assertTrue(AppSearchPolicy.isSelectedMain(DefaultMusicAppPolicy.KEY, MusicApp.DEFAULT.key))
+        assertFalse(AppSearchPolicy.isSelectedMain(DefaultMusicAppPolicy.KEY, "com.spotify.music"))
+    }
+
+    @Test
+    fun `musicAppFor predefinita app nota app qualunque e voce senza chiave`() {
+        assertEquals(MusicApp.DEFAULT, AppSearchPolicy.musicAppFor(entry(DefaultMusicAppPolicy.KEY, "App musicale predefinita")))
+        assertTrue(AppSearchPolicy.musicAppFor(entry(DefaultMusicAppPolicy.KEY, "x"))!!.isDefaultChoice)
+        assertSame(
+            MusicApp.KNOWN.first { "com.spotify.music" in it.packages },
+            AppSearchPolicy.musicAppFor(entry("com.spotify.music", "Spotify altro nome")),
+        )
+        val radio = AppSearchPolicy.musicAppFor(entry("com.example.radio", "Radio X"))
+        assertEquals(MusicApp("Radio X", listOf("com.example.radio")), radio)
+        assertNull(MusicApp.findKnown("com.example.radio"))
+        assertEquals(
+            MusicApp("com.example.radio", listOf("com.example.radio")),
+            AppSearchPolicy.musicAppFor(entry("com.example.radio", "  ")),
+        )
+        assertNull(AppSearchPolicy.musicAppFor(entry(null, "Come le impostazioni generali")))
     }
 }

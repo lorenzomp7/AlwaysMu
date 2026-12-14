@@ -264,8 +264,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   invariata, così prima nota, confronto col pacchetto che suona e
   apprendimento dei tempi di connessione restano coerenti sull'app vera e
   mai sulla chiave speciale (che nel registro diventerebbe pkg vuoto).
-  Voce in testa nel menù principale (quindi
-  anche in prima configurazione, che punta al menù), nel dialogo «Altra app…» e nel picker
+  Voce in testa nel pannello di scelta dell'app musicale (campo «App da avviare» e prima configurazione) e nel picker
   «Dispositivi» (dopo «come le impostazioni generali», senza parentesi annidate se la
   globale è la predefinita: `device_app_global_default` con i due punti), con etichetta
   risolta se nota (`default_music_app_resolved`/`_no_launcher`, altrimenti nessuna

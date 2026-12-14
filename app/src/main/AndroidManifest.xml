@@ -23,7 +23,7 @@
     <uses-permission android:name="android.permission.REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE" />
     <uses-permission android:name="android.permission.REQUEST_COMPANION_START_FOREGROUND_SERVICES_FROM_BACKGROUND" />
 
-    <!-- Visibilità dei pacchetti (Android 11+): app musicali note + app avviabili (per "Altra app…") -->
+    <!-- Visibilità dei pacchetti (Android 11+): app musicali note + app avviabili (per il pannello di scelta app) -->
     <queries>
         <package android:name="com.spotify.music" />
         <package android:name="com.amazon.mp3" />
@@ -119,6 +119,14 @@
             android:name=".DevicesActivity"
             android:exported="false"
             android:parentActivityName=".MainActivity"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
+
+        <!-- Prima configurazione (Piano N° 57): tre schermate (app musicale, permessi, avvio),
+             aperte da MainActivity solo alla prima apertura; non esportata, nessuna schermata
+             madre (Indietro e «Più tardi» chiudono la guida). -->
+        <activity
+            android:name=".FirstRunActivity"
+            android:exported="false"
             android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
 
         <!-- Schermata «Prova questa app» (Piano N° 21, Fase A): controllo di

@@ -57,20 +57,17 @@ GROUPS = {
     ),
 }
 
-# In vista (fuori da «Avanzate»): header, prima configurazione, App musicale
+# In vista (fuori da «Avanzate»): header, App musicale
 # (menù e avviso «app mancante»), Volume (etichetta e slider), il toggle
 # «Avanzate» e la barra fissa. Elenco chiuso: ogni altra vista con id nello
 # scroll deve stare dentro «Avanzate».
 IN_VISTA_SCROLL = (
-    "firstRunCard", "firstRunTitle", "firstRunProgress", "firstRunStepTitle",
-    "firstRunBody", "firstRunDetail", "firstRunNote", "firstRunPrimaryButton",
-    "firstRunSecondaryButton", "firstRunBackButton", "firstRunSkipButton",
     "sectionApp", "appMenuLayout", "appMenu", "appMenuNote",
     "sectionVolume", "volumeLabel", "volumeBar",
     "sectionServiceAdvanced",
 )
 NEVER_COLLAPSED = (
-    "header", "mainTitle", "statusText", "toggleButton", "firstRunCard",
+    "header", "mainTitle", "statusText", "toggleButton",
     "sectionApp", "appMenu", "appMenuNote", "sectionVolume", "volumeBar",
     "sectionServiceAdvanced", "bottomBar", "checkNowButton",
 )
@@ -360,9 +357,6 @@ class PolicyTest(unittest.TestCase):
             "fun toggle(expanded: Boolean): Boolean = !expanded",
             "fun parseExpandedIds(ids: Collection<String?>?)",
             "mapNotNull { fromId(it) }",
-            "fun sectionForFirstRunStep(step: FirstRunStep): CollapsibleSection?",
-            "FirstRunStep.APP -> null",
-            "FirstRunStep.PERMISSIONS -> CollapsibleSection.ADVANCED",
         ):
             with self.subTest(atteso=atteso):
                 self.assertIn(atteso, self.policy)
@@ -423,12 +417,6 @@ class MainActivityTest(unittest.TestCase):
         self.assertIn("if (persist) prefs.setSectionExpanded(section, expanded)", self.set_expanded)
         self.assertIn("SectionCollapsePolicy.toggle(section in expandedSections)", self.setup)
         self.assertIn("setSectionExpanded(section, nowExpanded, persist = true)", self.setup)
-        # Espansione di navigazione: mai persistita.
-        expand = corpo(
-            self.code, "private fun expandSection(section: CollapsibleSection, persist: Boolean)"
-        )
-        self.assertIn("setSectionExpanded(section, expanded = true, persist = persist)", expand)
-        self.assertIn("expandSection(it, persist = false)", self.code)
         self.assertNotIn("persist = true)", self.code.replace(
             "setSectionExpanded(section, nowExpanded, persist = true)", ""
         ))
@@ -480,32 +468,6 @@ class MainActivityTest(unittest.TestCase):
         self.assertIn("KEY_EXPANDED_SECTIONS", salva)
         self.assertIn("expandedSections.map { it.id }.toTypedArray()", salva)
         self.assertIn('KEY_EXPANDED_SECTIONS = "expanded_sections"', self.code)
-
-    def test_first_run_espande_prima_di_scroll_e_focus(self):
-        setup_first = corpo(self.code, "private fun setupFirstRun()")
-        self.assertIn("SectionCollapsePolicy.sectionForFirstRunStep(firstRunStep)", setup_first)
-        self.assertLess(
-            setup_first.index("expandSection(it, persist = false)"),
-            setup_first.index("scrollToChild(findViewById(R.id.sectionApp))"),
-        )
-        self.assertLess(
-            setup_first.index("expandSection(it, persist = false)"),
-            setup_first.index("scrollToChild(findViewById(R.id.permSectionTitle))"),
-        )
-
-    def test_scroll_risale_i_genitori_fino_al_contenuto(self):
-        body = corpo(self.code, "private fun scrollToChild(child: View)")
-        for atteso in (
-            "scroll.post {",
-            "val content = scroll.getChildAt(0)",
-            "while (view != null && view != content)",
-            "y += view.top",
-            "view = view.parent as? View",
-            "scroll.smoothScrollTo(0, y)",
-        ):
-            with self.subTest(atteso=atteso):
-                self.assertIn(atteso, body)
-        self.assertNotIn("child.top", body)
 
 
 class ContenutiScaricatiTest(unittest.TestCase):

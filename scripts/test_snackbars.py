@@ -407,24 +407,6 @@ class OreSilenzioTest(unittest.TestCase):
         self.assertNotIn("saveQuietSchedule", interruttore)
 
 
-class PrimaConfigurazioneTest(unittest.TestCase):
-    def setUp(self):
-        self.code = sorgente("MainActivity.kt")
-        self.skip = corpo(self.code, "private fun skipFirstRun()")
-
-    def test_salto_snackbar_senza_azione_ne_annuncio_duplicato(self):
-        self.assertIn("firstRunSkip.setOnClickListener { skipFirstRun() }", self.code)
-        self.assertIn("prefs.firstRunSetupDone = true", self.skip)
-        self.assertIn("firstRunVisible = false", self.skip)
-        self.assertIn("firstRunCard.visibility = View.GONE", self.skip)
-        self.assertIn("showInfo(R.string.first_run_skipped_announce)", self.skip)
-        self.assertNotIn("showActionSnackbar", self.skip)
-        self.assertNotIn("announceForAccessibility", self.skip)
-        # La fine (non il salto) annuncia ancora come prima.
-        finish = corpo(self.code, "private fun finishFirstRun(announceRes: Int?)")
-        self.assertIn("title.announceForAccessibility(getString(announceRes))", finish)
-
-
 class StringheTest(unittest.TestCase):
     def test_testi_esatti_senza_segnaposto_nome(self):
         s = stringhe()

@@ -45,7 +45,7 @@ data class AppPickerSection(val kind: AppPickerSectionKind, val items: List<AppP
  * Ricerca e unione delle voci del dialogo di scelta app (Piano N° 63),
  * pura e testata: normalizzazione (spazi, minuscolo, accenti), filtro a
  * parole in AND e unione app note installate + app con icona nel launcher.
- * Il menù principale resta non modificabile: la ricerca vive solo qui.
+ * La ricerca vive solo nel pannello, anche per la scelta dell'app musicale.
  */
 object AppSearchPolicy {
 
@@ -133,5 +133,27 @@ object AppSearchPolicy {
                 .thenBy { it.label }
                 .thenBy { it.key.orEmpty() },
         )
+    }
+
+    /**
+     * Vero se la voce del pannello è l'app musicale scelta ([selectedKey]):
+     * stessa chiave, oppure un pacchetto di un'app nota la cui chiave è la
+     * scelta. Voce senza chiave: mai.
+     */
+    fun isSelectedMain(entryKey: String?, selectedKey: String): Boolean =
+        entryKey != null &&
+            (entryKey == selectedKey || MusicApp.findKnown(entryKey)?.key == selectedKey)
+
+    /**
+     * App musicale da salvare per la voce scelta: la predefinita per la chiave
+     * speciale, l'app del catalogo per un pacchetto noto, altrimenti un'app
+     * con l'etichetta della voce (o il pacchetto se vuota). Voce senza chiave: null.
+     */
+    fun musicAppFor(entry: AppPickerEntry): MusicApp? {
+        val key = entry.key ?: return null
+        return when {
+            DefaultMusicAppPolicy.isDefaultKey(key) -> MusicApp.DEFAULT
+            else -> MusicApp.findKnown(key) ?: MusicApp(entry.label.ifBlank { key }, listOf(key))
+        }
     }
 }
