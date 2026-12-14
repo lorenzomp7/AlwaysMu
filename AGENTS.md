@@ -56,7 +56,7 @@ Interfaccia → [docs/interfaccia.md](docs/interfaccia.md) (le 5 regole dei test
 - `CompatibilityPolicy.kt`, `CompatibilityActivity.kt`: controllo di compatibilità.
 - `MethodTrialPolicy.kt` (`TrialResultCodec`, `TrialTable`, `TrialGate`), `AppTrialActivity.kt`: «Prova app», prova reale dei metodi (#21 fase B, dettagli in `docs/compatibilita.md`).
 - `app/src/main/baseline-prof.txt`: Baseline Profile manuale, finché non c'è quello generato dal modulo
-  `:baselineprofile` (generatore e Macrobenchmark dell'avvio, solo con un telefono: [baselineprofile/README.md](baselineprofile/README.md)).
+  `:baselineprofile` (generatore e Macrobenchmark dell'avvio, telefono o emulatore in CI (`baseline-profile.yml`): [baselineprofile/README.md](baselineprofile/README.md)).
 
 Profili per dispositivo → [docs/profili-dispositivo.md](docs/profili-dispositivo.md)
 - `DeviceProfiles.kt`, `DeviceRows.kt`, `DevicesActivity.kt`: formato AMDEV e schermata «Dispositivi».
@@ -75,6 +75,7 @@ Due flavor: `standard` (senza accesso alle notifiche) e `completa`
 | **Verifica standard** | `./gradlew testStandardDebugUnitTest` |
 | Test di entrambi i flavor | `./gradlew testStandardDebugUnitTest testCompletaDebugUnitTest` |
 | APK | `./gradlew assembleStandardDebug assembleCompletaDebug` |
+| APK come le release | `./gradlew assembleStandardRelease assembleCompletaRelease` |
 | Test degli script (`scripts/`) | `python3 -m unittest discover -s scripts` |
 | REA in Claude Code e Claude Desktop (Windows, una volta) | `powershell -ExecutionPolicy Bypass -File .claude\rea\installa-windows.ps1` |
 | REA su Linux/macOS (nel cloud lo fa l'avvio della sessione) | `bash .claude/rea/installa.sh`; controllo: `node .claude/rea/check.mjs [file.apk]` |

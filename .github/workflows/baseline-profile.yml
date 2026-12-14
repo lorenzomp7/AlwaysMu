@@ -1,0 +1,126 @@
+name: Baseline Profile
+
+# Piano N° 65: profilo d'avvio generato e avvio a freddo misurato su un EMULATORE di GitHub
+# Actions (API 34, x86_64), non sul Pixel. Non pubblica nulla: profilo e misure restano come
+# artifact; il profilo si mette nella repo con un commit a mano (vedi baselineprofile/README.md).
+on:
+  pull_request:
+    paths: ["app/**", "baselineprofile/**", "scripts/**", ".github/workflows/**", "*.gradle.kts", "gradle/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: baseline-profile-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Verifica sulla PR ciò che build-apk.yml pubblicherà dopo il merge (D-65b): APK release
+  # con il profilo, non debuggable, con i soli componenti esportati consentiti.
+  apk-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Compila APK release
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleStandardRelease assembleCompletaRelease --no-daemon
+
+      - name: Profilo, debuggable e componenti
+        run: |
+          manifest() {
+            find "app/build/intermediates/packaged_manifests/$1" \
+              "app/build/intermediates/merged_manifest/$1" -name AndroidManifest.xml 2>/dev/null | head -1
+          }
+          python3 scripts/check_release_apk.py release \
+            standard=app/build/outputs/apk/standard/release/app-standard-release.apk \
+            completa=app/build/outputs/apk/completa/release/app-completa-release.apk
+          python3 scripts/check_release_apk.py componenti \
+            "standard=$(manifest standardRelease)" "completa=$(manifest completaRelease)"
+
+  profilo-e-misura:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Abilita KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - run: chmod +x gradlew
+
+      # L'action esegue ogni riga di `script` in una shell separata: ogni riga è autonoma e le
+      # copie dei JSON stanno tra un comando e l'altro (il benchmark seguente svuota la cartella).
+      # Si copiano solo i file della variante misurata (percorso con BenchmarkRelease): il
+      # generatore (NonMinifiedRelease) scrive JSON con gli stessi nomi, che non vanno mescolati.
+      # `cp --parents` tiene la struttura delle cartelle; mediana_avvio.py legge anche le sottocartelle.
+      # suppressErrors=EMULATOR è obbligatorio su emulatore; enabledRules=Macrobenchmark evita
+      # che il generatore giri durante la misura.
+      - name: Prima, generazione, dopo
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot-save
+          script: |
+            ./gradlew :baselineprofile:connectedStandardBenchmarkReleaseAndroidTest -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.suppressErrors=EMULATOR -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.enabledRules=Macrobenchmark --no-daemon
+            mkdir -p misure/prima && find baselineprofile/build/outputs/connected_android_test_additional_output -name '*benchmarkData.json' -path '*BenchmarkRelease*' -exec cp --parents {} misure/prima/ \;
+            ./gradlew :app:generateStandardReleaseBaselineProfile --no-daemon
+            ./gradlew :app:generateCompletaReleaseBaselineProfile --no-daemon
+            ./gradlew :baselineprofile:connectedStandardBenchmarkReleaseAndroidTest -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.suppressErrors=EMULATOR -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.enabledRules=Macrobenchmark --no-daemon
+            mkdir -p misure/dopo && find baselineprofile/build/outputs/connected_android_test_additional_output -name '*benchmarkData.json' -path '*BenchmarkRelease*' -exec cp --parents {} misure/dopo/ \;
+
+      - name: Mediana prima e dopo
+        if: always()
+        run: python3 scripts/mediana_avvio.py --prima misure/prima --dopo misure/dopo --riepilogo "$GITHUB_STEP_SUMMARY"
+
+      - name: Profilo da mettere nella repo
+        if: always()
+        run: |
+          {
+            echo "### File del profilo cambiati rispetto alla repo"
+            echo '```'
+            git status --porcelain -- app/src/standardRelease app/src/completaRelease
+            echo '```'
+            echo "Scarica l'artifact baseline-profile e mettilo in app/src/<flavor>Release/generated/baselineProfiles/ con un commit."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: baseline-profile
+          if-no-files-found: error
+          path: |
+            app/src/standardRelease/generated/baselineProfiles/
+            app/src/completaRelease/generated/baselineProfiles/
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: benchmark-json
+          if-no-files-found: warn
+          path: |
+            misure/
+            baselineprofile/build/outputs/connected_android_test_additional_output/

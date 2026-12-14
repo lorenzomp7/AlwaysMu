@@ -31,11 +31,13 @@ jobs:
           chmod +x gradlew
           ./gradlew testStandardDebugUnitTest --no-daemon
 
+      # APK release (non debuggable), firmati con la stessa chiave di sempre (app/debug.keystore):
+      # il profilo d'avvio (Baseline Profile) arriva sui telefoni e l'aggiornamento si installa sopra.
       - name: Compila APK
         run: |
-          ./gradlew assembleStandardDebug assembleCompletaDebug --no-daemon
-          cp app/build/outputs/apk/standard/debug/app-standard-debug.apk AlwaysMu-1.0.${{ github.run_number }}.apk
-          cp app/build/outputs/apk/completa/debug/app-completa-debug.apk AlwaysMu-1.0.${{ github.run_number }}-completa.apk
+          ./gradlew assembleStandardRelease assembleCompletaRelease --no-daemon
+          cp app/build/outputs/apk/standard/release/app-standard-release.apk AlwaysMu-1.0.${{ github.run_number }}.apk
+          cp app/build/outputs/apk/completa/release/app-completa-release.apk AlwaysMu-1.0.${{ github.run_number }}-completa.apk
 
       - uses: actions/setup-node@v4
         with:
@@ -51,8 +53,9 @@ jobs:
           npm install --global rea-agents@6.10.1
           mkdir -p firma
           # Ultima release pubblicata: il nuovo APK deve avere la stessa firma.
-          PREV=$(gh api "repos/${{ github.repository }}/releases/latest" \
-            --jq '[.assets[] | select(.name | test("^AlwaysMu-[0-9.]+\\.apk$"))][0].id // empty' 2>/dev/null || true)
+          ASSETS='[.assets[] | select(.name | test("^AlwaysMu-[0-9.]+\\.apk$"))][0]'
+          PREV=$(gh api "repos/${{ github.repository }}/releases/latest" --jq "$ASSETS.id // empty" 2>/dev/null || true)
+          PREV_NAME=$(gh api "repos/${{ github.repository }}/releases/latest" --jq "$ASSETS.name // empty" 2>/dev/null || true)
           if [ -n "$PREV" ]; then
             gh api -H "Accept: application/octet-stream" \
               "repos/${{ github.repository }}/releases/assets/$PREV" > firma/ultima-release.apk
@@ -66,12 +69,23 @@ jobs:
           ATTESO=$(keytool -list -v -keystore app/debug.keystore -storepass android \
             -alias androiddebugkey 2>/dev/null | awk '/SHA256:/ {print $2; exit}')
           python3 scripts/check_release_apk.py firma --atteso "$ATTESO" firma/*.json
+          # Profilo d'avvio incluso, APK non debuggable, versionCode maggiore dell'ultima release.
+          # Un rilancio della stessa esecuzione ha lo stesso run_number (stesso versionCode della
+          # release già pubblicata): il confronto di versione si salta, la firma resta controllata.
+          if [ -n "$PREV" ] && [ "$PREV_NAME" != "AlwaysMu-1.0.${{ github.run_number }}.apk" ]; then
+            CONFRONTO="--precedente firma/ultima-release.apk"
+          else
+            CONFRONTO=""
+          fi
+          python3 scripts/check_release_apk.py release $CONFRONTO \
+            standard=AlwaysMu-1.0.${{ github.run_number }}.apk \
+            completa=AlwaysMu-1.0.${{ github.run_number }}-completa.apk
           manifest() {
             find "app/build/intermediates/packaged_manifests/$1" \
               "app/build/intermediates/merged_manifest/$1" -name AndroidManifest.xml 2>/dev/null | head -1
           }
           python3 scripts/check_release_apk.py componenti \
-            "standard=$(manifest standardDebug)" "completa=$(manifest completaDebug)"
+            "standard=$(manifest standardRelease)" "completa=$(manifest completaRelease)"
 
       - name: Carica artefatto
         uses: actions/upload-artifact@v4

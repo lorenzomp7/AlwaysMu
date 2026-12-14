@@ -16,6 +16,8 @@ from pathlib import Path
 ATTR_NAME = 0x01010003
 ATTR_PERMISSION = 0x01010006
 ATTR_EXPORTED = 0x01010010
+ATTR_DEBUGGABLE = 0x0101000F
+ATTR_VERSION_CODE = 0x0101021B
 COMPONENT_TAGS = ("activity", "activity-alias", "service", "receiver", "provider")
 
 _RES_STRING_POOL = 0x0001
@@ -51,10 +53,12 @@ def _read_string_pool(data: bytes, pos: int, header_size: int) -> list[str]:
 
 
 def parse_manifest(data: bytes) -> dict:
-    """{'package', 'components': {'status', 'items': [...]}} da un AndroidManifest.xml binario."""
+    """{'package', 'debuggable', 'version_code', 'components': {...}} da un AndroidManifest.xml binario."""
     strings: list[str] = []
     res_ids: list[int] = []
     package = None
+    debuggable = False
+    version_code: int | None = None
     items: list[dict] = []
     current: dict | None = None      # componente aperto
     depth_in_component = 0
@@ -88,6 +92,10 @@ def parse_manifest(data: bytes) -> dict:
                     attrs.setdefault(key, value)
             if tag == "manifest":
                 package = attrs.get("package")
+                code = attrs.get(ATTR_VERSION_CODE)
+                version_code = code if isinstance(code, int) and not isinstance(code, bool) else None
+            elif tag == "application":
+                debuggable = attrs.get(ATTR_DEBUGGABLE) is True
             if current is not None:
                 depth_in_component += 1
                 if tag == "intent-filter":
@@ -125,7 +133,12 @@ def parse_manifest(data: bytes) -> dict:
             item["name"] = package + name
         elif package and name and "." not in name:
             item["name"] = f"{package}.{name}"
-    return {"package": package, "components": {"status": "complete", "items": items}}
+    return {
+        "package": package,
+        "debuggable": debuggable,
+        "version_code": version_code,
+        "components": {"status": "complete", "items": items},
+    }
 
 
 def manifest_bytes(path: Path) -> bytes:

@@ -26,9 +26,7 @@ private const val SCORRIMENTI_MASSIMI = 12
  * l'avvio.
  */
 internal fun MacrobenchmarkScope.percorsoPrincipale() {
-    // Prima configurazione (Piano N° 57): su una copia nuova compare la guida; si chiude con «Più tardi».
-    device.wait(Until.hasObject(By.res(TARGET_PACKAGE, "firstRunLater")), 2_000L)
-    device.findObject(By.res(TARGET_PACKAGE, "firstRunLater"))?.click()
+    chiudiGuidaSePresente()
     device.wait(Until.hasObject(By.res(TARGET_PACKAGE, "statusText")), ATTESA_MS)
     val scroll = device.findObject(By.res(TARGET_PACKAGE, "scroll")) ?: return
     // Margini per non toccare le barre di sistema durante il gesto.
@@ -48,6 +46,16 @@ internal fun MacrobenchmarkScope.percorsoPrincipale() {
     device.waitForIdle()
     device.pressBack()
     device.wait(Until.hasObject(By.res(TARGET_PACKAGE, "scroll")), ATTESA_MS)
+}
+
+/**
+ * Prima configurazione (Piano N° 57): su una copia nuova compare la guida; si chiude con «Più
+ * tardi». Il benchmark la chiude una volta prima delle misure (i test connected disinstallano la
+ * copia alla fine, quindi ogni esecuzione riparte senza impostazioni).
+ */
+internal fun MacrobenchmarkScope.chiudiGuidaSePresente() {
+    device.wait(Until.hasObject(By.res(TARGET_PACKAGE, "firstRunLater")), 2_000L)
+    device.findObject(By.res(TARGET_PACKAGE, "firstRunLater"))?.click()
 }
 
 /** Cerca il pulsante «Dispositivi» scorrendo verso il basso fino a [SCORRIMENTI_MASSIMI] volte. */

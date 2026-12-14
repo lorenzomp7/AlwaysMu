@@ -54,7 +54,8 @@ android {
             // Piano N° 65: i tipi nonMinifiedRelease e benchmarkRelease che il plugin Baseline
             // Profile copia da release devono potersi installare sul telefono (come app a
             // parte, vedi androidComponents sotto), quindi release usa la stessa chiave fissa
-            // delle debug (gli APK pubblicati restano le debug).
+            // delle debug. Dal Piano N° 65 anche gli APK pubblicati nelle release sono questi
+            // (non debuggable, stessa firma, quindi si installano sopra le versioni precedenti).
             signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

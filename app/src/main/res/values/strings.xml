@@ -502,6 +502,8 @@
          pulsante di rigenerazione in «Come funziona il controllo» ed esiti. I token non compaiono mai. -->
     <string name="shortcut_controlla_ora">Controlla ora</string>
     <string name="shortcut_controlla_ora_long">Controlla ora se c\'è musica</string>
+    <string name="shortcut_notice_setup">Prima finisci la configurazione</string>
+    <string name="shortcut_notice_stopped">AlwaysMu è fermo: tocca Avvia controllo</string>
     <string name="shortcut_ferma">Ferma</string>
     <string name="shortcut_ferma_long">Ferma AlwaysMu</string>
     <string name="shortcut_note">Con una pressione lunga sull\'icona di AlwaysMu il launcher mostra le scorciatoie Controlla ora, Pausa 1 ora e Ferma, che puoi anche salvare sulla schermata Home.</string>

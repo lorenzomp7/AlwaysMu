@@ -1,6 +1,7 @@
 package com.alwaysmu.app
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -46,11 +47,22 @@ class ShortcutPolicyTest {
     }
 
     @Test
-    fun `a servizio fermo la pausa non fa nulla, controlla ora avvia come il pulsante, ferma vale`() {
-        assertEquals(ShortcutDecision.NoOp(ShortcutAction.PAUSE_1H), ShortcutPolicy.decide(pause, enabled = false))
+    fun `START_SERVICE non esiste piu, restano tre effetti`() {
         assertEquals(
-            ShortcutDecision.Execute(ShortcutAction.CHECK_NOW, ShortcutEffect.START_SERVICE),
+            listOf(ShortcutEffect.CHECK_NOW, ShortcutEffect.SNOOZE_60, ShortcutEffect.STOP_SERVICE),
+            ShortcutEffect.entries.toList(),
+        )
+    }
+
+    @Test
+    fun `a servizio fermo controlla ora e pausa non fanno nulla e dicono perche, ferma vale`() {
+        assertEquals(
+            ShortcutDecision.NoOp(ShortcutAction.CHECK_NOW, ShortcutNotice.SERVICE_STOPPED),
             ShortcutPolicy.decide(check, enabled = false),
+        )
+        assertEquals(
+            ShortcutDecision.NoOp(ShortcutAction.PAUSE_1H, ShortcutNotice.SERVICE_STOPPED),
+            ShortcutPolicy.decide(pause, enabled = false),
         )
         assertEquals(
             ShortcutDecision.Execute(ShortcutAction.STOP, ShortcutEffect.STOP_SERVICE),
@@ -76,10 +88,10 @@ class ShortcutPolicyTest {
     }
 
     @Test
-    fun `prima configurazione non finita nessuna scorciatoia fa nulla`() {
+    fun `prima configurazione non finita nessuna scorciatoia fa nulla e prevale su fermo`() {
         for (action in ShortcutAction.entries) for (enabled in listOf(false, true)) {
             assertEquals(
-                ShortcutDecision.NoOp(action),
+                ShortcutDecision.NoOp(action, ShortcutNotice.SETUP_NOT_DONE),
                 ShortcutPolicy.decide(action.action, enabled, setupDone = false),
             )
         }
@@ -98,19 +110,50 @@ class ShortcutPolicyTest {
             ShortcutPolicy.decide(check, enabled = true, setupDone = true),
         )
         assertEquals(
-            ShortcutDecision.Execute(ShortcutAction.CHECK_NOW, ShortcutEffect.START_SERVICE),
-            ShortcutPolicy.decide(check, enabled = false, setupDone = true),
-        )
-        assertEquals(
             ShortcutDecision.Execute(ShortcutAction.PAUSE_1H, ShortcutEffect.SNOOZE_60),
             ShortcutPolicy.decide(pause, enabled = true, setupDone = true),
         )
-        assertEquals(ShortcutDecision.NoOp(ShortcutAction.PAUSE_1H), ShortcutPolicy.decide(pause, false, true))
         for (enabled in listOf(false, true)) {
             assertEquals(
                 ShortcutDecision.Execute(ShortcutAction.STOP, ShortcutEffect.STOP_SERVICE),
                 ShortcutPolicy.decide(stop, enabled, setupDone = true),
             )
+        }
+    }
+
+    @Test
+    fun `noticeOf da l'avviso solo quando la scorciatoia non fa nulla`() {
+        assertEquals(ShortcutNotice.SERVICE_STOPPED, ShortcutPolicy.noticeOf(ShortcutPolicy.decide(check, false)))
+        assertEquals(ShortcutNotice.SETUP_NOT_DONE, ShortcutPolicy.noticeOf(ShortcutPolicy.decide(pause, true, false)))
+        assertNull(ShortcutPolicy.noticeOf(ShortcutPolicy.decide(stop, false)))
+        assertNull(ShortcutPolicy.noticeOf(ShortcutPolicy.decide(null, false)))
+        assertNull(ShortcutPolicy.noticeOf(ShortcutDecision.Reject))
+    }
+
+    @Test
+    fun `parseNotice riconosce solo il nome esatto`() {
+        assertEquals(ShortcutNotice.SETUP_NOT_DONE, ShortcutPolicy.parseNotice("SETUP_NOT_DONE"))
+        assertEquals(ShortcutNotice.SERVICE_STOPPED, ShortcutPolicy.parseNotice("SERVICE_STOPPED"))
+        for (bad in listOf(null, "", "setup_not_done", " SERVICE_STOPPED", "SERVICE_STOPPED ", "BOH")) {
+            assertNull("nome=$bad", ShortcutPolicy.parseNotice(bad))
+        }
+        for (n in ShortcutNotice.entries) assertEquals(n, ShortcutPolicy.parseNotice(n.name))
+    }
+
+    @Test
+    fun `messageRes sceglie il testo giusto per ogni avviso`() {
+        assertEquals(R.string.shortcut_notice_setup, ShortcutNotice.SETUP_NOT_DONE.messageRes)
+        assertEquals(R.string.shortcut_notice_stopped, ShortcutNotice.SERVICE_STOPPED.messageRes)
+        assertNotEquals(ShortcutNotice.SETUP_NOT_DONE.messageRes, ShortcutNotice.SERVICE_STOPPED.messageRes)
+    }
+
+    @Test
+    fun `invariante NoOp se e solo se c'e un avviso, da fermo mai Execute diverso da Ferma`() {
+        val actions = ShortcutAction.entries.map { it.action } + listOf(null, "", "boh", "android.intent.action.MAIN")
+        for (a in actions) for (enabled in listOf(false, true)) for (setup in listOf(false, true)) {
+            val d = ShortcutPolicy.decide(a, enabled, setup)
+            assertEquals("$a $enabled $setup", d is ShortcutDecision.NoOp, ShortcutPolicy.noticeOf(d) != null)
+            if (!enabled && d is ShortcutDecision.Execute) assertEquals(ShortcutAction.STOP, d.action)
         }
     }
 }

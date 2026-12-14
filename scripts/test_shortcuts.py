@@ -56,8 +56,9 @@ class MainActivityTest(unittest.TestCase):
         self.assertIn("FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY", handle)
         self.assertIn("ShortcutPolicy.decide(", handle)
         self.assertIn("setupDone = prefs.firstRunSetupDone == true", handle)
-        # A servizio fermo «Controlla ora» passa dall'avvio dell'interfaccia (permesso notifiche).
-        self.assertIn("ShortcutEffect.START_SERVICE -> startServiceFromUi()", handle)
+        # D-64a: «Controlla ora» a servizio fermo non accende il servizio.
+        self.assertNotIn("START_SERVICE", handle)
+        self.assertNotIn("startServiceFromUi", handle)
         # Avvio negato in primo piano: mai un crash.
         self.assertLess(handle.index("try {"), handle.index("when (decision.effect)"))
         self.assertIn("catch (_: IllegalStateException)", handle)

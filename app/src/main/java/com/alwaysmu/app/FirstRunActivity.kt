@@ -36,6 +36,9 @@ class FirstRunActivity : AppCompatActivity() {
 
     private var step = FirstRunStep.APP
 
+    /** Avviso breve della scorciatoia (Piano N° 64): snackbar sopra la barra fissa. */
+    private var notices: UiNotices? = null
+
     private lateinit var progressText: TextView
     private lateinit var progressBar: LinearProgressIndicator
     private lateinit var stepTitle: TextView
@@ -109,6 +112,13 @@ class FirstRunActivity : AppCompatActivity() {
         progressBar.max = FirstRunStep.entries.size
         setPaneTitles()
         render()
+        if (savedInstanceState == null) {
+            ShortcutPolicy.parseNotice(intent.getStringExtra(EXTRA_SHORTCUT_NOTICE))?.let { n ->
+                val root = findViewById<View>(R.id.firstRunRoot)
+                notices = UiNotices(root, R.id.firstRunBottomBar)
+                root.post { notices?.showInfo(getString(n.messageRes)) }
+            }
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -127,6 +137,7 @@ class FirstRunActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        notices?.onPause()
         if (::permissions.isInitialized) prefs.sp.unregisterOnSharedPreferenceChangeListener(prefListener)
         super.onPause()
     }
@@ -348,8 +359,15 @@ class FirstRunActivity : AppCompatActivity() {
         )
     }
 
-    private companion object {
+    companion object {
         /** Passo della guida in savedInstanceState (Piano N° 57): nome dell'enum. */
-        const val KEY_STEP = "first_run_step"
+        private const val KEY_STEP = "first_run_step"
+
+        /**
+         * Avviso di una scorciatoia che non ha fatto nulla (Piano N° 64, D-64b): nome di un
+         * [ShortcutNotice], mostrato qui perché la guida copre `MainActivity`. L'attività non è
+         * esportata: l'extra arriva solo dall'app.
+         */
+        const val EXTRA_SHORTCUT_NOTICE = "com.alwaysmu.app.extra.SHORTCUT_NOTICE"
     }
 }

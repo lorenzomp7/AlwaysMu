@@ -42,7 +42,7 @@ HSPLcom/alwaysmu/app/MusicController;->currentOutputKind()Lcom/alwaysmu/app/Outp
 Lcom/alwaysmu/app/MusicController;
 HSPLcom/alwaysmu/app/ShortcutPolicy;-><clinit>()V
 HSPLcom/alwaysmu/app/ShortcutPolicy;->decide(Ljava/lang/String;ZZ)Lcom/alwaysmu/app/ShortcutDecision;
-PLcom/alwaysmu/app/MainActivity;->handleShortcut(Landroid/content/Intent;)V
+PLcom/alwaysmu/app/MainActivity;->handleShortcut(Landroid/content/Intent;)Lcom/alwaysmu/app/ShortcutNotice;
 Lcom/alwaysmu/app/ShortcutPolicy;
 Lcom/alwaysmu/app/R;
 Lcom/alwaysmu/app/R$id;

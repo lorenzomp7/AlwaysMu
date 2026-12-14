@@ -107,10 +107,17 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   (in `onCreate` solo alla prima creazione e in `onNewIntent`; ignorata un'apertura dai recenti)
   decide con `ShortcutPolicy.decide(azione, enabled, setupDone)` e consuma l'azione: con la prima
   configurazione non finita nessuna scorciatoia fa nulla (le statiche esistono subito dopo
-  l'installazione); poi «Controlla ora» = `ACTION_CHECK_NOW` a servizio attivo e, a servizio
-  fermo, `startServiceFromUi()` come il pulsante Avvia (chiede il permesso delle notifiche),
-  «Pausa 1 ora» = `ACTION_SNOOZE_60`, la pausa temporanea di 1 ora, solo a servizio attivo (da
-  fermo non fa nulla), «Ferma» = `MusicWatchdogService.stop`; avvio/arresto in try/catch
+  l'installazione); poi «Controlla ora» = `ACTION_CHECK_NOW` solo a servizio attivo (da fermo non
+  lo accende, D-64a: `START_SERVICE` tolto), «Pausa 1 ora» = `ACTION_SNOOZE_60`, la pausa
+  temporanea di 1 ora, solo a servizio attivo (da fermo non fa nulla), «Ferma» = `MusicWatchdogService.stop`;
+  avvisi (D-64b, **aggiunta non prevista dall'Excel**): quando una scorciatoia non fa nulla
+  `ShortcutPolicy.noticeOf` dà il motivo (`ShortcutNotice`: `SETUP_NOT_DONE`, `SERVICE_STOPPED`) e
+  `messageRes` il testo («Prima finisci la configurazione», «AlwaysMu è fermo: tocca Avvia controllo»);
+  `handleShortcut` lo restituisce e `MainActivity` lo mostra con `reportError` (snackbar). Con la
+  configurazione non finita la guida copre `MainActivity`: l'avviso viaggia in `FirstRunActivity`
+  (`EXTRA_SHORTCUT_NOTICE`, `UiNotices` sopra la barra fissa) e compare lì. «Ferma» da fermo non
+  mostra avvisi;
+  avvio/arresto in try/catch
   (`IllegalStateException`, anche `ForegroundServiceStartNotAllowedException`); poi
   `reportShortcutUsed`. `MainActivity` è
   esportata: anche un'altra app può mandarle queste azioni (scelta accettata da Lorenzo); le
@@ -408,23 +415,21 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   (`MainActivity.onCreate`/`onResume`, `Prefs`, policy di prima configurazione/intervallo/
   fasce di silenzio/sezioni/permessi, `FirstRunActivity` e `PermissionPanel`, `MusicController`, `ShortcutPolicy` e `MainActivity.handleShortcut`, `R` e classi
   interne; `DevicesActivity` e dialogo scelta app solo post-avvio). Limiti onesti: è
-  manuale e **non misurato** (nessuna generazione da Macrobenchmark su telefono), quindi
-  il beneficio è presunto, non dimostrato; è **inerte sugli APK debug distribuiti** finora
-  (il profilo viene impacchettato in `assets/dexopt/baseline.prof`/`.profm` solo nelle
-  build release) e diventerà efficace solo con una futura distribuzione release, che è
-  una decisione di Lorenzo. `androidx.profileinstaller:profileinstaller:1.3.1` è dichiarato
-  esplicito in `app/build.gradle.kts` alla stessa versione già transitiva via appcompat
-  (nessun aggiornamento; il `ProfileInstallReceiver` è già in
-  `scripts/componenti-esportati.json` per entrambi i flavor, protetto da
-  `android.permission.DUMP`). Guardie in `scripts/test_baseline_profile.py` (sintassi HRF,
-  flag H/S/P, duplicati, tetto righe, classi e metodi esistenti nei sorgenti; senza la
-  guardia sullo step CI, rimossa per il fix CI). Lo step CI di packaging release
-  (assembla le release di entrambi i flavor e verifica che gli APK contengano
-  `assets/dexopt/baseline.prof` e `baseline.profm` non vuoti) è presente solo in locale,
-  non nel `.github/workflows/test.yml` remoto, per il 403 sul permesso workflows del
-  connettore: il packaging di `baseline.prof`/`baseline.profm` non è verificato in CI
-  finché Lorenzo non applica lo step manualmente o non concede il permesso workflows
-  alla GitHub App, poi step e guardia vanno reintrodotti insieme.
+  manuale e **non misurato sul Pixel**; dal 14/12/2026 le release pubblicate sono APK
+  **release** (non debuggable, stessa firma `debug.keystore`, quindi si installano sopra le
+  precedenti), che portano il profilo (`assets/dexopt/baseline.prof`/`.profm`): il beneficio
+  arriva sui telefoni, ma va ancora misurato (la misura dell'emulatore in CI non è quella del
+  Pixel). Cambia per chi usa l'app: l'APK non è più debuggable (niente `adb run-as` né
+  debugger sull'APK pubblicato; logcat funziona), nessun altro cambio di comportamento
+  (`isMinifyEnabled` resta false). `androidx.profileinstaller:profileinstaller:1.3.1` è
+  dichiarato esplicito in `app/build.gradle.kts` alla stessa versione già transitiva via
+  appcompat (il `ProfileInstallReceiver` è già in `scripts/componenti-esportati.json` per
+  entrambi i flavor, protetto da `android.permission.DUMP`). Guardie in
+  `scripts/test_baseline_profile.py` (sintassi HRF, flag H/S/P, duplicati, tetto righe,
+  classi e metodi esistenti nei sorgenti). Il packaging è verificato in CI da
+  `scripts/check_release_apk.py release` (profilo e `.profm` non vuoti, APK non debuggable,
+  stesso pacchetto, `versionCode` maggiore dell'ultima release): in `build-apk.yml` prima di
+  pubblicare e sulle PR nella job `apk-release` di `baseline-profile.yml`.
 - Modulo `:baselineprofile` (Piano N° 65, 13/12/2026, come dice l'Excel): `com.android.test` +
   `androidx.baselineprofile` 1.3.4 con `benchmark-macro-junit4` 1.3.4, `uiautomator` 2.3.0 e
   `androidx.test.ext:junit` 1.2.1 (androidx, Apache-2.0), stessi flavor dell'app, minSdk 28,
@@ -441,3 +446,17 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   (`androidComponents.onVariants`, `TARGET_PACKAGE` nel modulo): niente
   INSTALL_FAILED_VERSION_DOWNGRADE sopra l'APK pubblicato e l'app vera non si tocca. Comandi sul telefono (prima, generazione, dopo) in
   `baselineprofile/README.md`; guardie in `scripts/test_baselineprofile_module.py`.
+  Il benchmark chiude la guida di prima configurazione una volta per test
+  (`chiudiGuidaSePresente`), perché i test connected disinstallano la copia e ogni esecuzione
+  ripartirebbe con la guida.
+- `.github/workflows/baseline-profile.yml` (Piano N° 65, D-65a, 14/12/2026): su `pull_request`
+  (solo se cambiano `app/**`, `baselineprofile/**`, `scripts/**`, `.github/workflows/**`, `*.gradle.kts` o `gradle/**`) e `workflow_dispatch`, con permessi di sola
+  lettura e **nessuna pubblicazione**. Job `apk-release`: compila gli APK release come
+  `build-apk.yml` e lancia `check_release_apk.py release` e `componenti`. Job
+  `profilo-e-misura`: su un emulatore (API 34, x86_64, KVM) misura l'avvio a freddo, genera il
+  profilo di entrambi i flavor, misura di nuovo; `scripts/mediana_avvio.py` confronta le mediane
+  di `timeToInitialDisplayMs` e scrive il riepilogo (dice che la misura è dell'emulatore, non
+  del Pixel; se il tempo non scende emette un avviso e non fallisce). Artifact
+  `baseline-profile` (il profilo generato) e `benchmark-json`. Il job non può fare commit: il
+  profilo si mette nella repo a mano. Il permesso «workflows» della GitHub App (403 già visto per
+  `test.yml`) serve per spingere questo file e le modifiche a `build-apk.yml`.

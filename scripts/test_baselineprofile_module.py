@@ -12,7 +12,9 @@ androidx.profileinstaller (gratuite, Apache-2.0)». Senza Gradle e senza telefon
   CompilationMode.None() e Partial(BaselineProfileMode.Require));
 - :app applica il plugin, dipende da profileinstaller e da :baselineprofile, non genera
   nulla durante assemble, firma release con la chiave fissa; il profilo a mano resta;
-- la CI non lancia test strumentali (connected*, generate*BaselineProfile).
+- la CI di test e di pubblicazione non lancia test strumentali (connected*, generate*BaselineProfile);
+  solo il workflow `baseline-profile.yml` (emulatore, solo PR e avvio a mano) li lancia, senza
+  pubblicare nulla (D-65a).
 """
 
 import re
@@ -164,9 +166,41 @@ class AppTest(unittest.TestCase):
 class CiTest(unittest.TestCase):
     def test_la_ci_non_lancia_test_strumentali(self):
         for workflow in (ROOT / ".github" / "workflows").glob("*.yml"):
+            if workflow.name == "baseline-profile.yml":
+                continue  # è l'unico workflow che li lancia: vedi BaselineWorkflowTest
             contenuto = testo(workflow)
             for vietato in ("connected", "BaselineProfile", "baselineprofile", "BenchmarkRelease"):
                 self.assertNotIn(vietato, contenuto, f"{workflow.name}: {vietato}")
+
+
+class BaselineWorkflowTest(unittest.TestCase):
+    """Il workflow dell'emulatore (D-65a): solo PR e avvio a mano, mai pubblica."""
+
+    def setUp(self):
+        self.path = ROOT / ".github" / "workflows" / "baseline-profile.yml"
+        self.w = testo(self.path)
+
+    def test_trigger_e_percorsi(self):
+        self.assertTrue(self.path.is_file())
+        for voce in ("pull_request:", "workflow_dispatch:", '"app/**"', '"baselineprofile/**"',
+                     '"scripts/**"', '".github/workflows/**"', '"*.gradle.kts"', '"gradle/**"'):
+            self.assertIn(voce, self.w)
+
+    def test_copia_solo_la_variante_benchmark(self):
+        # I JSON del generatore (NonMinifiedRelease) hanno gli stessi nomi: non vanno mescolati.
+        self.assertEqual(self.w.count("-path '*BenchmarkRelease*'"), 2)
+        self.assertEqual(self.w.count("-exec cp --parents"), 2)
+        self.assertNotIn("-exec cp {} misure", self.w)
+
+    def test_emulatore_profilo_e_artifact(self):
+        for voce in ("suppressErrors=EMULATOR", "generateStandardReleaseBaselineProfile",
+                     "generateCompletaReleaseBaselineProfile", "upload-artifact"):
+            self.assertIn(voce, self.w)
+
+    def test_non_pubblica_nulla(self):
+        self.assertIn("contents: read", self.w)
+        for vietato in ("push:", "contents: write", "gh release"):
+            self.assertNotIn(vietato, self.w)
 
 
 if __name__ == "__main__":

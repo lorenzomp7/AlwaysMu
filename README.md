@@ -36,10 +36,12 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
 - *Scorciatoie del launcher*: con una pressione lunga sull'icona di AlwaysMu il launcher mostra
   *Controlla ora*, *Pausa 1 ora* e *Ferma*, che puoi anche salvare sulla schermata Home. Sono
   scorciatoie fisse dell'app, con queste protezioni:
-  - prima di aver finito o saltato la prima configurazione non fanno nulla;
-  - *Controlla ora* a servizio fermo lo avvia come *Avvia controllo*, con la richiesta del
-    permesso delle notifiche se manca;
-  - *Pausa 1 ora* agisce solo a servizio attivo: da fermo non fa nulla e non lo accende;
+  - prima di aver finito o saltato la prima configurazione non fanno nulla e compare l'avviso
+    *Prima finisci la configurazione*;
+  - *Controlla ora* a servizio fermo non lo avvia: compare l'avviso *AlwaysMu è fermo: tocca
+    Avvia controllo*;
+  - *Pausa 1 ora* agisce solo a servizio attivo: da fermo non fa nulla, non lo accende e mostra
+    lo stesso avviso;
   - *Ferma* spegne il servizio;
   - chiamate, fasce di silenzio e «chiedi alla connessione» valgono come sempre.
 
@@ -236,6 +238,8 @@ Requisiti: JDK 17+ e Android SDK (platform 35).
 ```
 
 Gli APK si trovano in `app/build/outputs/apk/standard/debug/` e `app/build/outputs/apk/completa/debug/`.
+Per gli APK come quelli delle release (non debuggable, con il profilo d'avvio):
+`./gradlew assembleStandardRelease assembleCompletaRelease`, in `app/build/outputs/apk/<flavor>/release/`.
 
 Struttura del codice (`app/src/main/java/com/alwaysmu/app/`):
 
@@ -278,7 +282,9 @@ l'APK viene compilato e pubblicato nella pagina **Releases** della repo
 (serve consentire l'installazione da origini sconosciute).
 
 Gli APK sono firmati sempre con la stessa chiave (`app/debug.keystore`, chiave di debug
-non segreta), quindi una nuova versione si installa sopra la precedente.
+non segreta), quindi una nuova versione si installa sopra la precedente. Gli APK delle release
+sono APK *release* (non debuggable) e includono il profilo d'avvio (Baseline Profile), che
+serve ad aprire l'app più in fretta; le impostazioni si conservano nell'aggiornamento.
 
 ## "App was denied access" / impostazioni con limitazioni
 

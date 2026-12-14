@@ -29,6 +29,8 @@ class StartupBenchmark {
     @Test
     fun startupConProfilo() = avvioAFreddo(CompilationMode.Partial(BaselineProfileMode.Require))
 
+    private var guidaChiusa = false
+
     private fun avvioAFreddo(compilationMode: CompilationMode) {
         rule.measureRepeated(
             packageName = TARGET_PACKAGE,
@@ -36,7 +38,17 @@ class StartupBenchmark {
             compilationMode = compilationMode,
             startupMode = StartupMode.COLD,
             iterations = ITERAZIONI,
-            setupBlock = { pressHome() },
+            setupBlock = {
+                // La guida compare solo sulla copia nuova: la si chiude una volta per test, così
+                // nessuna delle 10 iterazioni misura anche la prima configurazione.
+                if (!guidaChiusa) {
+                    startActivityAndWait()
+                    chiudiGuidaSePresente()
+                    killProcess()
+                    guidaChiusa = true
+                }
+                pressHome()
+            },
         ) {
             startActivityAndWait()
         }

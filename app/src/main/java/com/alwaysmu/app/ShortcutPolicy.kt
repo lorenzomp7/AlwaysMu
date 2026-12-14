@@ -12,11 +12,16 @@ enum class ShortcutAction(val id: String, val action: String, val rank: Int) {
 }
 
 /**
- * Effetto di una scorciatoia riconosciuta: cosa fa [MainActivity]. [START_SERVICE] è «Controlla
- * ora» a servizio fermo: passa dall'avvio dell'interfaccia (`startServiceFromUi`), che chiede il
- * permesso delle notifiche come il pulsante Avvia.
+ * Effetto di una scorciatoia riconosciuta: cosa fa [MainActivity]. «Controlla ora» agisce solo a
+ * servizio attivo: da fermo non lo accende (D-64a) e lo dice con un [ShortcutNotice].
  */
-enum class ShortcutEffect { CHECK_NOW, START_SERVICE, SNOOZE_60, STOP_SERVICE }
+enum class ShortcutEffect { CHECK_NOW, SNOOZE_60, STOP_SERVICE }
+
+/**
+ * Motivo dell'avviso breve quando una scorciatoia riconosciuta non fa nulla (D-64b, aggiunta
+ * non prevista dall'Excel).
+ */
+enum class ShortcutNotice { SETUP_NOT_DONE, SERVICE_STOPPED }
 
 /** Esito della decisione su un'azione arrivata a [MainActivity] (Piano N° 64). */
 sealed interface ShortcutDecision {
@@ -28,10 +33,10 @@ sealed interface ShortcutDecision {
     data object Reject : ShortcutDecision
 
     /**
-     * Scorciatoia riconosciuta che non fa nulla: prima configurazione non finita (qualunque
-     * azione), oppure «Pausa 1 ora» con il servizio fermo (non lo accende per metterlo in pausa).
+     * Scorciatoia riconosciuta che non fa nulla, con il motivo [notice]: prima configurazione non
+     * finita (qualunque azione), oppure «Controlla ora» e «Pausa 1 ora» con il servizio fermo.
      */
-    data class NoOp(val action: ShortcutAction) : ShortcutDecision
+    data class NoOp(val action: ShortcutAction, val notice: ShortcutNotice) : ShortcutDecision
 }
 
 /**
@@ -63,18 +68,29 @@ object ShortcutPolicy {
     /**
      * Decisione prima di ogni effetto. Le scorciatoie statiche esistono subito dopo
      * l'installazione: finché la prima configurazione non è finita ([setupDone] false) nessuna fa
-     * nulla ([ShortcutDecision.NoOp]). Dopo: «Pausa 1 ora» con il servizio fermo ([enabled]
-     * false) non fa nulla; «Controlla ora» a servizio fermo avvia il controllo come il pulsante
-     * Avvia ([ShortcutEffect.START_SERVICE], con la richiesta del permesso delle notifiche), a
-     * servizio attivo controlla subito; «Ferma» ferma (da fermo resta fermo).
+     * nulla ([ShortcutNotice.SETUP_NOT_DONE], che prevale sul servizio fermo). Dopo: con il
+     * servizio fermo ([enabled] false) «Controlla ora» e «Pausa 1 ora» non fanno nulla
+     * ([ShortcutNotice.SERVICE_STOPPED]) e non accendono il servizio; «Ferma» ferma sempre.
      */
     fun decide(intentAction: String?, enabled: Boolean, setupDone: Boolean = true): ShortcutDecision {
         val action = parse(intentAction) ?: return ShortcutDecision.Reject
-        if (!setupDone) return ShortcutDecision.NoOp(action)
-        if (action == ShortcutAction.PAUSE_1H && !enabled) return ShortcutDecision.NoOp(action)
-        if (action == ShortcutAction.CHECK_NOW && !enabled) {
-            return ShortcutDecision.Execute(action, ShortcutEffect.START_SERVICE)
+        if (!setupDone) return ShortcutDecision.NoOp(action, ShortcutNotice.SETUP_NOT_DONE)
+        if (!enabled && action != ShortcutAction.STOP) {
+            return ShortcutDecision.NoOp(action, ShortcutNotice.SERVICE_STOPPED)
         }
         return ShortcutDecision.Execute(action, effectOf(action))
     }
+
+    /** Avviso da mostrare; null se la scorciatoia agisce o se non è una scorciatoia. */
+    fun noticeOf(decision: ShortcutDecision): ShortcutNotice? = (decision as? ShortcutDecision.NoOp)?.notice
+
+    /** Avviso dall'extra della guida (nome esatto dell'enum), null se assente o sconosciuto. */
+    fun parseNotice(name: String?): ShortcutNotice? = ShortcutNotice.entries.firstOrNull { it.name == name }
 }
+
+/** Testo di ogni avviso: la scelta del messaggio sta qui, testata sulla JVM. */
+val ShortcutNotice.messageRes: Int
+    get() = when (this) {
+        ShortcutNotice.SETUP_NOT_DONE -> R.string.shortcut_notice_setup
+        ShortcutNotice.SERVICE_STOPPED -> R.string.shortcut_notice_stopped
+    }
