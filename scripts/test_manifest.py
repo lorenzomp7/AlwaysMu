@@ -48,6 +48,18 @@ def permessi(path: Path) -> list:
     return [el.get(f"{AND}name") or "" for el in ET.parse(path).getroot().iter("uses-permission")]
 
 
+class CompanionFeatureTest(unittest.TestCase):
+    """Su Android 14+ senza <uses-feature> companion_device_setup l'app andava in crash
+    all'apertura (MainActivity.onCreate): resta dichiarata, non obbligatoria."""
+
+    def test_uses_feature_companion_non_obbligatoria(self):
+        root = ET.parse(MANIFEST_MAIN).getroot()
+        feature = [f for f in root.findall("uses-feature")
+                   if f.get(f"{AND}name") == "android.software.companion_device_setup"]
+        self.assertEqual(len(feature), 1)
+        self.assertEqual(feature[0].get(f"{AND}required"), "false")
+
+
 class PermessiTest(unittest.TestCase):
     """Elenco chiuso dei permessi: nessun permesso nuovo senza aggiornare qui."""
 

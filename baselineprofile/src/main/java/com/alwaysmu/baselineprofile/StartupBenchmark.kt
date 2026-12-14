@@ -42,11 +42,16 @@ class StartupBenchmark {
                 // La guida compare solo sulla copia nuova: la si chiude una volta per test, così
                 // nessuna delle 10 iterazioni misura anche la prima configurazione.
                 if (!guidaChiusa) {
-                    // Sulla copia nuova MainActivity apre subito la guida e non disegna un frame
-                    // suo: startActivityAndWait non confermerebbe l'avvio. La guida si apre
-                    // direttamente con la shell (può avviare anche attività non esportate; le
-                    // classi restano com.alwaysmu.app.*, solo l'applicationId è .benchmark).
-                    device.executeShellCommand("am start -W -n $TARGET_PACKAGE/$GUIDA")
+                    // La guida si apre direttamente con la shell, senza passare da MainActivity
+                    // (la shell può avviare anche attività non esportate; le classi restano
+                    // com.alwaysmu.app.*, solo l'applicationId è .benchmark). La causa del primo
+                    // fallimento in CI («Unable to confirm activity launch completion») era il
+                    // crash di MainActivity.onCreate su Android 14+ per il <uses-feature>
+                    // companion_device_setup mancante, ora dichiarato; questo avvio diretto resta
+                    // per prudenza. L'esito di `am start` si controlla: senza «Status: ok» si
+                    // ferma subito con l'output, invece di aspettare 10 s una guida mai apparsa.
+                    val esito = device.executeShellCommand("am start -W -n $TARGET_PACKAGE/$GUIDA")
+                    check("Status: ok" in esito) { "am start della guida non riuscito: $esito" }
                     chiudiGuidaSePresente(attesaMs = 10_000L)
                     killProcess()
                     guidaChiusa = true
