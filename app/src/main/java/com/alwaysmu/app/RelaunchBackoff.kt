@@ -56,6 +56,20 @@ object RelaunchBackoff {
         return if (state.offlineUntilMs <= 0L || left <= 0L || left > OFFLINE_WAIT_MS) 0L else left
     }
 
+    /**
+     * true se un tentativo fallito senza Internet ha messo l'attesa per la rete e nessuno l'ha
+     * tolta (rete tornata, connessione, musica vista): vale anche con i 30 min già scaduti.
+     */
+    fun offlineWaitSet(state: State): Boolean = state.offlineUntilMs > 0L
+
+    /**
+     * Rete ancora assente a fine attesa: l'attesa riparte da [nowMs] (come [onOfflineFailure]),
+     * così [canLaunch] resta bloccato; viva e non scaduta resta com'è. Un orologio tornato
+     * indietro (fine oltre [OFFLINE_WAIT_MS]) conta come scaduta e si rinnova.
+     */
+    fun renewedOfflineWait(state: State, nowMs: Long): State =
+        if (offlineWaitSet(state) && offlineRemainingMs(state, nowMs) == 0L) onOfflineFailure(state, nowMs) else state
+
     fun onLaunch(state: State, nowMs: Long): State = state.copy(lastAttemptAtMs = nowMs)
 
     fun onConnection(): State = State()

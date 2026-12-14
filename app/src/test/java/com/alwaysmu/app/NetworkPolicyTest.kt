@@ -85,13 +85,19 @@ class NetworkPolicyTest {
     }
 
     @Test
-    fun `blocksStart vero solo con opt-in acceso e rete offline`() {
-        for (state in NetworkState.entries) {
-            assertFalse("spento, $state", NetworkPolicy.blocksStart(enabled = false, state = state))
+    fun `blocksStart vero solo con app che aspetta rete offline e attesa gia messa`() {
+        for (waits in listOf(false, true)) for (state in NetworkState.entries) for (wait in listOf(false, true)) {
+            assertEquals(
+                "$waits $state $wait",
+                waits && state == NetworkState.OFFLINE && wait,
+                NetworkPolicy.blocksStart(waits, state, wait),
+            )
         }
-        assertTrue(NetworkPolicy.blocksStart(enabled = true, state = NetworkState.OFFLINE))
-        assertFalse(NetworkPolicy.blocksStart(enabled = true, state = NetworkState.ONLINE))
-        assertFalse(NetworkPolicy.blocksStart(enabled = true, state = NetworkState.UNKNOWN))
+    }
+
+    @Test
+    fun `senza rete il primo tentativo parte`() {
+        assertFalse(NetworkPolicy.blocksStart(true, NetworkState.OFFLINE, false))
     }
 
     @Test
@@ -112,10 +118,10 @@ class NetworkPolicyTest {
     fun `si aspetta la rete per tutte le app tranne quelle con contenuti scaricati`() {
         assertTrue(NetworkPolicy.waitsForNetwork(hasOfflineContent = false))
         assertFalse(NetworkPolicy.waitsForNetwork(hasOfflineContent = true))
-        // Con contenuti scaricati l'avvio non si rimanda nemmeno offline.
-        assertFalse(NetworkPolicy.blocksStart(NetworkPolicy.waitsForNetwork(true), NetworkState.OFFLINE))
-        assertTrue(NetworkPolicy.blocksStart(NetworkPolicy.waitsForNetwork(false), NetworkState.OFFLINE))
-        assertFalse(NetworkPolicy.blocksStart(NetworkPolicy.waitsForNetwork(false), NetworkState.UNKNOWN))
+        // Con contenuti scaricati l'avvio non si rimanda nemmeno offline, con l'attesa già messa.
+        assertFalse(NetworkPolicy.blocksStart(NetworkPolicy.waitsForNetwork(true), NetworkState.OFFLINE, true))
+        assertTrue(NetworkPolicy.blocksStart(NetworkPolicy.waitsForNetwork(false), NetworkState.OFFLINE, true))
+        assertFalse(NetworkPolicy.blocksStart(NetworkPolicy.waitsForNetwork(false), NetworkState.UNKNOWN, true))
     }
 
     @Test

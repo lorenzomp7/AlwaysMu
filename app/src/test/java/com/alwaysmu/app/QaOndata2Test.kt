@@ -202,11 +202,11 @@ class QaOndata2Test {
 
     @Test
     fun `26 waitsForNetwork con blocksStart e shouldRecheck - un app con contenuti scaricati non aspetta mai`() {
-        for (offline in listOf(false, true)) for (state in NetworkState.entries) {
+        for (offline in listOf(false, true)) for (state in NetworkState.entries) for (wait in listOf(false, true)) {
             val waits = NetworkPolicy.waitsForNetwork(offline)
             assertEquals(!offline, waits)
-            val blocks = NetworkPolicy.blocksStart(waits, state)
-            assertEquals("$offline $state", !offline && state == NetworkState.OFFLINE, blocks)
+            val blocks = NetworkPolicy.blocksStart(waits, state, wait)
+            assertEquals("$offline $state $wait", !offline && state == NetworkState.OFFLINE && wait, blocks)
         }
         // Sequenza: rete persa → tornata. Senza contenuti scaricati si blocca e poi si ricontrolla.
         var prev: NetworkState? = null

@@ -4383,21 +4383,22 @@ class MusicWatchdogService : Service() {
                                 scheduleNext(StartGate.recheckDelayMs(plannedDelay, startupLeft))
                             }
                             else -> {
-                                // Rete (Piano N° 26): letta salvo app con «Ha contenuti scaricati»; senza rete
-                                // certamente assente si aspetta il suo ritorno (il callback
-                                // ricontrolla, il controllo periodico resta), altrimenti si
-                                // avvia come sempre. UNKNOWN non blocca (fail-open).
+                                // Rete (N° 26), salvo «Ha contenuti scaricati»: senza rete un tentativo, poi si aspetta.
                                 val networkAware = NetworkPolicy.waitsForNetwork(prefs.hasOfflineContent(selectedApp.key))
                                 val networkState = if (networkAware || prefs.relaunchOfflineUntilMs > 0L) {
                                     music.networkState()
                                 } else {
                                     null
                                 }
-                                // Stessa transizione del callback (N° 26): OFFLINE letto qui resta
-                                // «assente vista»; ONLINE toglie l'attesa per la rete.
+                                // Stessa transizione del callback (N° 26): OFFLINE resta «assente vista», ONLINE toglie l'attesa.
                                 if (networkState != null) onNetworkSeen(networkState)
+                                val offlineWait = RelaunchBackoff.offlineWaitSet(relaunchBackoffState())
+                                if (NetworkPolicy.keepsOfflineWait(networkAware, networkState, offlineWait)) {
+                                    val renewed = RelaunchBackoff.renewedOfflineWait(relaunchBackoffState(), System.currentTimeMillis())
+                                    if (renewed.offlineUntilMs != prefs.relaunchOfflineUntilMs) saveRelaunchBackoff(renewed)
+                                }
                                 if (selectedPackage != null && networkState != null &&
-                                    NetworkPolicy.blocksStart(networkAware, networkState)
+                                    NetworkPolicy.blocksStart(networkAware, networkState, offlineWait)
                                 ) {
                                     setStatus(getString(R.string.status_no_network))
                                 } else {
@@ -5624,13 +5625,12 @@ class MusicWatchdogService : Service() {
         // Ancora in caricamento dopo la ripresa: il collegamento resta aperto fino al tetto.
         val closedKept = if (BrowserResume.keepsOpenAtEnd(result, budget.steps.lastOrNull()?.cmd)) false else closeBrowser()
         // Fine tentativo: un'apertura U conta come L nel backoff (Piano N° 33).
-        // Senza Internet (Piano N° 26): un fallimento porta subito all'attesa lunga del punto 20,
-        // senza notifica dei fallimenti, e lo stato dice che si riprende al ritorno della rete.
+        // Senza Internet (N° 26): attesa lunga subito, senza notifica dei fallimenti; stato «Nessuna rete».
         val offlineFailure = NetworkPolicy.isOfflineFailure(
-            noMusic = result == AttemptResult.NO_MUSIC,
+            noMusic = NetworkPolicy.endsWithoutMusic(result),
             waitsForNetwork = attemptAppKey.isNotEmpty() &&
                 NetworkPolicy.waitsForNetwork(prefs.hasOfflineContent(attemptAppKey)),
-            state = if (result == AttemptResult.NO_MUSIC) music.networkState() else null,
+            state = if (NetworkPolicy.endsWithoutMusic(result)) music.networkState() else null,
         )
         val retry = if (offlineFailure) {
             RelaunchBackoff.Update(RelaunchBackoff.onOfflineFailure(relaunchBackoffState(), System.currentTimeMillis()))
@@ -5944,11 +5944,12 @@ class MusicWatchdogService : Service() {
         prefs.setRelaunchBackoff(state.consecutiveFailures, state.lastAttemptAtMs, state.noticeSent, state.offlineUntilMs)
     }
 
-    /** Azzera il backoff solo se suona l'app scelta ([RelaunchBackoff.resetsOnMusicSeen]). */
-    private fun clearRelaunchBackoffIfSelectedPlays(
-        selectedPackage: String? = effectivePackage(),
-    ) {
+    /** Azzera il backoff se suona l'app scelta; con musica locale senza app nota toglie solo l'attesa per la rete. */
+    private fun clearRelaunchBackoffIfSelectedPlays(selectedPackage: String? = effectivePackage()) {
         if (RelaunchBackoff.resetsOnMusicSeen(music.playingPackage(), selectedPackage)) clearRelaunchBackoff()
+        else if (NetworkPolicy.musicClearsOfflineWait(RelaunchBackoff.offlineWaitSet(relaunchBackoffState()),
+                music.isLocalMusicActive(), music.isInCall(), music.playingPackage(), selectedPackage, attemptEndedAtMs.takeIf { it > 0L }?.let { SystemClock.elapsedRealtime() - it }))
+            saveRelaunchBackoff(RelaunchBackoff.onNetworkOnline(relaunchBackoffState()))
     }
 
     /** Azzera tutto il backoff, compresa l'attesa per la rete (Piano N° 26). */

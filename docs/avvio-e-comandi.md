@@ -111,7 +111,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   `offlineUntilMs = now + OFFLINE_WAIT_MS` (30 min): contatore, `lastAttemptAtMs` e
   `noticeSent` non cambiano, quindi l'attesa per la rete non porta mai alla notifica dei
   fallimenti. `canLaunch` e `remainingMs` ne tengono conto (`offlineRemainingMs`; un orologio
-  tornato indietro di oltre 30 min la annulla). Si toglie a **ogni ONLINE** mentre è attiva,
+  tornato indietro di oltre 30 min la annulla; con la rete ancora assente si rinnova, `renewedOfflineWait`). Si toglie a **ogni ONLINE** mentre è attiva,
   qualunque sia lo stato prima (anche OFFLINE → UNKNOWN → ONLINE:
   `NetworkPolicy.clearsOfflineWait`), dal callback di rete e dal cancello di `runCheck`, con un
   ricontrollo subito (`NetworkPolicy.recheckOnOnline`); il ritorno della rete
@@ -119,6 +119,30 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   contatore restano. `clearRelaunchBackoff` (connessione vera, musica dell'app scelta) azzera
   tutto, attesa per la rete compresa. Test `RelaunchBackoffTest`, `NetworkPolicyTest`, guardia
   `scripts/test_offline_content.py`.
+  Correzione fix/26: senza rete si fa **un tentativo** (al massimo un'apertura), e solo se fallisce
+  con rete assente parte l'attesa per la rete. Il cancello di `runCheck` blocca con
+  `NetworkPolicy.blocksStart(waits, stato, attesa)` solo se l'attesa è già messa
+  (`RelaunchBackoff.offlineWaitSet`, `offlineUntilMs > 0`, letta dopo `onNetworkSeen`, anche con i
+  30 min scaduti); a scadenza con la rete ancora OFFLINE `renewedOfflineWait` la rinnova, quindi
+  nessun nuovo tentativo né apertura per tutta la modalità aereo (decisione di Lorenzo del
+  14/12/2026). Il rinnovo vale solo con la rete certamente assente (`NetworkPolicy.keepsOfflineWait`,
+  solo OFFLINE): con UNKNOWN (Wi-Fi mai validato) l'attesa scade al massimo 30 min dopo l'ultimo
+  OFFLINE visto, poi al massimo un'apertura e, se fallisce, il backoff della voce 20 (non conta
+  come fallimento senza rete). Limite raro dichiarato: un UNKNOWN di passaggio al primo controllo
+  dopo la scadenza può far riaprire l'app una volta. Musica locale vista suonare con l'attesa già
+  messa e fuori da una chiamata (`NetworkPolicy.musicClearsOfflineWait`): toglie solo
+  `offlineUntilMs` (come `onNetworkOnline`: minimo di 5 min e contatore restano) se suona l'app
+  scelta riconosciuta (`playingPackage` uguale, senza limite di tempo) oppure, nello standard dove
+  `playingPackage` è null, solo se parte entro 30 s (`LATE_START_MS`, la stessa soglia di
+  `finishStillStarting`) dalla fine del tentativo (`attemptEndedAtMs`): è la musica scaricata
+  partita dopo gli 8 s di verifica. Un video, un gioco o un vocale più tardi non la tolgono, e
+  con un'altra app riconosciuta che suona l'attesa resta. **Limiti residui**: se la musica
+  scaricata parte oltre 30 s l'attesa resta; se un audio estraneo parte entro 30 s dal tentativo
+  c'è al massimo un'apertura in più. Il tentativo senza musica che mette
+  l'attesa è NO_MUSIC o STILL_STARTING (`NetworkPolicy.endsWithoutMusic`). **Limite dichiarato**:
+  un tentativo CANCELLED (errore di sessione, voce 41, numero più alto: prevale) non mette
+  l'attesa per la rete e segue il backoff normale. Si riprende con ONLINE, una connessione vera
+  o la musica dell'app scelta. Test `NetworkSenzaReteTest`, `Qa26SenzaReteTest`.
 - `BrowserResume.kt`: ripresa senza aprire l'app (Piano N° 8 e 50): scelta del servizio esportato
   classico o Media3 (`BrowserPicker`, al massimo 2), decisione al collegamento, secondo servizio dopo
   un rifiuto rapido, tetto di 4 s, codici `BRW` del registro; collegamento tenuto dopo «ancora in
@@ -157,8 +181,8 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   **Cambio del comportamento di default**, voluto dalla voce dell'Excel e dichiarato come
   deviazione: il vecchio valore di `network_aware_retry` è ignorato (resta in `Prefs` solo come
   costante di versioni precedenti), quindi chi l'aveva spento (era il default) ora ha l'attesa
-  della rete per ogni app senza la casella: con la rete certamente assente AlwaysMu non apre
-  l'app e riprova quando la rete torna. UNKNOWN resta fail-open. Guardia
+  della rete per ogni app senza la casella: con la rete certamente assente AlwaysMu fa un
+  tentativo, poi aspetta e riprova quando la rete torna (correzione fix/26). UNKNOWN resta fail-open. Guardia
   `scripts/test_offline_content.py`, regola nei test JVM `NetworkPolicyTest`. Descrizione di
   partenza (l'opzione globale descritta qui sotto non esiste più):
 - `NetworkPolicy.kt`: retry consapevole della rete (Piano N° 26), opt-in `network_aware_retry` spento

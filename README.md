@@ -172,13 +172,21 @@ iniziale. In pratica, a ogni tentativo:
    in caricamento: nel frattempo manda solo il tasto PLAY. Dopo ogni apertura senza musica l'attesa
    cresce (5, 5, 5, 15 e poi 30 minuti); si azzera quando la musica parte con l'app scelta o
    quando colleghi cuffie o auto.
-6. **Senza rete** non apre l'app: lo stato dice «Nessuna rete: riprendo quando torna». L'attesa
+6. **Senza rete** fa un solo tentativo (al massimo un'apertura dell'app): così la musica scaricata
+   riparte anche senza la casella. Se il tentativo non fa partire la musica, AlwaysMu aspetta il
+   ritorno della rete con lo stato «Nessuna rete: riprendo quando torna», senza altri tentativi né
+   aperture, anche oltre i 30 minuti (l'attesa si rinnova finché la rete è assente). L'attesa
    per la rete vale per tutte le app tranne quelle con *Ha contenuti scaricati* (in *App
-   musicale*); dura al massimo 30 minuti ed è salvata (`relaunch_offline_until_ms`), quindi resta
+   musicale*); è salvata (`relaunch_offline_until_ms`), quindi resta
    anche se Android chiude AlwaysMu. Si toglie a ogni ritorno della rete, anche dopo uno stato
    incerto, e AlwaysMu ricontrolla subito; il ritorno della rete toglie solo questa attesa, non i
    5 minuti tra due aperture né il conto dei fallimenti. L'attesa per la rete non conta come
-   fallimento e non fa partire l'avviso «non riesce ad avviare la musica».
+   fallimento e non fa partire l'avviso «non riesce ad avviare la musica». Limite noto: se il tentativo
+   viene annullato da un errore della sessione dell'app (voce 41), l'attesa per la rete non parte.
+   Con una rete incerta (Wi-Fi mai validato) l'attesa non si rinnova: scade dopo 30 minuti e
+   vale il backoff normale. Se la musica scaricata parte in ritardo (entro 30 secondi dal tentativo, o l'app
+   scelta riconosciuta), l'attesa si toglie da sola; oltre i 30 secondi resta, e un audio estraneo
+   entro i 30 secondi può costare al massimo un'apertura in più.
 
 Con l'opzione *Apri l'app prima di play* l'app viene aperta subito: utile se il play «al buio»
 fa partire l'audio come una chiamata, con il suono «chiuso». Se con un dispositivo Bluetooth

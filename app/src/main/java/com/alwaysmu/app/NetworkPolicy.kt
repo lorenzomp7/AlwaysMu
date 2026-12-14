@@ -55,9 +55,48 @@ object NetworkPolicy {
      */
     fun waitsForNetwork(hasOfflineContent: Boolean): Boolean = !hasOfflineContent
 
-    /** true se l'avvio va rimandato: solo con l'opt-in [enabled] acceso e la rete certamente assente. */
-    fun blocksStart(enabled: Boolean, state: NetworkState): Boolean =
-        enabled && state == NetworkState.OFFLINE
+    /**
+     * true se l'avvio va rimandato (Piano N° 26): app che aspetta la rete, rete certamente assente
+     * e attesa per la rete già messa da un tentativo fallito senza rete ([offlineWaitActive],
+     * [RelaunchBackoff.offlineWaitSet]). Senza attesa si fa un tentativo; UNKNOWN non blocca mai.
+     */
+    fun blocksStart(waitsForNetwork: Boolean, state: NetworkState, offlineWaitActive: Boolean): Boolean =
+        waitsForNetwork && offlineWaitActive && state == NetworkState.OFFLINE
+
+    /**
+     * Esito di tentativo che vale come «senza musica» per l'attesa per la rete: NO_MUSIC e
+     * STILL_STARTING (app in caricamento che poi si ferma). PLAYING no; CANCELLED no, resta
+     * com'è (errore di sessione, voce 41, che prevale): limite dichiarato.
+     */
+    fun endsWithoutMusic(result: AttemptResult): Boolean =
+        result == AttemptResult.NO_MUSIC || result == AttemptResult.STILL_STARTING
+
+    /**
+     * true se l'attesa per la rete già messa va rinnovata alla scadenza ([RelaunchBackoff.renewedOfflineWait]):
+     * solo con la rete certamente assente (OFFLINE), come [blocksStart]. Con UNKNOWN (Wi-Fi mai
+     * validato) l'attesa scade: al massimo un'apertura, poi il backoff della voce 20. Limite
+     * raro dichiarato: un UNKNOWN di passaggio al primo controllo dopo la scadenza.
+     */
+    fun keepsOfflineWait(waitsForNetwork: Boolean, state: NetworkState?, offlineWaitActive: Boolean): Boolean =
+        waitsForNetwork && offlineWaitActive && state == NetworkState.OFFLINE
+
+    /** Entro quanti ms dalla fine di un tentativo una musica senza pacchetto è di AlwaysMu (come in `finishStillStarting`). */
+    const val LATE_START_MS = 30_000L
+
+    /**
+     * Musica locale vista suonare con l'attesa per la rete già messa (Piano N° 26): la toglie, fuori
+     * da una chiamata, se suona l'app scelta ([playingPackage] uguale a [selectedPackage], senza
+     * limite di tempo) o se non c'è pacchetto (standard) ma parte entro [LATE_START_MS] dalla fine
+     * del tentativo ([msSinceAttemptEnd], null = nessun tentativo): allora l'ha avviata AlwaysMu.
+     * Un video o un vocale più tardi non la tolgono. Come [clearsOfflineWait]: minimo di 5 min e
+     * contatore restano. Limite: audio estraneo entro 30 s, al massimo un'apertura in più.
+     */
+    fun musicClearsOfflineWait(
+        offlineWaitActive: Boolean, musicActive: Boolean, inCall: Boolean, playingPackage: String?, selectedPackage: String?,
+        msSinceAttemptEnd: Long?,
+    ): Boolean = offlineWaitActive && musicActive && !inCall &&
+        (playingPackage == selectedPackage && !playingPackage.isNullOrBlank() ||
+            playingPackage.isNullOrBlank() && msSinceAttemptEnd != null && msSinceAttemptEnd in 0..LATE_START_MS)
 
     /**
      * Tentativo finito senza musica mentre la rete è certamente assente, per un'app che aspetta
