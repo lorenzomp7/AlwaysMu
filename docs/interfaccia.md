@@ -201,7 +201,9 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   rete, fasce di silenzio, «Avvia la musica su», pausa automatica, attesa
   connessione con nota, nota e pulsante scorciatoie), «Risveglio con dispositivo associato»
   (descrizione, avviso non disponibile, controlli; toggle con id `sectionCompanion`) e
-  «Diagnostica» (metodo ricordato, registro, azzera; toggle con id `sectionDiag`). Mai
+  «Diagnostica» (metodo ricordato, registro, azzera; toggle con id `sectionDiag`; «Ultimi comandi» apre la
+  schermata «Registro», `EventLogActivity`, Piano N° 7: uscendo dalla principale un azzeramento in attesa, voce 60,
+  si compie subito, «Annulla» non c'è più e il «Registro» si apre vuoto con `EXTRA_RESET_PENDING`). Mai
   collassati: header, prima configurazione, introduzione, «App musicale», «Volume»,
   «Dispositivi», «Per funzionare bene», intervallo e «Controlla ora». Toggle `Button` a
   tutta larghezza (minimo 48dp, TextButton, `colorOnSurface`, 18sp grassetto, chevron

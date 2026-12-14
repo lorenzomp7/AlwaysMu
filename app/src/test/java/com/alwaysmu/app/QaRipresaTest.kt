@@ -580,7 +580,11 @@ class QaRipresaTest {
         val old = EventLog1012.parse(amlog1012)
         assertEquals(9, now.size)
         assertEquals(amlog1012, EventLog.write(now))
-        assertEquals(EventLogFormat1012.lines(old, zone), EventLogFormat.lines(now, zone))
+        // Uguale alla 1.0.12 salvo la prima nota, che dal Piano N° 7 è in ms esatti.
+        val before = EventLogFormat1012.lines(old, zone)
+        val after = EventLogFormat.lines(now, zone)
+        assertEquals(before.dropLast(1), after.dropLast(1))
+        assertEquals("17:00:21.001  Prima nota 20001 ms dopo la connessione (dopo un comando di AlwaysMu)", after.last())
     }
 
     @Test

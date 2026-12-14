@@ -55,11 +55,11 @@ class DiagnosticsEdgeTest {
     }
 
     @Test
-    fun `parse di 130 righe valide tiene le ultime 100`() {
-        val raw = (listOf(EventLog.HEADER) + (0 until 130).map { "${t0 + it}|NOISY|||0" }).joinToString("\n")
+    fun `parse di 260 righe valide tiene le ultime 200`() {
+        val raw = (listOf(EventLog.HEADER) + (0 until 260).map { "${t0 + it}|NOISY|||0" }).joinToString("\n")
         val back = EventLog.parse(raw)
-        assertEquals(100, back.size)
-        assertEquals(t0 + 30, back.first().atMs)
+        assertEquals(200, back.size)
+        assertEquals(t0 + 60, back.first().atMs)
     }
 
     @Test
@@ -69,9 +69,9 @@ class DiagnosticsEdgeTest {
     }
 
     @Test
-    fun `write di 130 eventi scrive 100 righe`() {
-        val text = EventLog.write((0 until 130).map { LogEvent(t0 + it, LogType.NOISY) })
-        assertEquals(101, text.split('\n').size)
+    fun `write di 260 eventi scrive 200 righe`() {
+        val text = EventLog.write((0 until 260).map { LogEvent(t0 + it, LogType.NOISY) })
+        assertEquals(201, text.split('\n').size)
     }
 
     @Test
@@ -154,7 +154,7 @@ class DiagnosticsEdgeTest {
     private fun randomText(r: Random, max: Int): String =
         buildString { repeat(r.nextInt(max)) { append(alphabet[r.nextInt(alphabet.length)]) } }
 
-    private fun validLog(r: Random): String = EventLog.write((0 until r.nextInt(150)).map {
+    private fun validLog(r: Random): String = EventLog.write((0 until r.nextInt(300)).map {
         LogEvent(t0 + it, LogType.entries[r.nextInt(LogType.entries.size)], "com.spotify.music", "PLAYING", r.nextLong(0, 100_000))
     })
 
@@ -187,7 +187,7 @@ class DiagnosticsEdgeTest {
     )
 
     @Test
-    fun `fuzz del registro mai eccezioni e al massimo 100 eventi`() {
+    fun `fuzz del registro mai eccezioni e al massimo 200 eventi`() {
         val r = Random(7)
         repeat(1500) {
             for (raw in candidates(r, EventLog.HEADER, validLog(r))) {

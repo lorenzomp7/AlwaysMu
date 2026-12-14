@@ -323,7 +323,7 @@ class QaInterazioniTest {
     fun `registro pieno nel caso peggiore resta sotto il limite di lettura`() {
         val longPkg = "a." + "b".repeat(97)
         assertTrue(MethodStatsCodec.isValidPackage(longPkg))
-        val events = (0 until 150).map {
+        val events = (0 until EventLog.MAX_EVENTS + 50).map {
             LogEvent(EventLog.MAX_AT_MS, LogType.SERVICE_OFF, longPkg, "ABCDEFGHIJKLMNOP", EventLog.MAX_VALUE)
         }
         val raw = EventLog.write(events)

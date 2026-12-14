@@ -373,7 +373,7 @@ class OreSilenzioTest(unittest.TestCase):
         self.assertNotIn("AlertDialog", companion)
         # Nell'attesa la schermata mostra già lo stato finale, senza scrivere nulla.
         self.assertIn("MethodStatsCodec.parse(if (diagResetPending) null else prefs.methodStatsRaw)", self.code)
-        self.assertIn("if (diagResetPending) emptyList() else EventLog.parse(prefs.eventLogRaw)", self.code)
+        self.assertIn("putExtra(EventLogActivity.EXTRA_RESET_PENDING, diagResetPending)", self.code)
         self.assertIn(
             "val count = if (companionRemovePending) 0 else companionAssociationCount() ?: return",
             corpo(self.code, "private fun refreshCompanionWake()"),

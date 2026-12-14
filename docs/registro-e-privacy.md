@@ -22,7 +22,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   `P_FAILED` («Apertura della playlist non riuscita») e `P_BLOCKED` («Playlist non aperta:
   AlwaysMu non può aprire l'app da qui»). L'URI non va nemmeno nello stato (guardia
   `scripts/test_playlist.py`).
-- `EventLog.kt`: registro «Ultimi comandi» (ultimi 100 eventi, anche le righe `BRW` della ripresa,
+- `EventLog.kt`: registro «Ultimi comandi» (ultimi 200 eventi, anche le righe `BRW` della ripresa,
   formato a righe, chiave `event_log`
   nel file di preferenze a parte `alwaysmu_diag` con `method_stats` e `diag_generation`; azzeramento
   per generazione, `DiagGeneration`, non per orario;
@@ -35,6 +35,23 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   `NUDGE`/`NUDGE_FAILED` col target, skip non registrati), codici chiusi e
   indice/percentuale, mai dispositivi in quelle righe, e testi italiani delle righe
   (`EventLogFormat`); pura e testata.
+- Aggiornamento del 14/12/2026 (Piano N° 7, revisione della PR #21):
+  - **200 eventi** (`MAX_EVENTS`). Il tetto `MAX_RAW_CHARS` è calcolato come se ognuno dei 200 eventi
+    avesse il nome (`MAX_EVENT_LINE_CHARS` 151 + `MAX_NAME_LINE_CHARS` 260 per evento, più l'intestazione:
+    82 206 caratteri: sovrastima sicura, il massimo reale, con i nomi solo su OUT+, OUT- e LRN, è più basso); il taglio in `write()` resta solo come sicurezza. Le righe salvate prima (fino a
+    100 eventi, ERR 180000, NAME) si leggono uguali.
+  - **Riga `SES`**: cambio di stato della sessione dell'app seguita, solo versione completa con
+    accesso alle notifiche (standard e completa senza accesso: nessuna riga). `pkg` = app seguita,
+    `value` = `PlaybackState.STATE_*`, mai titolo, artista o messaggio. Una riga per ogni stato nuovo
+    dello stesso pacchetto, anche i passaggi e anche durante un tentativo, la prima osservazione
+    compresa; mai per `STATE_ERROR` (c'è `ERR`, Piano N° 41), che però diventa l'ultimo stato visto.
+    Logica in `SessionStateLog.kt`; testo «Stato della sessione di Spotify: in riproduzione (PLAYING)».
+    Una versione vecchia scarta la riga (codice sconosciuto).
+  - **Prima nota in ms**: «Prima nota 13200 ms dopo la connessione (…)» (`EventLogFormat.millis`).
+  - **Schermata «Registro»** (`EventLogActivity`, non esportata) al posto della finestra: una riga per
+    vista, date come intestazioni per TalkBack, Copia e Condividi; vuota con l'azzeramento in
+    attesa (Piano N° 60): aprire «Ultimi comandi» esce dalla schermata principale, quindi l'azzeramento in attesa si compie in quel momento, «Annulla» non c'è più e il «Registro» si apre vuoto (`EXTRA_RESET_PENDING`).
+  - Test: `SessionStateLogTest`, `EventLogScreenTest`, `EventLogTest`, `EventLogNameTest`, `EventLogFormatTest`.
 - Aggiornamento del 13/12/2026 (Piano N° 7 alla lettera, «connessione/scollegamento uscita
   (tipo e nome)»): le righe `OUT+` e `OUT-` hanno anche il nome del dispositivo, e per
   coerenza la riga `LRN` della 24.
@@ -49,7 +66,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
     la sola riga NAME (3 campi, codice sconosciuto) e mostra l'evento col tipo, come prima. Una
     riga NAME fuori posto (orfana, dopo un altro tipo, con orario diverso, doppia o con una
     codifica non valida) si ignora. Il testo scritto resta sempre sotto `MAX_RAW_CHARS`
-    togliendo gli eventi più vecchi.
+    (calcolato come se ogni evento avesse il nome, il taglio degli eventi più vecchi è solo una sicurezza).
   - **Testi**: «Collegato: Bluetooth WH-1000XM4», «Scollegato: Bluetooth WH-1000XM4»,
     «Imparato: apro prima l'app su WH-1000XM4, l'audio usciva come una chiamata».
   - **Privacy**: il nome sta solo nel registro, nel file `alwaysmu_diag`, che da questa voce

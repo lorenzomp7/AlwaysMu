@@ -423,6 +423,11 @@ class CompatibilitaTest(unittest.TestCase):
         self.assertEqual("false", trial.get(f"{AND}exported"))
         self.assertEqual(".CompatibilityActivity", trial.get(f"{AND}parentActivityName"))
         self.assertEqual([], list(trial.iter("intent-filter")))
+        # Schermata «Registro» (Piano N° 7): non esportata, senza filtri, aperta da «Ultimi comandi».
+        log = activities[".EventLogActivity"]
+        self.assertEqual("false", log.get(f"{AND}exported"))
+        self.assertEqual(".MainActivity", log.get(f"{AND}parentActivityName"))
+        self.assertEqual([], list(log.iter("intent-filter")))
 
     def test_nessun_permesso_o_componente_nuovo_query_solo_view_https(self):
         root = ET.parse(MAIN / "AndroidManifest.xml").getroot()
@@ -454,6 +459,7 @@ class CompatibilitaTest(unittest.TestCase):
         for flavor in ("standard", "completa"):
             self.assertNotIn("com.alwaysmu.app.CompatibilityActivity", componenti[flavor])
             self.assertNotIn("com.alwaysmu.app.AppTrialActivity", componenti[flavor])
+            self.assertNotIn("com.alwaysmu.app.EventLogActivity", componenti[flavor])
         completa = (ROOT / "app" / "src" / "completa" / "AndroidManifest.xml").read_text(
             encoding="utf-8"
         )

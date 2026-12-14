@@ -130,6 +130,13 @@
             android:parentActivityName=".MainActivity"
             android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
 
+        <!-- Schermata «Registro» (Piano N° 7): registro «Ultimi comandi» con Copia e Condividi, solo
+             dall'app, nessun permesso; nome e icona quelli di AlwaysMu (titolo con setTitle). -->
+        <activity
+            android:name=".EventLogActivity"
+            android:exported="false"
+            android:parentActivityName=".MainActivity" />
+
         <!-- «Prova app» (Piano N° 21, fase B): prova reale dei metodi, non esportata, aperta solo
              da «Prova questa app». Niente ricreazione alla rotazione: la prova continua. -->
         <activity

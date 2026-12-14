@@ -55,6 +55,8 @@ class MusicWatchdogService : Service() {
     private val playPauseLock = PlayPauseLock()
     /** Registro «Ultimi comandi» (Piano N° 7): in memoria, scritto solo a fine tentativo o dopo un evento. */
     private val eventLog = EventLogBuffer()
+    /** Ultimo stato della sessione seguita scritto nel registro: una riga SES per cambio (Piano N° 7). */
+    private val sessionStateLog = SessionStateLog()
     /** Ordine dei metodi del tentativo in corso (Piano N° 9), statistiche lette all'inizio e generazione. */
     private var plan = MethodRanker.order(null, BuildConfig.HAS_MEDIA_LISTENER)
     private var attemptStats: AppMethodStats? = null
@@ -1552,10 +1554,8 @@ class MusicWatchdogService : Service() {
         }
     }
 
-    /**
-     * Versione completa: stato della sessione scelta. ERROR annulla il tentativo attivo; durante
-     * l'errore nessuna apertura (41). Anticipano il controllo solo ERROR e il cambio di sessione.
-     */
+    /** Completa: stato della sessione scelta, ogni cambio in una riga SES (Piano N° 7); ERROR annulla il tentativo attivo
+     * e blocca le aperture finché dura (41). Anticipano il controllo solo ERROR e il cambio di sessione. */
     private fun onSessionState(
         sessionPackage: String?,
         state: Int,
@@ -1565,6 +1565,7 @@ class MusicWatchdogService : Service() {
         if (!prefs.enabled || destroyed) return
         val selectedPackage = effectivePackage()
         if (sessionPackage != selectedPackage) return
+        sessionStateLog.change(selectedPackage, state)?.let { log(LogType.SESSION_STATE, selectedPackage.orEmpty(), value = it); flushLog() }
         updateSessionError(
             inError = state == PauseDetector.STATE_ERROR,
             selectedPackage = selectedPackage,
@@ -1582,8 +1583,7 @@ class MusicWatchdogService : Service() {
         }
         // Durante un tentativo di avvio gli stati della sessione sono di AlwaysMu, non dell'utente.
         if (attemptInProgress) return
-        // Durante la prova reale dei metodi (Piano N° 21) play e pausa sono della prova: nessuna
-        // pausa dell'utente da riconoscere.
+        // Prova reale dei metodi (Piano N° 21): play e pausa sono della prova, nessuna pausa dell'utente.
         if (TrialGate.holds(SystemClock.elapsedRealtime())) {
             pauseDetector.reset()
             return
@@ -5716,8 +5716,7 @@ class MusicWatchdogService : Service() {
 
     // ---------- Registro «Ultimi comandi» (Piano N° 7) ----------
 
-    /** Solo in memoria: mai scritture sul disco qui (si chiama anche dalla verifica a passi). */
-    /** [name]: nome del dispositivo, solo per OUT+, OUT- e LRN (Piano N° 7); il registro lo ripulisce. */
+    /** Solo in memoria, mai sul disco (anche dalla verifica a passi); [name] solo per OUT+, OUT- e LRN (Piano N° 7). */
     private fun log(type: LogType, pkg: String = "", detail: String = "", value: Long = 0L, name: String = "") {
         eventLog.add(LogEvent(System.currentTimeMillis(), type, pkg, detail, value, name), prefs.diagGeneration)
     }

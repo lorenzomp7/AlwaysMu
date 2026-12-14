@@ -113,21 +113,34 @@ class EventLogNameTest {
     }
 
     @Test
-    fun `nomi lunghi su 100 eventi restano sotto il tetto del registro`() {
-        // 40 caratteri che diventano 6 ciascuno una volta codificati, pacchetti da 100 caratteri.
+    fun `nomi e pacchetti al massimo su 200 eventi - restano tutti e 200`() {
+        // Caso peggiore: 40 caratteri che diventano 6 ciascuno una volta codificati, pacchetti da 100 caratteri.
         val name = "x" + "\u2028".repeat(38) + "y"
         val pkg = "com." + "a".repeat(96)
         assertTrue(MethodStatsCodec.isValidPackage(pkg))
-        val events = (0 until 100).map {
-            LogEvent(t0 + it, LogType.LEARN, pkg, "OPEN_FIRST", 'B'.code.toLong(), name = name)
-        }
+        val events = (0 until 200).map {
+            val type = if (it % 2 == 0) LogType.OUTPUT_ON else LogType.LEARN
+            LogEvent(EventLog.MAX_AT_MS - it, type, pkg, "ABCDEFGHIJKLMNOP", EventLog.MAX_VALUE, name = name)
+        }.sortedBy { it.atMs }
         assertEquals(40, events.first().sanitized().name.length)
         val text = EventLog.write(events)
-        assertTrue(EventLog.write(events.take(1)).length * 100 > EventLog.MAX_RAW_CHARS)
         assertTrue(text.length <= EventLog.MAX_RAW_CHARS)
-        val back = EventLog.parse(text)
-        assertTrue(back.isNotEmpty())
-        assertEquals(events.last().sanitized(), back.last())
+        assertTrue(text.length > 32_000)
+        assertEquals(200, EventLog.parse(text).size)
+        assertEquals(events.map { it.sanitized() }, EventLog.parse(text))
+    }
+
+    @Test
+    fun `tetto del registro calcolato sul caso peggiore`() {
+        // Il codice più lungo è di 6 caratteri (SNOOZE, RESUME): il piano ne contava 5.
+        assertTrue(LogType.entries.maxOf { it.code.length } <= 6)
+        val pkg = "com." + "a".repeat(96)
+        val plain = LogEvent(EventLog.MAX_AT_MS, LogType.SNOOZE, pkg, "ABCDEFGHIJKLMNOP", EventLog.MAX_VALUE)
+        assertEquals(EventLog.MAX_EVENT_LINE_CHARS, EventLog.write(listOf(plain)).length - 6)
+        val named = plain.copy(type = LogType.OUTPUT_ON, name = "x" + "\u2028".repeat(38) + "y")
+        assertTrue(EventLog.write(listOf(named)).length - 6 <= EventLog.MAX_EVENT_LINE_CHARS + EventLog.MAX_NAME_LINE_CHARS)
+        assertEquals(6 + EventLog.MAX_EVENTS * (EventLog.MAX_EVENT_LINE_CHARS + EventLog.MAX_NAME_LINE_CHARS), EventLog.MAX_RAW_CHARS)
+        assertEquals(82_206, EventLog.MAX_RAW_CHARS)
     }
 
     @Test

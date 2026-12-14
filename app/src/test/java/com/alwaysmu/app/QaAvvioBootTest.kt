@@ -670,7 +670,7 @@ class QaAvvioBootTest {
     }
 
     @Test
-    fun `QA28 registro misto con HOLD resta in ordine e tagliato a 100`() {
+    fun `QA28 registro misto con HOLD resta in ordine e tagliato agli ultimi MAX_EVENTS`() {
         val r = Random(28)
         val evs = (0 until 170).map { i ->
             if (i % 9 == 0) LogEvent(1_764_590_400_000L + i, LogType.HOLD, "", if (r.nextBoolean()) "BOOT" else "UPDATE", r.nextLong(0, hour))
@@ -678,7 +678,7 @@ class QaAvvioBootTest {
         }
         val back = EventLog.parse(EventLog.write(evs))
         assertEquals(evs.takeLast(EventLog.MAX_EVENTS), back)
-        // Unione con quelli già salvati: stessi ultimi 100.
+        // Unione con quelli già salvati: stessi ultimi MAX_EVENTS.
         assertEquals(evs.takeLast(EventLog.MAX_EVENTS), EventLog.merge(back.take(40), back.drop(40)))
         // Buffer del servizio: la riga HOLD sopravvive a un azzeramento solo se è dopo.
         val buf = EventLogBuffer()

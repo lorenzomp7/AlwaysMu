@@ -419,8 +419,8 @@ class QaForkTest {
     }
 
     @Test
-    fun `tempi connessione documenta misure perse quando il registro supera 100 eventi`() {
-        // Rischio: l'apprendimento vive solo nel registro diagnostico (100 eventi, azzerabile).
+    fun `tempi connessione documenta misure perse quando il registro supera MAX_EVENTS eventi`() {
+        // Rischio: l'apprendimento vive solo nel registro diagnostico (MAX_EVENTS eventi, azzerabile).
         val learned = List(3) { note(spotify, "SELF", 13_000L) }
         assertEquals(14_000L, ConnectionTimingPolicy.timings(0, listOf(spotify), spotify, EventLog.parse(EventLog.write(learned))).connectionGraceMs)
         val noise = List(EventLog.MAX_EVENTS) { LogEvent(1_700_000_000_000L, LogType.COMMAND, spotify, "S", 0L) }

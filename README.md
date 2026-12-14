@@ -86,11 +86,13 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
 - *Avviso di ripartenza* (sempre attivo, canale *Avvio*): se Android nega l'apertura in
   background, una notifica *Tocca per far ripartire …* apre l'app e preme Play con un tocco,
   senza concedere *Mostra sopra altre app*. Sparisce appena suona la musica o dopo un minuto.
-- *Ultimi comandi*: registro degli ultimi 100 eventi (connessioni e scollegamenti per tipo di
+- *Ultimi comandi*: registro degli ultimi 200 eventi (connessioni e scollegamenti per tipo di
   uscita, attesa dopo la connessione, chiamate, pause, comandi con il metodo usato, esiti e
-  millisecondi dalla connessione alla prima nota), con *Copia* e *Condividi*. Non contiene nomi
-  né indirizzi dei dispositivi. Nella versione completa con l'accesso alle notifiche concesso,
-  il registro aggiunge una riga di diagnostica sul brano osservato dopo un tentativo riuscito e dopo
+  millisecondi dalla connessione alla prima nota), in una schermata *Registro* con *Copia* e
+  *Condividi*. Contiene il nome del dispositivo, mai l'indirizzo, e resta sul telefono (escluso
+  dal backup). Nella versione completa con l'accesso alle notifiche concesso, il registro aggiunge
+  i cambi di stato della sessione dell'app (in riproduzione, in pausa, in caricamento…) e una
+  riga di diagnostica sul brano osservato dopo un tentativo riuscito e dopo
   la prima ripresa da sola dopo la connessione (stesso brano e posizione coerente, ripartito
   dall'inizio, indietro o avanti, brano diverso, altra app, o confronto non possibile): serve a
   capire se l'app riprende da dove era, senza correggere nulla e senza cambiare esito o metodo

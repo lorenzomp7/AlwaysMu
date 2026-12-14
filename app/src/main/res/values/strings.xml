@@ -496,11 +496,11 @@
     <string name="method_summary_none">%1$s: nessun metodo ricordato, ordine standard</string>
     <string name="method_summary_off">Memoria del metodo spenta: ordine standard per tutte le app</string>
     <string name="log_button">Ultimi comandi</string>
-    <string name="log_title">Ultimi comandi</string>
+    <!-- Titolo della schermata «Registro» (Piano N° 7) -->
+    <string name="log_title">Registro degli ultimi comandi</string>
     <string name="log_empty">Registro vuoto: qui compariranno connessioni, comandi ed esiti.</string>
     <string name="log_copy">Copia</string>
     <string name="log_share">Condividi</string>
-    <string name="log_close">Chiudi</string>
     <string name="log_copied">Registro copiato</string>
     <string name="diag_reset">Azzera metodi, registro e controlli</string>
     <string name="diag_reset_done">Metodi, registro e controlli azzerati</string>

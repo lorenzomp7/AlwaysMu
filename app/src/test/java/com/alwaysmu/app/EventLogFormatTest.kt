@@ -110,27 +110,77 @@ class EventLogFormatTest {
         )
         assertEquals("Fascia di silenzio", text(LogType.QUIET))
         assertEquals(
-            "Prima nota 13,2 s dopo la connessione (dopo un comando di AlwaysMu)",
+            "Prima nota 13200 ms dopo la connessione (dopo un comando di AlwaysMu)",
             text(LogType.FIRST_NOTE, detail = "CMD", value = 13_200),
         )
         assertEquals(
-            "Prima nota 2,0 s dopo la connessione (partita da sola: autoradio o app)",
+            "Prima nota 2000 ms dopo la connessione (partita da sola: autoradio o app)",
             text(LogType.FIRST_NOTE, detail = "SELF", value = 2_000),
         )
         assertEquals(
-            "Prima nota 12,0 s dopo la connessione (rilevata oltre la finestra iniziale)",
+            "Prima nota 12000 ms dopo la connessione (rilevata oltre la finestra iniziale)",
             text(LogType.FIRST_NOTE, detail = "LATE", value = 12_000),
         )
         assertEquals(
-            "Prima nota 12,0 s dopo la connessione (rilevata da un'altra app)",
+            "Prima nota 12000 ms dopo la connessione (rilevata da un'altra app)",
             text(LogType.FIRST_NOTE, detail = "OTHER", value = 12_000),
         )
         assertEquals(
-            "Prima nota 12,0 s dopo la connessione (app non identificata)",
+            "Prima nota 12000 ms dopo la connessione (app non identificata)",
             text(LogType.FIRST_NOTE, detail = "UNKNOWN", value = 12_000),
         )
         assertEquals("Registro e metodi azzerati", text(LogType.CLEARED))
         assertEquals("Controllo fermato", text(LogType.SERVICE_OFF))
+    }
+
+    @Test
+    fun `millisecondi esatti`() {
+        assertEquals("0 ms", EventLogFormat.millis(-5))
+        assertEquals("850 ms", EventLogFormat.millis(850))
+        assertEquals("13200 ms", EventLogFormat.millis(13_200))
+    }
+
+    @Test
+    fun `riga SES a parole col nome Android`() {
+        val attesi = listOf(
+            "nessuno stato (NONE)", "ferma (STOPPED)", "in pausa (PAUSED)", "in riproduzione (PLAYING)",
+            "avanti veloce (FAST_FORWARDING)", "indietro veloce (REWINDING)", "in caricamento (BUFFERING)",
+            "errore (ERROR)", "in connessione (CONNECTING)", "verso il brano precedente (SKIPPING_TO_PREVIOUS)",
+            "verso il brano successivo (SKIPPING_TO_NEXT)", "verso un brano della coda (SKIPPING_TO_QUEUE_ITEM)",
+        )
+        for ((i, t) in attesi.withIndex()) {
+            assertEquals("Stato della sessione di Spotify: $t", text(LogType.SESSION_STATE, spotify, value = i.toLong()))
+        }
+        assertEquals("Stato della sessione di Spotify: stato 42", text(LogType.SESSION_STATE, spotify, value = 42))
+        assertEquals("Stato della sessione di Spotify: stato 10000000000", text(LogType.SESSION_STATE, spotify, value = 10_000_000_000L))
+        assertEquals("Stato della sessione di app sconosciuta: in pausa (PAUSED)", text(LogType.SESSION_STATE, "", value = 2))
+    }
+
+    @Test
+    fun `riconnessione in ordine connessione, attesa, Play, PLAYING con i millisecondi`() {
+        val base = java.time.ZonedDateTime.of(2026, 12, 14, 8, 15, 2, 517_000_000, rome).toInstant().toEpochMilli()
+        val events = listOf(
+            LogEvent(base, LogType.OUTPUT_ON, detail = "BLUETOOTH", name = "WH-1000XM4"),
+            LogEvent(base + 4, LogType.GRACE, value = 3_000),
+            LogEvent(base + 3_010, LogType.ATTEMPT, spotify, "SBKL"),
+            LogEvent(base + 3_012, LogType.COMMAND, spotify, "S"),
+            LogEvent(base + 3_391, LogType.SESSION_STATE, spotify, value = 3),
+            LogEvent(base + 3_392, LogType.FIRST_NOTE, detail = "CMD", value = 3_391),
+            LogEvent(base + 3_400, LogType.RESULT, spotify, "PLAYING", 380),
+        )
+        assertEquals(
+            listOf(
+                "— 14/12/2026 —",
+                "08:15:02.517  Collegato: Bluetooth WH-1000XM4",
+                "08:15:02.521  Attesa dopo la connessione: 3,0 s",
+                "08:15:05.527  Musica ferma: tentativo con Spotify (ordine: sessione → tasto all'app → tasto di sistema → apertura dell'app)",
+                "08:15:05.529  Comando a Spotify: sessione",
+                "08:15:05.908  Stato della sessione di Spotify: in riproduzione (PLAYING)",
+                "08:15:05.909  Prima nota 3391 ms dopo la connessione (dopo un comando di AlwaysMu)",
+                "08:15:05.917  Esito: musica partita (380 ms)",
+            ),
+            EventLogFormat.lines(EventLog.parse(EventLog.write(events)), rome),
+        )
     }
 
     @Test

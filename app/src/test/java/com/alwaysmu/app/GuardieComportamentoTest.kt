@@ -31,6 +31,7 @@ class GuardieComportamentoTest {
             LogType.TRACK to "TRK",
             LogType.HOME to "HOME",
             LogType.COMMAND to "CMD",
+            LogType.SESSION_STATE to "SES",
         )
         for ((type, code) in attesi) {
             assertEquals(code, type.code)

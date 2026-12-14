@@ -6,7 +6,7 @@ import com.google.android.material.snackbar.Snackbar
 /**
  * Avvisi brevi (Piano N° 60): snackbar Material sulla radice della schermata. Nella
  * principale ancorate sopra la barra fissa in basso ([anchorId], Piano N° 55), così non la
- * coprono mai; in «Dispositivi», che non ha barra, senza ancora ([anchorId] null).
+ * coprono mai; in «Dispositivi», che non ha barra, senza ancora ([anchorId] null); la schermata «Registro» ha la sua barra Copia/Condividi e la usa come ancora.
  * Niente CoordinatorLayout, colori Material di default, una alla volta (la nuova chiude la
  * precedente) e nessun annuncio TalkBack aggiuntivo oltre alla snackbar stessa; chiuse
  * uscendo dalla schermata ([onPause]). Sostituiscono i Toast: con azione «Annulla»/«Riprova»

@@ -11,7 +11,7 @@ enum class LogType(val code: String) {
     GRACE("GRACE"), CALL("CALL"), CALL_END("CALL-"), SNOOZE("SNOOZE"), RESUME("RESUME"),
     ATTEMPT("TRY"), COMMAND("CMD"), RESULT("RES"), FIRST_NOTE("NOTE"), CLEARED("CLR"), BROWSER("BRW"),
     HOLD("HOLD"), ASK("ASK"), QUIET("QUIET"), SESSION_ERROR("ERR"), SPOTIFY("SPOT"), LAUNCH("LNCH"),
-    TRACK("TRK"), HOME("HOME"), VOLUME("VOL"), LEARN("LRN");
+    TRACK("TRK"), HOME("HOME"), VOLUME("VOL"), LEARN("LRN"), SESSION_STATE("SES");
 
     companion object {
         fun fromCode(c: String): LogType? = entries.firstOrNull { it.code == c }
@@ -27,7 +27,7 @@ enum class LogType(val code: String) {
  * file diag, escluso da backup e trasferimento.
  * - OUT+/DUP/OUT-: detail = OutputKind, name per OUT+ e OUT-; GRACE: value = ms; SNOOZE: detail M15|M60|RECONNECT|AUTO, value = minuti;
  * - TRY: pkg, detail = ordine ([MethodRanker.codes], SNRBKL nella completa e SRBKL nella standard), value 1 se esplorazione; CMD: pkg, detail S|N|R|B|K|L|PP|Q|U|P (P = playlist scelta, Piano N° 13, mai l'URI; N = Play dalla notifica, Piano N° 12, solo completa con opt-in; Q = ricerca vuota play-from-search, Piano N° 13; U = apertura della pagina scelta, Piano N° 33, mai indirizzo o host); mai titolo o icona della notifica;
- * - NOTE: pkg = app selezionata, detail CMD|SELF|LATE|OTHER|UNKNOWN, value = ms dalla connessione;
+ * - NOTE: pkg = app selezionata, detail CMD|SELF|LATE|OTHER|UNKNOWN, value = ms dalla connessione, mostrati in ms;
  * - BRW: pkg, detail = [BrowserResume.logDetail] (esito e tipo di servizio, mai la classe), value = ms;
  * - RES: pkg, detail = [AttemptResult], value = durata ms.
  * - HOLD: detail = [StartReason] arrivato BOOT|UPDATE, value = ms dell'attesa del solo motivo arrivato (Piano N° 37).
@@ -70,6 +70,8 @@ enum class LogType(val code: String) {
  *   nel profilo del dispositivo attivo perché l'audio usciva come una chiamata), pkg = app
  *   avviata, value = codice del tipo di dispositivo ([DeviceKind.code]), name = nome del
  *   dispositivo se c'è; mai l'indirizzo.
+ * - SES: pkg = app seguita (versione completa con accesso alle notifiche), value = PlaybackState.STATE_* osservato, detail vuoto;
+ *   una riga per cambio di stato, anche durante un tentativo, mai per ERROR (c'è ERR, Piano N° 41) ([SessionStateLog]); mai titolo, artista o messaggio.
  * [atMs] è l'ora reale (solo per mostrarla); le durate vengono da elapsedRealtime.
  */
 data class LogEvent(
@@ -106,8 +108,13 @@ data class LogEvent(
  */
 object EventLog {
     const val HEADER = "AMLOG1"
-    const val MAX_EVENTS = 100
-    const val MAX_RAW_CHARS = 32_000
+    const val MAX_EVENTS = 200
+    /** Riga evento più lunga: «\n», orario (13), «|», codice (6), «|», pacchetto (100), «|», dettaglio (16), «|», valore (11). */
+    const val MAX_EVENT_LINE_CHARS = 151
+    /** Riga NAME più lunga: «\n», orario (13), «|NAME|» (6), nome di 40 caratteri codificati in 6 ciascuno. */
+    const val MAX_NAME_LINE_CHARS = 260
+    /** Intestazione (6) e 200 eventi, ciascuno calcolato come se avesse il nome: 82 206, sovrastima sicura (il massimo reale, con i nomi solo su OUT+, OUT- e LRN, è più basso). */
+    const val MAX_RAW_CHARS = 6 + MAX_EVENTS * (MAX_EVENT_LINE_CHARS + MAX_NAME_LINE_CHARS)
     const val MAX_VALUE = 10_000_000_000L
     /** 01/01/2100: oltre è un orologio sbagliato o un dato corrotto. */
     const val MAX_AT_MS = 4_102_444_800_000L
@@ -305,6 +312,9 @@ object EventLogFormat {
         return Prefs.formatInterval((v / 1000).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
     }
 
+    /** Millisecondi esatti (Piano N° 7: ms dalla connessione alla prima nota). */
+    fun millis(ms: Long): String = "${ms.coerceAtLeast(0L)} ms"
+
     /** Secondi interi arrotondati per eccesso, come nello stato: «12 s», «30 s», «1 h»; mai vuoto. */
     fun wholeSeconds(ms: Long): String {
         val v = ms.coerceAtLeast(0L)
@@ -380,7 +390,7 @@ object EventLogFormat {
                 "UNKNOWN" -> "app non identificata"
                 else -> "partita da sola: autoradio o app"
             }
-            "Prima nota ${duration(e.value)} dopo la connessione ($who)"
+            "Prima nota ${millis(e.value)} dopo la connessione ($who)"
         }
         LogType.CLEARED -> "Registro e metodi azzerati"
         LogType.BROWSER -> {
@@ -439,6 +449,7 @@ object EventLogFormat {
             StartReason.UPDATE.name -> "AlwaysMu aggiornata: nessun avvio per ${wholeSeconds(e.value)}"
             else -> "Attesa all'avvio"
         }
+        LogType.SESSION_STATE -> "Stato della sessione di ${app(e.pkg)}: ${sessionState(e.value)}"
     }
 
     /**
@@ -474,6 +485,23 @@ object EventLogFormat {
         val ripreso = if (e.value >= TrackCheck.MIN_RESUME_MS && outcome.startsWith("SAME_TX_")) ", ripreso a ${clock(e.value)}" else ""
         val avviso = if (outcome in TrackCheck.WARNING_OUTCOMES) "Ripresa diversa · " else ""
         return "${avviso}Brano osservato (${app(e.pkg)}, $confronto): $osservato$ripreso"
+    }
+
+    /** Stato `PlaybackState.STATE_*` della riga SES (Piano N° 7): a parole, col nome Android tra parentesi come nella verifica dell'Excel. */
+    private fun sessionState(v: Long): String = when (v) {
+        0L -> "nessuno stato (NONE)"
+        1L -> "ferma (STOPPED)"
+        2L -> "in pausa (PAUSED)"
+        3L -> "in riproduzione (PLAYING)"
+        4L -> "avanti veloce (FAST_FORWARDING)"
+        5L -> "indietro veloce (REWINDING)"
+        6L -> "in caricamento (BUFFERING)"
+        7L -> "errore (ERROR)"
+        8L -> "in connessione (CONNECTING)"
+        9L -> "verso il brano precedente (SKIPPING_TO_PREVIOUS)"
+        10L -> "verso il brano successivo (SKIPPING_TO_NEXT)"
+        11L -> "verso un brano della coda (SKIPPING_TO_QUEUE_ITEM)"
+        else -> "stato $v"
     }
 
     /** Minuti totali e secondi (MM:SS, anche oltre l'ora) di [ms]. */
@@ -571,4 +599,18 @@ object EventLogFormat {
     private fun minutes(m: Long): String = Prefs.formatInterval((m.coerceIn(0L, 24 * 60L) * 60).toInt())
 
     private fun app(pkg: String): String = MusicApp.labelFor(pkg) ?: pkg.ifEmpty { "app sconosciuta" }
+}
+
+/** Contenuto della schermata «Registro» (Piano N° 7), puro e testato. */
+object EventLogScreen {
+    /** Eventi da mostrare: nessuno con l'azzeramento in attesa (Piano N° 60), come la finestra di prima. */
+    fun events(raw: String?, resetPending: Boolean): List<LogEvent> =
+        if (resetPending) emptyList() else EventLog.parse(raw)
+
+    /** Testo di Copia e Condividi (intestazione e righe); null a registro vuoto: niente pulsanti. */
+    fun shareText(header: String, lines: List<String>): String? =
+        if (lines.isEmpty()) null else header + "\n" + lines.joinToString("\n")
+
+    /** Riga della data («— dd/MM/yyyy —» di [EventLogFormat.lines]): intestazione per TalkBack. */
+    fun isDayLine(line: String): Boolean = line.startsWith("— ")
 }

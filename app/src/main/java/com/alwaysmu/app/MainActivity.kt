@@ -4,15 +4,12 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ActivityNotFoundException
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.DialogInterface
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.pm.ShortcutManager
 import android.content.res.ColorStateList
-import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -48,7 +45,6 @@ import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import java.time.ZoneId
 
 class MainActivity : AppCompatActivity() {
 
@@ -1865,7 +1861,10 @@ class MainActivity : AppCompatActivity() {
                 refreshMethodSummary()
             }
         }
-        findViewById<Button>(R.id.logButton).setOnClickListener { showLog() }
+        // Schermata «Registro» (Piano N° 7); con l'azzeramento in attesa (N° 60) la mostra vuota.
+        findViewById<Button>(R.id.logButton).setOnClickListener {
+            startActivity(Intent(this, EventLogActivity::class.java).putExtra(EventLogActivity.EXTRA_RESET_PENDING, diagResetPending))
+        }
         // Niente finestra di conferma: c'è «Annulla» (Piano N° 60). L'azzeramento cambia la
         // generazione letta dal servizio e non si può disfare, quindi si compie alla chiusura
         // della snackbar senza «Annulla» (SnackbarPolicy.commitsOnDismiss).
@@ -1932,44 +1931,6 @@ class MainActivity : AppCompatActivity() {
             StartMethod.LAUNCH -> R.string.method_launch
         }
     )
-
-    /** Registro in una finestra scorrevole, con Copia e Condividi (nessun permesso); vuoto: solo Chiudi. */
-    private fun showLog() {
-        // Azzeramento in attesa (Piano N° 60): registro già vuoto.
-        val events = if (diagResetPending) emptyList() else EventLog.parse(prefs.eventLogRaw)
-        val lines = EventLogFormat.lines(events, ZoneId.systemDefault())
-        val header = EventLogFormat.header(BuildConfig.VERSION_NAME, BuildConfig.FLAVOR, Build.VERSION.SDK_INT, events.size)
-        val full = header + "\n" + lines.joinToString("\n")
-        val pad = (16 * resources.displayMetrics.density).toInt()
-        val text = TextView(this).apply {
-            text = if (events.isEmpty()) getString(R.string.log_empty) else lines.joinToString("\n")
-            typeface = Typeface.MONOSPACE
-            textSize = 12f
-            setTextIsSelectable(true)
-            setPadding(pad, pad, pad, pad)
-        }
-        val scroll = ScrollView(this).apply { addView(text) }
-        val dialog = AlertDialog.Builder(this)
-            .setTitle(R.string.log_title)
-            .setView(scroll)
-            .setNegativeButton(R.string.log_close, null)
-        if (events.isNotEmpty()) {
-            dialog.setPositiveButton(R.string.log_copy) { _, _ ->
-                getSystemService(ClipboardManager::class.java)
-                    ?.setPrimaryClip(ClipData.newPlainText(getString(R.string.log_title), full))
-                // Da Android 13 la conferma della copia la mostra già il sistema.
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-                    showInfo(R.string.log_copied)
-                }
-            }
-            dialog.setNeutralButton(getString(R.string.log_share)) { _, _ ->
-                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, full)
-                startActivity(Intent.createChooser(send, getString(R.string.log_share)))
-            }
-        }
-        dialog.show()
-        scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
-    }
 
     // ---------- Volume ----------
 
