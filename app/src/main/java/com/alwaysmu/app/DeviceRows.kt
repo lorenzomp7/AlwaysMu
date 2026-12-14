@@ -45,7 +45,7 @@ data class RowSummary(
     val volumeNudge: Boolean = false,
     /** «Alza il volume gradualmente» (Piano N° 28); null = come le generali. */
     val gradualVolume: Boolean? = null,
-    /** «Torna alla Home dopo l'avvio» (Piano N° 40); null = come le generali. */
+    /** «Dopo l'avvio torna alla Home» (Piano N° 40); null = come le generali. */
     val homeReturn: Boolean? = null,
     /** «Ignora le ore di silenzio» (Piano N° 16). */
     val ignoreQuietHours: Boolean = false,
@@ -112,7 +112,7 @@ object DeviceRows {
 
     /**
      * Voci del pulsante «App»: null (come le impostazioni generali), la voce
-     * «App musicale predefinita» (Piano N° 42, chiave speciale in testa
+     * «App musicale predefinita del telefono» (Piano N° 42, chiave speciale in testa
      * subito dopo la generale), le app note installate, l'app generale se
      * fuori elenco («Altra app…») e quella del profilo se fuori elenco (es.
      * disinstallata). Nessun «Altra app…» per dispositivo.

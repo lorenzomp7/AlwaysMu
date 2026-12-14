@@ -46,6 +46,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var appMenuNote: TextView
     private lateinit var playPauseFallback: CheckBox
     private lateinit var offlineContent: CheckBox
+    private lateinit var browserUrlGroup: LinearLayout
     private lateinit var browserUrlLayout: TextInputLayout
     private lateinit var browserUrlInput: TextInputEditText
     private lateinit var browserUrlSave: Button
@@ -64,6 +65,8 @@ class MainActivity : AppCompatActivity() {
     private var browserUrlLabel: String = ""
     private var browserUrlLoaded = false
     private var browserUrlDialog: AlertDialog? = null
+    private var pageGroupKey: String? = null
+    private val pageExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
     private var pendingBrowserUrlDraftKey: String? = null
     private var pendingBrowserUrlDraftText: String? = null
     private lateinit var volumeLabel: TextView
@@ -225,6 +228,7 @@ class MainActivity : AppCompatActivity() {
         offlineContent = findViewById(R.id.offlineContent)
         // Pagina scelta da aprire al posto dell'app (Piano N° 33): campo,
         // salvataggio esplicito con conferma e cancellazione immediata.
+        browserUrlGroup = findViewById(R.id.browserUrlGroup)
         browserUrlLayout = findViewById(R.id.browserUrlLayout)
         browserUrlInput = findViewById(R.id.browserUrlInput)
         browserUrlSave = findViewById(R.id.browserUrlSave)
@@ -450,6 +454,7 @@ class MainActivity : AppCompatActivity() {
         // un caricamento ancora in corso non lo riapre (controlla isShowing).
         openDialogs.toList().forEach { it.dismiss() }
         openDialogs.clear()
+        pageExecutor.shutdown()
         super.onDestroy()
     }
 
@@ -694,6 +699,29 @@ class MainActivity : AppCompatActivity() {
             selected.label
         }
         refreshBrowserUrl(key, urlLabel)
+        // Il campo c'è solo per Brave o un browser fuori catalogo; le pagine già
+        // salvate per le altre app restano nel file, inattive e nascoste.
+        // La decisione interroga il PackageManager: su un executor, mai sul thread
+        // principale. Fino al risultato (o con un'altra app) il gruppo resta nascosto.
+        if (key != pageGroupKey || key == null) {
+            pageGroupKey = null
+            browserUrlGroup.visibility = View.GONE
+        }
+        if (key == null) {
+            browserUrlDialog?.dismiss()
+            return
+        }
+        if (isDestroyed || pageExecutor.isShutdown) return
+        pageExecutor.execute {
+            val allowed = BrowserPagePolicy.fieldVisible(key, music.isChosenPageApp(key))
+            runOnUiThread {
+                // Chiave già risolta in modo sincrono da refreshBrowserUrl: nessuna query qui.
+                if (isDestroyed || browserUrlKey != key) return@runOnUiThread
+                pageGroupKey = if (allowed) key else null
+                browserUrlGroup.visibility = if (allowed) View.VISIBLE else View.GONE
+                if (!allowed) browserUrlDialog?.dismiss()
+            }
+        }
     }
 
     /** Ascoltatori del campo pagina scelta (Piano N° 33), una volta in onCreate. */

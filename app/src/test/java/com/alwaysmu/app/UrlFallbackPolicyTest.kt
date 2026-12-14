@@ -41,10 +41,19 @@ class UrlFallbackPolicyTest {
     }
 
     @Test
-    fun `http e altri schemi rifiutati`() {
-        assertEquals(UrlValidationError.SCHEME, error("http://esempio.it/"))
-        assertEquals(UrlValidationError.SCHEME, error("HTTP://esempio.it/"))
+    fun `http valido normalizzato con la porta 80 tolta`() {
+        assertEquals("http://radio.esempio.it/x", ok("HTTP://Radio.Esempio.IT:80/x"))
+        assertEquals("http://esempio.it:8080/", ok("http://esempio.it:8080/"))
+        assertEquals("http://esempio.it:443/", ok("http://esempio.it:443/"))
+        assertEquals("https://esempio.it:80/", ok("https://esempio.it:80/"))
+        assertEquals("https://esempio.it/", ok("https://esempio.it:443/"))
+    }
+
+    @Test
+    fun `altri schemi rifiutati`() {
         assertEquals(UrlValidationError.SCHEME, error("ftp://esempio.it/"))
+        assertEquals(UrlValidationError.SCHEME, error("httpx://a.it/"))
+        assertEquals(UrlValidationError.SCHEME, error("http:/a.it"))
         assertEquals(UrlValidationError.SCHEME, error("javascript:alert(1)"))
         assertEquals(UrlValidationError.SCHEME, error("//esempio.it/"))
         assertEquals(UrlValidationError.SCHEME, error("esempio.it/"))
@@ -213,7 +222,7 @@ class UrlFallbackPolicyTest {
             "riga-senza-tab",
             "com.brave.browser\thttps://altra.esempio.it/",
             "@default_music_app\thttps://esempio.it/",
-            "com.esempio.app\thttp://esempio.it/",
+            "com.esempio.app\tftp://esempio.it/",
             "com.esempio.altra\thttps://utente@esempio.it/",
             "",
             "deezer.android.app\tHTTPS://Esempio.IT:443/Radio",
@@ -225,6 +234,23 @@ class UrlFallbackPolicyTest {
                 "deezer.android.app" to "https://esempio.it/Radio",
             ),
             BrowserUrlCodec.parse(raw),
+        )
+    }
+
+    @Test
+    fun `codec AMURL1 vecchio letto identico e riga http ora valida`() {
+        val vecchio = "AMURL1\ncom.brave.browser\thttps://radio.esempio.it/diretta" +
+            "\ncom.spotify.music\thttps://esempio.it/playlist"
+        assertEquals(
+            mapOf(
+                "com.brave.browser" to "https://radio.esempio.it/diretta",
+                "com.spotify.music" to "https://esempio.it/playlist",
+            ),
+            BrowserUrlCodec.parse(vecchio),
+        )
+        assertEquals(
+            mapOf("com.esempio.app" to "http://esempio.it/"),
+            BrowserUrlCodec.parse("AMURL1\ncom.esempio.app\thttp://esempio.it:80/"),
         )
     }
 
@@ -242,7 +268,7 @@ class UrlFallbackPolicyTest {
         assertEquals(book, BrowserUrlCodec.remove(added!!, "com.brave.browser"))
         assertEquals(book, BrowserUrlCodec.remove(book, "com.assente.app"))
         assertNull(BrowserUrlCodec.put(book, "@default_music_app", "https://esempio.it/"))
-        assertNull(BrowserUrlCodec.put(book, "com.brave.browser", "http://esempio.it/"))
+        assertNull(BrowserUrlCodec.put(book, "com.brave.browser", "ftp://esempio.it/"))
     }
 
     @Test

@@ -1,4 +1,4 @@
-"""Guardie sulla voce «App musicale predefinita» (Piano N° 42, residuo):
+"""Guardie sulla voce «App musicale predefinita del telefono» (Piano N° 42, residuo):
 python3 -m unittest discover -s scripts
 
 Verifica senza telefono: chiave speciale salvabile come scelta utente

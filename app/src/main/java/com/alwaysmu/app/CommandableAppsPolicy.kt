@@ -39,7 +39,7 @@ data class CommandableEvidence(
  * per l'ordinamento del dialogo di scelta app (Piano N° 63) e
  * l'eventuale suggerimento per la prima configurazione. Sola
  * annotazione e nessuna scelta automatica: `selected_app` non viene
- * mai toccato qui. La voce «App musicale predefinita» è una scelta
+ * mai toccato qui. La voce «App musicale predefinita del telefono» è una scelta
  * esplicita dell'utente risolta a ogni apertura da
  * [DefaultMusicAppPolicy] (selettore `CATEGORY_APP_MUSIC`, non un
  * ruolo Android da leggere): qui si annotano solo le capacità del
@@ -122,13 +122,23 @@ object CommandableAppsPolicy {
         }
 
     /**
+     * «Comandabile senza aprirla» (Piano N° 42): vale per le interfacce
+     * dell'Excel, cioè servizio multimediale classico o Media3 (ripresa) e
+     * MEDIA_PLAY_FROM_SEARCH (ricerca vuota). Il solo tasto MEDIA_BUTTON
+     * resta fuori: lo dichiarano anche app che non sono player.
+     */
+    fun commandableWithoutOpening(capabilities: List<CommandCapability>): Boolean =
+        CommandCapability.RESUME_WITHOUT_OPENING in capabilities ||
+            CommandCapability.EMPTY_SEARCH in capabilities
+
+    /**
      * Voci del dialogo con le capacità annotate e le comandabili prima:
      * deduplica per chiave (prima occorrenza, anche per la voce senza
      * chiave «come le impostazioni generali» di «Dispositivi», che resta
      * in testa perché non è un'app, seguita dalla voce «App musicale
      * predefinita» con le capacità del pacchetto risolto, se noto),
-     * AlwaysMu e chiavi vuote escluse, poi punteggio decrescente e a pari
-     * punteggio lo stesso spareggio della ricerca (Piano N° 63: etichetta
+     * AlwaysMu e chiavi vuote escluse, poi punteggio decrescente (0 per chi ha
+     * solo il tasto diretto) e a pari punteggio lo stesso spareggio della ricerca (Piano N° 63: etichetta
      * normalizzata, etichetta originale, chiave). La ricerca resta
      * sull'etichetta: il sottotitolo con le capacità non è cercabile.
      */
@@ -163,7 +173,9 @@ object CommandableAppsPolicy {
                     else -> 0
                 }
             }
-                .thenByDescending { score(it.capabilities) }
+                .thenByDescending {
+                    if (commandableWithoutOpening(it.capabilities)) score(it.capabilities) else 0
+                }
                 .thenBy { AppSearchPolicy.normalize(it.label) }
                 .thenBy { it.label }
                 .thenBy { it.key.orEmpty() },

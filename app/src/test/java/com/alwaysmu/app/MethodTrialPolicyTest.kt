@@ -102,6 +102,14 @@ class MethodTrialPolicyTest {
     }
 
     @Test
+    fun `nota Brave descrive la pagina da aprire`() {
+        assertEquals(
+            "Senza la scheda con l'audio non riparte; con una pagina da aprire AlwaysMu la riapre e poi preme Play, punto 33",
+            TrialTable.note(CompatibilityPolicy.BRAVE_PACKAGE, StartMethod.SESSION, true),
+        )
+    }
+
+    @Test
     fun `tabella - righe N e note fisse YouTube Music e Brave`() {
         val ytm = TrialTable.YOUTUBE_MUSIC_PACKAGE
         val brave = CompatibilityPolicy.BRAVE_PACKAGE
@@ -115,7 +123,7 @@ class MethodTrialPolicyTest {
         val ytmMd = TrialTable.markdown(entriesFor(ytm)) { "YouTube Music" }
         assertTrue(ytmMd, ytmMd.contains("| YouTube Music | Play dalla notifica | non provato | non chiusa | partita in 700 ms | Solo versione completa; Senza Premium di norma non suona in background |"))
         val braveMd = TrialTable.markdown(entriesFor(brave)) { "Brave" }
-        assertTrue(braveMd, braveMd.contains("| Brave | Play dalla notifica | non provato | non chiusa | partita in 700 ms | Solo versione completa; Dipende dalla scheda aperta con l'audio, punto 33 |"))
+        assertTrue(braveMd, braveMd.contains("| Brave | Play dalla notifica | non provato | non chiusa | partita in 700 ms | Solo versione completa; Senza la scheda con l'audio non riparte; con una pagina da aprire AlwaysMu la riapre e poi preme Play, punto 33 |"))
         // Altra app: nessuna nota fissa.
         val other = TrialTable.markdown(entriesFor(spotify)) { "Spotify" }
         assertTrue(other, other.contains("| Spotify | Play dalla notifica | non provato | non chiusa | partita in 700 ms | Solo versione completa |"))

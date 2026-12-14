@@ -285,8 +285,8 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   (pacchetto reale), AlwaysMu esclusa, ordine per etichetta normalizzata con spareggio etichetta
   originale e chiave; `isSelectedMain` (voce selezionata) e `musicAppFor` (voce → app da salvare);
   `sections(entries, query, catalogKeys)`: voci di testa (chiave null = come le
-  generali, «App musicale predefinita») in cima senza intestazione, poi «App del catalogo»,
-  «Comandabili senza aprirla» (capacità non vuote) e «Altre app» (tre sezioni come l'Excel; la
+  generali, «App musicale predefinita del telefono») in cima senza intestazione, poi «App del catalogo»,
+  «Comandabili senza aprirla» (`CommandableAppsPolicy.commandableWithoutOpening`: ripresa senza aprire l'app o ricerca vuota, non il solo tasto diretto) e «Altre app» (tre sezioni come l'Excel; la
   valutazione ne chiedeva due), ogni voce nella prima sezione utile e in una sola, ordine interno
   invariato, sezioni vuote nascoste. Pannello: `BottomSheetDialog` aperto del tutto
   (`STATE_EXPANDED`, `skipCollapsed`), titolo come intestazione con «Annulla», `TextInputLayout`
@@ -308,9 +308,18 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   (`item_app_picker_skeleton.xml`, `?attr/colorSurfaceVariant`, nascoste a TalkBack) e «Carico le
   app…» in regione live polite. La vecchia (elenco pronto, `checkedIndex`) chiama la nuova con
   `{ entries }`. Catalogo = chiavi riconosciute da `MusicApp.findKnown`. In «Dispositivi» solo le
-  scelte del profilo, nessuna «Altra app…» per dispositivo; sottotitolo condizionale con le
-  capacità dichiarate (Piano N° 42, seconda riga più piccola nella stessa `CheckedTextView`,
-  etichette italiane `app_picker_commandable`/`app_capability_*` solo per le capacità presenti).
+  scelte del profilo, nessuna «Altra app…» per dispositivo; sottotitolo condizionale
+  «comandabile senza aprirla» (Piano N° 42, testo fisso `app_picker_commandable` senza elenco
+  delle capacità, seconda riga più piccola nella stessa `CheckedTextView`, solo per le app
+  comandabili senza aprirla; le etichette `app_capability_*` restano per il suggerimento della
+  prima configurazione, che segnala ancora «ricerca vuota, non scelta nel dispositivo»: nel
+  pannello quella nota non c'è più, il comportamento della voce 13 non cambia; il suggerimento
+  della voce 57, `singleKnownCommandable`, conta comandabile anche il solo tasto diretto, il
+  pannello no). La sezione segue il catalogo perché l'ordine lo fissa la voce 63 («in
+  cima» vale come «prima delle altre app fuori catalogo»). Campo «Pagina da aprire» (Piano N°
+  33): il gruppo `browserUrlGroup` in «Avanzate» è visibile solo se l'app scelta è Brave o un
+  browser fuori catalogo (`MusicController.isChosenPageApp`), altrimenti nascosto e il dialogo
+  di conferma aperto si chiude; le pagine già salvate per le altre app restano nel file, inattive.
   Baseline Profile: una sola regola `showAppPicker`, sulla firma nuova. Test JVM in
   `AppSearchPolicyTest`, layout e stringhe in `scripts/test_app_picker.py`.
 - `CompatibilityPolicy.kt` (pura e testata) e `CompatibilityActivity.kt` (non esportata,

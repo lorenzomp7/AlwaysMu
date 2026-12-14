@@ -1520,6 +1520,29 @@ class MusicController(
     }
 
     /**
+     * Candidati della sonda browser (Piano N° 33): attività che gestiscono un
+     * indirizzo https qualsiasi ([BrowserPagePolicy.PROBE_URL], VIEW con
+     * categoria BROWSABLE, `MATCH_ALL`); il criterio sta in [BrowserPagePolicy].
+     * Query fallita = nessun candidato. Mai sul thread principale della
+     * schermata; nel servizio solo se c'è una pagina salvata.
+     */
+    fun browserCandidates(): List<ReceiverCandidate> = try {
+        val probe = Intent(Intent.ACTION_VIEW, Uri.parse(BrowserPagePolicy.PROBE_URL))
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+        context.packageManager
+            .queryIntentActivities(probe, PackageManager.MATCH_ALL)
+            .mapNotNull { r ->
+                r.activityInfo?.let { ReceiverCandidate(it.packageName, it.name, it.exported, it.permission) }
+            }
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    /** true se la «Pagina da aprire» vale per [appKey] ([BrowserPagePolicy.pageAllowedFor], Piano N° 33). */
+    fun isChosenPageApp(appKey: String): Boolean =
+        BrowserPagePolicy.pageAllowedFor(appKey, browserCandidates(), context.packageName)
+
+    /**
      * Apre la pagina scelta nell'app (Piano N° 33, metodo U): preflight
      * sulla stessa intent dell'invio e, solo con un candidato esportato
      * senza permesso nel pacchetto esatto, invio con lo stesso opt-in BAL

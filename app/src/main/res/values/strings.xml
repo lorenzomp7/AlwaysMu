@@ -80,26 +80,26 @@
     <string name="app_picker_search_hint">Cerca app</string>
     <string name="app_picker_empty">Nessuna app trovata: prova un altro nome.</string>
     <string name="app_picker_clear_search">Cancella la ricerca</string>
-    <string name="app_picker_commandable">AlwaysMu può comandarla: %1$s</string>
+    <string name="app_picker_commandable">comandabile senza aprirla</string>
     <string name="app_capability_resume">ripresa senza aprire l\'app</string>
     <string name="app_capability_direct_button">tasto diretto</string>
     <string name="app_capability_empty_search">ricerca vuota</string>
     <string name="app_capability_empty_search_off">ricerca vuota, non scelta nel dispositivo</string>
     <!-- App musicale predefinita (Piano N° 42): voce in testa nei menù, con
          l'app risolta da Android quando è nota. -->
-    <string name="default_music_app">App musicale predefinita</string>
-    <string name="default_music_app_resolved">App musicale predefinita, ora %1$s</string>
-    <string name="default_music_app_resolved_no_launcher">App musicale predefinita, ora %1$s, senza icona nel launcher</string>
-    <string name="default_music_app_no_launcher">App musicale predefinita, senza icona nel launcher</string>
-    <string name="default_music_app_none">App musicale predefinita, nessuna impostata</string>
-    <string name="default_music_app_self">App musicale predefinita, cioè AlwaysMu stessa</string>
+    <string name="default_music_app">App musicale predefinita del telefono</string>
+    <string name="default_music_app_resolved">App musicale predefinita del telefono, ora %1$s</string>
+    <string name="default_music_app_resolved_no_launcher">App musicale predefinita del telefono, ora %1$s, senza icona nel launcher</string>
+    <string name="default_music_app_no_launcher">App musicale predefinita del telefono, senza icona nel launcher</string>
+    <string name="default_music_app_none">App musicale predefinita del telefono, nessuna impostata</string>
+    <string name="default_music_app_self">App musicale predefinita del telefono, cioè AlwaysMu stessa</string>
     <string name="not_installed">%1$s, non installata</string>
     <string name="play_pause_fallback">Tasto di riserva PLAY_PAUSE</string>
     <string name="play_pause_fallback_note">Solo se l\'app ignora il tasto PLAY: una volta per tentativo, mai durante una chiamata o se la musica sta già partendo.</string>
     <!-- Pagina scelta da aprire al posto dell'app (Piano N° 33): opt-in per app,
-         solo https, indirizzo solo sul telefono e mai nel registro. -->
-    <string name="browser_url_hint">Pagina da aprire, facoltativa</string>
-    <string name="browser_url_note">Solo indirizzi https. Utile per una radio web o una playlist nel browser: se gli altri comandi non bastano, AlwaysMu apre questa pagina in questa app invece di aprire l\'app. Senza pagina apre l\'app come sempre.</string>
+         solo http o https, indirizzo solo sul telefono e mai nel registro. -->
+    <string name="browser_url_hint">Pagina da aprire</string>
+    <string name="browser_url_note">Indirizzo http o https. Utile per una radio web o una playlist nel browser: se gli altri comandi non bastano, AlwaysMu apre questa pagina in questo browser invece di aprire l\'app. Senza pagina apre l\'app come sempre.</string>
     <string name="browser_url_save">Salva pagina</string>
     <string name="browser_url_delete">Cancella pagina</string>
     <string name="browser_url_status_saved">Pagina attiva per %1$s: sostituisce l\'apertura dell\'app.</string>
@@ -111,10 +111,10 @@
     <string name="browser_url_saved_announce">Pagina salvata e attiva per %1$s.</string>
     <string name="browser_url_restored">Pagina ripristinata</string>
     <string name="browser_url_deleted_announce">Pagina cancellata per %1$s: AlwaysMu aprirà l\'app come sempre.</string>
-    <string name="browser_url_error_empty">Inserisci un indirizzo https, oppure usa «Cancella pagina» per disattivare la pagina.</string>
+    <string name="browser_url_error_empty">Inserisci un indirizzo http o https, oppure usa «Cancella pagina» per disattivare la pagina.</string>
     <string name="browser_url_error_too_long">Indirizzo troppo lungo: accorcialo a 2048 caratteri al massimo.</string>
-    <string name="browser_url_error_scheme">Usa un indirizzo https: http e gli altri schemi non sono accettati.</string>
-    <string name="browser_url_error_host">Nome del sito non valido: controlla la parte dopo https://.</string>
+    <string name="browser_url_error_scheme">Usa un indirizzo http o https: gli altri schemi non sono accettati.</string>
+    <string name="browser_url_error_host">Nome del sito non valido: controlla la parte dopo http:// o https://.</string>
     <string name="browser_url_error_credentials">Togli nome utente e password dall\'indirizzo.</string>
     <string name="browser_url_error_port">Porta non valida: usa un numero da 1 a 65535.</string>
     <string name="browser_url_error_characters">L\'indirizzo contiene spazi o caratteri non ammessi: toglili e riprova.</string>
@@ -132,7 +132,7 @@
     <string name="compat_title">Prova questa app</string>
     <string name="compat_subtitle">Controlla cosa dichiara l\'app, senza avviare la musica e senza aprirla. Dichiarato non vuol dire provato: l\'esito vero si vede solo sul telefono.</string>
     <string name="compat_target">%1$s · %2$s</string>
-    <string name="compat_target_default">App musicale predefinita: %1$s · %2$s</string>
+    <string name="compat_target_default">App musicale predefinita del telefono: %1$s · %2$s</string>
     <string name="compat_unresolved_none">Nessuna app musicale predefinita risulta impostata in Android: non c\'è un\'app da controllare. Impostala in Android oppure scegli un\'app nella schermata principale; qui non viene controllato né salvato nulla.</string>
     <string name="compat_unresolved_self">L\'app musicale predefinita è AlwaysMu stessa: non c\'è un\'altra app da controllare. Scegli un\'altra app nella schermata principale o cambiala in Android; qui non viene controllato né salvato nulla.</string>
     <string name="compat_unresolved_chooser">In Android non è scelta un\'app musicale predefinita, risulta il selettore di sistema: non c\'è un\'app da controllare. Scegline una in Android o nella schermata principale; qui non viene controllato né salvato nulla.</string>
@@ -140,7 +140,7 @@
     <string name="compat_checking">Controllo in corso…</string>
     <string name="compat_installed_detected">Installazione: rilevata</string>
     <string name="compat_installed_not_detected">Installazione: non rilevata</string>
-    <string name="compat_brave_note">Brave è un browser: un\'eventuale sessione riguarda solo la scheda con l\'audio, non un catalogo musicale. Se imposti una pagina da aprire per Brave, AlwaysMu la apre al posto dell\'app quando gli altri comandi non bastano; senza pagina apre Brave come sempre.</string>
+    <string name="compat_brave_note">Brave è un browser: un\'eventuale sessione riguarda solo la scheda con l\'audio, non un catalogo musicale. Se imposti una pagina da aprire per Brave, AlwaysMu la apre al posto dell\'app quando gli altri comandi non bastano e poi preme Play; senza pagina apre Brave come sempre.</string>
     <string name="compat_synthesis_heading">Sintesi</string>
     <string name="compat_synthesis_not_detected">L\'app non risulta installata o avviabile: nessun comando risulta dichiarato senza aprirla e l\'apertura non risulta possibile.</string>
     <string name="compat_synthesis_declares">L\'app dichiara modi per comandarla senza aprirla. Dichiarato non vuol dire provato: l\'esito vero si vede solo sul telefono.</string>
@@ -273,8 +273,8 @@
     <string name="open_app_first">Apri l\'app prima di play</string>
     <string name="open_app_first_note">Porta l\'app in primo piano, ma evita l\'audio «chiuso» da chiamata.</string>
     <string name="gradual_volume">Alza il volume gradualmente</string>
-    <string name="home_return">Torna alla Home dopo l\'avvio</string>
-    <string name="home_return_note">Solo se AlwaysMu ha aperto l\'app musicale con schermo acceso e telefono sbloccato e la musica è partita: dopo circa un secondo e mezzo mostro la schermata Home. Non posso tornare all\'app di prima, per esempio il navigatore, né accorgermi se nel frattempo hai cambiato app o stai usando il telefono: in quel caso lascia spenta questa opzione.</string>
+    <string name="home_return">Dopo l\'avvio torna alla Home</string>
+    <string name="home_return_note">Solo se AlwaysMu ha aperto l\'app musicale con schermo acceso e telefono sbloccato e la musica è partita: dopo circa un secondo e mezzo mostro la schermata Home. Non posso tornare all\'app di prima, per esempio il navigatore, senza l\'accesso ai dati di utilizzo. Non mi accorgo nemmeno se nel frattempo hai cambiato app o stai usando il telefono: in quel caso lascia spenta questa opzione.</string>
     <string name="gradual_volume_note">Parte 2 passi sotto il volume scelto e sale di un passo ogni mezzo secondo. Si ferma se tocchi il volume.</string>
     <string name="quiet_hours">Fasce di silenzio</string>
     <string name="quiet_hours_note">In una fascia AlwaysMu non avvia la musica; quella già in riproduzione continua.</string>
@@ -368,11 +368,11 @@
     <string name="device_gradual_yes">Sì</string>
     <string name="device_gradual_no">No</string>
     <!-- Piano N° 40: scelta a 3 stati nella schermata «Dispositivi» -->
-    <string name="device_home">Torna alla Home dopo l\'avvio: %1$s</string>
+    <string name="device_home">Dopo l\'avvio torna alla Home: %1$s</string>
     <string name="device_home_global">Come le impostazioni generali, %1$s</string>
     <string name="device_home_yes">Sì</string>
     <string name="device_home_no">No</string>
-    <string name="device_home_note">Solo con schermo acceso e telefono sbloccato. Non posso tornare all\'app di prima, per esempio il navigatore.</string>
+    <string name="device_home_note">Solo con schermo acceso e telefono sbloccato. Non posso tornare all\'app di prima, per esempio il navigatore, senza l\'accesso ai dati di utilizzo.</string>
     <!-- Piano N° 25: terza azione della notifica «chiedi alla connessione» -->
     <string name="ask_open">Apri app</string>
     <!-- Riassunto della riga in «Dispositivi» (Piano N° 13, 16, 28, 40) -->

@@ -219,7 +219,7 @@ class AppSearchPolicyTest {
     private val podcast = AppPickerEntry(
         "com.example.podcast",
         "Podcast",
-        capabilities = listOf(CommandCapability.DIRECT_BUTTON),
+        capabilities = listOf(CommandCapability.EMPTY_SEARCH),
     )
     private val notes = AppPickerEntry("com.example.notes", "Note")
     private val maps = AppPickerEntry("com.example.maps", "Mappe")
@@ -247,6 +247,27 @@ class AppSearchPolicyTest {
         assertEquals(listOf(spotify, ytMusic), sections[1].items)
         assertEquals(listOf(podcast), sections[2].items)
         assertEquals(listOf(notes, maps), sections[3].items)
+    }
+
+    @Test
+    fun `sottotitolo comandabile senza aprirla solo con ripresa o ricerca vuota`() {
+        assertFalse(AppSearchPolicy.showsCommandableSubtitle(emptyList()))
+        assertFalse(AppSearchPolicy.showsCommandableSubtitle(listOf(CommandCapability.DIRECT_BUTTON)))
+        assertTrue(AppSearchPolicy.showsCommandableSubtitle(listOf(CommandCapability.EMPTY_SEARCH)))
+        assertTrue(AppSearchPolicy.showsCommandableSubtitle(listOf(CommandCapability.RESUME_WITHOUT_OPENING)))
+    }
+
+    @Test
+    fun `solo tasto diretto va in altre app, ricerca vuota in comandabili`() {
+        val button = AppPickerEntry("com.example.button", "Tasto", capabilities = listOf(CommandCapability.DIRECT_BUTTON))
+        val search = AppPickerEntry("com.example.search", "Ricerca", capabilities = listOf(CommandCapability.EMPTY_SEARCH))
+        val sections = AppSearchPolicy.sections(listOf(button, search), "", emptySet())
+        assertEquals(
+            listOf(AppPickerSectionKind.COMMANDABLE, AppPickerSectionKind.OTHER),
+            kinds(sections),
+        )
+        assertEquals(listOf(search), sections[0].items)
+        assertEquals(listOf(button), sections[1].items)
     }
 
     @Test

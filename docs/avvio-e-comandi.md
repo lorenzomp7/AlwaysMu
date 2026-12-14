@@ -235,7 +235,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   «Q»); pura e testata, le chiamate Android (`queryIntentActivities` e intent con
   `setPackage(pkg)` più componente esplicito e query vuota) stanno in `MusicController`.
 - `CommandableAppsPolicy.kt` e `DefaultMusicAppPolicy.kt`: scoperta delle app comandabili e
-  voce «App musicale predefinita» (Piano N° 42). Annotazione senza auto-scelta: `selected_app`
+  voce «App musicale predefinita del telefono» (Piano N° 42). Annotazione senza auto-scelta: `selected_app`
   non cambia mai da solo. `CommandableAppsPolicy` pura e testata: evidenze come insiemi di
   pacchetti (browser/mediaButton/playFromSearch/launcher) ricavate dai candidati con gli stessi
   criteri dei comandi veri (`BrowserPicker.pick`, `ReceiverPicker.pick`,
@@ -245,18 +245,37 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   risolta senza icona, con sole ripresa e tasto diretto e mai ricerca vuota), punteggio 4/2/1 (ogni capacità vale
   più della somma delle successive), `annotate` con deduplica per chiave, AlwaysMu e chiavi vuote
   escluse, voce senza chiave («come le impostazioni generali») in testa seguita dalla voce
-  predefinita (capacità del pacchetto risolto all'apertura, se comandabile), comandabili prima e a
+  predefinita (capacità del pacchetto risolto all'apertura, se comandabile), comandabili prima
+  (il punteggio conta solo per chi è «comandabile senza aprirla», vedi sotto) e a
   pari punteggio spareggio della ricerca (etichetta normalizzata, originale, chiave; la ricerca
   resta sull'etichetta, il sottotitolo non è cercabile), `singleKnownCommandable` solo con
   esattamente una nota comandabile installata, `emptySearchNeedsOptInNote`: l'annotazione
   «ricerca vuota» segnala «(opzione spenta)» se «Riproduci qualcosa» non è scelto per il
-  dispositivo attivo (Piano N° 13; nella finestra di un profilo, per quel profilo), in dialogo e suggerimento prima configurazione.
+  dispositivo attivo (Piano N° 13; nella finestra di un profilo, per quel profilo), nel suggerimento della prima configurazione (il pannello mostra solo «comandabile senza aprirla»).
   Query PackageManager in `MusicController` (`commandableEvidence`/`commandableEntries`
   all'apertura del dialogo e al passo app della prima configurazione, nessuna cache né in memoria
   né persistente, query fallita = nessuna evidenza di quel tipo); nella prima configurazione il
   suggerimento compare solo con esattamente una nota comandabile installata (etichetta diversa se
   è già l'app scelta) e non sceglie nulla. È un'annotazione dalle dichiarazioni dell'app, non una
   garanzia che il comando funzioni; guardie in `scripts/test_commandable_apps.py`.
+  «Comandabile senza aprirla» (Piano N° 42, Excel alla lettera): `commandableWithoutOpening`
+  è vero con la ripresa senza aprire l'app (servizio classico o Media3) o con la ricerca vuota
+  (`MEDIA_PLAY_FROM_SEARCH`), le tre interfacce dell'Excel nel manifest (`<queries>`); il solo
+  tasto `MEDIA_BUTTON` è fuori, perché lo dichiarano anche app che non sono player (resta una
+  capacità annotata, usata dai comandi e dal suggerimento della prima configurazione). Chi lo è
+  e non è del catalogo va nella sezione «Comandabili senza aprirla» del pannello di scelta,
+  con il sottotitolo «comandabile senza aprirla» (testo fisso, senza elenco delle capacità);
+  in `annotate` il punteggio ordina solo queste app, chi ha il solo tasto diretto vale 0 e sta
+  tra le «Altre app» per etichetta. «In cima» si legge come «prima delle altre app fuori
+  catalogo»: l'ordine del pannello è quello della voce 63 (voci di testa, catalogo,
+  «Comandabili senza aprirla», «Altre app»), il vecchio menù «Altra app…» non esiste più. La
+  voce di testa si chiama «App musicale predefinita del telefono» (scelta di Lorenzo del
+  14/12/2026): `Intent.makeMainSelectorActivity(ACTION_MAIN, CATEGORY_APP_MUSIC)` risolto con
+  `resolveActivity` a ogni tentativo e a ogni apertura del pannello, come prima. Due precisazioni:
+  (1) il pannello non mostra più «ricerca vuota, non scelta nel dispositivo» (voce 13): il
+  comportamento della ricerca vuota non cambia, quella nota resta nel suggerimento della prima
+  configurazione; (2) `singleKnownCommandable` (voce 57) considera comandabile anche l'app con
+  il solo tasto diretto, il pannello no (criterio dell'Excel: ripresa o ricerca vuota).
   Voce predefinita (residuo Excel): scelta dell'utente salvabile con la chiave speciale
   `@default_music_app` (`DefaultMusicAppPolicy.KEY`, non un pacchetto) in `selected_app`
   (`MusicApp.normalizeKey` la lascia passare, `custom_label` null) e nei profili dispositivo
@@ -293,12 +312,17 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   mai annotate sulla chiave speciale. Guardie in `scripts/test_default_music_app.py`, logica nei
   test JVM `DefaultMusicAppPolicyTest`.
 - `UrlFallbackPolicy.kt` (pura e testata): pagina scelta da aprire al posto dell'app
-  (Piano N° 33, metodo U), opt-in per app con indirizzo https valido attivo e cancellazione
-  che disattiva, per qualsiasi app selezionata senza classificazione browser. Validazione
-  stretta a ogni lettura e prima dell'intent: solo https (http rifiutato), trim esterni,
+  (Piano N° 33, metodo U), opt-in per app con indirizzo http o https valido attivo e cancellazione
+  che disattiva, solo per Brave e per un browser fuori catalogo (`BrowserPagePolicy`: sonda
+  VIEW BROWSABLE su `PROBE_URL` con `MATCH_ALL`, esportati e senza permesso, AlwaysMu esclusa;
+  le app musicali del catalogo mai; scelte di Lorenzo del 14/12/2026). Le pagine salvate per app
+  non ammesse restano nel file ma servizio e schermata di compatibilità le ignorano e il campo
+  è nascosto (`browserUrlGroup` in «Avanzate»); contano comunque nel tetto di 32 pagine e
+  dall'interfaccia non si cancellano più. Validazione
+  stretta a ogni lettura e prima dell'intent: solo http o https (altri schemi rifiutati), trim esterni,
   max 2048 ASCII, niente spazi/controlli interni, backslash o altri schemi, host
   DNS/localhost/IPv4/IPv6[] senza underscore/percentuali/Unicode/`xn--`, niente
-  credenziali, porta 1–65535 con `:443` tolta, percorso/query/frammento esatti senza
+  credenziali, porta 1–65535 con la predefinita dello schema tolta (`:80` per http, `:443` per https), percorso/query/frammento esatti senza
   decode/recode, schema/host minuscoli, errori chiusi
   EMPTY/TOO_LONG/SCHEME/HOST/CREDENTIALS/PORT/CHARACTERS senza eco. Persistenza file
   `alwaysmu_urls` chiave `browser_urls`, codec `AMURL1` righe `chiaveApp<TAB>url`
@@ -311,9 +335,9 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   «apertura della pagina scelta», TRY invariato, stato generico «Apro la pagina scelta in
   <app>»); `clearDiagnostics`/statistiche non cancellano le pagine,
   `hasAnySavedPreference` include il file. UI in «App musicale» dopo le checkbox e prima
-  di compatibilità: TextInputLayout outlined «Pagina da aprire, facoltativa»,
+  di compatibilità: TextInputLayout outlined «Pagina da aprire»,
   TextInputEditText textUri una riga/Fatto/autofill no, «Salva pagina»/«Cancella pagina»
-  (cancella solo con salvata corrente), stato breve, nota solo https/radio web/playlist/
+  (cancella solo con salvata corrente), stato breve, nota http o https/radio web/playlist/
   senza pagina apre app; carica `appOptionKey`, predefinita non risolta disabilitato mai
   URL altra, cambio app ricarica altre restano, salvataggio esplicito (vuoto+Salva errore
   che rimanda a Cancella, nessuna implicita; invalida errore specifico vecchia resta;
@@ -348,7 +372,12 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   preflight = FAILED che conta; manifest `<queries>` VIEW+BROWSABLE+https, nessun
   permesso/componente, baseline invariata; privilegio stesso L (overlay/companion/tocco,
   non solo overlay Q), `startActivityWithBalOptIn` REQ_LAUNCH, LNCH PI/DIRECT;
-  `attemptCanOpenApp` falso U non si tenta. Interazioni: #40 sorgente URL/SENT_U armata a
+  `attemptCanOpenApp` falso U non si tenta. «Poi Play sulla sessione» (scelta d, come prima):
+  dopo l'apertura della pagina e l'attesa `LAUNCH_DELAY_MS`, `playThenVerify` preme un solo PLAY,
+  solo se la musica è ancora ferma, con il metodo del piano (sessione per prima se è visibile,
+  altrimenti tasto all'app o di sistema), dentro il tetto dei comandi. Con le righe `AMURL1`: le
+  righe http si leggono da questa versione, una versione precedente le scarta in lettura e un
+  suo salvataggio le cancella. Interazioni: #40 sorgente URL/SENT_U armata a
   dispatch non fallito; #21 riga U come sopra; #42 nessuna annotazione picker, cambio
   predefinita non sposta la pagina; #22/#67 U è un comando senza nuovi dati. Test JVM
   `UrlFallbackPolicyTest`, guardie in `scripts/test_browser_url.py`; #33 non spuntato,
@@ -414,10 +443,12 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   `scripts/test_launch_fallback.py` (anche Piano N° 23).
 - `HomeReturnPolicy.kt` (pura e testata): ritorno alla Home dopo l'avvio
   (Piano N° 40). Aggiornamento del 13/12/2026: anche per dispositivo, `optInEnabled` =
-  `effectiveFor(attemptKey).homeReturn` (campo `home` di AMDEV8, riga a 3 stati «Torna alla Home
-  dopo l'avvio: %1$s» in «Dispositivi»), riletto ad armamento, programmazione, invio e righe
+  `effectiveFor(attemptKey).homeReturn` (campo `home` di AMDEV8, riga a 3 stati «Dopo l'avvio
+  torna alla Home: %1$s» in «Dispositivi»), riletto ad armamento, programmazione, invio e righe
   SKIP; la casella resta come «generale». Il rinvio della variante per dispositivo citato sotto
-  non vale più. Descrizione di partenza: opt-in **globale** «Torna alla Home dopo l'avvio» nelle
+  non vale più. Nome dell'opzione dell'Excel: «Dopo l'avvio torna alla Home»; le due descrizioni (globale e
+  per dispositivo) dicono che tornare all'app di prima non è possibile senza l'accesso ai dati
+  di utilizzo. Descrizione di partenza: opt-in **globale** «Dopo l'avvio torna alla Home» nelle
   opzioni avanzate del servizio dopo il volume graduale (chiave
   `home_return_enabled`, spento di default e corrotto = spento,
   configurazione attiva che espande la sezione Piano N° 59; la variante

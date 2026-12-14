@@ -85,7 +85,7 @@ data class DeviceProfile(
     val volumeNudge: Boolean = false,
     /** «Alza il volume gradualmente» su questo dispositivo (Piano N° 28), null = generali. */
     val gradualVolume: Boolean? = null,
-    /** «Torna alla Home dopo l'avvio» su questo dispositivo (Piano N° 40), null = generali. */
+    /** «Dopo l'avvio torna alla Home» su questo dispositivo (Piano N° 40), null = generali. */
     val homeReturn: Boolean? = null,
     /** «Ignora le ore di silenzio» su questo dispositivo (Piano N° 16), spento di default. */
     val ignoreQuietHours: Boolean = false,
@@ -138,7 +138,7 @@ data class GlobalSettings(
     val openAppFirst: Boolean,
     /** «Alza il volume gradualmente» generale (Piano N° 28). */
     val gradualVolume: Boolean = false,
-    /** «Torna alla Home dopo l'avvio» generale (Piano N° 40). */
+    /** «Dopo l'avvio torna alla Home» generale (Piano N° 40). */
     val homeReturn: Boolean = false,
 )
 
@@ -365,7 +365,7 @@ object DeviceProfiles {
         val cap = p?.maxVolumePercent?.coerceIn(0, 100)
         return EffectiveSettings(
             enabled = if (speaker) g.speakerEnabled else p?.enabled ?: true,
-            // La chiave speciale «App musicale predefinita» (Piano N° 42) è
+            // La chiave speciale «App musicale predefinita del telefono» (Piano N° 42) è
             // una scelta valida anche se la risoluzione fallisce: resta lei
             // (stato chiaro al tentativo), mai sostituita da sola con la globale.
             appKey = p?.appKey?.takeIf { DefaultMusicAppPolicy.isDefaultKey(it) || appInstalled(it) }

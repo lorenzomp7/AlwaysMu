@@ -459,7 +459,7 @@ object TrialTable {
         "Solo versione completa".takeIf { m == StartMethod.NOTIFICATION },
         when (pkg) {
             YOUTUBE_MUSIC_PACKAGE -> "Senza Premium di norma non suona in background"
-            CompatibilityPolicy.BRAVE_PACKAGE -> "Dipende dalla scheda aperta con l'audio, punto 33"
+            CompatibilityPolicy.BRAVE_PACKAGE -> "Senza la scheda con l'audio non riparte; con una pagina da aprire AlwaysMu la riapre e poi preme Play, punto 33"
             else -> null
         },
         "va all'ultima app che ha suonato: non entra nei metodi ricordati"

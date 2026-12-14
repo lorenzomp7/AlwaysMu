@@ -256,8 +256,8 @@ class PaginaSceltaTest(unittest.TestCase):
             "polite", by_id(self.main, "browserUrlStatus").get(f"{AND}accessibilityLiveRegion")
         )
     def test_testi_nota_conferma_errori(self):
-        self.assertEqual("Pagina da aprire, facoltativa", self.testi["browser_url_hint"])
-        self.assertIn("Solo indirizzi https", self.testi["browser_url_note"])
+        self.assertEqual("Pagina da aprire", self.testi["browser_url_hint"])
+        self.assertIn("Indirizzo http o https", self.testi["browser_url_note"])
         self.assertIn("radio web", self.testi["browser_url_note"])
         self.assertIn("senza pagina apre", self.testi["browser_url_note"].lower())
         self.assertEqual(
@@ -307,9 +307,9 @@ class AppMusicalePredefinitaTest(unittest.TestCase):
 
     def test_stringhe_italiane(self):
         testi = stringhe()
-        self.assertEqual("App musicale predefinita", testi["default_music_app"])
+        self.assertEqual("App musicale predefinita del telefono", testi["default_music_app"])
         self.assertEqual(
-            "App musicale predefinita, ora %1$s", testi["default_music_app_resolved"]
+            "App musicale predefinita del telefono, ora %1$s", testi["default_music_app_resolved"]
         )
         self.assertIn("nessuna impostata", testi["default_music_app_none"])
         self.assertIn("AlwaysMu stessa", testi["default_music_app_self"])
@@ -377,7 +377,7 @@ class AppComandabiliTest(unittest.TestCase):
 
     def test_stringhe_italiane_condizionali(self):
         testi = stringhe()
-        self.assertEqual("AlwaysMu può comandarla: %1$s", testi["app_picker_commandable"])
+        self.assertEqual("comandabile senza aprirla", testi["app_picker_commandable"])
         self.assertEqual(r"ripresa senza aprire l\'app", testi["app_capability_resume"])
         self.assertEqual("tasto diretto", testi["app_capability_direct_button"])
         self.assertEqual("ricerca vuota", testi["app_capability_empty_search"])

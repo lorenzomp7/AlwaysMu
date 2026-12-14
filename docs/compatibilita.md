@@ -114,7 +114,7 @@ versione completa. Prova con l'app chiusa
 | Mixcloud | – | – | – | – | – | – | – | | |
 | Audiomack | – | – | – | – | – | – | – | | |
 | Bandcamp | – | – | – | – | – | – | – | | |
-| Brave Browser | – | – | – | – | – | – | – | | Dipende dalla scheda aperta (Piano, punto 33) |
+| Brave Browser | – | – | – | – | – | – | – | | Senza la scheda con l'audio non riparte; con una pagina da aprire AlwaysMu la riapre e poi preme Play, punto 33 |
 
 Le differenze tra «dichiarato» e «provato» vanno spiegate nelle note (per esempio un
 MediaBrowserService esportato che rifiuta i client sconosciuti).
@@ -122,7 +122,7 @@ MediaBrowserService esportato che rifiuta i client sconosciuti).
 ## Controllo in app (#21)
 
 Fase A, in sola lettura: in *App musicale* il pulsante «Prova questa app» apre una schermata
-sull'app selezionata (per «App musicale predefinita», il pacchetto risolto fresco all'apertura,
+sull'app selezionata (per «App musicale predefinita del telefono», il pacchetto risolto fresco all'apertura,
 con etichetta e pacchetto; se non si risolve, è AlwaysMu stessa o il selettore di sistema, la
 schermata lo spiega e il controllo resta disabilitato). «Controlla compatibilità» controlla cosa
 dichiara l'app, senza avviare la musica e senza aprirla: nessun comando, nessun tasto, nessuna
@@ -157,8 +157,11 @@ con la diagnostica. Non riempie le celle «Provato sul telefono» qui sopra — 
 tabella «Dichiarato nel manifest» del punto 54: la trascrizione manuale in «provato» si fa
 solo dopo una prova reale sul telefono, app per app. Per Brave vale la nota fissa in
 schermata: è un browser, un'eventuale sessione riguarda solo la scheda con l'audio; con una
-pagina scelta impostata per Brave (punto 33) AlwaysMu la apre al posto dell'app quando gli
-altri comandi non bastano, senza pagina apre Brave come sempre. Le celle «provato» di Brave
+pagina da aprire impostata per Brave (punto 33) AlwaysMu la apre al posto dell'app quando gli
+altri comandi non bastano e poi preme Play (un solo PLAY, solo se la musica è ancora ferma),
+senza pagina apre Brave come sempre. La nota Brave della tabella del punto 21 descrive il
+servizio: la «Prova app» non apre la pagina. La pagina vale solo per Brave e per un browser fuori
+catalogo (`BrowserPagePolicy`). Le celle «provato» di Brave
 restano – finché non c'è una prova reale sul Pixel.
 La prova attiva è la Fase B qui sotto.
 
@@ -297,12 +300,12 @@ delle righe corrispondenti.
 | Bandcamp | tasto all'app | da provare | da provare | da provare |  |
 | Bandcamp | tasto di sistema | da provare | da provare | da provare |  |
 | Bandcamp | apertura dell'app | da provare | da provare | da provare |  |
-| Brave Browser | sessione | da provare | da provare | da provare | Dipende dalla scheda aperta con l'audio, punto 33 |
-| Brave Browser | Play dalla notifica | da provare | da provare | da provare | Solo versione completa; Dipende dalla scheda aperta con l'audio, punto 33 |
-| Brave Browser | ripresa senza aprire l'app | da provare | da provare | da provare | Dipende dalla scheda aperta con l'audio, punto 33 |
-| Brave Browser | tasto all'app | da provare | da provare | da provare | Dipende dalla scheda aperta con l'audio, punto 33 |
-| Brave Browser | tasto di sistema | da provare | da provare | da provare | Dipende dalla scheda aperta con l'audio, punto 33 |
-| Brave Browser | apertura dell'app | da provare | da provare | da provare | Dipende dalla scheda aperta con l'audio, punto 33 |
+| Brave Browser | sessione | da provare | da provare | da provare | Senza la scheda con l'audio non riparte; con una pagina da aprire AlwaysMu la riapre e poi preme Play, punto 33 |
+| Brave Browser | Play dalla notifica | da provare | da provare | da provare | Solo versione completa; Senza la scheda con l'audio non riparte; con una pagina da aprire AlwaysMu la riapre e poi preme Play, punto 33 |
+| Brave Browser | ripresa senza aprire l'app | da provare | da provare | da provare | Senza la scheda con l'audio non riparte; con una pagina da aprire AlwaysMu la riapre e poi preme Play, punto 33 |
+| Brave Browser | tasto all'app | da provare | da provare | da provare | Senza la scheda con l'audio non riparte; con una pagina da aprire AlwaysMu la riapre e poi preme Play, punto 33 |
+| Brave Browser | tasto di sistema | da provare | da provare | da provare | Senza la scheda con l'audio non riparte; con una pagina da aprire AlwaysMu la riapre e poi preme Play, punto 33 |
+| Brave Browser | apertura dell'app | da provare | da provare | da provare | Senza la scheda con l'audio non riparte; con una pagina da aprire AlwaysMu la riapre e poi preme Play, punto 33 |
 
 ## Ripresa automatica alla connessione (punto 47)
 

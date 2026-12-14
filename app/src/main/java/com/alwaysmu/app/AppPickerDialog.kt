@@ -43,8 +43,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  * tasto diretto, ricerca vuota»); null se nessuna, così il sottotitolo
  * compare solo per le app comandabili. La ricerca vuota segnala l'opt-in
  * spento (Piano N° 13, [emptySearchOptIn]) quando lo è: l'annotazione
- * non promette un comando che AlwaysMu non invierà. Usato dal dialogo di
- * scelta app e dal suggerimento della prima configurazione.
+ * non promette un comando che AlwaysMu non invierà. Usato dal
+ * suggerimento della prima configurazione (il pannello di scelta mostra
+ * solo «comandabile senza aprirla»).
  */
 fun commandCapabilityText(
     context: Context,
@@ -67,7 +68,7 @@ fun commandCapabilityText(
 }
 
 /**
- * Etichetta della voce «App musicale predefinita» (Piano N° 42) dalla
+ * Etichetta della voce «App musicale predefinita del telefono» (Piano N° 42) dalla
  * risoluzione fresca: con l'app risolta quando è nota (segnalando se
  * non ha un'icona nel launcher: comandabile solo senza apertura),
  * altrimenti il fallback onesto (nessuna impostata, o AlwaysMu stessa).
@@ -89,7 +90,7 @@ fun defaultMusicAppLabel(context: Context, resolution: DefaultMusicAppResolution
     }
 
 /**
- * Voce «App musicale predefinita» in testa al dialogo (Piano N° 42):
+ * Voce «App musicale predefinita del telefono» in testa al dialogo (Piano N° 42):
  * chiave speciale salvabile come scelta, etichetta risolta se nota e
  * pacchetto risolto per annotarne le capacità se comandabile (senza
  * launcher solo ripresa e tasto diretto, mai ricerca vuota).
@@ -276,8 +277,11 @@ fun showAppPicker(
             // comandabili, seconda riga più piccola nella stessa
             // CheckedTextView (la spunta di scelta singola resta quella
             // del tema e TalkBack legge etichetta e capacità insieme).
-            val subtitle = commandCapabilityText(context, entry.capabilities, entry.emptySearchOptIn)
-                ?.let { context.getString(R.string.app_picker_commandable, it) }
+            val subtitle = if (AppSearchPolicy.showsCommandableSubtitle(entry.capabilities)) {
+                context.getString(R.string.app_picker_commandable)
+            } else {
+                null
+            }
             item.text = if (subtitle == null) {
                 entry.label
             } else {

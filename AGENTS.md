@@ -22,7 +22,7 @@ Avvio della musica e comandi → [docs/avvio-e-comandi.md](docs/avvio-e-comandi.
 - `AttemptBudget.kt`, `RelaunchBackoff.kt`: tetto ai comandi per tentativo e attesa tra due aperture.
 - `BrowserResume.kt`, `MethodRanker.kt`, `ReceiverPicker.kt`: ripresa senza aprire l'app, metodi, tasti.
 - `StartupHold.kt`: attesa all'avvio del servizio (motivo dell'avvio, boot, aggiornamento).
-- `NetworkPolicy.kt`, `PlayFromSearchPolicy.kt`, `UrlFallbackPolicy.kt`: rete (attesa tranne «Ha contenuti scaricati»), play-from-search, pagina web.
+- `NetworkPolicy.kt`, `PlayFromSearchPolicy.kt`, `UrlFallbackPolicy.kt`, `BrowserPagePolicy.kt`: rete (attesa tranne «Ha contenuti scaricati»), play-from-search, pagina web.
 - `EmptyResumePolicy.kt` (`EmptyResumePolicy`, `EmptyCommandPolicy`, `PlaylistUriPolicy`): cosa fare senza niente da riprendere, per dispositivo (ricerca vuota o playlist).
 - `CommandableAppsPolicy.kt`, `DefaultMusicAppPolicy.kt`: app comandabili e app musicale predefinita.
 - `LaunchDispatch.kt` (`LaunchDispatchPolicy`): apertura in background (Piano N° 23), `LaunchFallbackPolicy.kt`, `HomeReturnPolicy.kt`.

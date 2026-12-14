@@ -1753,7 +1753,7 @@ class MusicWatchdogService : Service() {
     /**
      * App di una chiave: l'app generale (anche «Altra app…», col suo nome) se coincide, altrimenti
      * un'app nota o il nome dato da Android (il pacchetto se non si può leggere). La chiave
-     * speciale «App musicale predefinita» (Piano N° 42) si risolve fresca a ogni chiamata
+     * speciale «App musicale predefinita del telefono» (Piano N° 42) si risolve fresca a ogni chiamata
      * ([MusicController.defaultMusicAppResolution]): app risolta se nota, altrimenti la voce
      * stessa senza pacchetto (nessun avvio a vuoto, scelta mai cambiata da sola).
      */
@@ -3865,7 +3865,7 @@ class MusicWatchdogService : Service() {
     }
 
     /**
-     * «Torna alla Home dopo l'avvio» per il dispositivo del tentativo (Piano N° 40, AMDEV8):
+     * «Dopo l'avvio torna alla Home» per il dispositivo del tentativo (Piano N° 40, AMDEV8):
      * per dispositivo, altrimenti generale; riletto fresco ad armamento, programmazione e fuoco.
      */
     private fun homeReturnEnabledForAttempt(): Boolean = effectiveFor(attemptKey).homeReturn
@@ -4460,10 +4460,10 @@ class MusicWatchdogService : Service() {
             saveRelaunchBackoff(RelaunchBackoff.onSessionErrorTry(relaunchBackoffState(), System.currentTimeMillis()))
         }
         attemptAppKey = app.key
-        // Pagina scelta (Piano N° 33) dell'app efficace (profilo compreso:
-        // la UI modifica solo la selezionata globale, qui vale l'effettiva),
-        // snapshot dopo la risoluzione e prima dei comandi; mai registrato.
-        attemptBrowserUrl = prefs.browserUrl(attemptAppKey)
+        // Pagina scelta (Piano N° 33), solo per Brave o un browser fuori catalogo,
+        // dell'app efficace (profili compresi), snapshot dopo la risoluzione e
+        // prima dei comandi; mai registrato.
+        attemptBrowserUrl = BrowserPagePolicy.savedPageIfAllowed(prefs.browserUrl(attemptAppKey)) { music.isChosenPageApp(attemptAppKey) }
         attemptInProgress = true
         attemptPlayingSeen = false
         // La finestra della ripresa (Piano N° 28) la apre solo finishAttempt di questo tentativo:

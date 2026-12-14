@@ -195,11 +195,12 @@ class InterfacciaTest(unittest.TestCase):
         strings = ET.parse(MAIN / "res" / "values" / "strings.xml").getroot()
         valori = {el.get("name"): (el.text or "").replace("\\'", "'")
                   for el in strings.iter("string")}
-        self.assertEqual(valori["home_return"], "Torna alla Home dopo l'avvio")
+        self.assertEqual(valori["home_return"], "Dopo l'avvio torna alla Home")
         nota = valori["home_return_note"]
         self.assertIn("schermo acceso e telefono sbloccato", nota)
         self.assertIn("circa un secondo e mezzo", nota)
         self.assertIn("Non posso tornare all'app di prima", nota)
+        self.assertIn("senza l'accesso ai dati di utilizzo", nota)
         self.assertIn("cambiato app o stai usando il telefono", nota)
         self.assertIn("lascia spenta questa opzione", nota)
 

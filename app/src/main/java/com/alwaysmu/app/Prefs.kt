@@ -35,7 +35,7 @@ class Prefs(context: Context) {
 
     /**
      * App scelta: una delle app note, un'app qualsiasi scelta con "Altra
-     * app…" oppure la voce «App musicale predefinita» (Piano N° 42, chiave
+     * app…" oppure la voce «App musicale predefinita del telefono» (Piano N° 42, chiave
      * speciale [DefaultMusicAppPolicy.KEY] salvata come le altre scelte;
      * per lei [KEY_CUSTOM_LABEL] non vale e si salva null).
      */
@@ -99,7 +99,7 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean(KEY_GRADUAL_VOLUME_ENABLED, v).apply()
 
     /**
-     * «Torna alla Home dopo l'avvio» (Piano N° 40, [HomeReturnPolicy]):
+     * «Dopo l'avvio torna alla Home» (Piano N° 40, [HomeReturnPolicy]):
      * opt-in globale, spento di default; acceso, dopo un'apertura riuscita
      * dell'app musicale con schermo acceso e telefono sbloccato e la musica
      * partita verificata, AlwaysMu chiede la schermata Home. La variante

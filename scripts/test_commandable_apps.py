@@ -92,7 +92,7 @@ class UiTest(unittest.TestCase):
             "R.string.app_capability_empty_search_off",
         ):
             self.assertIn(stringa, testo)
-        self.assertIn("commandCapabilityText(context, entry.capabilities, entry.emptySearchOptIn)", dialogo)
+        self.assertIn("AppSearchPolicy.showsCommandableSubtitle(entry.capabilities)", dialogo)
         self.assertIn("R.string.app_picker_commandable", dialogo)
         self.assertIn("RelativeSizeSpan(0.85f)", dialogo)
         # Ricerca invariata: filtro sull'etichetta dentro le sezioni (Piano

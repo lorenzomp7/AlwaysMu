@@ -6,7 +6,7 @@ package com.alwaysmu.app
  * dell'apertura. Nessuna dipendenza Android: intent, guardie fresche e
  * consumo di budget/backoff stanno nel servizio e in `MusicController`.
  *
- * La pagina è un opt-in per app: un indirizzo https valido salvato per
+ * La pagina è un opt-in per app: un indirizzo http o https valido salvato per
  * quell'app è attivo, cancellarlo lo disattiva. Quando serve un'apertura,
  * U sostituisce L (apertura dell'app) con la stessa cadenza (backoff),
  * lo stesso privilegio di background e lo stesso tetto di aperture: il
@@ -15,8 +15,8 @@ package com.alwaysmu.app
  * [MethodRanker] (ordine SNRBKL/SRBKL invariato), non si promuove in
  * anticipo («apri l'app prima» e apertura ricordata non la anticipano:
  * prima PLAY, Play dalla notifica e ripresa) e non premia né penalizza L.
- * Vale per qualsiasi app selezionata, senza classificazione dei browser:
- * se l'app non dichiara un gestore per l'indirizzo si ripiega su L nello
+ * Quali app possono averla lo decide [BrowserPagePolicy] (non qui): se
+ * l'app non dichiara un gestore per l'indirizzo si ripiega su L nello
  * stesso tentativo, senza consumare nulla.
  *
  * Privacy: l'indirizzo resta solo sul telefono (file `alwaysmu_urls`,
@@ -33,7 +33,7 @@ enum class UrlValidationError {
     /** Oltre [UrlFallbackPolicy.MAX_URL_CHARS] caratteri. */
     TOO_LONG,
 
-    /** Schema diverso da https (http compreso: rifiutato). */
+    /** Schema diverso da http o https. */
     SCHEME,
 
     /** Host non valido (DNS, localhost, IPv4 o IPv6 tra parentesi quadre). */
@@ -83,7 +83,8 @@ object UrlFallbackPolicy {
     /** Pagine salvate al massimo: oltre, una nuova si rifiuta senza sfratti. */
     const val MAX_PAGES = 32
 
-    private const val SCHEME_PREFIX = "https://"
+    private const val HTTP_PREFIX = "http://"
+    private const val HTTPS_PREFIX = "https://"
     private const val MAX_HOST_CHARS = 253
     private const val MAX_LABEL_CHARS = 63
 
@@ -93,13 +94,14 @@ object UrlFallbackPolicy {
             "-._~!\$&'()*+,;=:@/%?#"
 
     /**
-     * Valida e normalizza un indirizzo digitato o riletto: solo https
-     * (http rifiutato con [UrlValidationError.SCHEME]), spazi esterni
+     * Valida e normalizza un indirizzo digitato o riletto: solo http o
+     * https (altri schemi rifiutati con [UrlValidationError.SCHEME]), spazi esterni
      * tagliati, al massimo [MAX_URL_CHARS] caratteri ASCII. Niente spazi o
      * controlli interni, backslash o altri schemi; host DNS, `localhost`,
      * IPv4 o IPv6 tra parentesi quadre, senza underscore, percentuali,
      * host Unicode o etichette `xn--`; niente credenziali; porta 1–65535
-     * con `:443` tolta. Schema e host diventano minuscoli; percorso, query
+     * con la porta predefinita dello schema tolta (`:80` per http, `:443` per
+     * https, l'altra resta). Schema e host diventano minuscoli; percorso, query
      * e frammento restano esatti, senza decodifica né ricodifica (le
      * percentuali devono essere triplette `%HH` valide).
      */
@@ -114,10 +116,12 @@ object UrlFallbackPolicy {
         if (trimmed.any { it.code < 0x21 || it.code > 0x7E || it == '\\' }) {
             return UrlValidation(null, UrlValidationError.CHARACTERS)
         }
-        if (!trimmed.startsWith(SCHEME_PREFIX, ignoreCase = true)) {
-            return UrlValidation(null, UrlValidationError.SCHEME)
+        val scheme = when {
+            trimmed.startsWith(HTTPS_PREFIX, ignoreCase = true) -> HTTPS_PREFIX
+            trimmed.startsWith(HTTP_PREFIX, ignoreCase = true) -> HTTP_PREFIX
+            else -> return UrlValidation(null, UrlValidationError.SCHEME)
         }
-        val rest = trimmed.substring(SCHEME_PREFIX.length)
+        val rest = trimmed.substring(scheme.length)
         val authorityEnd = rest.indexOfFirst { it == '/' || it == '?' || it == '#' }
             .let { if (it < 0) rest.length else it }
         val authority = rest.substring(0, authorityEnd)
@@ -137,9 +141,10 @@ object UrlFallbackPolicy {
                 ?: return UrlValidation(null, UrlValidationError.PORT)
         }
         val normalized = buildString {
-            append(SCHEME_PREFIX)
+            append(scheme)
             append(normalizedHost)
-            if (port != null && port != 443) append(':').append(port)
+            val defaultPort = if (scheme == HTTPS_PREFIX) 443 else 80
+            if (port != null && port != defaultPort) append(':').append(port)
             append(tail)
         }
         return UrlValidation(normalized, null)
@@ -355,7 +360,8 @@ object UrlFallbackPolicy {
  * la pagina. Intestazione sbagliata o tipo corrotto = nessuna pagina;
  * riga corrotta, chiave duplicata o indirizzo invalido si scartano da
  * soli conservando le altre (anche di app non installate); leggere non
- * riscrive mai. Salvare oltre il tetto rifiuta la pagina nuova senza
+ * riscrive mai. Le righe http si leggono da questa versione: una versione
+ * precedente le scarta in lettura. Salvare oltre il tetto rifiuta la pagina nuova senza
  * sfrattare le altre; sostituire una chiave esistente è sempre ammesso.
  */
 object BrowserUrlCodec {

@@ -1025,7 +1025,8 @@ class QaOndata1Test {
                 val expected = when {
                     x.key == null || DefaultMusicAppPolicy.isDefaultKey(x.key) -> AppPickerSectionKind.HEAD
                     x.key in cat -> AppPickerSectionKind.CATALOG
-                    x.capabilities.isNotEmpty() -> AppPickerSectionKind.COMMANDABLE
+                    CommandCapability.RESUME_WITHOUT_OPENING in x.capabilities ||
+                        CommandCapability.EMPTY_SEARCH in x.capabilities -> AppPickerSectionKind.COMMANDABLE
                     else -> AppPickerSectionKind.OTHER
                 }
                 assertEquals(expected, s.kind)

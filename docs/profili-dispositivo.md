@@ -52,8 +52,8 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   altrimenti generali». Il tetto del testo salvato (`DeviceProfileCodec.MAX_RAW_CHARS`) è
   16 000 caratteri.
 - Aggiornamento del 13/12/2026 per «Dispositivi»: due righe nuove a 3 stati come «apri l'app
-  prima» (come le generali, sì, no): «Alza il volume gradualmente: %1$s» (Piano N° 28) e «Torna
-  alla Home dopo l'avvio: %1$s» (Piano N° 40, con nota sul limite); `DeviceRows.edited` conserva
+  prima» (come le generali, sì, no): «Alza il volume gradualmente: %1$s» (Piano N° 28) e «Dopo l'avvio
+  torna alla Home: %1$s» (Piano N° 40, con nota sul limite: senza l'accesso ai dati di utilizzo non si torna all'app di prima); `DeviceRows.edited` conserva
   i campi AMDEV8. Poi (stesso giorno): interruttore «Ignora le fasce di silenzio» (Piano N° 16,
   campo `quiet`) e riga «Niente da riprendere: %1$s» (Piano N° 13, 8d8b874; prima «Se non c'è niente da riprendere», accorciata dalla voce 61) con tre
   scelte (Niente, Riproduci qualcosa, Apri una playlist: `DeviceRows.EMPTY_CHOICES`; senza

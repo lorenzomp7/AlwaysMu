@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Voce «App musicale predefinita» (Piano N° 42): chiave speciale
+ * Voce «App musicale predefinita del telefono» (Piano N° 42): chiave speciale
  * salvabile, risoluzione a ogni tentativo e fallback onesto senza mai
  * cambiare la scelta dell'utente.
  */

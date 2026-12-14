@@ -7,7 +7,7 @@ import java.util.Locale
  * Una voce del dialogo di scelta app (Piano N° 63): [key] è il pacchetto
  * (o, in «Dispositivi», la chiave app del profilo, null = come le
  * impostazioni generali; la chiave speciale [DefaultMusicAppPolicy.KEY]
- * è la voce «App musicale predefinita» in testa), [label] il testo
+ * è la voce «App musicale predefinita del telefono» in testa), [label] il testo
  * mostrato e cercato e [capabilities] le capacità dichiarate dall'app
  * (Piano N° 42, annotate da [CommandableAppsPolicy] all'apertura del
  * dialogo e mostrate come sottotitolo; vuote = nessuna annotazione, mai
@@ -78,12 +78,17 @@ object AppSearchPolicy {
         }
     }
 
+    /** Sottotitolo «comandabile senza aprirla» del pannello (Piano N° 42): stesso criterio della sezione. */
+    fun showsCommandableSubtitle(capabilities: List<CommandCapability>): Boolean =
+        CommandableAppsPolicy.commandableWithoutOpening(capabilities)
+
     /**
      * Voci filtrate da [query] (stesso filtro di [filter]) e divise in
      * sezioni: prima le voci di testa (chiave null o «App musicale
      * predefinita») fuori sezione, poi [AppPickerSectionKind.CATALOG]
      * (chiave in [catalogKeys]), [AppPickerSectionKind.COMMANDABLE]
-     * (capacità non vuote) e [AppPickerSectionKind.OTHER]. Ogni voce va
+     * ([CommandableAppsPolicy.commandableWithoutOpening]: ripresa o ricerca
+     * vuota, non il solo tasto diretto) e [AppPickerSectionKind.OTHER]. Ogni voce va
      * nella prima sezione utile e in una sola; l'ordine dentro ogni
      * sezione resta quello dato; le sezioni vuote non compaiono.
      */
@@ -98,7 +103,7 @@ object AppSearchPolicy {
             val kind = when {
                 key == null || DefaultMusicAppPolicy.isDefaultKey(key) -> AppPickerSectionKind.HEAD
                 key in catalogKeys -> AppPickerSectionKind.CATALOG
-                entry.capabilities.isNotEmpty() -> AppPickerSectionKind.COMMANDABLE
+                CommandableAppsPolicy.commandableWithoutOpening(entry.capabilities) -> AppPickerSectionKind.COMMANDABLE
                 else -> AppPickerSectionKind.OTHER
             }
             byKind.getValue(kind) += entry

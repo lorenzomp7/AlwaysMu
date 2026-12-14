@@ -10,7 +10,7 @@ data class MusicApp(val label: String, val packages: List<String>) {
 
     /**
      * Nome di pacchetto installato, o null se l'app non è sul telefono. La
-     * voce «App musicale predefinita» ([isDefaultChoice]) non è un
+     * voce «App musicale predefinita del telefono» ([isDefaultChoice]) non è un
      * pacchetto: qui vale sempre null, la risoluzione fresca a ogni
      * tentativo la fa [DefaultMusicAppPolicy] via `MusicController`.
      */
@@ -18,7 +18,7 @@ data class MusicApp(val label: String, val packages: List<String>) {
         if (isDefaultChoice) null
         else packages.firstOrNull { pm.getLaunchIntentForPackage(it) != null }
 
-    /** true per la voce «App musicale predefinita» (Piano N° 42, chiave speciale). */
+    /** true per la voce «App musicale predefinita del telefono» (Piano N° 42, chiave speciale). */
     val isDefaultChoice: Boolean get() = key == DefaultMusicAppPolicy.KEY
 
     fun isInstalled(pm: PackageManager): Boolean = installedPackage(pm) != null
@@ -48,14 +48,14 @@ data class MusicApp(val label: String, val packages: List<String>) {
         )
 
         /**
-         * Voce «App musicale predefinita» (Piano N° 42): scelta dell'utente
+         * Voce «App musicale predefinita del telefono» (Piano N° 42): scelta dell'utente
          * salvata con la chiave speciale [DefaultMusicAppPolicy.KEY], non
          * un pacchetto. L'etichetta qui è solo il ripiego interno: le
          * schermate mostrano quella di `strings.xml`, con l'app risolta
          * quando Android la conosce.
          */
         val DEFAULT = MusicApp(
-            label = "App musicale predefinita",
+            label = "App musicale predefinita del telefono",
             packages = listOf(DefaultMusicAppPolicy.KEY),
         )
 

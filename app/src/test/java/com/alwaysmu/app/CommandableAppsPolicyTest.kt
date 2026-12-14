@@ -176,9 +176,10 @@ class CommandableAppsPolicyTest {
             ev,
             own,
         )
-        // Ripresa (4) > tasto+ricerca (3) > tasto (2) > ricerca (1) > niente (0).
+        // Ripresa (4) > tasto+ricerca (3) > ricerca (1); il solo tasto (alfa) vale
+        // come niente (0) e a pari punteggio decide l'etichetta: alfa, delta.
         assertEquals(
-            listOf("com.zeta", "com.beta", "com.alfa", "com.gamma", "com.delta"),
+            listOf("com.zeta", "com.beta", "com.gamma", "com.alfa", "com.delta"),
             annotated.map { it.key },
         )
         assertEquals(
@@ -186,6 +187,33 @@ class CommandableAppsPolicyTest {
             annotated.first().capabilities,
         )
         assertEquals(emptyList<CommandCapability>(), annotated.last().capabilities)
+    }
+
+    @Test
+    fun `comandabile senza aprirla solo con le interfacce dell'Excel`() {
+        assertFalse(CommandableAppsPolicy.commandableWithoutOpening(emptyList()))
+        assertFalse(CommandableAppsPolicy.commandableWithoutOpening(listOf(CommandCapability.DIRECT_BUTTON)))
+        assertTrue(CommandableAppsPolicy.commandableWithoutOpening(listOf(CommandCapability.RESUME_WITHOUT_OPENING)))
+        assertTrue(CommandableAppsPolicy.commandableWithoutOpening(listOf(CommandCapability.EMPTY_SEARCH)))
+        assertTrue(
+            CommandableAppsPolicy.commandableWithoutOpening(
+                listOf(CommandCapability.DIRECT_BUTTON, CommandCapability.EMPTY_SEARCH),
+            ),
+        )
+    }
+
+    @Test
+    fun `solo tasto diretto non sale in cima tra le altre app`() {
+        val ev = evidence(
+            mediaButton = setOf("com.zeta"),
+            launcher = setOf("com.zeta", "com.beta"),
+        )
+        val annotated = CommandableAppsPolicy.annotate(
+            listOf(entry("com.zeta", "Zeta"), entry("com.beta", "Beta")),
+            ev,
+            own,
+        )
+        assertEquals(listOf("com.beta", "com.zeta"), annotated.map { it.key })
     }
 
     @Test

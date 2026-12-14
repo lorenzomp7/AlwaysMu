@@ -19,7 +19,7 @@ import java.util.concurrent.Executors
  * Schermata «Prova questa app» (Piano N° 21, Fase A), non esportata:
  * controllo di compatibilità in sola lettura dell'app selezionata e tabella
  * degli ultimi controlli. Il bersaglio è congelato all'apertura (per la voce
- * «App musicale predefinita» risoluzione fresca in quel momento, con
+ * «App musicale predefinita del telefono» risoluzione fresca in quel momento, con
  * etichetta e pacchetto mostrati; non risolta, AlwaysMu stessa o selettore
  * di sistema = schermata esplicativa, controllo disabilitato, nessuna
  * persistenza e mai la chiave speciale in tabella). Il controllo
@@ -220,9 +220,11 @@ class CompatibilityActivity : AppCompatActivity() {
         )
         // Pagina scelta (Piano N° 33): letta per la chiave dell'app, mai
         // mostrata o salvata qui; il probe ne ricava solo la riga U a codici.
-        val urlPaginaScelta = prefs.browserUrl(optInKey)
+        val urlSalvata = prefs.browserUrl(optInKey)
         executor.execute {
             val result = try {
+                // Solo Brave o un browser fuori catalogo (query sul thread del controllo).
+                val urlPaginaScelta = BrowserPagePolicy.savedPageIfAllowed(urlSalvata) { music.isChosenPageApp(optInKey) }
                 val probe = music.compatibilityProbe(pkg, optInRicercaVuota, urlPaginaScelta)
                 val contextNow = contextNow()
                 if (!destroyed) {

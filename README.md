@@ -111,13 +111,14 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
   L'apertura dell'app va per prima solo dopo 2 successi di fila; prima resta il secondo passo.
   *Azzera metodi, registro e controlli* riparte da zero: senza finestra di conferma, l'azzeramento
   avviene quando si chiude la snackbar e fino ad allora «Annulla» lo evita.
-- *Pagina da aprire, facoltativa* (in *App musicale*, per app): puoi salvare un indirizzo
-  **https** (per esempio una radio web o una playlist nel browser) da aprire in quell'app
-  quando gli altri comandi non bastano, invece di aprire l'app. Salvataggio esplicito con
+- *Pagina da aprire* (in *Avanzate*, solo per Brave e per un browser scelto come «Altra app»):
+  puoi salvare un indirizzo **http o https** (per esempio una radio web o una playlist) da
+  aprire in quel browser quando gli altri comandi non bastano, invece di aprire l'app, e poi
+  AlwaysMu preme Play, se la musica non è già partita. Salvataggio esplicito con
   conferma del rischio (la pagina può sostituire o ricaricare la scheda aperta e far perdere
   posizione, riproduzione o dati non salvati; la musica potrebbe comunque non partire);
   *Cancella pagina* la disattiva subito, senza conferma, con «Pagina cancellata per … · Annulla».
-  La domanda prima di attivare una pagina resta, perché non toglie nulla. Solo indirizzi https, senza nome utente o password;
+  La domanda prima di attivare una pagina resta, perché non toglie nulla. Solo indirizzi http o https, senza nome utente o password;
   l'indirizzo resta solo sul telefono, fuori dal backup, e non finisce nel registro. Senza
   pagina AlwaysMu apre l'app come sempre. Con i profili per dispositivo vale la pagina
   dell'app effettiva del dispositivo, ma dalla schermata principale modifichi solo quella
@@ -196,11 +197,11 @@ l'audio parte in modalità chiamata, AlwaysMu accende da solo «apri l'app prima
 dispositivo e lo dice una volta con una notifica: «Per le cuffie X apro prima l'app: l'audio
 usciva come chiamata». In *Dispositivi* puoi cambiarlo.
 
-Con l'opzione *Torna alla Home dopo l'avvio* (in *Avanzate*, spenta di default) AlwaysMu chiede la schermata Home circa un secondo e mezzo
+Con l'opzione *Dopo l'avvio torna alla Home* (in *Avanzate*, spenta di default) AlwaysMu chiede la schermata Home circa un secondo e mezzo
 dopo che la musica è partita, ma solo se è stato AlwaysMu ad aprire l'app musicale con
 schermo acceso e telefono sbloccato. Non torna all'app di prima (per esempio il
-navigatore) e non può accorgersi se nel frattempo hai cambiato app o stai usando il
-telefono: in quel caso lasciala spenta. In chiamata, in pausa, in una fascia di silenzio o
+navigatore) senza l'accesso ai dati di utilizzo e non può accorgersi se nel frattempo hai
+cambiato app o stai usando il telefono: in quel caso lasciala spenta. In chiamata, in pausa, in una fascia di silenzio o
 con AlwaysMu in primo piano la Home non viene richiesta.
 
 ## Per funzionare bene (permessi dalla schermata principale)
@@ -245,8 +246,9 @@ Struttura del codice (`app/src/main/java/com/alwaysmu/app/`):
 - `MusicApp.kt`: elenco app supportate con i nomi dei pacchetti
 - `CompatibilityPolicy.kt`, `CompatibilityActivity.kt`: controllo di compatibilità in sola
   lettura («Prova questa app») e tabella degli ultimi controlli
-- `UrlFallbackPolicy.kt`: pagina scelta https da aprire al posto dell'app (validazione,
-  persistenza fuori dal backup, decisione dell'apertura)
+- `UrlFallbackPolicy.kt`: pagina scelta http o https da aprire al posto dell'app (validazione,
+  persistenza fuori dal backup, decisione dell'apertura); `BrowserPagePolicy.kt`: per quali app
+  vale (Brave e browser fuori catalogo)
 - `MediaListenerService.kt`: sessioni multimediali e, per il Play dalla notifica, pulsanti delle notifiche dell'app scelta
 - `BootReceiver.kt`: riavvio automatico dopo il boot
 

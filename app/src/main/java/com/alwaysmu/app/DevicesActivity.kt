@@ -366,7 +366,7 @@ class DevicesActivity : AppCompatActivity() {
         fun appText(key: String?): String =
             key?.let(::appLabel) ?: if (DefaultMusicAppPolicy.isDefaultKey(prefs.selectedApp.key)) {
                 // Niente parentesi annidate: «Come le impostazioni
-                // generali: App musicale predefinita (Spotify)».
+                // generali: App musicale predefinita del telefono (Spotify)».
                 getString(R.string.device_app_global_default, appLabel(prefs.selectedApp.key))
             } else {
                 getString(R.string.device_app_global, appLabel(prefs.selectedApp.key))
@@ -380,7 +380,7 @@ class DevicesActivity : AppCompatActivity() {
             // profilo, nessuna «Altra app…» per dispositivo, con le capacità
             // dichiarate annotate e le comandabili prima (Piano N° 42,
             // evidenze fresche all'apertura; «come le impostazioni generali»
-            // in testa, poi la voce «App musicale predefinita» con etichetta
+            // in testa, poi la voce «App musicale predefinita del telefono» con etichetta
             // risolta se nota e capacità del pacchetto risolto; ricerca
             // vuota con opt-in spento segnalato). Sola annotazione, la
             // scelta è dell'utente. Tutte le query (PackageManager, capacità,
@@ -485,7 +485,7 @@ class DevicesActivity : AppCompatActivity() {
                     .setNegativeButton(R.string.device_cancel, null)
             )
         }
-        // «Torna alla Home dopo l'avvio» (Piano N° 40): null = come le generali, sì o no.
+        // «Dopo l'avvio torna alla Home» (Piano N° 40): null = come le generali, sì o no.
         var chosenHome: Boolean? = start.homeReturn
         fun homeText(value: Boolean?): String = when (value) {
             null -> getString(

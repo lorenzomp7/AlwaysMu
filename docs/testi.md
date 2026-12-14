@@ -8,7 +8,11 @@ rete: riprendo quando torna», «Fascia di silenzio fino alle HH:MM», «Per le
 cuffie X apro prima l'app: l'audio usciva come chiamata», «Attivo · Spotify in
 riproduzione», i tre testi delle snackbar della voce 60 e il titolo «Avanzate» della
 voce 59, di una parola come «Volume» e «Servizio», controllato da
-`scripts/test_collapsible_sections.py`).
+`scripts/test_collapsible_sections.py`). Altri testi imposti dall'Excel sono fissati altrove:
+«comandabile senza aprirla» e «App musicale predefinita del telefono» (voce 42), «Dopo l'avvio
+torna alla Home» e il limite dei dati di utilizzo (voce 40), «Pagina da aprire», il messaggio
+dello schema http o https e «e poi preme Play» (voce 33) dal test JVM `StringheImposteTest`,
+in parte anche da `scripts/test_manifest.py` e `scripts/test_home_return.py`.
 
 ## Le 5 regole
 

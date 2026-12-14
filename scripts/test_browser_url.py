@@ -1,7 +1,7 @@
 """Guardie sul Piano N° 33: python3 -m unittest discover -s scripts
 
 Pagina scelta da aprire al posto dell'app (metodo U): opt-in per app con
-indirizzo https valido, sostituisce L con stessa cadenza, privilegio e
+indirizzo http o https valido (solo Brave e browser fuori catalogo, `BrowserPagePolicy`), sostituisce L con stessa cadenza, privilegio e
 tetto di apertura, esclude Q, non entra nel metodo ricordato e non
 anticipa l'apertura. Indirizzo solo sul telefono (file `alwaysmu_urls`
 fuori da backup e trasferimento), mai in registro, stato, notifica,
@@ -64,12 +64,6 @@ def stringhe() -> dict:
 class PolicyTest(unittest.TestCase):
     def setUp(self):
         self.policy = sorgente("UrlFallbackPolicy.kt")
-
-    def test_nessuna_classificazione_browser(self):
-        for vietato in ("brave", "Brave", "isBrowser", "CATEGORY_APP_BROWSER"):
-            self.assertNotIn(vietato, self.policy, vietato)
-        servizio = sorgente("MusicWatchdogService.kt")
-        self.assertNotIn("BRAVE_PACKAGE", servizio)
 
 
 class PersistenzaTest(unittest.TestCase):
@@ -141,7 +135,8 @@ class ServizioTest(unittest.TestCase):
 
     def test_snapshot_inizio_tentativo_azzerato(self):
         start = corpo(self.servizio, "private fun startPlayback()")
-        self.assertIn("attemptBrowserUrl = prefs.browserUrl(attemptAppKey)", start)
+        self.assertIn("attemptBrowserUrl = BrowserPagePolicy.savedPageIfAllowed(prefs.browserUrl(attemptAppKey))", start)
+        self.assertIn("music.isChosenPageApp(attemptAppKey)", start)
         self.assertLess(start.index("attemptAppKey = app.key"), start.index("attemptBrowserUrl ="))
         for firma in ("private fun finishAttempt(", "private fun cancelAttempt("):
             self.assertIn("attemptBrowserUrl = null", corpo(self.servizio, firma), firma)

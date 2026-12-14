@@ -1,6 +1,6 @@
 package com.alwaysmu.app
 
-/** Perché la voce «App musicale predefinita» (Piano N° 42) non si può avviare. */
+/** Perché la voce «App musicale predefinita del telefono» (Piano N° 42) non si può avviare. */
 enum class DefaultMusicAppFallback {
     /** Android non risolve nessuna app musicale predefinita. */
     NONE_SET,
@@ -13,7 +13,7 @@ enum class DefaultMusicAppFallback {
 }
 
 /**
- * Decisione sulla voce «App musicale predefinita» (Piano N° 42): [choiceKey]
+ * Decisione sulla voce «App musicale predefinita del telefono» (Piano N° 42): [choiceKey]
  * è la chiave scelta dall'utente, sempre invariata (la risoluzione non
  * cambia mai la scelta da sola); [packageName] è il pacchetto da comandare,
  * oppure null con [fallback] che dice perché non si avvia nulla.
