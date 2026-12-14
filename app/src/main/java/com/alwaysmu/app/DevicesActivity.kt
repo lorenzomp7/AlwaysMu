@@ -611,8 +611,8 @@ class DevicesActivity : AppCompatActivity() {
 
         // Volume alla disconnessione (Piano N° 30): tri-stato come «apri
         // l'app prima», solo uscite esterne (nascosto per l'altoparlante
-        // sotto), «lascia com'è» di default. La nota dichiara i limiti:
-        // ripristino solo abbassando e solo col volume ancora di AlwaysMu.
+        // sotto), «lascia com'è» di default. La nota spiega i due modi
+        // (ripristino del volume di prima, volume finale come proprio).
         var chosenDisconnect: DisconnectVolumeMode =
             if (speaker) DisconnectVolumeMode.LEAVE else start.disconnectVolumeMode
         fun disconnectText(value: DisconnectVolumeMode): String = getString(

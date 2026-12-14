@@ -984,6 +984,7 @@ class MusicWatchdogService : Service() {
         if (destroyed) return
         val fresh = OutputPolicy.newExternal(added, knownOutputIds, Build.VERSION.SDK_INT)
         knownOutputIds += added.map { it.id }
+        observeFallbackOnArrival(fresh.firstOrNull()?.let { music.deviceKeyOf(it) }, SystemClock.elapsedRealtime())
         // Ultimo dispositivo collegato: decide l'uscita attiva quando l'instradamento non si sa (Piano N° 10).
         fresh.firstOrNull()?.let { music.deviceKeyOf(it) }?.let { lastConnectedKey = it }
         // Un'uscita nuova ferma i ricontrolli dell'instradamento: il tipo si rilegge qui.
@@ -996,8 +997,7 @@ class MusicWatchdogService : Service() {
         if (destroyed) return
         val now = SystemClock.elapsedRealtime()
         lastOutputEventAt = now
-        // Evento reale di scollegamento (Piano N° 30): solo le uscite
-        // esterne rimosse, mai letto il volume finale qui.
+        // Evento reale di scollegamento (Piano N° 30): solo uscite esterne rimosse.
         lastDisconnectEventAtMs = now
         lastDisconnectEventKeys = removed
             .filter { OutputPolicy.isExternal(OutputPolicy.classify(it.type, Build.VERSION.SDK_INT)) }
@@ -1822,13 +1822,10 @@ class MusicWatchdogService : Service() {
         }
 
     /**
-     * Inizio di una finestra di connessione per il Piano N° 30: il pending
-     * dello stesso dispositivo si annulla (ricollegamento prima del fuoco).
-     * Una connessione vera ([freezeSnapshot]) congela lo snapshot di ripiego
-     * dall'ultima osservazione stabile e azzera indice imposto e ultimo
-     * osservato; lampo e avvio conservano lo stato dello stesso dispositivo
-     * o, se è quello attivo, partono senza snapshot (nessun ripristino,
-     * «salva come mio» resta possibile dopo un'imposizione validata).
+     * Inizio di una finestra di connessione (Piano N° 30): annulla il pending dello
+     * stesso dispositivo. Una connessione vera ([freezeSnapshot]) congela lo snapshot
+     * di ripiego e azzera imposto e osservato; lampo e avvio conservano lo stato o,
+     * se è l'attivo, partono senza snapshot.
      */
     private fun beginVolumeConnection(key: DeviceKey?, now: Long, freezeSnapshot: Boolean) {
         pendingVolumeDisconnect?.let { if (matchesKey(it.key, key)) cancelVolumeDisconnect() }
@@ -1853,14 +1850,26 @@ class MusicWatchdogService : Service() {
         }
     }
 
+    /** Volume di [key] non osservabile: gap del nudge (Piano N° 43), chiamata, volume fisso. */
+    private fun volumeObservationBlocked(key: DeviceKey): Boolean {
+        if (volumeGuard != null || pendingVolumeApply != null || pendingVolumeNudge != null) return true
+        if (cancelledVolumeNudgeAwaitingReturn?.let { matchesKey(it.key, key) && it.connectionId == volumeConnectionId } == true) return true
+        return music.isInCall() || music.isVolumeFixed()
+    }
+
+    /** Volume fresco del ripiego all'arrivo di [newKey], solo se è ancora instradato (Piano N° 30). */
+    private fun observeFallbackOnArrival(newKey: DeviceKey?, now: Long) {
+        val fb = activeKey ?: return
+        val grace = fb.kind != DeviceKind.SPEAKER && ConnectGrace.remainingMs(connectedAt, now, graceMs) > 0L
+        val routed = music.activeOutputKey(music.currentOutputKind(), newKey ?: lastConnectedKey)
+        if (VolumeDisconnectPolicy.observeOnArrival(fb, routed, newKey, volumeObservationBlocked(fb), grace)) {
+            lastObservedVolume = ObservedVolume(fb, music.currentVolumeIndex(), now)
+        }
+    }
+
     /**
-     * Osservazione del volume su uscita attiva stabile (Piano N° 30): solo
-     * con attivo invariato nel refresh, fuori dalla finestra di
-     * sorveglianza e dall'attesa di stabilizzazione, fuori chiamata e con
-     * volume non fisso; su un'uscita esterna anche fuori dalla finestra di
-     * tolleranza della connessione. Aggiorna il candidato «prima della
-     * connessione» e, per un'uscita esterna, l'ultimo indice osservato
-     * della connessione. Mai allo scollegamento.
+     * Osservazione del volume su uscita attiva stabile (Piano N° 30); su un'uscita
+     * esterna fuori dalla tolleranza o allo scollegamento reale ([VolumeDisconnectPolicy.observesInGrace]).
      */
     private fun observeStableVolume(
         beforeKey: DeviceKey?,
@@ -1871,28 +1880,17 @@ class MusicWatchdogService : Service() {
         val key = activeKey ?: return
         if (!matchesKey(beforeKey, key)) return
         if (guardWasActive || pendingApplyWasActive) return
-        // Nel gap della ri-sincronizzazione (Piano N° 43) il volume è al
-        // passo abbassato: mai osservarlo come stabile, o il Piano N° 30
-        // lo imparerebbe abbassato (LEARN) o lo confronterebbe col target.
-        if (volumeGuard != null || pendingVolumeApply != null || pendingVolumeNudge != null) return
-        // Cancellazione rimandata non ancora risolta su questo
-        // dispositivo (Piano N° 43): il passo abbassato non è un volume
-        // stabile da imparare (Piano N° 30). Sugli altri dispositivi
-        // l'osservazione resta quella di prima.
-        cancelledVolumeNudgeAwaitingReturn?.let {
-            if (matchesKey(it.key, key) && it.connectionId == volumeConnectionId) return
-        }
-        if (music.isInCall() || music.isVolumeFixed()) return
-        if (key.kind != DeviceKind.SPEAKER &&
-            ConnectGrace.remainingMs(connectedAt, now, graceMs) > 0L
+        if (volumeObservationBlocked(key)) return
+        val applied = volumeConnectionState?.takeIf { matchesKey(it.key, key) && it.connectionId == volumeConnectionId }?.appliedIndex != null
+        if (key.kind != DeviceKind.SPEAKER && !VolumeDisconnectPolicy.observesInGrace(
+                ConnectGrace.remainingMs(connectedAt, now, graceMs),
+                OutputPolicy.lossFromEvent(lastDisconnectEventAtMs, now) && lastDisconnectEventKeys.any { matchesKey(it, key) },
+                applied,
+            )
         ) return
         val index = music.currentVolumeIndex()
-        // Passo abbassato di un nudge annullato in attesa di riapplicare
-        // il target (Piano N° 43: atteso azzerato nello stesso ambito,
-        // prima sorveglianza già consumata): mai osservarlo come stabile,
-        // o il Piano N° 30 lo imparerebbe abbassato prima che il prossimo
-        // controllo riapplichi il target. A target riapplicato l'atteso
-        // torna il target e l'osservazione riprende come prima.
+        // Passo abbassato di un nudge annullato (Piano N° 43), in attesa di
+        // riapplicare il target: mai osservarlo come stabile.
         val overrideTarget = volumeOverride.targetIndex
         if (overrideTarget != null && index == overrideTarget - 1 &&
             volumeOverride.expectedIndex == null &&
@@ -2045,12 +2043,9 @@ class MusicWatchdogService : Service() {
     }
 
     /**
-     * Fuoco del pending a +3 s (Piano N° 30): modo, uscita, volume, tetto
-     * di ripiego, chiamata e volume fisso riletti ora; decisione pura
-     * [VolumeDisconnectPolicy.decide]. Ore di silenzio, pausa temporanea e
-     * «chiedi alla connessione» non bloccano un abbassamento; un'uscita di
-     * ripiego disattivata non blocca. Al massimo una riga VOL per
-     * scollegamento, mai nome o indirizzo del dispositivo.
+     * Fuoco del pending a +3 s (Piano N° 30): tutto riletto ora, decisione
+     * pura [VolumeDisconnectPolicy.decide]. Silenzio, pausa, «chiedi» e
+     * ripiego disattivato non bloccano. Una riga VOL, mai nome o indirizzo.
      */
     private fun fireVolumeDisconnect(pending: VolumeDisconnectPending) {
         if (pendingVolumeDisconnect !== pending) return
@@ -2095,6 +2090,10 @@ class MusicWatchdogService : Service() {
                 } else {
                     log(LogType.VOLUME, detail = "FAILED", value = decision.targetIndex.toLong())
                 }
+            }
+            is VolumeDisconnectDecision.Kept -> {
+                pending.fallbackKey?.let { lastObservedVolume = ObservedVolume(it, decision.index, now) }
+                log(LogType.VOLUME, detail = "KEPT", value = decision.index.toLong())
             }
             is VolumeDisconnectDecision.Learn -> {
                 // Solo un profilo esistente, resto delle scelte intatto;

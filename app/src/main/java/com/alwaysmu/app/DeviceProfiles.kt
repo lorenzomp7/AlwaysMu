@@ -30,8 +30,8 @@ data class DeviceKey(val kind: DeviceKind, val name: String, val addr: String) {
 
 /**
  * Cosa fare col volume alla disconnessione di un'uscita esterna (Piano N° 30):
- * [LEAVE] non toccare nulla (default), [RESTORE] abbassare l'uscita di ripiego
- * al volume che aveva prima della connessione (mai alzarlo), [LEARN] salvare
+ * [LEAVE] non toccare nulla (default), [RESTORE] riportare l'uscita di ripiego
+ * al volume che aveva prima della connessione (anche alzandolo), [LEARN] salvare
  * il volume finale come volume proprio del dispositivo. Solo uscite esterne:
  * per l'altoparlante vale sempre [LEAVE].
  */

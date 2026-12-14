@@ -67,9 +67,9 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   volume «solo all'avvio / sempre» (scelta del profilo anche senza il volume proprio, Piano N° 11), nota di sorveglianza e «salva il volume cambiato a
   mano» (Piano N° 11, nascosti per l'altoparlante; avviso volume fisso se il dispositivo
   collegato ora lo è), volume alla disconnessione tri-stato «lascia com'è / ripristina /
-  salva come mio» dopo «salva a mano» (Piano N° 30, nascosto per l'altoparlante, nota coi
-  limiti: ripristino solo tornando all'uscita precedente, solo col volume ancora imposto
-  da AlwaysMu e solo abbassandolo), interruttore «Ri-sincronizza il volume alla
+  salva come mio» dopo «salva a mano» (Piano N° 30, nascosto per l'altoparlante, nota che
+  spiega i due modi: ripristino del volume di prima tornando all'uscita precedente,
+  volume finale come proprio), interruttore «Ri-sincronizza il volume alla
   connessione» solo Bluetooth vicino a «salva a mano» e volume alla disconnessione
   (Piano N° 43, nascosto per altoparlante/cablato/auto, nota col breve calo udibile e
   «accendilo solo se suona a un volume diverso da quello mostrato», summary e undo

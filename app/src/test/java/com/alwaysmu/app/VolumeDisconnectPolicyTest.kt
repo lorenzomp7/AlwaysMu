@@ -67,11 +67,11 @@ class VolumeDisconnectPolicyTest {
     }
 
     @Test
-    fun `freeze - confine 15 minuti incluso, oltre nessun ripristino`() {
+    fun `freeze - senza limite d'eta, il futuro resta invalido`() {
         val observed = ObservedVolume(speaker, 4, 1_000L)
-        val limit = 1_000L + VolumeDisconnectPolicy.SNAPSHOT_MAX_AGE_MS
-        assertEquals(4, VolumeDisconnectPolicy.freeze(observed, car, 7L, limit)?.preIndex)
-        assertNull(VolumeDisconnectPolicy.freeze(observed, car, 7L, limit + 1L))
+        val sixHours = 1_000L + 6 * 3_600_000L
+        assertEquals(4, VolumeDisconnectPolicy.freeze(observed, car, 7L, sixHours)?.preIndex)
+        assertNull(VolumeDisconnectPolicy.freeze(ObservedVolume(speaker, 4, 3_000L), car, 7L, 2_000L))
     }
 
     @Test
@@ -115,34 +115,60 @@ class VolumeDisconnectPolicyTest {
 
     // ---------- RESTORE ----------
 
+    private fun kept(i: Int) = VolumeDisconnectDecision.Kept(i)
+
     @Test
-    fun `restore - abbassa al volume precedente solo a parita di imposto`() {
+    fun `restore - il ripiego che eredita torna al precedente, anche alzando`() {
+        // Il ripiego ha ereditato il volume finale del dispositivo: si riporta al precedente.
         assertEquals(VolumeDisconnectDecision.Restore(4), decide())
         // Tetto del ripiego più basso: vince il tetto; più alto: vince il precedente.
         assertEquals(VolumeDisconnectDecision.Restore(3), decide(fallbackCapIndex = 3))
         assertEquals(VolumeDisconnectDecision.Restore(4), decide(fallbackCapIndex = 8))
-        // Precedente zero: abbassa a zero.
         assertEquals(VolumeDisconnectDecision.Restore(0), decide(pending(pre = 0)))
+        // Si alza: precedente 20, imposto 10, ripiego eredita 10.
+        assertEquals(VolumeDisconnectDecision.Restore(20), decide(pending(pre = 20)))
+        assertEquals(VolumeDisconnectDecision.Restore(15), decide(pending(pre = 20), fallbackCapIndex = 15))
     }
 
     @Test
-    fun `restore - mai alzare, nemmeno col tetto`() {
-        // Precedente sopra l'imposto: skip anche se il tetto abbasserebbe.
-        assertEquals(skip(VolumeDisconnectSkip.RAISE), decide(pending(pre = 12)))
-        assertEquals(skip(VolumeDisconnectSkip.RAISE), decide(pending(pre = 12), fallbackCapIndex = 3))
-        // Precedente uguale all'imposto: nessun abbassamento.
-        assertEquals(skip(VolumeDisconnectSkip.RAISE), decide(pending(pre = 10)))
-        // Tetto uguale al corrente ma precedente più basso: abbassa al precedente.
-        assertEquals(VolumeDisconnectDecision.Restore(4), decide(fallbackCapIndex = 10))
+    fun `restore - test Excel, altoparlante al 20 e cuffie al 70`() {
+        val max = 25
+        val pre = VolumeMath.indexFor(20, max)
+        val phonesIndex = VolumeMath.indexFor(70, max)
+        val p = pending(pre = pre, applied = phonesIndex, lastObserved = phonesIndex)
+        // Android ha già rimesso l'altoparlante al 20 %: non si scrive, non è «cambiato da te».
+        assertEquals(kept(pre), decide(p, currentIndex = pre))
     }
 
     @Test
-    fun `restore - cambio utente prima o dopo lo scollegamento non si tocca`() {
-        assertEquals(skip(VolumeDisconnectSkip.USER), decide(pending(lastObserved = 9)))
-        assertEquals(skip(VolumeDisconnectSkip.USER), decide(pending(lastObserved = 11)))
-        // Corrente diverso dall'imposto al fuoco, in giù o in su.
-        assertEquals(skip(VolumeDisconnectSkip.USER), decide(currentIndex = 9))
-        assertEquals(skip(VolumeDisconnectSkip.USER), decide(currentIndex = 11))
+    fun `restore - precedente stantio con ripiego gia a posto resta com'e`() {
+        assertEquals(kept(5), decide(pending(pre = 8, applied = 18, lastObserved = 18), currentIndex = 5))
+    }
+
+    @Test
+    fun `restore - cuffie cambiate a mano poi ereditate`() {
+        val p = pending(pre = 4, applied = 10, lastObserved = 9)
+        assertEquals(VolumeDisconnectDecision.Restore(4), decide(p, currentIndex = 9))
+    }
+
+    @Test
+    fun `restore - tocco sul ripiego nei 3 secondi si conserva`() {
+        assertEquals(kept(9), decide(pending(lastObserved = 10), currentIndex = 9))
+        assertEquals(kept(11), decide(pending(lastObserved = 10), currentIndex = 11))
+    }
+
+    @Test
+    fun `restore - gia al precedente o al tetto non si scrive`() {
+        assertEquals(kept(10), decide(pending(pre = 10), currentIndex = 10))
+        assertEquals(kept(3), decide(currentIndex = 3, fallbackCapIndex = 3, p = pending(pre = 4, applied = 10, lastObserved = 3)))
+    }
+
+    @Test
+    fun `restore - nessun volume applicato da AlwaysMu e stantio`() {
+        assertEquals(
+            skip(VolumeDisconnectSkip.STALE),
+            decide(pending(applied = null, lastObserved = 18), currentIndex = 18),
+        )
     }
 
     @Test
@@ -152,6 +178,38 @@ class VolumeDisconnectPolicyTest {
         assertEquals(skip(VolumeDisconnectSkip.CALL), decide(inCall = true))
         assertEquals(skip(VolumeDisconnectSkip.STALE), decide(pending(fallback = null, pre = null)))
         assertEquals(skip(VolumeDisconnectSkip.STALE), decide(pending(pre = null)))
+    }
+
+    @Test
+    fun `observesInGrace - nella tolleranza solo con lo scollegamento reale`() {
+        assertEquals(true, VolumeDisconnectPolicy.observesInGrace(1_000L, true, true))
+        assertEquals(false, VolumeDisconnectPolicy.observesInGrace(1_000L, true, false))
+        assertEquals(false, VolumeDisconnectPolicy.observesInGrace(1_000L, false, true))
+        assertEquals(true, VolumeDisconnectPolicy.observesInGrace(0L, false, false))
+    }
+
+    @Test
+    fun `osservazione all'arrivo - solo se l'instradamento e ancora sul ripiego`() {
+        fun obs(
+            fallback: DeviceKey? = speaker,
+            routed: DeviceKey? = speaker,
+            new: DeviceKey? = phones,
+            blocked: Boolean = false,
+            inGrace: Boolean = false,
+        ) = VolumeDisconnectPolicy.observeOnArrival(fallback, routed, new, blocked, inGrace)
+        assertEquals(true, obs())
+        // Instradamento già passato al nuovo dispositivo, o ignoto: niente.
+        assertEquals(false, obs(routed = phones))
+        assertEquals(false, obs(routed = null))
+        // Stesse esclusioni dell'osservazione stabile.
+        assertEquals(false, obs(blocked = true))
+        assertEquals(false, obs(inGrace = true))
+        // Nessun ripiego, nessun nuovo dispositivo o lo stesso: niente.
+        assertEquals(false, obs(fallback = null))
+        assertEquals(false, obs(new = null))
+        assertEquals(false, obs(fallback = phones, routed = phones))
+        // Ripiego esterno (cuffie, poi l'auto): vale allo stesso modo.
+        assertEquals(true, obs(fallback = phones, routed = phones, new = car))
     }
 
     // ---------- LEARN ----------
@@ -174,10 +232,16 @@ class VolumeDisconnectPolicyTest {
     }
 
     @Test
+    fun `learn - senza volume imposto si impara l'ultimo osservato`() {
+        val learn = pending(mode = DisconnectVolumeMode.LEARN, applied = null, lastObserved = 15)
+        assertEquals(VolumeDisconnectDecision.Learn(60), decide(learn))
+    }
+
+    @Test
     fun `learn - mai il tetto in se, sopra il tetto il valore finale grezzo`() {
         // Ultimo osservato uguale all'imposto (target o tetto): niente da imparare.
         val capped = pending(mode = DisconnectVolumeMode.LEARN, applied = 8, lastObserved = 8)
-        assertEquals(skip(VolumeDisconnectSkip.USER), decide(capped, fallbackCapIndex = 8))
+        assertEquals(skip(VolumeDisconnectSkip.SAME), decide(capped, fallbackCapIndex = 8))
         // Finale sopra l'imposto/tetto: si impara la percentuale grezza, non il tetto.
         val above = pending(mode = DisconnectVolumeMode.LEARN, applied = 8, lastObserved = 20)
         assertEquals(VolumeDisconnectDecision.Learn(80), decide(above, fallbackCapIndex = 8))
@@ -206,6 +270,10 @@ class VolumeDisconnectPolicyTest {
         )
         assertEquals(skip(VolumeDisconnectSkip.STALE), decide(pending(applied = null)))
         assertEquals(skip(VolumeDisconnectSkip.STALE), decide(pending(lastObserved = null)))
+        assertEquals(
+            skip(VolumeDisconnectSkip.STALE),
+            decide(pending(mode = DisconnectVolumeMode.LEARN, lastObserved = null)),
+        )
         val leave = pending(mode = DisconnectVolumeMode.LEAVE)
         assertEquals(skip(VolumeDisconnectSkip.STALE), decide(leave))
     }
@@ -222,7 +290,7 @@ class VolumeDisconnectPolicyTest {
         assertEquals(skip(VolumeDisconnectSkip.STALE), decide(learnStale))
         // Osservazione allo stesso istante o dopo: vale.
         val same = pending(lastObserved = 15, appliedAt = 5_000L, observedAt = 5_000L)
-        assertEquals(skip(VolumeDisconnectSkip.USER), decide(same))
+        assertEquals(kept(10), decide(same))
         // Uguale all'imposto anche se osservata prima: parità nota.
         val equal = pending(lastObserved = 10, appliedAt = 5_000L, observedAt = 4_000L)
         assertEquals(VolumeDisconnectDecision.Restore(4), decide(equal))

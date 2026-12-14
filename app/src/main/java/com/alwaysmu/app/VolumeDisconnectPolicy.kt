@@ -4,9 +4,9 @@ package com.alwaysmu.app
  * Ultimo volume osservato su un'uscita attiva stabile (Piano N° 30), solo in
  * memoria: chiave dell'uscita, indice del flusso musica e istante
  * (elapsedRealtime). È il candidato «volume prima della connessione»: viene
- * aggiornato ai controlli e ai refresh con uscita attiva invariata, mai
- * durante la finestra di sorveglianza del Piano N° 11 e mai leggendo il
- * volume finale allo scollegamento. La chiave (col nome) non va mai in
+ * aggiornato ai controlli e ai refresh con uscita attiva invariata e
+ * all'arrivo di una nuova uscita ancora non instradata, mai durante la
+ * finestra di sorveglianza del Piano N° 11. La chiave (col nome) non va mai in
  * registro, stato o log.
  */
 data class ObservedVolume(val key: DeviceKey, val index: Int, val atMs: Long)
@@ -15,10 +15,9 @@ data class ObservedVolume(val key: DeviceKey, val index: Int, val atMs: Long)
  * Volume dell'uscita di ripiego congelato a una connessione vera (Piano
  * N° 30), solo in memoria: dispositivo che si è collegato e sua connessione,
  * uscita di ripiego, indice che aveva prima e istanti dell'osservazione e
- * del congelamento. Nasce solo da un'[ObservedVolume] fresca (al massimo
- * [VolumeDisconnectPolicy.SNAPSHOT_MAX_AGE_MS]) di un'uscita diversa da
- * quella che si collega: assente, della stessa uscita o troppo vecchia,
- * nessun ripristino per quella connessione (fail-closed); «salva come mio»
+ * del congelamento. Nasce da un'[ObservedVolume] di un'uscita diversa da
+ * quella che si collega, senza limite d'età: assente o della stessa
+ * uscita, nessun ripristino per quella connessione; «salva come mio»
  * resta possibile. Mai persistito.
  */
 data class VolumeDisconnectSnapshot(
@@ -36,7 +35,8 @@ data class VolumeDisconnectSnapshot(
  * indice imposto o validato da AlwaysMu ([appliedIndex], null finché non
  * viene imposto con successo o validato a fine sorveglianza senza cambio
  * dell'utente) e ultimo indice osservato sul dispositivo ai controlli o
- * nelle osservazioni della sorveglianza. Mai letto allo scollegamento.
+ * nelle osservazioni della sorveglianza; letto allo scollegamento reale
+ * (noisy) anche nella tolleranza, se AlwaysMu ha già impostato il volume.
  */
 data class VolumeConnectionState(
     val key: DeviceKey,
@@ -72,17 +72,14 @@ data class VolumeDisconnectPending(
 
 /** Motivo per cui alla disconnessione non si fa nulla (Piano N° 30); codice chiuso per il registro. */
 enum class VolumeDisconnectSkip(val logDetail: String) {
-    /** Volume cambiato dall'utente (o non più quello imposto): non si tocca. */
-    USER("SKIP_USER"),
-
     /** Chiamata o squillo al fuoco: niente ripristino, definitivo. */
     CALL("SKIP_CALL"),
 
-    /** Il ripristino alzerebbe il volume (o non lo abbasserebbe): mai. */
-    RAISE("SKIP_RAISE"),
-
     /** L'uscita attuale non è quella di ripiego congelata. */
     OUTPUT("SKIP_OUTPUT"),
+
+    /** Il volume finale è ancora quello imposto da AlwaysMu: niente da salvare. */
+    SAME("SKIP_SAME"),
 
     /** Snapshot assente/stantio, modo cambiato, volume fisso o dati insufficienti. */
     STALE("SKIP_STALE"),
@@ -90,8 +87,11 @@ enum class VolumeDisconnectSkip(val logDetail: String) {
 
 /** Decisione pura al fuoco di un [VolumeDisconnectPending] (Piano N° 30). */
 sealed interface VolumeDisconnectDecision {
-    /** Abbassa l'uscita di ripiego a [targetIndex] (mai sopra il corrente). */
+    /** Riporta l'uscita di ripiego a [targetIndex], anche alzando. */
     data class Restore(val targetIndex: Int) : VolumeDisconnectDecision
+
+    /** Il ripiego ha già il suo volume [index]: nessuna scrittura. */
+    data class Kept(val index: Int) : VolumeDisconnectDecision
 
     /** Salva [percent] come volume proprio del dispositivo scollegato. */
     data class Learn(val percent: Int) : VolumeDisconnectDecision
@@ -103,24 +103,18 @@ sealed interface VolumeDisconnectDecision {
 /**
  * Volume alla disconnessione (Piano N° 30), logica pura testata sulla JVM.
  *
- * Sicurezza prima di tutto: lo snapshot del volume precedente si congela
- * alla connessione vera da un'osservazione fresca dell'uscita di ripiego,
- * mai alla prima applicazione del volume sul nuovo dispositivo; il
- * ripristino abbassa soltanto, solo tornando all'uscita di ripiego, solo
- * se il volume è ancora esattamente quello imposto o validato da AlwaysMu
- * (ultimo osservato e corrente uguali all'indice imposto) e mai se il
- * volume precedente era sopra quello imposto. Ore di silenzio, pausa
- * temporanea e «chiedi alla connessione» non bloccano un abbassamento;
- * chiamata o squillo sì, definitivamente; un'uscita di ripiego disattivata
- * (DEVICE_OFF) non blocca. «Salva come mio» impara il volume finale
- * dell'intera connessione (ultimo osservato diverso dall'imposto, mai il
- * tetto in sé), distinto dal salvataggio dei 4 s del Piano N° 11 e valido
- * anche con quello spento.
+ * Android tiene un indice per uscita: alla disconnessione il ripiego ha già
+ * il suo volume o ha ereditato quello del dispositivo scollegato. Lo
+ * snapshot («volume prima della connessione») è l'ultima osservazione del
+ * ripiego congelata alla connessione vera, valido solo se in quella
+ * connessione AlwaysMu ha imposto un volume. Se il ripiego ha ereditato il
+ * volume finale del dispositivo si riporta al precedente (anche alzando,
+ * col tetto del ripiego); altrimenti non si scrive ([Kept]). Silenzio,
+ * pausa e «chiedi» non bloccano; chiamata o squillo sì, definitivamente.
+ * «Salva come mio» impara il volume finale del dispositivo, se diverso da
+ * quello imposto, anche senza imposizione di AlwaysMu.
  */
 object VolumeDisconnectPolicy {
-
-    /** Età massima dell'osservazione di ripiego al congelamento: 15 minuti. */
-    const val SNAPSHOT_MAX_AGE_MS = 15 * 60_000L
 
     /** Attesa tra scollegamento rilevato e fuoco della decisione. */
     const val FIRE_DELAY_MS = 3_000L
@@ -133,9 +127,8 @@ object VolumeDisconnectPolicy {
 
     /**
      * Congela lo snapshot per la connessione vera di [deviceKey]: solo se
-     * [observed] è di un'uscita diversa, con indice valido e osservata da
-     * al massimo [SNAPSHOT_MAX_AGE_MS] (confine incluso; futuro = invalida).
-     * Altrimenti null: nessun ripristino per questa connessione.
+     * [observed] è di un'uscita diversa, con indice valido e non nel
+     * futuro, senza limite d'età. Altrimenti null: nessun ripristino.
      */
     fun freeze(
         observed: ObservedVolume?,
@@ -147,7 +140,6 @@ object VolumeDisconnectPolicy {
         if (deviceKey.kind == DeviceKind.SPEAKER) return null
         if (sameKey(observed.key, deviceKey)) return null
         if (observed.index < 0 || observed.atMs <= 0L || nowMs < observed.atMs) return null
-        if (nowMs - observed.atMs > SNAPSHOT_MAX_AGE_MS) return null
         return VolumeDisconnectSnapshot(
             deviceKey = deviceKey,
             connectionId = connectionId,
@@ -157,6 +149,34 @@ object VolumeDisconnectPolicy {
             frozenAtMs = nowMs,
         )
     }
+
+    /**
+     * Nella tolleranza il volume si osserva solo allo scollegamento reale
+     * del dispositivo e solo se in questa connessione AlwaysMu ne ha già
+     * imposto uno (altrimenti è il volume proprio del dispositivo, non il
+     * finale da imparare).
+     */
+    fun observesInGrace(
+        graceLeftMs: Long,
+        ownDisconnectEvent: Boolean,
+        appliedInConnection: Boolean,
+    ): Boolean = graceLeftMs <= 0L || (ownDisconnectEvent && appliedInConnection)
+
+    /**
+     * Osservare ora il volume del ripiego, all'arrivo di una nuova uscita
+     * [newKey]? Solo se l'instradamento [routedKey] è ancora sul ripiego
+     * [fallbackKey] (altrimenti il volume letto è del nuovo dispositivo) e
+     * senza le esclusioni dell'osservazione stabile ([blocked], tolleranza
+     * del ripiego esterno). Rende fresco il «volume precedente».
+     */
+    fun observeOnArrival(
+        fallbackKey: DeviceKey?,
+        routedKey: DeviceKey?,
+        newKey: DeviceKey?,
+        blocked: Boolean,
+        fallbackInGrace: Boolean,
+    ): Boolean = !blocked && !fallbackInGrace && newKey != null && !sameKey(fallbackKey, newKey) &&
+        fallbackKey != null && sameKey(routedKey, fallbackKey)
 
     /** Pending da uno scollegamento rilevato a [nowMs], con lo stato catturato prima. */
     fun pending(
@@ -209,19 +229,19 @@ object VolumeDisconnectPolicy {
         if (modeNow != pending.mode || modeNow == DisconnectVolumeMode.LEAVE) {
             return skip(VolumeDisconnectSkip.STALE)
         }
-        val applied = pending.appliedIndex ?: return skip(VolumeDisconnectSkip.STALE)
+        val applied = pending.appliedIndex
         val lastObserved = pending.lastObservedIndex ?: return skip(VolumeDisconnectSkip.STALE)
         // Osservazione precedente all'ultima imposizione e diversa da lei:
-        // il volume finale non è noto (mai letto allo scollegamento).
+        // il volume finale non è noto.
         val appliedAt = pending.appliedAtMs
         val observedAt = pending.lastObservedAtMs
-        if (lastObserved != applied && appliedAt != null && (observedAt == null || observedAt < appliedAt)) {
+        if (applied != null && lastObserved != applied && appliedAt != null && (observedAt == null || observedAt < appliedAt)) {
             return skip(VolumeDisconnectSkip.STALE)
         }
         return when (pending.mode) {
             DisconnectVolumeMode.LEAVE -> skip(VolumeDisconnectSkip.STALE)
             DisconnectVolumeMode.RESTORE -> decideRestore(
-                pending, applied, lastObserved, inCall, currentKey, currentIndex, fallbackCapIndex,
+                pending, lastObserved, inCall, currentKey, currentIndex, fallbackCapIndex,
             )
             DisconnectVolumeMode.LEARN -> decideLearn(applied, lastObserved, maxIndex)
         }
@@ -229,7 +249,6 @@ object VolumeDisconnectPolicy {
 
     private fun decideRestore(
         pending: VolumeDisconnectPending,
-        applied: Int,
         lastObserved: Int,
         inCall: Boolean,
         currentKey: DeviceKey?,
@@ -239,29 +258,27 @@ object VolumeDisconnectPolicy {
         if (inCall) return skip(VolumeDisconnectSkip.CALL)
         val fallback = pending.fallbackKey ?: return skip(VolumeDisconnectSkip.STALE)
         val pre = pending.preIndex ?: return skip(VolumeDisconnectSkip.STALE)
+        // Volume precedente salvato al primo volume imposto della connessione.
+        if (pending.appliedIndex == null) return skip(VolumeDisconnectSkip.STALE)
         if (!sameKey(fallback, currentKey)) return skip(VolumeDisconnectSkip.OUTPUT)
-        // Solo se il volume è ancora quello imposto da AlwaysMu: un cambio
-        // dell'utente, prima o dopo lo scollegamento, non si tocca.
-        if (lastObserved != applied || currentIndex != applied) {
-            return skip(VolumeDisconnectSkip.USER)
-        }
-        // Mai alzare: se prima della connessione il volume era sopra quello
-        // imposto sul dispositivo, non si ripristina (nemmeno col tetto).
-        if (pre > applied) return skip(VolumeDisconnectSkip.RAISE)
         val target = minOf(pre, fallbackCapIndex ?: pre)
-        if (target >= currentIndex) return skip(VolumeDisconnectSkip.RAISE)
+        // Il ripiego ha già il suo volume (Android lo tiene per uscita) o
+        // l'utente l'ha toccato: solo se ha ereditato il finale del
+        // dispositivo scollegato lo si riporta al precedente.
+        if (currentIndex == target || currentIndex != lastObserved) {
+            return VolumeDisconnectDecision.Kept(currentIndex)
+        }
         return VolumeDisconnectDecision.Restore(target)
     }
 
     private fun decideLearn(
-        applied: Int,
+        applied: Int?,
         lastObserved: Int,
         maxIndex: Int,
     ): VolumeDisconnectDecision {
         if (maxIndex <= 0) return skip(VolumeDisconnectSkip.STALE)
-        // Solo un volume finale diverso da quello imposto è dell'utente:
-        // il tetto (o il target) in sé non si impara mai.
-        if (lastObserved == applied) return skip(VolumeDisconnectSkip.USER)
+        // Il volume imposto da AlwaysMu (target, tetto, passo) non è dell'utente.
+        if (lastObserved == applied) return skip(VolumeDisconnectSkip.SAME)
         return VolumeDisconnectDecision.Learn(VolumeMath.percentFor(lastObserved, maxIndex))
     }
 

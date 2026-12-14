@@ -618,7 +618,7 @@
     <string name="device_disconnect_leave">Lascia com\'è</string>
     <string name="device_disconnect_restore">Ripristina</string>
     <string name="device_disconnect_learn">Salva come mio</string>
-    <string name="device_disconnect_note">Ripristina: solo tornando all\'uscita precedente, solo se il volume è ancora quello impostato da AlwaysMu, e solo abbassandolo. Salva come mio: il volume finale diventa il volume di questo dispositivo.</string>
+    <string name="device_disconnect_note">Ripristina: tornando all\'uscita di prima, le rimette il volume che aveva prima della connessione. Salva come mio: il volume finale diventa il volume di questo dispositivo.</string>
     <string name="device_volume_nudge">Ri-sincronizza il volume alla connessione</string>
     <string name="device_volume_nudge_note">Per cuffie Bluetooth che ignorano il volume impostato: alla connessione abbassa di un passo e ripristina subito, e si può sentire un breve calo. Accendilo solo se questo dispositivo suona a un volume diverso da quello mostrato.</string>
     <string name="device_volume_fixed">Volume fisso su questo dispositivo: AlwaysMu non può cambiarlo.</string>

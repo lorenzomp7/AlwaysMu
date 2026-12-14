@@ -1,9 +1,9 @@
 """Guardie sul volume alla disconnessione (Piano N° 30): python3 -m unittest discover -s scripts
 
-Verifica senza telefono: policy pura (snapshot fresco congelato alla
-connessione vera, mai alla prima applicazione; ripristino solo
-abbassando e solo col volume ancora imposto; «salva come mio» sul volume
-finale, mai il tetto in sé), codec AMDEV6 solo se il tri-stato è usato
+Verifica senza telefono: policy pura (snapshot congelato alla
+connessione vera senza limite d'età, mai alla prima applicazione; Kept se
+il ripiego ha già il suo volume; «salva come mio» sul volume finale, mai
+il tetto in sé), codec AMDEV6 solo se il tri-stato è usato
 (formati precedenti byte identici, altoparlante normalizzato), quattro
 punti di applicazione riuscita che registrano l'indice imposto, trigger
 solo da evento reale di scollegamento (mai cambio instradamento manuale),
@@ -46,20 +46,16 @@ class PolicyTest(unittest.TestCase):
     def test_policy_pura_senza_android(self):
         policy = sorgente("VolumeDisconnectPolicy.kt")
         self.assertNotIn("import android", policy)
-        self.assertIn("SNAPSHOT_MAX_AGE_MS = 15 * 60_000L", policy)
         self.assertIn("FIRE_DELAY_MS = 3_000L", policy)
         self.assertIn("fun freeze(", policy)
         self.assertIn("fun pending(", policy)
         self.assertIn("fun decide(", policy)
-        # Mai alzare: precedente sopra l'imposto e target non sotto il corrente.
-        self.assertIn("if (pre > applied) return skip(VolumeDisconnectSkip.RAISE)", policy)
-        self.assertIn("if (target >= currentIndex) return skip(VolumeDisconnectSkip.RAISE)", policy)
-        # Parità esatta con l'indice imposto, ultimo osservato e corrente.
-        self.assertIn("lastObserved != applied || currentIndex != applied", policy)
+        self.assertNotIn("SNAPSHOT_MAX_AGE_MS", policy)
+        self.assertNotIn("VolumeDisconnectSkip.RAISE", policy)
         # Tetto del ripiego solo come minimo.
         self.assertIn("minOf(pre, fallbackCapIndex ?: pre)", policy)
         # «Salva come mio»: solo diverso dall'imposto, percentuale grezza.
-        self.assertIn("if (lastObserved == applied) return skip(VolumeDisconnectSkip.USER)", policy)
+        self.assertIn("if (lastObserved == applied) return skip(VolumeDisconnectSkip.SAME)", policy)
         self.assertIn("VolumeMath.percentFor(lastObserved, maxIndex)", policy)
 
 
@@ -107,9 +103,11 @@ class ServizioTest(unittest.TestCase):
         observe = corpo(self.servizio, "private fun observeStableVolume(")
         self.assertIn("matchesKey(beforeKey, key)", observe)
         self.assertIn("guardWasActive || pendingApplyWasActive", observe)
-        self.assertIn("volumeGuard != null", observe)
-        self.assertIn("music.isInCall()", observe)
-        self.assertIn("music.isVolumeFixed()", observe)
+        self.assertIn("volumeObservationBlocked(key)", observe)
+        blocked = corpo(self.servizio, "private fun volumeObservationBlocked(")
+        self.assertIn("volumeGuard != null", blocked)
+        self.assertIn("music.isInCall()", blocked)
+        self.assertIn("music.isVolumeFixed()", blocked)
         # Mai leggere il volume finale allo scollegamento.
         removed = corpo(self.servizio, "private fun onOutputsRemoved(")
         self.assertNotIn("currentVolumeIndex", removed)
@@ -206,7 +204,7 @@ class RegistroTest(unittest.TestCase):
         registro = sorgente("EventLog.kt")
         self.assertIn('VOLUME("VOL")', registro)
         for detail in (
-            "RESTORE", "LEARN", "SKIP_USER", "SKIP_CALL",
+            "RESTORE", "KEPT", "LEARN", "SKIP_USER", "SKIP_CALL", "SKIP_SAME",
             "SKIP_RAISE", "SKIP_OUTPUT", "SKIP_STALE", "FAILED",
         ):
             self.assertIn(detail, registro)
@@ -230,8 +228,8 @@ class UiTest(unittest.TestCase):
         ):
             self.assertIn(f'name="{name}"', strings)
         self.assertIn(
-            "Ripristina: solo tornando all\\'uscita precedente, solo se il volume "
-            "è ancora quello impostato da AlwaysMu, e solo abbassandolo. "
+            "Ripristina: tornando all\\'uscita di prima, le rimette il volume "
+            "che aveva prima della connessione. "
             "Salva come mio: il volume finale diventa il volume di questo dispositivo.",
             strings,
         )

@@ -51,7 +51,8 @@ enum class LogType(val code: String) {
  *   le vecchie righe avevano una fascia 0-6). Mai titolo, artista, mediaId o hash:
  *   solo pacchetto, codice e posizione.
  * - VOL: volume alla disconnessione (Piano N° 30), detail = RESTORE|LEARN|
- *   SKIP_USER|SKIP_CALL|SKIP_RAISE|SKIP_OUTPUT|SKIP_STALE|FAILED, value =
+ *   KEPT|SKIP_SAME|SKIP_CALL|SKIP_OUTPUT|SKIP_STALE|FAILED (SKIP_USER e
+ *   SKIP_RAISE solo righe vecchie), value =
  *   indice ripristinato o percentuale imparata (0 per gli skip); al massimo
  *   una riga per scollegamento con modo diverso da «lascia», mai nome o
  *   indirizzo del dispositivo. Oppure ri-sincronizzazione del volume
@@ -510,7 +511,9 @@ object EventLogFormat {
      * mai nome o indirizzo del dispositivo.
      */
     private fun volumeText(e: LogEvent): String = when (e.detail) {
-        "RESTORE" -> "Volume alla disconnessione: uscita di ripiego abbassata (indice ${e.value})"
+        "RESTORE" -> "Volume alla disconnessione: uscita precedente riportata al volume di prima (indice ${e.value})"
+        "KEPT" -> "Volume alla disconnessione: l'uscita precedente ha già il suo volume, non toccato (indice ${e.value})"
+        "SKIP_SAME" -> "Volume alla disconnessione: non salvato, è ancora il volume impostato da AlwaysMu"
         "LEARN" -> "Volume alla disconnessione: volume finale salvato come volume del dispositivo (${e.value}%)"
         "SKIP_USER" -> "Volume alla disconnessione: non toccato, volume cambiato da te"
         "SKIP_CALL" -> "Volume alla disconnessione: non toccato, chiamata o squillo"

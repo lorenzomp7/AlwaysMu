@@ -117,13 +117,19 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   osservato su uscita attiva stabile ai controlli/refresh (mai nella finestra di
   sorveglianza N° 11, mai in chiamata o con volume fisso), congelato come snapshot di
   ripiego a una connessione vera in `openConnectGrace` (mai alla prima applicazione;
-  assente, stessa uscita o più vecchio di 15 min = nessun ripristino per quella
-  connessione, LEARN resta possibile), indice imposto registrato solo da
+  assente o stessa uscita = nessun ripristino per quella connessione, senza limite
+  d'età, LEARN resta possibile; Android tiene un indice per uscita; per non avere un
+  precedente stantio, all'arrivo di una nuova uscita (`onOutputsAdded`, prima di
+  `refreshOutput`) si osserva subito il volume del ripiego, solo se l'instradamento è
+  ancora sul ripiego e con le esclusioni dell'osservazione stabile:
+  `VolumeDisconnectPolicy.observeOnArrival`), indice imposto registrato solo da
   `noteAppliedVolume` dopo un'applicazione riuscita (immediata, riapplicazione della
   sorveglianza, ogni passo della rampa N° 28, tetto N° 29; già al target validato solo a
   scadenza della sorveglianza senza cambio dell'utente, guardie cadute = nessuna
   approvazione, fallimento = invariato) e ultimo osservato del dispositivo da controlli e
-  osservazioni della sorveglianza (mai letto allo scollegamento). Trigger in
+  osservazioni della sorveglianza (letto allo scollegamento reale, noisy, anche nella
+  tolleranza, se AlwaysMu ha già impostato il volume: `observesInGrace`; altrimenti è il
+  volume proprio del dispositivo e il suo profilo non si sovrascrive). Trigger in
   `refreshOutput`: attivo esterno con modo diverso da LEAVE che cambia solo per un evento
   reale di scollegamento di quel dispositivo (rimozione, noisy, uscita dalla modalità
   auto, evento recente con provenienza per dispositivo; cambio di instradamento manuale
@@ -131,17 +137,20 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   singolo con token dedicato, fuoco a +3 s, wake lock solo finché è vivo; ricollegamento
   dello stesso dispositivo prima del fuoco, «Ferma» e `onDestroy` lo annullano, un nuovo
   scollegamento lo sostituisce. Al fuoco modo riletto (deve essere lo stesso), servizio
-  attivo e volume non fisso: RESTORE abbassa l'uscita di ripiego a min(precedente, tetto
-  del ripiego N° 29) solo se è ancora l'uscita attuale, ultimo osservato e corrente sono
-  esattamente l'indice imposto e il precedente non era sopra l'imposto (mai alzare;
-  silenzio, pausa temporanea e «chiedi» non bloccano l'abbassamento, chiamata/squillo
-  skip definitivo, ripiego DEVICE_OFF non blocca); LEARN salva
-  `VolumeMath.percentFor(ultimo osservato)` come volume proprio solo se diverso
-  dall'imposto (mai il tetto in sé, sopra il tetto il valore grezzo), solo su profilo
-  esistente con resto intatto, distinto dal salvataggio dei 4 s N° 11 e valido anche con
-  quello spento, idempotente. Registro `VOL` al massimo una riga per scollegamento con
-  modo diverso da LEAVE (RESTORE|LEARN|SKIP_USER|SKIP_CALL|SKIP_RAISE|SKIP_OUTPUT|
-  SKIP_STALE|FAILED, value indice ripristinato o percentuale imparata, mai nome o
+  attivo e volume non fisso: RESTORE vale solo se in quella connessione AlwaysMu ha
+  imposto un volume e il ripiego è ancora l'uscita attuale; se il ripiego ha ereditato il
+  volume finale del dispositivo (corrente = ultimo osservato) lo riporta a
+  min(precedente, tetto del ripiego N° 29), anche alzando, altrimenti non scrive e
+  registra KEPT (caso del test Excel: Android ha già rimesso l'altoparlante al suo
+  volume; anche un tocco nei 3 s). Silenzio, pausa temporanea e «chiedi» non bloccano,
+  chiamata/squillo skip definitivo, ripiego DEVICE_OFF non blocca. LEARN salva
+  `VolumeMath.percentFor(ultimo osservato)` come volume proprio, anche senza volume
+  imposto da AlwaysMu, se diverso dall'imposto (SKIP_SAME: mai il tetto o il passo in sé),
+  solo su profilo esistente con resto intatto, distinto dal salvataggio dei 4 s N° 11 e
+  valido anche con quello spento, idempotente. Su un'uscita esterna il volume si osserva
+  anche nella tolleranza allo scollegamento reale (`observesInGrace`). Registro `VOL` al massimo una riga per scollegamento con
+  modo diverso da LEAVE (RESTORE|KEPT|LEARN|SKIP_SAME|SKIP_CALL|SKIP_OUTPUT|
+  SKIP_STALE|FAILED; SKIP_USER e SKIP_RAISE solo righe vecchie; value indice ripristinato o percentuale imparata, mai nome o
   indirizzo del dispositivo).
 - `VolumeNudgePolicy.kt`: ri-sincronizzazione del volume Bluetooth (Piano N° 43), pura e
   testata, guardie in `scripts/test_volume_nudge.py`. Opt-in stretto per dispositivo

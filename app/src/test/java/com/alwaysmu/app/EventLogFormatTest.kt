@@ -407,12 +407,20 @@ class EventLogFormatTest {
     @Test
     fun `righe VOL del volume alla disconnessione`() {
         assertEquals(
-            "Volume alla disconnessione: uscita di ripiego abbassata (indice 4)",
+            "Volume alla disconnessione: uscita precedente riportata al volume di prima (indice 4)",
             text(LogType.VOLUME, detail = "RESTORE", value = 4),
         )
         assertEquals(
             "Volume alla disconnessione: volume finale salvato come volume del dispositivo (60%)",
             text(LogType.VOLUME, detail = "LEARN", value = 60),
+        )
+        assertEquals(
+            "Volume alla disconnessione: l'uscita precedente ha già il suo volume, non toccato (indice 5)",
+            text(LogType.VOLUME, detail = "KEPT", value = 5),
+        )
+        assertEquals(
+            "Volume alla disconnessione: non salvato, è ancora il volume impostato da AlwaysMu",
+            text(LogType.VOLUME, detail = "SKIP_SAME"),
         )
         assertEquals(
             "Volume alla disconnessione: non toccato, volume cambiato da te",

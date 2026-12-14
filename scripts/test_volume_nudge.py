@@ -479,10 +479,12 @@ class ServizioTest(unittest.TestCase):
         # Nel gap: osservazione stabile ferma, ultimo osservato e indice
         # imposto mai target - 1 (LEARN mai abbassato, fail-closed).
         observe = corpo(self.servizio, "private fun observeStableVolume(")
-        self.assertIn("pendingVolumeNudge != null", observe)
+        blocked = corpo(self.servizio, "private fun volumeObservationBlocked(")
+        self.assertIn("volumeObservationBlocked(key)", observe)
+        self.assertIn("pendingVolumeNudge != null", blocked)
         # Anche con cancellazione rimandata non risolta su quel
         # dispositivo: passo abbassato mai osservato come stabile.
-        self.assertIn("cancelledVolumeNudgeAwaitingReturn?.let {", observe)
+        self.assertIn("cancelledVolumeNudgeAwaitingReturn?.let {", blocked)
         # E dopo la risoluzione, finché il target non è riapplicato
         # (atteso azzerato nello stesso ambito): mai stabile a target - 1.
         self.assertIn("index == overrideTarget - 1", observe)

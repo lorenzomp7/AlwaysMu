@@ -57,9 +57,9 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
   (spento di default): alla connessione AlwaysMu chiede con una notifica (*Avvia* / *Non ora*) e senza
   risposta entro 2 minuti non avvia la musica finché il dispositivo resta collegato; se le notifiche
   sono disattivate non avvia. Per auto, cuffie e casse puoi anche scegliere cosa fare col
-  *volume alla disconnessione* (di default non viene toccato): *Ripristina* abbassa l'uscita
-  precedente al volume che aveva prima della connessione, solo tornando a quell'uscita, solo
-  se il volume è ancora quello impostato da AlwaysMu e solo abbassandolo (mai alzandolo);
+  *volume alla disconnessione* (di default non viene toccato): *Ripristina* riporta l'uscita
+  precedente al volume che aveva prima della connessione, solo tornando a quell'uscita
+  (se Android l'ha già rimesso, non lo tocca);
   *Salva come mio* salva il volume finale come volume di quel dispositivo. Solo per un
   dispositivo Bluetooth puoi anche accendere *Ri-sincronizza il volume alla connessione*
   (spento di default): per cuffie che ignorano il volume impostato e suonano a un livello
