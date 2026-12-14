@@ -24,6 +24,9 @@ class UiNotices(private val root: View, private val anchorId: Int? = null) {
     private var active: Snackbar? = null
     private var activeHasAction = false
 
+    /** Caso della snackbar con azione visibile, per [SnackbarPolicy.replaces]; null = nessuna. */
+    private var activeCase: SnackbarCase? = null
+
     /** Azione rinviata della snackbar visibile, da compiere una volta sola se non annullata. */
     private val pending = PendingCommit()
 
@@ -60,7 +63,8 @@ class UiNotices(private val root: View, private val anchorId: Int? = null) {
     /**
      * Snackbar con l'azione del [plan]; [onAction] solo al tocco dell'utente. Un avviso che
      * arriva dal servizio ([fromService]) non sostituisce una snackbar con azione ancora
-     * visibile (l'utente potrebbe star per toccare «Annulla»): false = non mostrato.
+     * visibile di un altro caso (l'utente potrebbe star per toccare «Annulla», vedi
+     * [SnackbarPolicy.replaces]): false = non mostrato.
      */
     fun showAction(
         plan: SnackbarPlan,
@@ -69,7 +73,9 @@ class UiNotices(private val root: View, private val anchorId: Int? = null) {
         onDismissWithoutAction: (() -> Unit)? = null,
         onAction: () -> Unit,
     ): Boolean {
-        if (fromService && activeHasAction && active?.isShownOrQueued == true) return false
+        if (active?.isShownOrQueued == true &&
+            !SnackbarPolicy.replaces(activeCase, plan.case, fromService, activeHasAction)
+        ) return false
         flushPending()
         active?.dismiss()
         val token = ++lastToken
@@ -99,6 +105,7 @@ class UiNotices(private val root: View, private val anchorId: Int? = null) {
         carryWaitingNotice(snackbar)
         active = snackbar
         activeHasAction = true
+        activeCase = plan.case
         snackbar.show()
         return true
     }
@@ -114,6 +121,7 @@ class UiNotices(private val root: View, private val anchorId: Int? = null) {
         carryWaitingNotice(snackbar)
         active = snackbar
         activeHasAction = false
+        activeCase = null
         snackbar.show()
     }
 
@@ -130,6 +138,7 @@ class UiNotices(private val root: View, private val anchorId: Int? = null) {
         active?.dismiss()
         active = null
         activeHasAction = false
+        activeCase = null
         return left
     }
 }

@@ -94,7 +94,6 @@ class SpuntaTest(unittest.TestCase):
         self.assertIn("StatusIconPolicy.icon(prefs.enabled, playing, animationsOn)", icona)
         self.assertIn("R.drawable.avd_check", icona)
         self.assertIn("if (animate) (check as? Animatable)?.start()", icona)
-        self.assertNotIn("contentDescription", icona)
         self.assertNotIn("announceForAccessibility", icona)
         self.assertIn("Settings.Global.ANIMATOR_DURATION_SCALE", panel)
         for testo in ("status_playing", "status_playing_app", "status_started"):
@@ -113,7 +112,7 @@ class SpuntaTest(unittest.TestCase):
         layout = ET.parse(RES / "layout" / "activity_main.xml").getroot()
         icona_xml = next(el for el in layout.iter() if el.get(f"{AND}id") == "@+id/statusIcon")
         self.assertIsNone(icona_xml.get(f"{AND}visibility"))
-        self.assertEqual(icona_xml.get(f"{AND}importantForAccessibility"), "no")
+        self.assertEqual(icona_xml.get(f"{AND}contentDescription"), "@string/status_icon_stopped_cd")
 
     def test_vibrazione_al_tocco_di_avvia_ferma(self):
         toggle = self.main[self.main.index("toggleButton.setOnClickListener {"):]

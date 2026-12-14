@@ -328,4 +328,58 @@ class SnackbarPolicyTest {
             assertEquals(snap.toString(), snap, SnackbarPolicy.restoreDevice(recreated, snap)?.let { DeviceProfiles.find(it, key) })
         }
     }
+
+    // ---------- replaces: snackbar da servizio o ritardata (Piani N° 60 e 62) ----------
+
+    @Test
+    fun `replaces - volume su volume dal servizio si aggiorna`() {
+        assertTrue(
+            SnackbarPolicy.replaces(
+                SnackbarCase.VOLUME_CHANGE, SnackbarCase.VOLUME_CHANGE,
+                fromService = true, activeHasAction = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `replaces - volume dal servizio non sostituisce Controllo fermato`() {
+        assertFalse(
+            SnackbarPolicy.replaces(
+                SnackbarCase.SERVICE_STOP, SnackbarCase.VOLUME_CHANGE,
+                fromService = true, activeHasAction = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `replaces - senza servizio sostituisce sempre`() {
+        for (active in SnackbarCase.entries) for (new in SnackbarCase.entries) {
+            assertTrue(SnackbarPolicy.replaces(active, new, fromService = false, activeHasAction = true))
+        }
+    }
+
+    @Test
+    fun `replaces - dal servizio senza snackbar con azione visibile sostituisce`() {
+        assertTrue(
+            SnackbarPolicy.replaces(null, SnackbarCase.VOLUME_CHANGE, fromService = true, activeHasAction = false),
+        )
+        assertTrue(
+            SnackbarPolicy.replaces(
+                SnackbarCase.SERVICE_STOP, SnackbarCase.APP_NOT_RESPONDING,
+                fromService = true, activeHasAction = false,
+            ),
+        )
+    }
+
+    @Test
+    fun `replaces - non risponde dal servizio resta come prima, mai sopra un'azione visibile`() {
+        for (active in SnackbarCase.entries) {
+            assertFalse(
+                SnackbarPolicy.replaces(
+                    active, SnackbarCase.APP_NOT_RESPONDING,
+                    fromService = true, activeHasAction = true,
+                ),
+            )
+        }
+    }
 }

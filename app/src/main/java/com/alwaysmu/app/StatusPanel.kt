@@ -25,8 +25,8 @@ class StatusPanel(
 
     /**
      * Icona di stato sempre presente (Piano N° 55), mai GONE né INVISIBLE: «Attivo · …» non
-     * si sposta e il focus di TalkBack non salta. Fuori dall'albero accessibile
-     * (importantForAccessibility="no"): lo stato è già nel testo accanto.
+     * si sposta e il focus di TalkBack non salta. Icona descritta dentro la riga `statusRow`,
+     * letta da TalkBack insieme al testo una volta sola.
      */
     private var shownIcon: StatusIcon? = null
 
@@ -136,6 +136,14 @@ class StatusPanel(
         val icon = StatusIconPolicy.icon(prefs.enabled, playing, animationsOn)
         if (!animate && icon == shownIcon) return
         shownIcon = icon
+        // Icona descritta (Piano N° 62): non si legge a parte, sta nella riga statusRow che TalkBack legge come un elemento solo.
+        statusIcon.contentDescription = activity.getString(
+            when (icon) {
+                StatusIcon.PLAYING -> R.string.status_icon_playing_cd
+                StatusIcon.ACTIVE -> R.string.status_icon_active_cd
+                StatusIcon.STOPPED -> R.string.status_icon_stopped_cd
+            },
+        )
         when (icon) {
             StatusIcon.PLAYING -> {
                 // Fermo, avd_check mostra la spunta intera; si anima solo al passaggio.

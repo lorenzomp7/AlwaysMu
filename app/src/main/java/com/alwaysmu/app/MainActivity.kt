@@ -87,6 +87,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var keepAwake: CheckBox
     private lateinit var toggleButton: Button
     private lateinit var statusText: TextView
+    private lateinit var statusRow: View
     /** Riga ultimo/prossimo controllo e spunta di successo (Piano N° 55 e 67, [StatusPanel]). */
     private lateinit var statusPanel: StatusPanel
     private lateinit var methodSummary: TextView
@@ -163,8 +164,11 @@ class MainActivity : AppCompatActivity() {
     /** Serie di fallimenti d'avvio vista dall'interfaccia (base letta in onResume, Piano N° 60). */
     private var failureSeries = FailureSeries(0L, 0L)
 
-    /** Volume salvato prima del trascinamento dello slider, per «Annulla» (Piano N° 60). */
-    private var volumeBeforeTouch: Int? = null
+    /** Quando salvare il volume dello slider: tocco, tastiera e TalkBack (Piano N° 62). */
+    private val volumeCommit = VolumeSliderCommit()
+
+    /** Salvataggio del gesto da tastiera o TalkBack, [VolumeSliderCommit.STEP_COMMIT_DELAY_MS] dopo l'ultimo passo. */
+    private val volumeFlush = Runnable { volumeCommit.flush()?.let { commitVolume(it, delayed = true) } }
 
     /** Fallimento d'avvio dal servizio (chiamato sul suo thread): «%1$s non risponde · Riprova». */
     private val attemptNoticeListener: () -> Unit = {
@@ -178,7 +182,7 @@ class MainActivity : AppCompatActivity() {
     /** Viste di una riga di «Per funzionare bene» (item_permission.xml). */
     private class PermRowViews(
         val icon: ImageView,
-        val text: View,
+        val group: View,
         val grant: Button,
         val restricted: View,
         val restrictedButton: View,
@@ -314,6 +318,9 @@ class MainActivity : AppCompatActivity() {
         keepAwake = findViewById(R.id.keepAwake)
         toggleButton = findViewById(R.id.toggleButton)
         statusText = findViewById(R.id.statusText)
+        statusRow = findViewById(R.id.statusRow)
+        // Icona e testo di stato: per TalkBack un elemento solo, descritto col testo (Piano N° 62).
+        ViewCompat.setScreenReaderFocusable(statusRow, true)
         statusPanel = StatusPanel(this, prefs) { foreground }
         methodSummary = findViewById(R.id.methodSummary)
 
@@ -525,6 +532,14 @@ class MainActivity : AppCompatActivity() {
         // Prima delle snackbar: un errore dell'azione rinviata compiuta qui va tenuto per la
         // riapertura ([reportError]), non mostrato su una schermata che se ne va.
         foreground = false
+        // Volume da tastiera o TalkBack ancora in attesa (Piano N° 62): si salva ora, col riavvio
+        // del controllo, senza snackbar (la schermata se ne va). Non si perde.
+        volumeBar.removeCallbacks(volumeFlush)
+        volumeCommit.flush()?.let { commitVolume(it, showUndo = false) }
+        // Trascinamento rimasto aperto (start senza stop): si chiude qui, o la tastiera non salverebbe più.
+        if (volumeCommit.touchInProgress) {
+            commitVolume(volumeCommit.onStopTouch(volumeBar.progress, prefs.volumePercent), showUndo = false)
+        }
         // Snackbar (Piano N° 60): fuori dalla schermata non resta appesa; l'azione rinviata
         // si compie ora. Un errore ancora in attesa di mostrarsi passa alla riapertura.
         notices.onPause()?.let { deferredError = it }
@@ -1965,25 +1980,21 @@ class MainActivity : AppCompatActivity() {
         volumeBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar, progress: Int, fromUser: Boolean) {
                 updateVolumeLabel(progress)
+                // TalkBack («aumenta»/«diminuisci»), tastiera e D-pad chiamano solo questo, senza
+                // onStart/onStopTrackingTouch (Piano N° 62): salvataggio dopo l'ultimo passo.
+                if (volumeCommit.onProgressChanged(progress, fromUser, prefs.volumePercent)) {
+                    volumeBar.removeCallbacks(volumeFlush)
+                    volumeBar.postDelayed(volumeFlush, VolumeSliderCommit.STEP_COMMIT_DELAY_MS)
+                }
             }
             override fun onStartTrackingTouch(sb: SeekBar) {
-                volumeBeforeTouch = prefs.volumePercent
+                volumeBar.removeCallbacks(volumeFlush)
+                volumeCommit.onStartTouch(prefs.volumePercent)
             }
             override fun onStopTrackingTouch(sb: SeekBar) {
-                val before = volumeBeforeTouch ?: prefs.volumePercent
-                volumeBeforeTouch = null
-                val chosen = sb.progress
-                prefs.volumePercent = chosen
-                restartIfRunning()
-                // «Volume al 60% · Annulla» (Piano N° 60): rimette il valore di prima.
-                val plan = SnackbarPolicy.decide(SnackbarCase.VOLUME_CHANGE, changed = chosen != before)
-                    ?: return
-                notices.showAction(plan, getString(R.string.snackbar_volume_changed, chosen)) {
-                    prefs.volumePercent = before
-                    volumeBar.progress = before
-                    updateVolumeLabel(before)
-                    restartIfRunning()
-                }
+                // Dito rimasto sullo slider dopo onPause: si salva, senza snackbar se la schermata non c'è.
+                volumeBar.removeCallbacks(volumeFlush)
+                commitVolume(volumeCommit.onStopTouch(sb.progress, prefs.volumePercent), showUndo = foreground)
             }
         })
 
@@ -1994,11 +2005,43 @@ class MainActivity : AppCompatActivity() {
         // dispositivo (Piano N° 29): è un'azione manuale esplicita; il tetto lo riabbassa
         // al prossimo controllo del servizio se l'uscita attiva ne ha uno.
         findViewById<Button>(R.id.applyVolumeButton).setOnClickListener {
+            // Un gesto da tastiera o TalkBack in sospeso non si salva a parte: «Applica ora» salva da
+            // sé il valore dello slider, senza riavvio del controllo (il tetto torna al controllo
+            // successivo, Piano N° 29).
+            volumeBar.removeCallbacks(volumeFlush)
+            volumeCommit.discardPending()
             prefs.volumePercent = volumeBar.progress
             val ok = music.applyVolume(volumeBar.progress)
             val msg = if (ok) getString(R.string.volume_applied, music.currentVolumePercent())
             else getString(R.string.volume_failed)
             notices.showInfo(msg)
+        }
+    }
+
+    /**
+     * Salva il volume di un gesto sullo slider (Piani N° 60 e 62): un salvataggio, un riavvio
+     * del controllo e, con [showUndo], la snackbar «Volume al N% · Annulla» che rimette il
+     * valore di prima. In onPause niente snackbar: la schermata se ne va. Col salvataggio
+     * ritardato ([delayed]) la snackbar non sostituisce una snackbar con azione ancora visibile
+     * (il volume si salva comunque e il controllo riparte).
+     */
+    private fun commitVolume(commit: VolumeCommit, showUndo: Boolean = true, delayed: Boolean = false) {
+        val before = commit.before
+        val chosen = commit.chosen
+        prefs.volumePercent = chosen
+        restartIfRunning()
+        if (!showUndo) return
+        // «Volume al 60% · Annulla» (Piano N° 60): rimette il valore di prima.
+        val plan = SnackbarPolicy.decide(SnackbarCase.VOLUME_CHANGE, changed = chosen != before)
+            ?: return
+        notices.showAction(plan, getString(R.string.snackbar_volume_changed, chosen), fromService = delayed) {
+            // Un gesto da tastiera iniziato dopo questa snackbar non salva sopra «Annulla».
+            volumeBar.removeCallbacks(volumeFlush)
+            volumeCommit.discardPending()
+            prefs.volumePercent = before
+            volumeBar.progress = before
+            updateVolumeLabel(before)
+            restartIfRunning()
         }
     }
 
@@ -2045,7 +2088,7 @@ class MainActivity : AppCompatActivity() {
             row.findViewById<TextView>(R.id.permReason).setText(whyRes(kind))
             val v = PermRowViews(
                 icon = row.findViewById(R.id.permIcon),
-                text = row.findViewById(R.id.permText),
+                group = row.findViewById(R.id.permRow),
                 grant = row.findViewById(R.id.permGrant),
                 restricted = row.findViewById(R.id.permRestricted),
                 restrictedButton = row.findViewById(R.id.permRestrictedButton),
@@ -2094,10 +2137,12 @@ class MainActivity : AppCompatActivity() {
             val title = getString(titleRes(row.kind))
             val stateLabel = getString(stateRes(row.state))
             v.icon.setImageResource(iconRes(row.state))
-            // Titolo, stato, perché: lo stato solo nella descrizione della riga. Qui niente
-            // stateDescription (TalkBack lo leggerebbe due volte); lo usa solo il pulsante
-            // principale Avvia/Ferma, che non ha lo stato nel testo (refreshStatus, Piano N° 62).
-            v.text.contentDescription = getString(R.string.perm_row_cd, title, stateLabel, getString(whyRes(row.kind)))
+            // Icona descritta con lo stato (Piano N° 62) dentro la riga permRow, letta come un elemento
+            // solo: titolo, stato e perché nella descrizione della riga, così lo stato si sente una
+            // volta. Qui niente stateDescription (TalkBack lo leggerebbe due volte): lo usa solo il
+            // pulsante principale Avvia/Ferma (refreshControls, Piano N° 62).
+            v.icon.contentDescription = stateLabel
+            v.group.contentDescription = getString(R.string.perm_row_cd, title, stateLabel, getString(whyRes(row.kind)))
             v.grant.visibility = if (row.showGrant) View.VISIBLE else View.GONE
             v.grant.contentDescription = getString(R.string.perm_grant_cd, title)
             val hint = if (row.restrictedHint) View.VISIBLE else View.GONE
@@ -2279,6 +2324,8 @@ class MainActivity : AppCompatActivity() {
         val shown = StatusAnnounce.cleaned(
             getString(if (prefs.enabled) R.string.status_running else R.string.status_stopped, status),
         )
+        // Descrizione della riga = testo di stato, aggiornata prima del testo (regione live).
+        if (statusRow.contentDescription?.toString() != shown) statusRow.contentDescription = shown
         if (statusText.text.toString() != shown) statusText.text = shown
     }
 

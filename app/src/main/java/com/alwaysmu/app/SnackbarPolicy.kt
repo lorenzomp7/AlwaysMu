@@ -190,4 +190,21 @@ object SnackbarPolicy {
      * ora, null = nessuna), così una scelta più recente non si sovrascrive.
      */
     fun canUndoBrowserUrlDelete(current: String?): Boolean = current == null
+
+    /**
+     * Se una snackbar con azione nuova può sostituire quella visibile (Piani N° 60 e 62). Dal
+     * servizio o ritardata ([fromService]) non sostituisce una snackbar con azione ancora
+     * visibile ([activeHasAction]) di un altro caso: l'utente potrebbe star per toccare la
+     * sua azione. Fa eccezione il volume su un'altra snackbar del volume (un gesto più
+     * recente dello slider: quella vecchia avrebbe la percentuale e l'«Annulla» sbagliati).
+     * «Non risponde» dal servizio non sostituisce mai un'azione visibile, come prima.
+     */
+    fun replaces(
+        activeCase: SnackbarCase?,
+        newCase: SnackbarCase,
+        fromService: Boolean,
+        activeHasAction: Boolean,
+    ): Boolean =
+        !fromService || !activeHasAction ||
+            (newCase == SnackbarCase.VOLUME_CHANGE && activeCase == SnackbarCase.VOLUME_CHANGE)
 }

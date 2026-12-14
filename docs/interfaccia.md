@@ -24,8 +24,11 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   stato visto dopo l'apertura non anima). «In riproduzione» = stato persistito, senza orario e
   senza la nota dopo « · », che coincide con uno dei testi `status_playing`, `status_playing_app`
   («%1$s in riproduzione»), `status_playing_snoozed_*`, `status_started`, `status_started_learned`
-  (`isPlayingStatus`, `matchesFormat`). Icona fuori dall'albero accessibile
-  (`importantForAccessibility="no"`): lo stato è già nel testo.
+  (`isPlayingStatus`, `matchesFormat`). Icona descritta (`status_icon_*_cd`: «Fermo», «Attivo»,
+  «Musica in riproduzione», Piano N° 62) dentro la riga `statusRow`, che TalkBack legge come un
+  elemento solo (`ViewCompat.setScreenReaderFocusable`; la descrizione della riga è il testo di
+  stato, aggiornata in `refreshStatus` prima del testo): lo stato si sente una volta e la regione
+  live resta su `statusText`.
 - `AppStatsText.kt` (Piani N° 9 e 22, 9b64026), pura e testata: testo delle statistiche dell'app in
   «Diagnostica», riga del metodo ricordato e, se ce n'è almeno una, «Ripresa diversa: N volte»,
   anche con «Ricorda il metodo per app» spento.
@@ -63,6 +66,18 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   `UiNotices` lo restituisce e `MainActivity` lo mostra alla riapertura. `AttemptNotice.kt` (in memoria) porta all'interfaccia gli esiti dei
   tentativi del servizio («%1$s non risponde» con «Riprova»; istantanea atomica
   `AttemptNotice.failure` con numero e nome dell'app).
+- `VolumeSliderCommit.kt` (Piano N° 62, guasto trovato nella revisione della PR #21), puro e testato:
+  quando salvare il volume dello slider. Col tocco si salva a fine trascinamento. TalkBack, tastiera
+  e D-pad mandano solo `onProgressChanged(fromUser = true)`: i passi sono un gesto solo, salvato
+  `STEP_COMMIT_DELAY_MS` (2 s) dopo l'ultimo (`postDelayed` sullo slider) o subito in `onPause`,
+  senza snackbar. Un gesto = un salvataggio, un `restartIfRunning()` e una snackbar «Volume al N% ·
+  Annulla» (`MainActivity.commitVolume`), con «prima» = il volume salvato prima del primo passo.
+  «Applica ora» (Piano N° 29) e «Annulla» scartano il gesto in sospeso (`discardPending`).
+  Un trascinamento rimasto aperto (start senza stop) si chiude in `onPause`. Nel salvataggio
+  ritardato la snackbar non sostituisce una snackbar con azione ancora visibile
+  di un altro caso (`showAction(fromService = true)`, `SnackbarPolicy.replaces`): il volume si
+  salva e il controllo riparte comunque; sostituisce invece una snackbar del volume di un gesto
+  prima. Un dito rimasto sullo slider dopo `onPause` salva senza snackbar.
 - `TilePolicy.kt` (pura e testata), `AlwaysMuTileService.kt`: riquadro delle impostazioni
   rapide (Piano N° 32), tile non attivo e `TOGGLEABLE_TILE`, esportato in
   `scripts/componenti-esportati.json` per entrambi i flavor ma protetto da
@@ -121,7 +136,8 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   aspetta 700 ms (`ENABLED_ANNOUNCE_DELAY_MS`) prima di riscrivere il testo, annullato dallo
   stato nuovo se arriva in tempo e in `onPause`, così la regione live non legge prima il testo
   vecchio e poi il nuovo. Righe dei permessi con lo stato a parole («concesso», «da
-  concedere»).
+  concedere»). La riga di ogni permesso (`permRow`) è un elemento solo per TalkBack con la
+  descrizione «titolo, stato. perché»; l'icona dentro la riga è descritta con lo stato.
 - Conferma di successo (Piano N° 67), dal 13/12/2026 (ondata 2): sempre attiva, senza opzione.
   Dal 13/12/2026 (987d4ba, alla lettera dell'Excel) la spunta segue lo stato, non il tentativo:
   quando il testo di stato passa a «in riproduzione» (`StatusIconPolicy.animateCheck`) l'icona di
@@ -207,7 +223,9 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   `scripts/test_collapsible_sections.py`.
 - `SnackbarPolicy.kt`: snackbar con «Annulla»/«Riprova» (Piano N° 60), pura e testata. Dal
   13/12/2026 alla lettera dell'Excel: i tre casi «Volume al 60% · Annulla» (`VOLUME_CHANGE`,
-  rimette il valore di prima, solo se cambiato), «Controllo fermato · Annulla» (`SERVICE_STOP`,
+  rimette il valore di prima, solo se cambiato, anche da tastiera o TalkBack, una per gesto
+  (`VolumeSliderCommit`); `replaces`: dal servizio o ritardata una snackbar con azione non
+  sostituisce quella visibile di un altro caso, il volume sostituisce il volume), «Controllo fermato · Annulla» (`SERVICE_STOP`,
   riavvia rimettendo la pausa che c'era, `SnoozePolicy.restoreAfterUndo`) e «Spotify non
   risponde · Riprova» (`APP_NOT_RESPONDING`, controllo subito a servizio attivo, solo al primo
   fallimento di una serie: `onAttemptSeqs`, `FailureSeries`, `notDisplayed`, `onRetry`); poi
@@ -338,7 +356,9 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   (`bottomBar`, fuori dallo ScrollView, almeno 48dp), sopra la quale si ancorano le snackbar. Accessibilità (Piano N° 62): titolo e sezioni intestazioni
   TalkBack (`setupHeadings`, anche «Giorni» nel dialogo della fascia di silenzio), `labelFor` su
   intervallo/pausa automatica/attesa, descrizione su slider volume e chip preset, figli
-  delle righe permessi/dispositivi fuori dall'albero (descrizione sul genitore), regioni
+  delle righe permessi/dispositivi fuori dall'albero (descrizione sul genitore; nelle righe permessi
+  l'icona è descritta con lo stato dentro `permRow`), icona e testo di stato un elemento solo
+  (`statusRow`), slider del volume salvato anche da TalkBack e tastiera (`VolumeSliderCommit`), regioni
   live polite per fascia invalida e avviso «chiedi» senza notifiche, bersagli di almeno
   48dp (pulsanti, slider, interruttore dispositivo, chip via `chipMinHeight`, campi
   numerici anche larghi 64/56dp) (il pulsante «Imposta» dell'intervallo e il focus riportato su

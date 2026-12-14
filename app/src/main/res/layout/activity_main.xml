@@ -9,7 +9,7 @@
     android:orientation="vertical">
 
     <!-- Titolo e stato (Piano N° 55), sempre in alto sotto la barra di stato:
-         icona di stato sempre presente (attivo, fermo; spunta del N° 67), decorativa per TalkBack, «Attivo · …» e riga ultimo/prossimo controllo. -->
+         icona di stato sempre presente (attivo, fermo; spunta del N° 67), descritta; icona e testo letti da TalkBack come un elemento solo (Piano N° 62), «Attivo · …» e riga ultimo/prossimo controllo. -->
     <LinearLayout
         android:id="@+id/header"
         style="@style/ContentColumn"
@@ -29,6 +29,7 @@
             android:textStyle="bold" />
 
         <LinearLayout
+            android:id="@+id/statusRow"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
@@ -40,7 +41,7 @@
                 android:layout_height="24dp"
                 android:layout_marginTop="8dp"
                 android:layout_marginEnd="8dp"
-                android:importantForAccessibility="no"
+                android:contentDescription="@string/status_icon_stopped_cd"
                 android:src="@drawable/ic_status_stopped" />
 
             <TextView

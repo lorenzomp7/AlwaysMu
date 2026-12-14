@@ -98,7 +98,7 @@ class EtichetteTest(unittest.TestCase):
         self.assertIsNone(by_id(main, "volumeLabel").get(f"{AND}labelFor"))
 
     def test_figli_delle_righe_fuori_dall_albero_accessibile(self):
-        # Il genitore (permText/deviceText) ha già la descrizione completa: i figli
+        # Il genitore (permRow/deviceText) ha già la descrizione completa: i figli
         # non devono essere letti una seconda volta.
         for name, children in (
             ("item_permission.xml", ("permTitle", "permReason")),
@@ -325,7 +325,7 @@ class HeaderFissoTest(unittest.TestCase):
         icona = by_id(self.root, "statusIcon")
         self.assertIsNone(icona.get(f"{AND}visibility"))
         self.assertEqual(icona.get(f"{AND}src"), "@drawable/ic_status_stopped")
-        self.assertEqual(icona.get(f"{AND}importantForAccessibility"), "no")
+        self.assertEqual(icona.get(f"{AND}contentDescription"), "@string/status_icon_stopped_cd")
         for nome in ("ic_status_active", "ic_status_stopped"):
             with self.subTest(drawable=nome):
                 self.assertTrue((RES / "drawable" / f"{nome}.xml").exists())

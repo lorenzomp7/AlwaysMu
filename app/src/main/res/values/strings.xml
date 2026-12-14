@@ -6,6 +6,10 @@
     <!-- Stato del pulsante principale per TalkBack (Piano N° 62): stateDescription. -->
     <string name="state_active">attivo</string>
     <string name="state_stopped">fermo</string>
+    <!-- Descrizione dell'icona di stato (Piano N° 62) -->
+    <string name="status_icon_stopped_cd">Fermo</string>
+    <string name="status_icon_active_cd">Attivo</string>
+    <string name="status_icon_playing_cd">Musica in riproduzione</string>
     <!-- Intervallo (Piano N° 58): chip «Personalizza» e valore del contatore a passi. -->
     <string name="interval_custom">Personalizza</string>
     <string name="interval_value">Ogni %1$s</string>

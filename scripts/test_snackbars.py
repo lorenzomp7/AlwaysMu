@@ -214,8 +214,11 @@ class TreCasiExcelTest(unittest.TestCase):
         self.code = sorgente("MainActivity.kt")
 
     def test_volume_annulla_rimette_il_valore_di_prima(self):
-        volume = corpo(self.code, "private fun setupVolume()")
-        self.assertIn("volumeBeforeTouch = prefs.volumePercent", volume)
+        volume = corpo(self.code, "private fun commitVolume(")
+        self.assertIn(
+            "volumeCommit.onStartTouch(prefs.volumePercent)",
+            corpo(self.code, "private fun setupVolume()"),
+        )
         self.assertIn(
             "SnackbarPolicy.decide(SnackbarCase.VOLUME_CHANGE, changed = chosen != before)", volume
         )
@@ -276,7 +279,7 @@ class TreCasiExcelTest(unittest.TestCase):
         notices = sorgente("UiNotices.kt")
         azione = corpo(notices, "fun showAction(")
         self.assertLess(
-            azione.index("if (fromService && activeHasAction && active?.isShownOrQueued == true) return false"),
+            azione.index("!SnackbarPolicy.replaces(activeCase, plan.case, fromService, activeHasAction)"),
             azione.index("active?.dismiss()"),
         )
 

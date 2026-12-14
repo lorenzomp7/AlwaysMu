@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Una riga di «Per funzionare bene» (Piano N° 56): icona di stato, titolo e perché, «Concedi»;
-     sotto, solo dopo una richiesta non riuscita, il suggerimento sulle impostazioni con limitazioni. -->
+<!-- Una riga di «Per funzionare bene» (Piano N° 56): icona di stato, titolo e perché, «Concedi».
+     Icona descritta («concesso», «da concedere», Piano N° 62); icona, titolo e perché sono un elemento
+     solo per TalkBack (permRow, descrizione «titolo, stato. perché» dal codice): lo stato si sente una
+     volta. «Concedi» resta un pulsante a parte. Sotto, solo dopo una richiesta non riuscita, il suggerimento sulle impostazioni con limitazioni. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -8,16 +10,17 @@
     android:paddingVertical="8dp">
 
     <LinearLayout
+        android:id="@+id/permRow"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:focusable="true"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
         <ImageView
             android:id="@+id/permIcon"
             android:layout_width="24dp"
-            android:layout_height="24dp"
-            android:importantForAccessibility="no" />
+            android:layout_height="24dp" />
 
         <LinearLayout
             android:id="@+id/permText"
@@ -25,7 +28,6 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="12dp"
             android:layout_weight="1"
-            android:focusable="true"
             android:orientation="vertical">
 
             <TextView
