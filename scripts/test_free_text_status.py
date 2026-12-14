@@ -68,11 +68,11 @@ class SeparazioneTest(unittest.TestCase):
     def test_messaggio_errore_solo_live_generico_persistito(self):
         servizio = sorgente("MusicWatchdogService.kt")
         self.assertIn(
-            "live = getString(\n                        R.string.status_session_error_message",
+            "live = getString(R.string.status_session_error_message, label, message)",
             servizio,
         )
         self.assertIn(
-            "val generic = getString(R.string.status_session_error, selectedApp.label, leftText)",
+            "val generic = getString(R.string.status_session_error, label)",
             servizio,
         )
         self.assertIn("persisted = generic", servizio)

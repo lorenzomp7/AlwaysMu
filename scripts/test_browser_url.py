@@ -174,7 +174,7 @@ class ServizioTest(unittest.TestCase):
             "seq == attemptSeq", "attemptInProgress", "prefs.enabled",
             "PlaybackPhase.STOPPED", "!music.isInCall()", "!isQuietNow()",
             "SnoozePolicy.isActive", "AskPhase.NONE", "OutputDecision.ALLOW",
-            "SessionErrorPolicy.blocksStart", "effectivePackage() == pkg",
+            "sessionErrorSince == null", "effectivePackage() == pkg",
         ):
             self.assertIn(atteso, guardie, atteso)
 

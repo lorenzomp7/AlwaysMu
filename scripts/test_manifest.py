@@ -95,8 +95,8 @@ class ErroreSessioneTest(unittest.TestCase):
 
     def test_testi_stato_con_messaggio_e_fallback(self):
         s = strings_xml()
-        self.assertIn('name="status_session_error_message">%1$s: %2$s. Non riavvio per %3$s', s)
-        self.assertIn("errore dell\\'app. Non riavvio per %2$s", s)
+        self.assertIn('name="status_session_error_message">%1$s: %2$s<', s)
+        self.assertIn("errore dell\\'app</string>", s)
 
 
 class SpotifyBroadcastTest(unittest.TestCase):

@@ -109,7 +109,7 @@ object LaunchFallbackPolicy {
      * dello stesso tentativo, esito senza musica e musica non in riproduzione
      * né in partenza, servizio attivo, fuori da chiamata, ore di silenzio e
      * pausa temporanea, nessuna domanda «chiedi» in attesa o rifiutata, uscita
-     * ammessa, errore di sessione non bloccante, nessun avviso già presentato.
+     * ammessa, app scelta non in errore (41), nessun avviso già presentato.
      * Notifiche o canale spenti danno [LaunchFallbackDecision.NOTIFICATIONS_OFF]
      * solo se tutto il resto consentirebbe la presentazione.
      */

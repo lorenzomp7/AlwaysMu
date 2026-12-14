@@ -118,7 +118,7 @@ class RisoluzioneTest(unittest.TestCase):
         self.assertNotIn("prefs.selectedApp =", service)
         # Risolta senza launcher: pacchetto risolto usato per i comandi
         # senza apertura, mai il ramo «non installata» per lei.
-        self.assertIn("attemptCanOpenApp = defaultResolution?.decision?.canOpen ?: true", start)
+        self.assertIn("attemptDefaultCanOpen = defaultResolution?.decision?.canOpen ?: true", start)
         self.assertIn(
             "val pkg = defaultResolution?.decision?.packageName ?: app.installedPackage(packageManager)",
             start,

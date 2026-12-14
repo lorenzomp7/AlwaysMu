@@ -2,6 +2,7 @@ package com.alwaysmu.app
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -234,14 +235,16 @@ class QaForkTest {
     }
 
     @Test
-    fun `errore della sessione scade dopo 3 minuti`() {
-        // Un errore vecchio è ancora un errore della sessione, ma blocca gli avvii solo per 3 minuti
-        // da quando il servizio l'ha visto (I4); dopo si torna ai tentativi normali, col backoff.
+    fun `errore della sessione non scade`() {
+        // Un errore vecchio resta un errore: nessun limite di tempo (Piano N° 41), la decisione è
+        // sempre riprova, aspetta o segnala, mai null, anche dopo un'ora.
         val old = SessionSnapshot(spotify, PauseDetector.STATE_ERROR, updatedAtMs = 1L)
         assertTrue(SessionErrorPolicy.isSelectedSessionInError(spotify, listOf(old)))
         val since = SessionErrorPolicy.errorSince(true, null, t0)
-        assertTrue(SessionErrorPolicy.blocksStart(since, t0 + 60_000L))
-        assertFalse(SessionErrorPolicy.blocksStart(SessionErrorPolicy.errorSince(true, since, t0 + 3_600_000L), t0 + 3_600_000L))
+        assertEquals(t0, SessionErrorPolicy.errorSince(true, since, t0 + 3_600_000L))
+        val backoff = RelaunchBackoff.onSessionErrorTry(RelaunchBackoff.State(), t0)
+        assertNotNull(SessionErrorPolicy.decide(true, backoff, t0 + 60_000L))
+        assertNotNull(SessionErrorPolicy.decide(true, backoff, t0 + 3_600_000L))
         // ERROR resta comunque un RESET del rilevatore della pausa (mai una pausa dell'utente).
         assertEquals(SessionPauseEvent.RESET, PauseDetector.sessionEvent(PauseDetector.STATE_ERROR))
     }

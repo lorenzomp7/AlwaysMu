@@ -71,14 +71,15 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   tentativo); pura e testata, guardie in `scripts/test_notification_play.py`.
 - `SessionCheckPolicy.kt`, `SessionErrorPolicy.kt` (completa, sessione dell'app scelta): solo ERROR e
   il cambio della sessione o dell'app seguita anticipano il controllo (STOPPED, NONE, pausa e PLAYING
-  seguono l'intervallo); ERROR annulla il tentativo in corso e blocca i nuovi avvii al massimo 3 min da
-  quando è visto (`errorSince`, solo in memoria), poi tentativi normali col backoff; residuo Piano
-  N° 41: `errorMessage` letto solo dalla sessione dell'app scelta (callback della sessione seguita e
+  seguono l'intervallo); ERROR annulla il tentativo in corso; finché l'app scelta è in errore nessuna apertura (L, U, «apri
+  prima», avviso di ripartenza), senza limite di tempo (`errorSince`, solo in memoria): riprove senza
+  aprire dopo 1, 2, 5, 15, 30 min (`SessionErrorPolicy.decide`, `RelaunchBackoff.sessionErrorRemainingMs`),
+  notifica del punto 20 una sola volta dopo 5; Piano N° 41: `errorMessage` letto solo dalla sessione dell'app scelta (callback della sessione seguita e
   `MusicController.selectedSessionErrorMessage`), sanificato e troncato a 120 caratteri
   (`FreeTextPolicy`, via controlli/bidi/tag, spazi compattati) solo per lo stato live in memoria
   «<app>: <messaggio>» (`LiveStatus`; generico persistito e notifica «<app>: errore dell'app»,
   come senza messaggio), mai nel registro né in log Android: nel registro una sola riga `ERR` per
-  episodio con codice chiuso MSG|NONE e ms del blocco, unico punto `updateSessionError` (callback
+  episodio con codice chiuso MSG|NONE e value 0, unico punto `updateSessionError` (callback
   e controllo, dedup sulla transizione di `errorSince`); pure e testate, guardie in
   `scripts/test_session_error.py` e `scripts/test_free_text_status.py`.
 - `PlaybackPhase.kt`, `StartupVerify.kt`: fase della riproduzione (suona, sta partendo con
@@ -314,7 +315,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   finestra scaduta nessuna cieca/ri-notifica). `openAndPlay` rilegge fresca prima del
   consumo: U solo identica snapshot, cancellata/cambiata/aggiunta = L normale; decisione
   pura URL/LAUNCH/BLOCKED/SKIP_OFFLINE con guardie fresche (seq, servizio, fase STOPPED,
-  fuori chiamata/quiet/snooze, nessuna ask, uscita ALLOW, errore sessione non bloccante,
+  fuori chiamata/quiet/snooze, nessuna ask, uscita ALLOW, app scelta non in errore,
   app/pkg invariati, backoff, privilegio, budget, bersaglio); rete #26 opt-in e OFFLINE
   certo = nessuna navigazione/consumo, ramo senza apertura, opt-in spento U come L; solo
   dopo guardie backoff `onLaunch`, budget URL, CMD U, dispatch; non fallito stato generico,
@@ -365,7 +366,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   (DISPATCH_FAILED); intent di avvio assente escluso, invio non registrato nel budget escluso.
   Presentazione solo a fine dello stesso tentativo NO_MUSIC con guardie fresche (servizio
   attivo, fuori chiamata/fascia di silenzio/pausa, nessun «chiedi» in attesa o rifiutato,
-  uscita ALLOW, errore di sessione non bloccante, musica non in riproduzione né in partenza,
+  uscita ALLOW, app scelta non in errore, musica non in riproduzione né in partenza,
   nessun episodio già presentato); esce anche insieme alla notifica dei fallimenti ripetuti;
   notifiche/canale spenti = riga NONOTIF. Canale `avvio` «Avvio» IMPORTANCE_HIGH (il vecchio
   `launch_fallback` «Ripartenza musica» si cancella in `createChannel`), notifica id 4, solo

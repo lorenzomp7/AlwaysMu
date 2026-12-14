@@ -35,7 +35,7 @@ enum class LogType(val code: String) {
  * - QUIET: detail = START|END (fasce di silenzio, Piano N° 16), solo ai cambi di stato osservati
  *   dal controllo: il primo controllo di un'istanza inizializza lo stato senza riga.
  * - ERR: pkg = app scelta in STATE_ERROR, detail = MSG|NONE (c'era un messaggio o no, Piano
- *   N° 41), value = ms del blocco degli avvii; mai il messaggio, che sta solo nello stato live in memoria.
+ *   N° 41), value = 0 (le righe salvate prima hanno 180000: si leggono e il valore si ignora); mai il messaggio, che sta solo nello stato live in memoria.
  * - SPOT: pkg = Spotify, detail = PLAY|PAUSE dal suo broadcast (solo standard, Piano N° 27),
  *   ai cambi di stato e al massimo una riga ogni 30 s; mai il titolo, solo nello stato live in memoria.
  * - LNCH: P_FAILED|P_BLOCKED|P_NOAPP = playlist non aperta (Piano N° 13: invio fallito, nessun
@@ -404,9 +404,8 @@ object EventLogFormat {
             else -> "Fascia di silenzio"
         }
         LogType.SESSION_ERROR -> {
-            val block = if (e.value > 0L) ": non riavvio per ${duration(e.value)}, poi riprovo" else ""
             val msg = if (e.detail == "MSG") " (messaggio nello stato)" else ""
-            "Errore segnalato da ${app(e.pkg)}$msg$block"
+            "Errore segnalato da ${app(e.pkg)}$msg"
         }
         LogType.SPOTIFY -> when (e.detail) {
             "PLAY" -> "Spotify (broadcast): in riproduzione"

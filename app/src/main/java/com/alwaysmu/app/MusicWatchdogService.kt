@@ -123,12 +123,14 @@ class MusicWatchdogService : Service() {
     /** Scritture dello stato ([setStatus]), solo in memoria. */
     private var statusSeq = 0L
     /**
-     * L'app del tentativo si può aprire dal launcher: false solo per
-     * l'app musicale predefinita risolta senza icona (Piano N° 42), che
-     * resta comandabile senza apertura (niente apertura, niente
-     * ricerca vuota, niente backoff delle aperture).
+     * L'app del tentativo si può aprire: false per la predefinita senza icona (42) e per la
+     * riprova con l'app scelta in errore (41): comandi sì, aperture e ricerca vuota no.
      */
     private var attemptCanOpenApp = true
+    /** Il tentativo è una riprova con l'app scelta in STATE_ERROR (Piano N° 41), senza aperture. */
+    private var attemptInSessionError = false
+    /** canOpen della risoluzione dell'app (42), indipendente dall'errore (41). */
+    private var attemptDefaultCanOpen = true
     /**
      * Chiave dell'app del tentativo per le opzioni per-app (Piano N° 12): app nota o
      * pacchetto risolto della predefinita, mai la chiave speciale. L'opt-in del Play
@@ -324,10 +326,8 @@ class MusicWatchdogService : Service() {
     private var sessionErrorSince: Long? = null
 
     /**
-     * Messaggio d'errore sanificato della sessione dell'app scelta (Piano N° 41), solo in
-     * memoria e solo per lo stato live: mai nel generico persistito, nella notifica o nel
-     * registro (lì il codice chiuso MSG|NONE),
-     * mai in log Android. Si azzera quando l'errore finisce.
+     * Messaggio d'errore sanificato della sessione scelta (Piano N° 41): solo in memoria e nello
+     * stato live, mai in persistito, notifica, registro (MSG|NONE) o log. Azzerato a fine errore.
      */
     private var sessionErrorMessage: String? = null
     private var volumeConnectionId = 0L
@@ -1537,11 +1537,7 @@ class MusicWatchdogService : Service() {
         }
     }
 
-    /**
-     * Unico punto che aggiorna episodio e messaggio d'errore (Piano N° 41), dal callback della
-     * sessione seguita e dal controllo: all'inizio di un episodio una sola riga ERR nel registro
-     * con codice chiuso MSG|NONE (mai il messaggio), poi niente finché l'errore non finisce.
-     */
+    /** Episodio e messaggio d'errore (Piano N° 41): una riga ERR (MSG|NONE, mai il testo) per episodio. */
     private fun updateSessionError(inError: Boolean, selectedPackage: String?, message: String?) {
         val previous = sessionErrorSince
         sessionErrorSince = SessionErrorPolicy.errorSince(inError, previous, SystemClock.elapsedRealtime())
@@ -1551,16 +1547,14 @@ class MusicWatchdogService : Service() {
                 LogType.SESSION_ERROR,
                 pkg = selectedPackage.orEmpty(),
                 detail = SessionErrorPolicy.logDetail(message),
-                value = SessionErrorPolicy.ERROR_BLOCK_MS,
             )
             flushLog()
         }
     }
 
     /**
-     * Versione completa: stato della sessione scelta. ERROR annulla il tentativo attivo e impedisce
-     * nuovi avvii per al massimo 3 minuti ([SessionErrorPolicy]); anticipano il controllo solo ERROR
-     * e il cambio della sessione o dell'app seguita ([sessionChanged], [SessionCheckPolicy]).
+     * Versione completa: stato della sessione scelta. ERROR annulla il tentativo attivo; durante
+     * l'errore nessuna apertura (41). Anticipano il controllo solo ERROR e il cambio di sessione.
      */
     private fun onSessionState(
         sessionPackage: String?,
@@ -1580,6 +1574,10 @@ class MusicWatchdogService : Service() {
                 sessionPackage, selectedPackage, state, attemptInProgress,
             )
         ) {
+            // Un tentativo normale finito nell'errore conta come fallimento del punto 20 (41).
+            if (SessionErrorPolicy.countsTry(atCancel = true, retryAttempt = attemptInSessionError)) {
+                saveRelaunchBackoff(RelaunchBackoff.onSessionErrorTry(relaunchBackoffState(), System.currentTimeMillis()))
+            }
             cancelAttempt()
         }
         // Durante un tentativo di avvio gli stati della sessione sono di AlwaysMu, non dell'utente.
@@ -3812,7 +3810,7 @@ class MusicWatchdogService : Service() {
             snoozed = SnoozePolicy.isActive(prefs.snoozeUntil, prefs.snoozeUntilReconnect, now),
             askWaitingOrDeclined = askEpisode.phase != AskPhase.NONE || askPendingKeys.isNotEmpty(),
             outputAllow = startDecisionNow(now) == OutputDecision.ALLOW,
-            sessionErrorBlocking = SessionErrorPolicy.blocksStart(sessionErrorSince, now),
+            sessionErrorBlocking = SessionErrorPolicy.blocksOpenings(sessionErrorSince),
             episodeAlreadyPresented = launchFallbackEpisodeId != 0L,
             notificationsEnabled = canPresentLaunchFallback(),
         )
@@ -4221,7 +4219,7 @@ class MusicWatchdogService : Service() {
         // Inizio ore di silenzio: candidato e pending Home azzerati (Piano N° 40).
         if (quietHere) clearHomeReturn()
         if (quietHere && attemptInProgress) cancelAttempt()
-        if (prefs.relaunchFailureCount >= RelaunchBackoff.MAX_FAILURES && !prefs.relaunchFailureNoticeSent) {
+        if (!attemptInProgress && prefs.relaunchFailureCount >= RelaunchBackoff.MAX_FAILURES && !prefs.relaunchFailureNoticeSent) {
             notifyRelaunchFailures()
         }
         updateWakeLock()
@@ -4307,9 +4305,6 @@ class MusicWatchdogService : Service() {
         // Musica partita da sola o a mano (Piano N° 25): episodio chiuso, domanda cancellata,
         // anche se una pausa o una chiamata decidono lo stato di questo controllo.
         if (playing) clearAskEpisode()
-        // Errore della sessione dell'app scelta: niente avvii, ma al massimo per 3 minuti.
-        // Live «<app>: <messaggio>» sanificato (Piano N° 41), generico persistito e
-        // notifica «<app>: errore dell'app» senza testo libero.
         val sessionInError = SessionErrorPolicy.isSelectedSessionInError(
             selectedPackage, music.sessionSnapshots(),
         )
@@ -4318,24 +4313,11 @@ class MusicWatchdogService : Service() {
             selectedPackage = selectedPackage,
             message = if (sessionInError) music.selectedSessionErrorMessage(selectedPackage) else null,
         )
-        val sessionErrorStatus = if (SessionErrorPolicy.blocksStart(sessionErrorSince, now)) {
-            val left = SessionErrorPolicy.remainingMs(sessionErrorSince, now)
-            val leftText = Prefs.formatInterval(((left + 999) / 1000).toInt())
-            val generic = getString(R.string.status_session_error, selectedApp.label, leftText)
-            val message = sessionErrorMessage
-            if (message != null) {
-                StatusText(
-                    live = getString(
-                        R.string.status_session_error_message, selectedApp.label, message, leftText,
-                    ),
-                    persisted = generic,
-                )
-            } else {
-                StatusText(generic)
-            }
-        } else {
-            null
-        }
+        // Errore della sessione scelta: nessuna apertura (41); riprova senza aprire o attesa.
+        val sessionErrorStatus = sessionErrorStatusText(selectedApp.label)
+        val errorAction = SessionErrorPolicy.decide(
+            sessionErrorSince != null, relaunchBackoffState(), System.currentTimeMillis(),
+        )
         when {
             inCall -> setStatus(getString(R.string.status_in_call))
             // La pausa dopo la perdita di cuffie o auto vale anche durante una pausa temporanea.
@@ -4356,7 +4338,10 @@ class MusicWatchdogService : Service() {
                 val text = notePlaying(now, selectedPackage)
                 setStatus(sessionErrorStatus ?: text)
             }
-            sessionErrorStatus != null -> setStatus(sessionErrorStatus)
+            SessionErrorPolicy.showsStatus(errorAction) && sessionErrorStatus != null -> {
+                setStatus(sessionErrorStatus)
+                if (SessionErrorPolicy.reports(errorAction)) notifyRelaunchFailures()
+            }
             // Musica appena fermata: si aspetta di sapere se è una pausa dell'utente.
             pauseConfirmPending -> setStatus(getString(R.string.status_pause_checking))
             else -> {
@@ -4400,7 +4385,7 @@ class MusicWatchdogService : Service() {
                                 if (selectedPackage != null && networkState != null &&
                                     NetworkPolicy.blocksStart(networkAware, networkState, offlineWait)
                                 ) {
-                                    setStatus(getString(R.string.status_no_network))
+                                    setStatus(sessionErrorStatus ?: StatusText(getString(R.string.status_no_network)))
                                 } else {
                                     // Ultimo cancello (Piano N° 25): qui il controllo avvierebbe,
                                     // dopo finestra, chiamata, pausa, errore di sessione, attesa
@@ -4490,7 +4475,13 @@ class MusicWatchdogService : Service() {
         // riferimento letto ora, prima di comandi e riga TRY (solo completa con accesso).
         clearTrackObservation()
         trackRef.capture(music, pkg, prefs.diagGeneration)
-        attemptCanOpenApp = defaultResolution?.decision?.canOpen ?: true
+        // Riprova con l'app in errore (41): tentativo normale senza aperture, conta come fallimento.
+        attemptInSessionError = sessionErrorSince != null
+        attemptDefaultCanOpen = defaultResolution?.decision?.canOpen ?: true
+        attemptCanOpenApp = SessionErrorPolicy.attemptCanOpen(attemptDefaultCanOpen, attemptInSessionError)
+        if (SessionErrorPolicy.countsTry(atCancel = false, retryAttempt = attemptInSessionError)) {
+            saveRelaunchBackoff(RelaunchBackoff.onSessionErrorTry(relaunchBackoffState(), System.currentTimeMillis()))
+        }
         attemptAppKey = app.key
         // Pagina scelta (Piano N° 33) dell'app efficace (profilo compreso:
         // la UI modifica solo la selezionata globale, qui vale l'effettiva),
@@ -5005,7 +4996,7 @@ class MusicWatchdogService : Service() {
      * Guardie fresche prima di navigare sulla pagina scelta (Piano N° 33):
      * stesso tentativo, servizio attivo, fase ferma, fuori chiamata, ore di
      * silenzio e pausa temporanea, nessuna domanda «chiedi» in attesa o
-     * rifiutata, uscita ammessa ora, nessun errore di sessione bloccante,
+     * rifiutata, uscita ammessa ora, app scelta non in errore,
      * app e pacchetto efficaci invariati rispetto al tentativo.
      */
     private fun urlOpeningGuardsPass(pkg: String, seq: Int): Boolean {
@@ -5017,7 +5008,7 @@ class MusicWatchdogService : Service() {
             !SnoozePolicy.isActive(prefs.snoozeUntil, prefs.snoozeUntilReconnect, now) &&
             askEpisode.phase == AskPhase.NONE && askPendingKeys.isEmpty() &&
             startDecisionNow(now) == OutputDecision.ALLOW &&
-            !SessionErrorPolicy.blocksStart(sessionErrorSince, now) &&
+            sessionErrorSince == null &&
             attemptEff?.appKey == effective().appKey &&
             effectivePackage() == pkg && budget.pkg == pkg
     }
@@ -5337,7 +5328,7 @@ class MusicWatchdogService : Service() {
             PlaybackPhase.PLAYING -> finishPlaying(app)
             PlaybackPhase.STARTING -> finishStillStarting(app)
             PlaybackPhase.STOPPED -> {
-                if (!attemptCanOpenApp) {
+                if (SessionErrorPolicy.noLauncherStatus(attemptDefaultCanOpen)) {
                     // Stato dedicato, non «non installata» né il consiglio
                     // «Mostra sopra altre app»: senza launcher l'app non
                     // si può aprire, si possono solo inviare comandi.
@@ -5645,7 +5636,7 @@ class MusicWatchdogService : Service() {
         ) {
             getString(R.string.status_relaunch_failures, RelaunchBackoff.MAX_FAILURES)
         } else status
-        setStatus(finalStatus)
+        setStatus((if (result == AttemptResult.NO_MUSIC) sessionErrorStatusText(appLabel) else null) ?: StatusText(finalStatus))
         // «%1$s non risponde · Riprova» nell'interfaccia (Piano N° 60): solo dopo almeno un
         // comando, mai dopo un fallimento senza rete (lo stato dice già che si riprende quando
         // torna, N° 26) e col nome dell'app risolta (startPlayback risolve la predefinita: mai il
@@ -5895,6 +5886,14 @@ class MusicWatchdogService : Service() {
     // ------------------------------------------------------------------
     // Notifica / stato
     // ------------------------------------------------------------------
+
+    /** Stato dell'errore della sessione scelta (Piano N° 41): live col messaggio, persistito generico; null senza errore. */
+    private fun sessionErrorStatusText(label: String): StatusText? {
+        if (sessionErrorSince == null) return null
+        val generic = getString(R.string.status_session_error, label)
+        val message = sessionErrorMessage ?: return StatusText(generic)
+        return StatusText(live = getString(R.string.status_session_error_message, label, message), persisted = generic)
+    }
 
     /** Stato senza testo libero: live, persistito e notifica coincidono. */
     private fun setStatus(text: String) = setStatus(StatusText(text))

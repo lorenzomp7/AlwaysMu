@@ -152,4 +152,71 @@ class RelaunchBackoffTest {
         // Una connessione vera azzera tutto, attesa per la rete compresa.
         assertEquals(RelaunchBackoff.State(), RelaunchBackoff.onConnection())
     }
+
+    // ---- Piano N° 41: riprove durante l'errore della sessione ----
+
+    @Test
+    fun `onSessionErrorTry conta un fallimento con tetto 5 e segna l ora`() {
+        val t0 = 1_000_000L
+        var state = RelaunchBackoff.State(noticeSent = true, offlineUntilMs = 777L)
+        for (expected in listOf(1, 2, 3, 4, 5, 5, 5)) {
+            state = RelaunchBackoff.onSessionErrorTry(state, t0 + expected)
+            assertEquals(expected, state.consecutiveFailures)
+            assertEquals(t0 + expected, state.lastAttemptAtMs)
+            assertTrue(state.noticeSent)
+            assertEquals(777L, state.offlineUntilMs)
+        }
+        val fresh = RelaunchBackoff.onSessionErrorTry(RelaunchBackoff.State(), t0)
+        assertEquals(1, fresh.consecutiveFailures)
+        assertFalse(fresh.noticeSent)
+        assertEquals(0L, fresh.offlineUntilMs)
+    }
+
+    @Test
+    fun `sessionErrorRemainingMs 1 2 5 15 30 minuti senza minimo di 5`() {
+        val t0 = 1_000_000L
+        val min = 60_000L
+        assertEquals(0L, RelaunchBackoff.sessionErrorRemainingMs(RelaunchBackoff.State(), t0))
+        // Mai tentato (ultima ora 0) con fallimenti: 0.
+        assertEquals(0L, RelaunchBackoff.sessionErrorRemainingMs(RelaunchBackoff.State(consecutiveFailures = 3), t0))
+        val delays = listOf(1, 2, 5, 15, 30, 30)
+        for ((i, d) in delays.withIndex()) {
+            val state = RelaunchBackoff.State(consecutiveFailures = i + 1, lastAttemptAtMs = t0)
+            assertEquals(d * min, RelaunchBackoff.sessionErrorRemainingMs(state, t0))
+            assertEquals(d * min - 1, RelaunchBackoff.sessionErrorRemainingMs(state, t0 + 1))
+            assertEquals(0L, RelaunchBackoff.sessionErrorRemainingMs(state, t0 + d * min))
+            assertEquals(0L, RelaunchBackoff.sessionErrorRemainingMs(state, t0 + d * min + min))
+        }
+        // Orologio indietro: 0.
+        assertEquals(0L, RelaunchBackoff.sessionErrorRemainingMs(RelaunchBackoff.State(2, t0), t0 - 1))
+        // Contrasto con la 20: con 1 fallimento le aperture aspettano 5 min, le riprove 1.
+        val one = RelaunchBackoff.State(consecutiveFailures = 1, lastAttemptAtMs = t0)
+        assertEquals(5 * min, RelaunchBackoff.remainingMs(one, t0))
+        assertEquals(1 * min, RelaunchBackoff.sessionErrorRemainingMs(one, t0))
+    }
+
+    @Test
+    fun `finita l errore le aperture riprendono con il massimo tra 5 minuti e backoff`() {
+        val t0 = 1_000_000L
+        val min = 60_000L
+        val f3 = RelaunchBackoff.onSessionErrorTry(RelaunchBackoff.State(consecutiveFailures = 2), t0)
+        assertEquals(3, f3.consecutiveFailures)
+        assertFalse(RelaunchBackoff.canLaunch(f3, t0 + 4 * min))
+        assertTrue(RelaunchBackoff.canLaunch(f3, t0 + 5 * min))
+        val f5 = RelaunchBackoff.onSessionErrorTry(RelaunchBackoff.State(consecutiveFailures = 4), t0)
+        assertEquals(5, f5.consecutiveFailures)
+        assertFalse(RelaunchBackoff.canLaunch(f5, t0 + 29 * min))
+        assertTrue(RelaunchBackoff.canLaunch(f5, t0 + 30 * min))
+    }
+
+    @Test
+    fun `un tentativo senza musica e senza aperture non riconta e la musica azzera`() {
+        val t0 = 1_000_000L
+        val tried = RelaunchBackoff.onSessionErrorTry(RelaunchBackoff.State(consecutiveFailures = 2), t0)
+        val same = RelaunchBackoff.onAttemptFinished(tried, AttemptResult.NO_MUSIC, launches = 0)
+        assertEquals(tried, same.state)
+        assertFalse(same.shouldNotify)
+        assertEquals(RelaunchBackoff.State(), RelaunchBackoff.onAttemptFinished(tried, AttemptResult.PLAYING, launches = 0).state)
+        assertEquals(RelaunchBackoff.State(), RelaunchBackoff.onConnection())
+    }
 }

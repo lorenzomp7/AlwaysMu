@@ -6,6 +6,7 @@ package com.alwaysmu.app
  * finisce in caricamento o annullato dopo un'apertura non fa riaprire l'app a ogni controllo.
  * Sopra questo minimo, il backoff crescente dopo le aperture senza musica (1, 2, 5, 15, 30 min).
  * Si azzera solo con un tentativo riuscito, quando suona l'app scelta o a una connessione vera.
+ * Con l'app scelta in errore (Piano N° 41) le riprove senza aperture usano gli stessi fallimenti, senza [MIN_GAP_MS].
  */
 object RelaunchBackoff {
     data class State(
@@ -82,6 +83,15 @@ object RelaunchBackoff {
         val notify = failures == MAX_FAILURES && !state.noticeSent
         return Update(state.copy(consecutiveFailures = failures), notify)
     }
+
+    /** Riprova con l'app scelta in STATE_ERROR, o tentativo finito nell'errore (Piano N° 41): conta come fallimento del punto 20 anche senza aperture; ora dell'ultimo tentativo = nowMs. */
+    fun onSessionErrorTry(state: State, nowMs: Long): State =
+        state.copy(consecutiveFailures = (state.consecutiveFailures + 1).coerceAtMost(MAX_FAILURES), lastAttemptAtMs = nowMs)
+
+    /** Attesa prima della prossima riprova durante l'errore: 1, 2, 5, 15, 30 min dall'ultimo tentativo, senza [MIN_GAP_MS]; 0 se mai tentato, scaduta o orologio indietro. */
+    fun sessionErrorRemainingMs(state: State, nowMs: Long): Long =
+        if (state.lastAttemptAtMs <= 0L || nowMs < state.lastAttemptAtMs) 0L
+        else (backoffMs(state.consecutiveFailures) - (nowMs - state.lastAttemptAtMs)).coerceAtLeast(0L)
 
     fun onNoticeSent(state: State): State = state.copy(noticeSent = true)
 

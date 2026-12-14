@@ -34,7 +34,7 @@ class MessaggioTest(unittest.TestCase):
 
     def test_stato_con_messaggio_e_fallback(self):
         servizio = sorgente("MusicWatchdogService.kt")
-        self.assertIn("R.string.status_session_error_message, selectedApp.label, message, leftText", servizio)
+        self.assertIn("R.string.status_session_error_message, label, message", servizio)
 
 
 class RegistroTest(unittest.TestCase):
