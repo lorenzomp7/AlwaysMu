@@ -47,6 +47,7 @@ class SettingsLogicTest {
         // Profili per dispositivo (Piano N° 10) in un terzo file, escluso dal backup.
         assertEquals("alwaysmu_devices", Prefs.DEVICES_NAME)
         assertEquals("device_profiles", Prefs.KEY_DEVICE_PROFILES)
+        assertEquals("device_timings", Prefs.KEY_DEVICE_TIMINGS)
         assertTrue(Prefs.DIAG_NAME != Prefs.DEVICES_NAME)
         val keys = listOf(
             Prefs.KEY_APP, Prefs.KEY_CUSTOM_LABEL, Prefs.KEY_VOLUME, Prefs.KEY_ENFORCE_VOLUME,
@@ -56,7 +57,7 @@ class SettingsLogicTest {
             Prefs.KEY_SNOOZE_AUTO, Prefs.KEY_AUTO_PAUSE_MIN, Prefs.KEY_SNOOZE_BOOT,
             Prefs.KEY_CONNECT_GRACE_S, Prefs.KEY_PLAY_PAUSE_FALLBACK,
             Prefs.KEY_EVENT_LOG, Prefs.KEY_METHOD_STATS, Prefs.KEY_METHOD_MEMORY, Prefs.KEY_DIAG_GENERATION,
-            Prefs.KEY_PERM_ASKED, Prefs.KEY_DEVICE_PROFILES,
+            Prefs.KEY_PERM_ASKED, Prefs.KEY_DEVICE_PROFILES, Prefs.KEY_DEVICE_TIMINGS,
         )
         assertEquals(keys.size, keys.toSet().size)
     }

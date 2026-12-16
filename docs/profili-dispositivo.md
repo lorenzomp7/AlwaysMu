@@ -5,7 +5,8 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
 
 - `DeviceProfiles.kt`: profili per dispositivo (Piano N° 10). Chiave tipo B/W/C/S + nome + ultimi
   2 byte dell'indirizzo; formato AMDEV1/AMDEV2/AMDEV3/AMDEV4/AMDEV5/AMDEV6/AMDEV7/AMDEV8 nel file `alwaysmu_devices` (chiave
-  `device_profiles`, escluso dal backup, al massimo 20 dispositivi e nomi di 40 caratteri); uscita attiva
+  `device_profiles`, escluso dal backup, al massimo 20 dispositivi e nomi di 40 caratteri; nello stesso
+  file, chiave `device_timings`, le misure «connessione -> prima nota» di `DeviceTimings`, formato AMDT1, Piano N° 17); uscita attiva
   (instradata, poi ultima collegata); regola «per dispositivo, altrimenti globale»; `DEVICE_OFF`;
   l'altoparlante attivo = «Avvia la musica su»; «apri l'app prima» scelta manuale tri-stato per profilo
   (Piano N° 24: null = generali, sì, no; anche altoparlante; dal 13/12/2026 anche
@@ -92,3 +93,8 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   voce 61 (docs/testi.md): «Volume sempre a ogni controllo», «Salva come volume proprio», «Tetto
   al volume proprio», «Alla connessione: Automatico / Chiedi», «Apri l'app prima di play: %1$s», con la
   spiegazione nei sottotitoli.
+
+- Schermata di un dispositivo, «Attesa dopo la connessione» (Piano N° 17): il campo vuoto vale l'attesa
+  imparata (nota «Imparata: N s, da M partenze da sole» o «Ancora da imparare: servono 3 partenze da
+  sole»), altrimenti la generale; un numero scritto nel campo è il valore fissato a mano e la nota «Imparata» sparisce. «Dimentica»
+  toglie anche le misure e «Annulla» le rimette.

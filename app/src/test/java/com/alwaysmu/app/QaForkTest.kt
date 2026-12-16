@@ -359,53 +359,47 @@ class QaForkTest {
     // =====================================================================
 
     @Test
-    fun `tempi connessione righe di versioni vecchie senza pacchetto ignorate`() {
-        // Prima del fork NOTE aveva pkg vuoto e detail CMD|SELF.
-        val old = List(5) { note("", "SELF", 20_000L) }
-        assertEquals(
-            ConnectionTimingPolicy.Timings(10_000L, 10_000L),
-            ConnectionTimingPolicy.timings(0, listOf(spotify), spotify, old),
-        )
-    }
-
-    @Test
     fun `tempi connessione valori ai bordi`() {
-        // Negativi e oltre FirstNote.MAX_MS scartati: restano 2 misure valide, troppo poche.
-        val ev = listOf(note(spotify, "SELF", -1L), note(spotify, "SELF", FirstNote.MAX_MS + 1), note(spotify, "SELF", 12_000L), note(spotify, "SELF", 12_000L))
-        assertEquals(10_000L, ConnectionTimingPolicy.timings(0, listOf(spotify), spotify, ev).connectionGraceMs)
-        // Valore massimo ammesso: tetto di 30 s.
-        val big = List(3) { note(spotify, "SELF", FirstNote.MAX_MS) }
-        assertEquals(30_000L, ConnectionTimingPolicy.timings(0, listOf(spotify), spotify, big).connectionGraceMs)
-        // Zero: misura valida, ma vince la finestra di base.
-        val zero = List(3) { note(spotify, "SELF", 0L) }
-        assertEquals(10_000L, ConnectionTimingPolicy.timings(0, listOf(spotify), spotify, zero).connectionGraceMs)
+        // Misure fuori scala scartate: restano 2 misure valide, troppo poche, vale la generale.
+        val few = listOf(-1L, FirstNote.MAX_MS + 1, 12_000L, 12_000L)
+        assertEquals(10_000L, ConnectionTimingPolicy.timings(null, 0, listOf(spotify), few).connectionGraceMs)
+        // Valore massimo ammesso: tetto di 20 s.
+        val big = List(3) { FirstNote.MAX_MS }
+        assertEquals(20_000L, ConnectionTimingPolicy.timings(null, 0, listOf(spotify), big).connectionGraceMs)
+        // Zero: misura valida, vale il minimo di 3 s.
+        val zero = List(3) { 0L }
+        assertEquals(3_000L, ConnectionTimingPolicy.timings(null, 0, listOf(spotify), zero).connectionGraceMs)
         // Secondi dell'utente fuori misura: limitati a 0..30.
-        assertEquals(30_000L, ConnectionTimingPolicy.timings(999, listOf(spotify), spotify, emptyList()).connectionGraceMs)
-        assertEquals(10_000L, ConnectionTimingPolicy.timings(-5, listOf(spotify), spotify, emptyList()).connectionGraceMs)
-        // Attesa dell'utente maggiore della misura: resta il minimo scelto dall'utente.
-        assertEquals(25_000L, ConnectionTimingPolicy.timings(25, listOf(spotify), spotify, List(5) { note(spotify, "SELF", 12_000L) }).connectionGraceMs)
+        assertEquals(30_000L, ConnectionTimingPolicy.timings(null, 999, listOf(spotify), emptyList()).connectionGraceMs)
+        assertEquals(10_000L, ConnectionTimingPolicy.timings(null, -5, listOf(spotify), emptyList()).connectionGraceMs)
+        assertEquals(30_000L, ConnectionTimingPolicy.timings(999, 0, listOf(spotify), emptyList()).connectionGraceMs)
+        // Attesa fissata a mano maggiore della misura: vince quella a mano.
+        assertEquals(25_000L, ConnectionTimingPolicy.timings(25, 25, listOf(spotify), List(5) { 12_000L }).connectionGraceMs)
     }
 
     @Test
-    fun `tempi connessione app non auto-riprendenti o chiave vuota invariate`() {
-        val ev = List(5) { note(deezer, "SELF", 20_000L) }
-        assertEquals(ConnectionTimingPolicy.Timings(3_000L, 3_000L), ConnectionTimingPolicy.timings(3, listOf(deezer), deezer, ev))
-        assertEquals(ConnectionTimingPolicy.Timings(10_000L, 10_000L), ConnectionTimingPolicy.timings(0, listOf(spotify), "", List(5) { note("", "SELF", 20_000L) }))
+    fun `tempi connessione app non auto-riprendenti o senza pacchetti`() {
+        assertEquals(ConnectionTimingPolicy.Timings(3_000L, 3_000L), ConnectionTimingPolicy.timings(3, 3, listOf(deezer), emptyList()))
+        assertEquals(ConnectionTimingPolicy.Timings(10_000L, 10_000L), ConnectionTimingPolicy.timings(null, 0, listOf(spotify), emptyList()))
+        assertEquals(ConnectionTimingPolicy.Timings(0L, 0L), ConnectionTimingPolicy.timings(null, 0, emptyList(), emptyList()))
     }
 
     @Test
-    fun `tempi connessione proprietà su registri casuali`() {
+    fun `tempi connessione proprietà su misure casuali`() {
         val rnd = Random(11)
-        val details = listOf("SELF", "CMD", "LATE", "OTHER", "UNKNOWN", "", "self")
         repeat(2_000) {
-            val events = (0 until rnd.nextInt(0, 30)).map {
-                note(listOf(spotify, deezer, "").random(rnd), details.random(rnd), rnd.nextLong(-5_000L, 700_000L))
+            val samples = (0 until rnd.nextInt(0, 30)).map { rnd.nextLong(-5_000L, 700_000L) }
+            val general = rnd.nextInt(-3, 40)
+            val manual = if (rnd.nextBoolean()) rnd.nextInt(-3, 40) else null
+            val t = ConnectionTimingPolicy.timings(manual, general, listOf(spotify), samples)
+            assertEquals(ConnectGrace.effectiveGraceMs(general, listOf(spotify)), t.pauseArmingGraceMs)
+            if (manual != null) {
+                assertEquals(ConnectGrace.effectiveGraceMs(manual, listOf(spotify)), t.connectionGraceMs)
+            } else {
+                val learned = ConnectionTimingPolicy.learnedWindowMs(samples)
+                if (learned == null) assertEquals(t.pauseArmingGraceMs, t.connectionGraceMs)
+                else assertTrue(t.connectionGraceMs in 3_000L..20_000L)
             }
-            val user = rnd.nextInt(-3, 40)
-            val t = ConnectionTimingPolicy.timings(user, listOf(spotify), spotify, events)
-            val base = ConnectGrace.effectiveGraceMs(user, listOf(spotify))
-            assertEquals(base, t.pauseArmingGraceMs)
-            assertTrue(t.connectionGraceMs in base..ConnectGrace.MAX_GRACE_S * 1_000L)
         }
     }
 
@@ -419,25 +413,15 @@ class QaForkTest {
     }
 
     @Test
-    fun `tempi connessione documenta misure perse quando il registro supera MAX_EVENTS eventi`() {
-        // Rischio: l'apprendimento vive solo nel registro diagnostico (MAX_EVENTS eventi, azzerabile).
-        val learned = List(3) { note(spotify, "SELF", 13_000L) }
-        assertEquals(14_000L, ConnectionTimingPolicy.timings(0, listOf(spotify), spotify, EventLog.parse(EventLog.write(learned))).connectionGraceMs)
-        val noise = List(EventLog.MAX_EVENTS) { LogEvent(1_700_000_000_000L, LogType.COMMAND, spotify, "S", 0L) }
-        val onDisk = EventLog.parse(EventLog.write(EventLog.merge(learned, noise)))
-        assertEquals(10_000L, ConnectionTimingPolicy.timings(0, listOf(spotify), spotify, onDisk).connectionGraceMs)
-    }
-
-    @Test
     fun `tempi connessione documenta tetto dell'apprendimento alla finestra di armamento`() {
         // Una ripartenza a 18 s dalla connessione con base 10 s esce dalla finestra (10 + 5 s):
-        // diventa LATE e non viene mai imparata. Il massimo imparabile è base + 5 s + 1 s.
+        // diventa LATE e non viene mai imparata (Piano N° 17: la finestra imparata resta comunque al massimo 20 s).
         val arming = PauseArming()
         assertFalse(arming.onSelfResumeAfterConnect(t0, t0 + 18_000L, 10_000L))
         assertEquals("LATE", ConnectionTimingPolicy.noteDetail(false, false, true))
         val window = PauseArming.selfResumeWindowMs(10_000L)
-        val best = List(5) { note(spotify, "SELF", window) }
-        assertEquals(16_000L, ConnectionTimingPolicy.timings(0, listOf(spotify), spotify, best).connectionGraceMs)
+        val best = List(5) { window }
+        assertEquals(17_000L, ConnectionTimingPolicy.timings(null, 0, listOf(spotify), best).connectionGraceMs)
     }
 
     @Test

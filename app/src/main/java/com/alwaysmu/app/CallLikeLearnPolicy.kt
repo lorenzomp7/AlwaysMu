@@ -74,4 +74,22 @@ object CallLikeLearnPolicy {
         callEndedAtMs: Long = 0L,
     ): Boolean = callLikeAudio && !inCall && sameKey && musicPlaying && profileOpenFirst == null &&
         !(callEndedAtMs > 0L && nowMs - callEndedAtMs < AFTER_CALL_EXCLUDE_MS)
+
+    /**
+     * Volume chiamata (Piano N° 53), prima lettura: audio come una chiamata senza chiamata vera e
+     * non entro [AFTER_CALL_EXCLUDE_MS] dalla fine di una. Vale anche con «apri prima l'app» già
+     * scelto o imparato: il volume della chiamata serve finché l'audio esce così.
+     */
+    fun voiceVolumeCandidate(callLikeAudio: Boolean, inCall: Boolean, nowMs: Long, callEndedAtMs: Long): Boolean =
+        callLikeAudio && !inCall && !(callEndedAtMs > 0L && nowMs - callEndedAtMs < AFTER_CALL_EXCLUDE_MS)
+
+    /** Seconda lettura dopo [CONFIRM_DELAY_MS]: come [voiceVolumeCandidate], stesso dispositivo e musica che suona. */
+    fun confirmVoiceVolume(
+        callLikeAudio: Boolean,
+        inCall: Boolean,
+        sameKey: Boolean,
+        musicPlaying: Boolean,
+        nowMs: Long,
+        callEndedAtMs: Long,
+    ): Boolean = voiceVolumeCandidate(callLikeAudio, inCall, nowMs, callEndedAtMs) && sameKey && musicPlaying
 }

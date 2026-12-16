@@ -1,76 +1,104 @@
 package com.alwaysmu.app
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ConnectionTimingPolicyTest {
 
     private val spotify = "com.spotify.music"
-    private val otherApp = "deezer.android.app"
+    private val deezer = "deezer.android.app"
+
+    private fun timings(
+        manual: Int? = null,
+        general: Int = 0,
+        packages: Collection<String> = listOf(deezer),
+        samples: List<Long> = emptyList(),
+    ) = ConnectionTimingPolicy.timings(manual, general, packages, samples)
 
     @Test
-    fun `senza abbastanza misure conserva la finestra attuale`() {
-        val events = listOf(
-            note(spotify, "SELF", 12_000L),
-            note(spotify, "SELF", 15_000L),
-        )
+    fun `mediana con numero dispari di misure`() {
+        assertEquals(7_000L, ConnectionTimingPolicy.median(listOf(9_000L, 6_000L, 7_000L)))
+        assertEquals(5_000L, ConnectionTimingPolicy.median(listOf(5_000L)))
+    }
 
+    @Test
+    fun `mediana con numero pari di misure e la media intera dei due centrali`() {
+        assertEquals(7_000L, ConnectionTimingPolicy.median(listOf(8_000L, 5_000L, 9_000L, 6_000L)))
+        assertEquals(1_001L, ConnectionTimingPolicy.median(listOf(1_000L, 1_003L)))
+    }
+
+    @Test
+    fun `finestra imparata e la mediana piu 2 secondi`() {
+        assertEquals(9_000L, ConnectionTimingPolicy.learnedWindowMs(listOf(6_900L, 7_000L, 7_200L, 6_800L, 7_500L)))
+        assertEquals(6_000L, ConnectionTimingPolicy.learnedWindowMs(listOf(4_000L, 4_000L, 4_000L)))
+    }
+
+    @Test
+    fun `finestra imparata resta tra 3 e 20 secondi`() {
+        assertEquals(3_000L, ConnectionTimingPolicy.learnedWindowMs(listOf(0L, 100L, 200L)))
+        assertEquals(20_000L, ConnectionTimingPolicy.learnedWindowMs(listOf(40_000L, 50_000L, 60_000L)))
+        assertEquals(20_000L, ConnectionTimingPolicy.learnedWindowMs(listOf(18_000L, 18_000L, 18_000L)))
+    }
+
+    @Test
+    fun `sotto 3 misure non c'e finestra imparata e vale quella generale`() {
+        assertNull(ConnectionTimingPolicy.learnedWindowMs(emptyList()))
+        assertNull(ConnectionTimingPolicy.learnedWindowMs(listOf(8_000L, 9_000L)))
+        assertEquals(5_000L, timings(general = 5, samples = listOf(8_000L, 9_000L)).connectionGraceMs)
+    }
+
+    @Test
+    fun `contano solo le ultime 10 misure`() {
+        val old = List(5) { 30_000L }
+        val recent = List(10) { 5_000L }
+        assertEquals(7_000L, ConnectionTimingPolicy.learnedWindowMs(old + recent))
+    }
+
+    @Test
+    fun `misure fuori scala sono scartate`() {
+        assertNull(ConnectionTimingPolicy.learnedWindowMs(listOf(-1L, FirstNote.MAX_MS + 1, 5_000L)))
+    }
+
+    @Test
+    fun `la finestra imparata vale sulla generale anche senza app che riprendono da sole`() {
+        val samples = listOf(6_900L, 7_000L, 7_200L, 6_800L, 7_500L)
+        assertEquals(9_000L, timings(general = 15, samples = samples).connectionGraceMs)
+        assertEquals(9_000L, timings(packages = listOf(spotify), samples = samples).connectionGraceMs)
+    }
+
+    @Test
+    fun `l'attesa imparata vale 3-20 secondi alla lettera anche per le app che riprendono da sole`() {
+        // Niente minimo di 10 s per l'imparata (Piano N° 17, risposta di Lorenzo).
         assertEquals(
-            10_000L,
-            ConnectionTimingPolicy.timings(0, listOf(spotify), spotify, events).connectionGraceMs,
+            4_000L,
+            timings(packages = listOf(spotify), samples = listOf(1_000L, 2_000L, 2_000L)).connectionGraceMs,
         )
     }
 
     @Test
-    fun `usa misure recenti della stessa app e solo ripartenze autonome`() {
-        val events = listOf(
-            note(spotify, "SELF", 12_000L),
-            note(spotify, "SELF", 14_000L),
-            note(spotify, "SELF", 16_000L),
-            note(spotify, "CMD", 29_000L),
-            note(spotify, "LATE", 28_000L),
-            note(otherApp, "SELF", 25_000L),
-        )
-
-        assertEquals(
-            17_000L,
-            ConnectionTimingPolicy.timings(0, listOf(spotify), spotify, events).connectionGraceMs,
-        )
-        assertEquals(
-            10_000L,
-            ConnectionTimingPolicy.timings(0, listOf(spotify), spotify, events).pauseArmingGraceMs,
-        )
+    fun `l'attesa fissata a mano vince su quella imparata`() {
+        val samples = listOf(6_900L, 7_000L, 7_200L)
+        assertEquals(4_000L, timings(manual = 4, general = 15, samples = samples).connectionGraceMs)
+        assertEquals(0L, timings(manual = 0, general = 15, samples = samples).connectionGraceMs)
+        // Con l'app che riprende da sola vale ancora il minimo di ConnectGrace.
+        assertEquals(10_000L, timings(manual = 4, packages = listOf(spotify), samples = samples).connectionGraceMs)
     }
 
     @Test
-    fun `non apprende per app che non riprendono da sole`() {
-        val events = listOf(
-            note(otherApp, "SELF", 20_000L),
-            note(otherApp, "SELF", 25_000L),
-            note(otherApp, "SELF", 28_000L),
-        )
-
-        assertEquals(
-            0L,
-            ConnectionTimingPolicy.timings(0, listOf(otherApp), otherApp, events).connectionGraceMs,
-        )
+    fun `senza misure vale la generale con il minimo delle app che riprendono da sole`() {
+        assertEquals(0L, timings().connectionGraceMs)
+        assertEquals(5_000L, timings(general = 5).connectionGraceMs)
+        assertEquals(10_000L, timings(packages = listOf(spotify)).connectionGraceMs)
+        assertEquals(5_000L, timings(general = 5, packages = emptyList()).connectionGraceMs)
     }
 
     @Test
-    fun `usa solo le cinque misure autonome piu recenti`() {
-        val events = listOf(
-            note(spotify, "SELF", 29_000L),
-            note(spotify, "SELF", 12_000L),
-            note(spotify, "SELF", 13_000L),
-            note(spotify, "SELF", 14_000L),
-            note(spotify, "SELF", 15_000L),
-            note(spotify, "SELF", 16_000L),
-        )
-
-        assertEquals(
-            16_000L,
-            ConnectionTimingPolicy.timings(0, listOf(spotify), spotify, events).connectionGraceMs,
-        )
+    fun `la finestra per armare la pausa resta il valore generale`() {
+        val samples = listOf(6_900L, 7_000L, 7_200L)
+        assertEquals(5_000L, timings(general = 5, samples = samples).pauseArmingGraceMs)
+        assertEquals(10_000L, timings(packages = listOf(spotify), samples = samples).pauseArmingGraceMs)
+        assertEquals(5_000L, timings(manual = 3, general = 5, samples = samples).pauseArmingGraceMs)
     }
 
     @Test
@@ -106,81 +134,4 @@ class ConnectionTimingPolicyTest {
             ),
         )
     }
-
-    @Test
-    fun `attesa scelta dall'utente resta il minimo e il massimo resta limitato`() {
-        val events = listOf(
-            note(spotify, "SELF", 12_000L),
-            note(spotify, "SELF", 14_000L),
-            note(spotify, "SELF", 16_000L),
-        )
-
-        assertEquals(
-            20_000L,
-            ConnectionTimingPolicy.timings(20, listOf(spotify), spotify, events).connectionGraceMs,
-        )
-        val slowEvents = events.map { it.copy(value = 40_000L) }
-        assertEquals(
-            30_000L,
-            ConnectionTimingPolicy.timings(0, listOf(spotify), spotify, slowEvents).connectionGraceMs,
-        )
-    }
-
-    @Test
-    fun `predefinita - packages risolto, vuota se non risolta, normale invariata`() {
-        // Piano N° 42: alla connessione il servizio deriva resolvedPackage
-        // una volta e passa packages = listOfNotNull(resolvedPackage) con
-        // chiave = resolvedPackage (vuoti se non risolta), non
-        // @default_music_app; per le chiavi normali packages resta
-        // installedOrAllPackages e la chiave è quella scelta. Qui gli
-        // ingressi sono quelli derivati da openConnectGrace (guardia in
-        // scripts/test_default_music_app.py).
-        val events = listOf(
-            note(spotify, "SELF", 12_000L),
-            note(spotify, "SELF", 14_000L),
-            note(spotify, "SELF", 16_000L),
-        )
-        // Risolta: packages e chiave sul pacchetto vero, misure apprese.
-        assertEquals(
-            17_000L,
-            ConnectionTimingPolicy.timings(0, listOf(spotify), spotify, events).connectionGraceMs,
-        )
-        for (key in listOf(DefaultMusicAppPolicy.KEY, "")) {
-            assertEquals(
-                10_000L,
-                ConnectionTimingPolicy.timings(0, listOf(spotify), key, events).connectionGraceMs,
-            )
-        }
-        // Misure vecchie registrate sulla chiave speciale non si apprendono.
-        val specialEvents = events.map { it.copy(pkg = DefaultMusicAppPolicy.KEY) }
-        assertEquals(
-            10_000L,
-            ConnectionTimingPolicy.timings(0, listOf(spotify), spotify, specialEvents)
-                .connectionGraceMs,
-        )
-        // Non risolta: packages vuota e chiave vuota, solo l'attesa
-        // dell'utente (niente minimo da app auto-riprendente né misure).
-        val unresolved = ConnectionTimingPolicy.timings(5, emptyList(), "", events)
-        assertEquals(5_000L, unresolved.connectionGraceMs)
-        assertEquals(5_000L, unresolved.pauseArmingGraceMs)
-        assertEquals(
-            0L,
-            ConnectionTimingPolicy.timings(0, emptyList(), "", events).connectionGraceMs,
-        )
-        // Normale: packages da installedOrAllPackages e chiave scelta,
-        // comportamento di sempre (Deezer non riprende da sola).
-        val normalEvents = listOf(
-            note(otherApp, "SELF", 12_000L),
-            note(otherApp, "SELF", 14_000L),
-            note(otherApp, "SELF", 16_000L),
-        )
-        assertEquals(
-            5_000L,
-            ConnectionTimingPolicy.timings(5, listOf(otherApp), otherApp, normalEvents)
-                .connectionGraceMs,
-        )
-    }
-
-    private fun note(pkg: String, detail: String, value: Long) =
-        LogEvent(1_000L, LogType.FIRST_NOTE, pkg = pkg, detail = detail, value = value)
 }

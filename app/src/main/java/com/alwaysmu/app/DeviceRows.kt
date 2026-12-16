@@ -139,6 +139,9 @@ object DeviceRows {
         return if (n > ConnectGrace.MAX_GRACE_S) ConnectGrace.MAX_GRACE_S to true else n to false
     }
 
+    /** La nota dell'attesa imparata (Piano N° 17) si vede solo a campo vuoto: scritta a mano, vince il campo. */
+    fun showsLearnedNote(graceText: String): Boolean = graceText.isBlank()
+
     /**
      * Attesa effettiva quando supera quella scelta: con le app che riprendono da sole il servizio aspetta
      * almeno 10 s ([ConnectGrace.effectiveGraceMs]). null se coincide con [graceSec].

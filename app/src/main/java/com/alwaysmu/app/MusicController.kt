@@ -442,6 +442,11 @@ class MusicController(
     private var watchedController: MediaController? = null
     private var watchedCallback: MediaController.Callback? = null
 
+    /** Ultimo ascolto richiesto da [watchSession] e listener dei cambi di sessione attiva (Piano N° 15). */
+    private var watchedOnState: ((state: Int, attached: Boolean, errorMessage: CharSequence?) -> Unit)? = null
+    private var watchedHandler: Handler? = null
+    private var sessionsListener: MediaSessionManager.OnActiveSessionsChangedListener? = null
+
     /** Pacchetto della sessione seguita: lasciandolo, l'ultimo brano visto non è più aggiornato (N° 22). */
     private var watchedPkg: String? = null
 
@@ -609,6 +614,9 @@ class MusicController(
         handler: Handler,
         onState: (state: Int, attached: Boolean, errorMessage: CharSequence?) -> Unit,
     ) {
+        watchedOnState = onState
+        watchedHandler = handler
+        listenToActiveSessions(handler)
         // Cambio dell'app seguita: l'ultimo brano resta, ma lasciando il suo pacchetto non è più aggiornato.
         if (pkg != watchedPkg) {
             if (watchedPkg == lastTrack?.pkg) lastTrackFollowed = false
@@ -636,6 +644,8 @@ class MusicController(
 
             override fun onSessionDestroyed() {
                 unwatchSession()
+                // Sessione sparita (Piano N° 15): per il servizio è come NONE.
+                onState(PlaybackState.STATE_NONE, false, null)
             }
         }
         controller.registerCallback(callback, handler)
@@ -650,6 +660,39 @@ class MusicController(
 
     /** true se c'è una sessione agganciata (versione completa): allora la pausa la riconosce solo lei. */
     fun hasWatchedSession(): Boolean = watchedController != null
+
+    /** true se la sessione agganciata sta suonando (Piano N° 15: intervallo allungato). */
+    fun watchedSessionPlaying(): Boolean = watchedController?.playbackState?.state == PlaybackState.STATE_PLAYING
+
+    /**
+     * Piano N° 15: una sessione nuova, cambiata o sparita ri-aggancia l'app seguita senza aspettare il
+     * timer. Registrato una volta sola; accesso alle notifiche revocato = nessun ascolto.
+     */
+    private fun listenToActiveSessions(handler: Handler) {
+        if (sessionsListener != null || !hasNotificationAccess()) return
+        val listener = MediaSessionManager.OnActiveSessionsChangedListener {
+            val onState = watchedOnState ?: return@OnActiveSessionsChangedListener
+            val handlerNow = watchedHandler ?: return@OnActiveSessionsChangedListener
+            if (!hasNotificationAccess()) return@OnActiveSessionsChangedListener
+            val hadSession = watchedController != null
+            watchSession(watchedPkg, handlerNow, onState)
+            if (hadSession && watchedController == null) onState(PlaybackState.STATE_NONE, false, null)
+        }
+        try {
+            sessionManager.addOnActiveSessionsChangedListener(listener, listenerComponent, handler)
+            sessionsListener = listener
+        } catch (_: SecurityException) {
+        }
+    }
+
+    /** Tolto l'ascolto delle sessioni attive e la sessione agganciata (servizio distrutto). */
+    fun stopWatchingSessions() {
+        sessionsListener?.let { sessionManager.removeOnActiveSessionsChangedListener(it) }
+        sessionsListener = null
+        watchedOnState = null
+        watchedHandler = null
+        unwatchSession()
+    }
 
     fun unwatchSession() {
         val controller = watchedController
@@ -764,6 +807,25 @@ class MusicController(
 
     /** Indice massimo del flusso musica. */
     fun maxVolumeIndex(): Int = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+
+    /**
+     * Piano N° 53: stessa percentuale sul flusso della chiamata (STREAM_VOICE_CALL), tra il suo
+     * minimo (da API 28, altrimenti 1) e il suo massimo. false se il volume è fisso, il massimo non è valido
+     * o il sistema rifiuta (es. «Non disturbare»).
+     */
+    fun applyVoiceCallVolume(percent: Int): Boolean = try {
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL)
+        val min = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            audio.getStreamMinVolume(AudioManager.STREAM_VOICE_CALL)
+        } else {
+            1
+        }
+        val index = VolumeMath.voiceCallIndex(isVolumeFixed(), percent, min, max)
+        if (index != null) audio.setStreamVolume(AudioManager.STREAM_VOICE_CALL, index, 0)
+        index != null
+    } catch (e: SecurityException) {
+        false
+    }
 
     fun currentVolumePercent(): Int {
         val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)

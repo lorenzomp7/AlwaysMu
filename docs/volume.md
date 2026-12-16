@@ -3,7 +3,8 @@
 Dettagli spostati così come sono da `AGENTS.md` (sezione «Struttura», 13/12/2026): conversione, volume scelto e imposto, salita graduale, sorveglianza, disconnessione e ri-sincronizzazione.
 Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione diversa.
 
-- `VolumeMath.kt`: conversione percentuale ↔ indice volume, `cappedPercent` (min scelto/tetto,
+- `VolumeMath.kt`: conversione percentuale ↔ indice volume, `indexInRange` (Piano N° 53: indice del
+  flusso chiamata tra minimo e massimo, vedi docs/avvio-e-comandi.md), `cappedPercent` (min scelto/tetto,
   Piano N° 29), `capIndexIfOver` (Piano N° 29: a ogni controllo, indice a cui riportare il volume se
   supera il tetto, altrimenti null, mai alza, confronto per indice; usata da `applyVolumeCap`) e
   `nudgeSteps` (Piano N° 43: con volume già uguale al target, target−1 e poi target; con target 0,
