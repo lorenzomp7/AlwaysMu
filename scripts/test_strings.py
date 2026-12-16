@@ -367,7 +367,7 @@ class ValoriTest(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertNotIn("ogni 30 secondi", value.lower())
         with self.subTest(file="README.md"):
-            self.assertNotIn("ogni 30 secondi", (ROOT / "README.md").read_text(encoding="utf-8").lower())
+            self.assertNotIn("ogni 30 secondi", (ROOT / "README.it.md").read_text(encoding="utf-8").lower())
 
     def test_niente_spazi_iniziali_finali_o_doppi(self):
         for name, value in self.values.items():

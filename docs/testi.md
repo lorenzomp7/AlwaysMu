@@ -101,7 +101,7 @@ Regole del Piano:
    `contentDescription` nel layout;
 2. niente parentesi nei valori, salvo `PARENTESI_AMMESSE` (regola 2);
 3. niente ● ○ ⚠ ✓ ⋮ (regola 5);
-4. nessun «ogni 30 secondi» in `strings.xml` e in `README.md` (voce 34).
+4. nessun «ogni 30 secondi» in `strings.xml` e in `README.md` e `README.it.md` (voce 34).
 
 Le regole 3 e 4 non si possono verificare con un test: si controllano in
 revisione.

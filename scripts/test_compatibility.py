@@ -10,7 +10,7 @@ JVM CompatibilityPolicyTest (anche codec, intestazione AMCOMP1, tetto) e
 GuardieComportamentoTest (riga U, Brave); manifest, backup, layout e testi
 in test_manifest.py. Qui restano la sola lettura dell'Activity e del
 controller, Prefs e MainActivity (cablaggio senza policy pura) e le guardie
-su docs/compatibilita.md e README.md.
+su docs/compatibilita.md e README.it.md.
 """
 
 import re
@@ -208,7 +208,7 @@ class DocsTest(unittest.TestCase):
         self.assertIn("| Spotify | – | – | – | – | – | – |", docs)
 
     def test_readme_schermata_standard_e_completa(self):
-        readme = re.sub(r"\s+", " ", (ROOT / "README.md").read_text(encoding="utf-8"))
+        readme = re.sub(r"\s+", " ", (ROOT / "README.it.md").read_text(encoding="utf-8"))
         self.assertIn("Prova questa app", readme)
         self.assertIn("senza accesso alle notifiche", readme)
         self.assertIn("Controlla compatibilità", readme)

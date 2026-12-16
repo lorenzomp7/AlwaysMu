@@ -130,7 +130,7 @@ dillo all'utente invece di dichiarare i test passati (come chiede CLAUDE.md).
 - `docs/`: un documento per gruppo di file (vedi «Mappa del codice»), più
   `docs/testi.md` (le 5 regole dei testi) e `docs/compatibilita.md` (audit delle app musicali).
 - `docs/piano-divisione-servizio.md`: piano per dividere `MusicWatchdogService` (sessione dedicata).
-- `README.md`: cosa fa l'app per chi la usa.
+- `README.md` (inglese, principale) e `README.it.md` (italiano): cosa fa l'app per chi la usa. Vanno tenuti allineati.
 - `tasks/todo.md` e `tasks/plan.md`: lavoro in corso.
 - Il Piano di Lorenzo (Excel «Piano di battaglia»): «Cosa fare» e «Realizzazione» di ogni voce.
 - Storia delle scelte: messaggi dei commit (`git log -- <file>`).

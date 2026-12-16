@@ -228,7 +228,7 @@ class UiPrefsTest(unittest.TestCase):
 
 class DocumentiTest(unittest.TestCase):
     def test_readme_senza_affermazione_assoluta(self):
-        readme = re.sub(r"\s+", " ", (ROOT / "README.md").read_text(encoding="utf-8"))
+        readme = re.sub(r"\s+", " ", (ROOT / "README.it.md").read_text(encoding="utf-8"))
         self.assertNotIn("Le notifiche non vengono lette", readme)
         self.assertIn("Play dalla notifica", readme)
         self.assertIn("solo i pulsanti delle notifiche di quell'app", readme)
@@ -240,7 +240,7 @@ class DocumentiTest(unittest.TestCase):
         # B3: sequenza completa SNRBKL (standard SRBKL), N dopo il primo PLAY
         # fallito prima di ripresa/apertura quando N precede L, metodo
         # ricordato che può modificare l'ordine; coerente con compatibilita.md.
-        readme = re.sub(r"\s+", " ", (ROOT / "README.md").read_text(encoding="utf-8"))
+        readme = re.sub(r"\s+", " ", (ROOT / "README.it.md").read_text(encoding="utf-8"))
         self.assertIn("S → N → R → B → K → L", readme)
         self.assertIn("S → R → B → K → L", readme)
         self.assertIn(
