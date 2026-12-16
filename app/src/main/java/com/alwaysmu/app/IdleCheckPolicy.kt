@@ -23,6 +23,9 @@ object IdleCheckPolicy {
      * anche su pausa a tempo, tetto al volume e chiamata: risveglia l'allarme di
      * fine fascia (o un evento di sistema, che ricontrolla senza avviare nulla); il
      * tetto lì si applica solo ai controlli innescati da eventi, come prima.
+     * Con la sessione seguita che suona ([watchedSessionPlaying], Piano N° 15) il controllo
+     * ordinario si allunga di [SessionCheckPolicy.PLAYING_INTERVAL_FACTOR] volte: nessun effetto
+     * sugli altri rami.
      */
     fun nextCheckDelayMs(
         decision: OutputDecision,
@@ -34,6 +37,7 @@ object IdleCheckPolicy {
         quietHold: Boolean = false,
         timedSnoozeAlarmArmed: Boolean = false,
         capPollNeeded: Boolean = false,
+        watchedSessionPlaying: Boolean = false,
     ): Long? = when {
         quietHold -> null
         snoozedUntilReconnect || askHold -> null
@@ -45,6 +49,7 @@ object IdleCheckPolicy {
         timedSnoozeActive -> plannedDelayMs
         decision == OutputDecision.WAIT_FOR_OUTPUT || decision == OutputDecision.DEVICE_OFF ->
             maxOf(plannedDelayMs, WAIT_POLL_INTERVAL_MS)
+        watchedSessionPlaying -> plannedDelayMs * SessionCheckPolicy.PLAYING_INTERVAL_FACTOR
         else -> plannedDelayMs
     }
 }

@@ -108,4 +108,48 @@ class CallLikeLearnPolicyTest {
         assertEquals("WH-1000XM4" to "Bluetooth", CallLikeLearnPolicy.learnedLabels("WH-1000XM4", "Bluetooth"))
         assertEquals("Bluetooth" to "Bluetooth", CallLikeLearnPolicy.learnedLabels("", "Bluetooth"))
     }
+
+    // Piano N° 53: volume della chiamata quando l'audio esce come una chiamata.
+
+    private fun voiceCandidate(
+        callLike: Boolean = true, inCall: Boolean = false, callEndedAt: Long = 0L,
+    ) = CallLikeLearnPolicy.voiceVolumeCandidate(callLike, inCall, now, callEndedAt)
+
+    private fun voiceConfirm(
+        callLike: Boolean = true,
+        inCall: Boolean = false,
+        sameKey: Boolean = true,
+        playing: Boolean = true,
+        callEndedAt: Long = 0L,
+    ) = CallLikeLearnPolicy.confirmVoiceVolume(callLike, inCall, sameKey, playing, now, callEndedAt)
+
+    @Test
+    fun `volume chiamata - candidato anche con il profilo gia impostato`() {
+        // Nessun parametro sul profilo: «apri prima l'app» scelto o imparato non lo esclude.
+        assertTrue(voiceCandidate())
+        assertTrue(voiceConfirm())
+    }
+
+    @Test
+    fun `volume chiamata - mai con audio normale o in chiamata`() {
+        assertFalse(voiceCandidate(callLike = false))
+        assertFalse(voiceCandidate(inCall = true))
+        assertFalse(voiceConfirm(callLike = false))
+        assertFalse(voiceConfirm(inCall = true))
+    }
+
+    @Test
+    fun `volume chiamata - non entro 30 s dalla fine di una chiamata`() {
+        assertFalse(voiceCandidate(callEndedAt = now - 1L))
+        assertFalse(voiceCandidate(callEndedAt = now - 29_999L))
+        assertTrue(voiceCandidate(callEndedAt = now - 30_000L))
+        assertFalse(voiceConfirm(callEndedAt = now - 100L))
+        assertTrue(voiceConfirm(callEndedAt = now - 30_000L))
+    }
+
+    @Test
+    fun `volume chiamata - la conferma vuole stesso dispositivo e musica che suona`() {
+        assertFalse(voiceConfirm(sameKey = false))
+        assertFalse(voiceConfirm(playing = false))
+    }
 }

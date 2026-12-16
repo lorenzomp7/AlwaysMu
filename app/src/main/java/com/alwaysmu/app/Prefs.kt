@@ -457,6 +457,11 @@ class Prefs(context: Context) {
         get() = devices.getString(KEY_DEVICE_PROFILES, null)
         set(v) = devices.edit().putString(KEY_DEVICE_PROFILES, v).apply()
 
+    /** Misure «connessione -> prima nota» per dispositivo (Piano N° 17), formato di [DeviceTimings]. */
+    var deviceTimingsRaw: String?
+        get() = devices.getString(KEY_DEVICE_TIMINGS, null)
+        set(v) = devices.edit().putString(KEY_DEVICE_TIMINGS, v).apply()
+
     var companionWakeEnabled: Boolean
         get() = devices.getBoolean(KEY_COMPANION_WAKE_ENABLED, false)
         set(v) = devices.edit().putBoolean(KEY_COMPANION_WAKE_ENABLED, v).apply()
@@ -533,6 +538,7 @@ class Prefs(context: Context) {
         const val URLS_NAME = "alwaysmu_urls"
         const val KEY_BROWSER_URLS = "browser_urls"
         const val KEY_DEVICE_PROFILES = "device_profiles"
+        const val KEY_DEVICE_TIMINGS = "device_timings"
         const val KEY_COMPANION_WAKE_ENABLED = "companion_wake_enabled"
         const val KEY_APP = "selected_app"
         const val KEY_CUSTOM_LABEL = "custom_label"

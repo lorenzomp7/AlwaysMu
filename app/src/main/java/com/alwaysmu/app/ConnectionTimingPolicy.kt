@@ -1,12 +1,14 @@
 package com.alwaysmu.app
 
-/** Adatta la finestra di connessione alle ripartenze autonome osservate per l'app selezionata. */
+/** Finestra di connessione per dispositivo: fissata a mano, imparata dalle partenze da sole (Piano N° 17) o generale. */
 object ConnectionTimingPolicy {
     data class Timings(val connectionGraceMs: Long, val pauseArmingGraceMs: Long)
 
     const val MIN_SAMPLES = 3
-    const val MAX_SAMPLES = 5
-    const val SAFETY_MARGIN_MS = 1_000L
+    const val MAX_SAMPLES = 10
+    const val MARGIN_MS = 2_000L
+    const val MIN_WINDOW_MS = 3_000L
+    const val MAX_WINDOW_MS = 20_000L
 
     fun noteDetail(
         commanded: Boolean,
@@ -20,26 +22,40 @@ object ConnectionTimingPolicy {
         else -> "LATE"
     }
 
+    /** Mediana; con un numero pari di misure, la media intera dei due valori centrali. [values] non vuoto. */
+    fun median(values: List<Long>): Long {
+        val sorted = values.sorted()
+        val mid = sorted.size / 2
+        return if (sorted.size % 2 == 1) sorted[mid] else (sorted[mid - 1] + sorted[mid]) / 2
+    }
+
+    /**
+     * Attesa imparata (Piano N° 17): mediana delle ultime [MAX_SAMPLES] partenze da sole del
+     * dispositivo + [MARGIN_MS], tra [MIN_WINDOW_MS] e [MAX_WINDOW_MS]; null sotto [MIN_SAMPLES] misure valide.
+     */
+    fun learnedWindowMs(selfSamples: List<Long>): Long? {
+        val valid = selfSamples.filter { it in 0..FirstNote.MAX_MS }.takeLast(MAX_SAMPLES)
+        if (valid.size < MIN_SAMPLES) return null
+        return (median(valid) + MARGIN_MS).coerceIn(MIN_WINDOW_MS, MAX_WINDOW_MS)
+    }
+
+    /**
+     * Finestra dopo la connessione: l'attesa fissata a mano per il dispositivo ([manualSeconds]) vince
+     * (con il minimo di [ConnectGrace] per le app che riprendono da sole); poi quella imparata dalle
+     * [selfSamples] del dispositivo; poi la generale ([generalSeconds]). La finestra per armare la
+     * pausa resta quella generale.
+     */
     fun timings(
-        userSeconds: Int,
+        manualSeconds: Int?,
+        generalSeconds: Int,
         packages: Collection<String>,
-        appKey: String,
-        events: List<LogEvent>,
+        selfSamples: List<Long>,
     ): Timings {
-        val baseline = ConnectGrace.effectiveGraceMs(userSeconds, packages)
-        if (appKey.isEmpty() || !ConnectGrace.isSelfResuming(packages)) return Timings(baseline, baseline)
-
-        val samples = events.asSequence()
-            .filter { it.type == LogType.FIRST_NOTE && it.pkg == appKey && it.detail == "SELF" }
-            .map { it.value }
-            .filter { it in 0..FirstNote.MAX_MS }
-            .toList()
-            .takeLast(MAX_SAMPLES)
-        if (samples.size < MIN_SAMPLES) return Timings(baseline, baseline)
-
-        val percentileIndex = ((samples.size * 4 + 4) / 5 - 1).coerceAtLeast(0)
-        val measuredDelay = samples.sorted()[percentileIndex] + SAFETY_MARGIN_MS
-        val cappedDelay = measuredDelay.coerceAtMost(ConnectGrace.MAX_GRACE_S * 1_000L)
-        return Timings(maxOf(baseline, cappedDelay), baseline)
+        val baseline = ConnectGrace.effectiveGraceMs(generalSeconds, packages)
+        val grace = when {
+            manualSeconds != null -> ConnectGrace.effectiveGraceMs(manualSeconds, packages)
+            else -> learnedWindowMs(selfSamples) ?: baseline
+        }
+        return Timings(grace, baseline)
     }
 }

@@ -652,4 +652,12 @@ class DeviceRowsTest {
         assertEquals(EmptyAction.PLAY_SOMETHING, DeviceRows.emptyShown(EmptyAction.PLAY_SOMETHING))
         assertEquals(EmptyAction.PLAYLIST, DeviceRows.emptyShown(EmptyAction.PLAYLIST))
     }
+
+    @Test
+    fun `nota dell'attesa imparata solo con il campo vuoto`() {
+        assertTrue(DeviceRows.showsLearnedNote(""))
+        assertTrue(DeviceRows.showsLearnedNote("  "))
+        assertFalse(DeviceRows.showsLearnedNote("5"))
+        assertFalse(DeviceRows.showsLearnedNote(" 0 "))
+    }
 }

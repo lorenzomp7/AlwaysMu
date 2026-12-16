@@ -554,6 +554,8 @@ object EventLogFormat {
         "SKIP_STALE" -> "Volume alla disconnessione: non toccato, dati non sufficienti"
         "FAILED" -> "Volume alla disconnessione: operazione rifiutata"
         "NUDGE" -> "Volume ri-sincronizzato alla connessione (indice ${e.value})"
+        "CALL_STREAM" -> "Audio come una chiamata: volume della chiamata al ${e.value}%"
+        "CALL_STREAM_FAILED" -> "Audio come una chiamata: volume della chiamata non impostato (${e.value}%)"
         "NUDGE_FAILED" -> "Ri-sincronizzazione del volume non riuscita (indice ${e.value})"
         else -> "Volume alla disconnessione"
     }

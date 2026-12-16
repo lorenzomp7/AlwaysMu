@@ -373,6 +373,8 @@ class MusicWatchdogService : Service() {
     private var pauseArmingGraceMs = 0L
     private var connectedKind = OutputKind.SPEAKER
     private var connectedAppKey = ""
+    /** Dispositivo della connessione in corso, per le misure «connessione -> prima nota» (Piano N° 17). */
+    private var connectedProfileKey: DeviceKey? = null
     private var connectedAppPackages: List<String> = emptyList()
 
     /** Ultima perdita di cuffie o auto (elapsedRealtime, 0 = nessuna) e se la pausa è già stata data. */
@@ -979,7 +981,7 @@ class MusicWatchdogService : Service() {
         networkCallback = null
         modeListener?.let { music.removeModeListener(it) }
         modeListener = null
-        music.unwatchSession()
+        music.stopWatchingSessions()
         try {
             unregisterReceiver(noisyReceiver)
         } catch (_: IllegalArgumentException) {
@@ -1367,9 +1369,13 @@ class MusicWatchdogService : Service() {
             music, if (isDefault) resolvedPackage else appFor(eff.appKey).installedPackage(packageManager),
             prefs.diagGeneration,
         )
+        val timingKey = graceKey ?: activeKey
         val timings = ConnectionTimingPolicy.timings(
-            eff.graceSeconds, packages, connectedAppKey, EventLog.parse(prefs.eventLogRaw),
+            DeviceTimings.manualGraceSec(DeviceProfiles.find(DeviceProfileCodec.parse(prefs.deviceProfilesRaw), timingKey)),
+            eff.graceSeconds, packages, DeviceTimings.samplesFor(prefs.deviceTimingsRaw, timingKey),
         )
+        // Musica già in riproduzione alla connessione: la prima nota non è una partenza, nessuna misura.
+        connectedProfileKey = DeviceTimings.recordKey(timingKey, music.isAnyMusicPlaying())
         graceMs = timings.connectionGraceMs
         pauseArmingGraceMs = timings.pauseArmingGraceMs
         log(LogType.GRACE, value = graceMs)
@@ -1581,7 +1587,7 @@ class MusicWatchdogService : Service() {
     }
 
     /** Completa: stato della sessione scelta, ogni cambio in una riga SES (Piano N° 7); ERROR annulla il tentativo attivo
-     * e blocca le aperture finché dura (41). Anticipano il controllo solo ERROR e il cambio di sessione. */
+     * e blocca le aperture finché dura (41). Anticipano il controllo ERROR e il cambio di sessione; stop e pausa lo fanno dopo 5 s (15). */
     private fun onSessionState(
         sessionPackage: String?,
         state: Int,
@@ -1614,7 +1620,7 @@ class MusicWatchdogService : Service() {
             pauseDetector.reset()
             return
         }
-        // STOPPED, NONE, una pausa o un PLAYING seguono l'intervallo scelto (mai una ripartenza immediata).
+        // STOPPED, NONE e una pausa controllano dopo 5 s (scheduleStopCheck, N° 15), mai subito.
         if (SessionCheckPolicy.shouldCheckImmediately(prefs.enabled, destroyed, attemptInProgress, state, sessionChanged)) {
             postCheck()
         }
@@ -1623,6 +1629,7 @@ class MusicWatchdogService : Service() {
                 pauseDetector.reset()
                 cancelPauseConfirm()
                 pauseArming.onStopSeen()
+                scheduleStopCheck(state, userPause = false)
                 return
             }
             SessionPauseEvent.IGNORE -> return
@@ -1639,6 +1646,20 @@ class MusicWatchdogService : Service() {
         )
         if (!playing) pauseArming.onStopSeen()
         if (paused) schedulePauseConfirm(PauseSource.SESSION, music.isScreenOn())
+        scheduleStopCheck(state, userPause = paused)
+    }
+
+    /** Piano N° 15: controllo dopo [SessionCheckPolicy.STOP_CHECK_DELAY_MS] a uno stop della sessione. */
+    private fun scheduleStopCheck(state: Int, userPause: Boolean) {
+        val now = SystemClock.elapsedRealtime()
+        val autoPause = prefs.autoPauseMinutes > 0
+        (SessionCheckPolicy.stopCheckDelayMs(
+            prefs.enabled, destroyed, attemptInProgress, state,
+            SnoozePolicy.isActive(prefs.snoozeUntil, prefs.snoozeUntilReconnect, now),
+            userPause, autoPause, now, CheckSchedule.nextCheckAtMs,
+        ) ?: SessionCheckPolicy.recheckDelayMs(
+            state, userPause, autoPause, prefs.intervalSeconds * 1000L, now, CheckSchedule.nextCheckAtMs,
+        ))?.let(::postCheck)
     }
 
     /**
@@ -4396,6 +4417,7 @@ class MusicWatchdogService : Service() {
                     snoozeAlarmAtMs, prefs.snoozeUntil, prefs.snoozeUntilReconnect, now,
                 ),
                 capPollNeeded = DeviceProfiles.capsVolume(startDecision(now), eff, inCall),
+                watchedSessionPlaying = playing && music.watchedSessionPlaying(),
             )
         if (idleCheckDelay == null && !askDeferred) {
             cancelCheck()
@@ -5381,17 +5403,16 @@ class MusicWatchdogService : Service() {
         handler.removeCallbacksAndMessages(LEARN_TOKEN)
         val key = activeKey ?: return
         val pkg = budget.pkg
-        val now = SystemClock.elapsedRealtime()
-        val existing = DeviceProfiles.find(DeviceProfileCodec.parse(prefs.deviceProfilesRaw), key)
-        if (!CallLikeLearnPolicy.candidate(
-                music.isCallLikeAudio(), music.isInCall(), existing?.openAppFirst,
-                nowMs = now, callEndedAtMs = callEndedAt,
+        // Anche con «apri prima l'app» già scelto: il volume chiamata (N° 53) vale comunque.
+        if (!CallLikeLearnPolicy.voiceVolumeCandidate(
+                music.isCallLikeAudio(), music.isInCall(), SystemClock.elapsedRealtime(), callEndedAt,
             )
         ) return
         val attemptSeqAtSchedule = attemptSeq.toLong()
         val statusSeqAtSchedule = statusSeq
+        val percent = attemptVolume
         HandlerCompat.postDelayed(
-            handler, { confirmOpenFirstLearning(app, key, pkg, attemptSeqAtSchedule, statusSeqAtSchedule) },
+            handler, { confirmOpenFirstLearning(app, key, pkg, attemptSeqAtSchedule, statusSeqAtSchedule, percent) },
             LEARN_TOKEN, CallLikeLearnPolicy.CONFIRM_DELAY_MS,
         )
     }
@@ -5402,19 +5423,25 @@ class MusicWatchdogService : Service() {
      * riga LRN col pacchetto del tentativo (nessuna riga se vuoto), stato e avviso una volta.
      */
     private fun confirmOpenFirstLearning(
-        app: MusicApp, key: DeviceKey, pkg: String, attemptSeqThen: Long, statusSeqThen: Long,
+        app: MusicApp, key: DeviceKey, pkg: String, attemptSeqThen: Long, statusSeqThen: Long, percent: Int,
     ) {
         if (destroyed || !prefs.enabled) return
         val fresh = music.activeOutputKey(music.currentOutputKind(), lastConnectedKey)
         val book = DeviceProfileCodec.parse(prefs.deviceProfilesRaw)
         val existing = DeviceProfiles.find(book, key)
+        val callLike = music.isCallLikeAudio()
+        val inCall = music.isInCall()
+        val sameKey = fresh == key || matchesKey(fresh, key)
+        val playing = music.isAnyMusicPlaying()
+        val now = SystemClock.elapsedRealtime()
+        // Volume chiamata (N° 53): stessa percentuale sul flusso della chiamata, scritta nel registro.
+        if (CallLikeLearnPolicy.confirmVoiceVolume(callLike, inCall, sameKey, playing, now, callEndedAt)) {
+            val ok = music.applyVoiceCallVolume(percent)
+            log(LogType.VOLUME, pkg, if (ok) "CALL_STREAM" else "CALL_STREAM_FAILED", percent.toLong())
+            flushLog()
+        }
         if (!CallLikeLearnPolicy.confirm(
-                music.isCallLikeAudio(), music.isInCall(),
-                sameKey = fresh == key || matchesKey(fresh, key),
-                musicPlaying = music.isAnyMusicPlaying(),
-                profileOpenFirst = existing?.openAppFirst,
-                nowMs = SystemClock.elapsedRealtime(),
-                callEndedAtMs = callEndedAt,
+                callLike, inCall, sameKey, playing, existing?.openAppFirst, nowMs = now, callEndedAtMs = callEndedAt,
             )
         ) return
         prefs.deviceProfilesRaw = DeviceProfileCodec.write(
@@ -5707,6 +5734,7 @@ class MusicWatchdogService : Service() {
         awaitingFirstNote = false
         if (elapsed == null) {
             connectedAppKey = ""
+            connectedProfileKey = null
             connectedAppPackages = emptyList()
             return
         }
@@ -5729,7 +5757,9 @@ class MusicWatchdogService : Service() {
         }
         val detail = ConnectionTimingPolicy.noteDetail(who == "CMD", timelySelfResume, selectedPackageMatches)
         log(LogType.FIRST_NOTE, pkg = connectedAppKey, detail = detail, value = elapsed)
+        DeviceTimings.record(prefs.deviceTimingsRaw, connectedProfileKey, detail, elapsed)?.let { prefs.deviceTimingsRaw = it }
         connectedAppKey = ""
+        connectedProfileKey = null
         connectedAppPackages = emptyList()
         if (flush) flushLog()
     }

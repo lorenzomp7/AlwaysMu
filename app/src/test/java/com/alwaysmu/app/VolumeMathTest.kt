@@ -140,4 +140,29 @@ class VolumeMathTest {
             }
         }
     }
+
+    @Test
+    fun `indice nell'intervallo del flusso con minimo e massimo`() {
+        assertEquals(1, VolumeMath.indexInRange(0, 1, 7))
+        assertEquals(7, VolumeMath.indexInRange(100, 1, 7))
+        assertEquals(4, VolumeMath.indexInRange(50, 1, 7))   // 3.5 -> 4
+        assertEquals(0, VolumeMath.indexInRange(0, 0, 7))
+        assertEquals(7, VolumeMath.indexInRange(250, 1, 7))
+        assertEquals(1, VolumeMath.indexInRange(-5, 1, 7))
+    }
+
+    @Test
+    fun `indice nell'intervallo con massimo non valido e zero`() {
+        assertNull(VolumeMath.indexInRange(50, 1, 0))
+        assertNull(VolumeMath.indexInRange(50, 0, 0))
+        assertNull(VolumeMath.indexInRange(50, 5, 3))
+    }
+
+    @Test
+    fun `volume chiamata - indice solo se il flusso e regolabile`() {
+        assertEquals(4, VolumeMath.voiceCallIndex(false, 50, 1, 7))
+        assertNull(VolumeMath.voiceCallIndex(true, 50, 1, 7))
+        assertNull(VolumeMath.voiceCallIndex(false, 50, 1, 0))
+        assertNull(VolumeMath.voiceCallIndex(false, 50, 8, 7))
+    }
 }

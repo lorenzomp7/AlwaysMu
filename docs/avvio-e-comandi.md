@@ -13,6 +13,14 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   «Imparato: apro prima l'app su questo dispositivo (audio come una chiamata)»), notifica una
   volta sola (canale `relaunch_failures`, id 5) col tipo d'uscita e mai il nome del dispositivo;
   sostituisce l'avviso «⚠ audio in modalità chiamata».
+  Piano N° 53 (volume chiamata): con le stesse due letture (`voiceVolumeCandidate`,
+  `confirmVoiceVolume`: audio come una chiamata, nessuna chiamata vera, non entro 30 s dalla fine di una,
+  stesso dispositivo e musica che suona, anche con «apri prima l'app» già scelto o imparato) la stessa
+  percentuale del volume scelto si applica anche a `STREAM_VOICE_CALL` (`MusicController.applyVoiceCallVolume`,
+  indice tra minimo e massimo del flusso, `VolumeMath.indexInRange`) e riga `VOL` `CALL_STREAM` (o
+  `CALL_STREAM_FAILED` se il sistema rifiuta, il volume è fisso o il massimo del flusso non è valido: `VolumeMath.voiceCallIndex`). Il volume della chiamata resta com'è quando l'audio
+  torna normale o allo scollegamento: nessun ripristino (scelta di Lorenzo, 16/12/2026), e vale anche
+  per le telefonate vere.
 - `NoMusicStatus.kt` (Piano N° 61, pura e testata): testo di stato «Nessuna musica dopo il play
   su %1$s: controlla che ci sia qualcosa da riprendere» con l'azione da fare (`NoMusicHint`: concedi «Mostra sopra altre app», attiva
   l'accesso alle notifiche); testi del servizio in `strings.xml` senza simboli.
@@ -81,8 +89,15 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   mai titolo/icona in registro, stato, notifica o log Android (solo conteggio a fine
   tentativo); pura e testata, guardie in `scripts/test_notification_play.py`.
 - `SessionCheckPolicy.kt`, `SessionErrorPolicy.kt` (completa, sessione dell'app scelta): solo ERROR e
-  il cambio della sessione o dell'app seguita anticipano il controllo (STOPPED, NONE, pausa e PLAYING
-  seguono l'intervallo); ERROR annulla il tentativo in corso; finché l'app scelta è in errore nessuna apertura (L, U, «apri
+  il cambio della sessione o dell'app seguita anticipano il controllo subito; PAUSED, STOPPED e sessione
+  sparita (NONE) programmano un controllo dopo 5 s (Piano N° 15, `stopCheckDelayMs`: fuori da tentativi,
+  con servizio attivo, mai con una pausa attiva, mai con una pausa dell'utente appena fatta se la
+  pausa automatica è spenta, mai se un controllo è già previsto entro 5 s; il controllo passa dalle
+  guardie di sempre, `SnoozePolicy` compresa); `MusicController` ri-aggancia la sessione dell'app
+  seguita a ogni cambio delle sessioni attive (`OnActiveSessionsChangedListener`, tolto in `onDestroy`
+  con `stopWatchingSessions`) e avvisa NONE se sparisce; `recheckDelayMs`: se torna PLAYING con il controllo a 5 s in coda si riprogramma a ×4, e dopo una pausa dell'utente con pausa automatica spenta un controllo più lontano di un intervallo torna all'intervallo; mentre suona l'intervallo si allunga ×4
+  (`IdleCheckPolicy`, anche con «volume sempre» o tetto). Nella standard il controllo dopo lo stop
+  resta quello del callback del flusso audio. ERROR annulla il tentativo in corso; finché l'app scelta è in errore nessuna apertura (L, U, «apri
   prima», avviso di ripartenza), senza limite di tempo (`errorSince`, solo in memoria): riprove senza
   aprire dopo 1, 2, 5, 15, 30 min (`SessionErrorPolicy.decide`, `RelaunchBackoff.sessionErrorRemainingMs`),
   notifica del punto 20 una sola volta dopo 5; Piano N° 41: `errorMessage` letto solo dalla sessione dell'app scelta (callback della sessione seguita e

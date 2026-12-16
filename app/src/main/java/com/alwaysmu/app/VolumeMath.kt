@@ -15,6 +15,19 @@ object VolumeMath {
     }
 
     /**
+     * Indice del flusso per [percent] (Piano N° 53, volume chiamata): come [indexFor] ma mai sotto
+     * [min] (il flusso chiamata non scende a 0). null se [max] non è valido o sotto [min].
+     */
+    fun indexInRange(percent: Int, min: Int, max: Int): Int? {
+        if (max <= 0 || max < min) return null
+        return indexFor(percent, max).coerceIn(min, max)
+    }
+
+    /** Indice per il volume chiamata (Piano N° 53); null se il volume è fisso o il massimo non è valido. */
+    fun voiceCallIndex(volumeFixed: Boolean, percent: Int, min: Int, max: Int): Int? =
+        if (volumeFixed) null else indexInRange(percent, min, max)
+
+    /**
      * Percentuale scelta col tetto (Piano N° 29): min(scelta, tetto), entrambe limitate a
      * 0-100; [capPercent] null = nessun tetto. Mai sopra la scelta: il tetto abbassa soltanto.
      */

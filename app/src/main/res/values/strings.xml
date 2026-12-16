@@ -627,7 +627,9 @@
     <string name="device_ask_note">Chiedi: alla connessione una notifica chiede se avviare la musica. Senza risposta, o con «Non ora», non la avvio fino alla riconnessione.</string>
     <string name="device_ask_no_notif">Notifiche disattivate: senza notifica AlwaysMu non avvierà la musica su questo dispositivo. Attiva le notifiche per poter rispondere.</string>
     <string name="device_grace_label">Attesa dopo la connessione</string>
-    <string name="device_grace_empty_note">Da 0 a 30 secondi. Se lo lasci vuoto vale l\'impostazione generale: %1$s</string>
+    <string name="device_grace_empty_note">Da 0 a 30 secondi. Se lo lasci vuoto vale l\'attesa imparata, altrimenti quella generale: %1$s</string>
+    <string name="device_grace_learned">Imparata: %1$s, da %2$d partenze da sole</string>
+    <string name="device_grace_learning">Ancora da imparare: servono %1$d partenze da sole</string>
     <string name="device_grace_clamped">L\'attesa massima è 30 s: impostata a 30 s</string>
     <string name="device_save">Salva impostazioni</string>
     <string name="device_cancel">Chiudi senza salvare</string>

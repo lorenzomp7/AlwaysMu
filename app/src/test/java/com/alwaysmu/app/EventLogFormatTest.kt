@@ -543,4 +543,16 @@ class EventLogFormatTest {
         assertEquals("Playlist non aperta: AlwaysMu non può aprire l'app da qui", text(LogType.LAUNCH, spotify, "P_BLOCKED"))
         assertEquals("Playlist non aperta: l'app scelta non apre questo indirizzo", text(LogType.LAUNCH, spotify, "P_NOAPP"))
     }
+
+    @Test
+    fun `righe VOL del volume chiamata`() {
+        assertEquals(
+            "Audio come una chiamata: volume della chiamata al 40%",
+            text(LogType.VOLUME, detail = "CALL_STREAM", value = 40),
+        )
+        assertEquals(
+            "Audio come una chiamata: volume della chiamata non impostato (40%)",
+            text(LogType.VOLUME, detail = "CALL_STREAM_FAILED", value = 40),
+        )
+    }
 }

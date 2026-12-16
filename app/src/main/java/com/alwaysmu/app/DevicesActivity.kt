@@ -18,8 +18,10 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.view.ViewCompat
+import androidx.core.view.isVisible
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat
+import androidx.core.widget.addTextChangedListener
 import com.google.android.material.materialswitch.MaterialSwitch
 
 /**
@@ -713,7 +715,7 @@ class DevicesActivity : AppCompatActivity() {
         }
         if (speaker) {
             for (id in listOf(
-                R.id.profGraceLabel, R.id.profGrace, R.id.profGraceEmptyNote, R.id.profGraceNote,
+                R.id.profGraceLabel, R.id.profGrace, R.id.profGraceEmptyNote, R.id.profGraceLearned, R.id.profGraceNote,
                 R.id.profAsk, R.id.profAskNote, R.id.profAskNoNotif,
                 R.id.profVolumeGuardNote, R.id.profSaveManual, R.id.profSaveManualNote,
                 R.id.profDisconnectVolume, R.id.profDisconnectVolumeNote,
@@ -731,6 +733,15 @@ class DevicesActivity : AppCompatActivity() {
             graceInput.setText(start.graceSec?.toString().orEmpty())
             view.findViewById<TextView>(R.id.profGraceEmptyNote).text =
                 getString(R.string.device_grace_empty_note, graceText(prefs.connectGraceSeconds))
+            // Attesa imparata (Piano N° 17): dalle partenze da sole di questo dispositivo.
+            val learnedSamples = DeviceTimings.samplesFor(prefs.deviceTimingsRaw, row.key)
+            val learnedNote = view.findViewById<TextView>(R.id.profGraceLearned)
+            learnedNote.text = ConnectionTimingPolicy.learnedWindowMs(learnedSamples)?.let {
+                getString(R.string.device_grace_learned, EventLogFormat.wholeSeconds(it), learnedSamples.size)
+            } ?: getString(R.string.device_grace_learning, ConnectionTimingPolicy.MIN_SAMPLES)
+            // Campo compilato = attesa fissata a mano: vince lei, la nota imparata non si mostra.
+            graceInput.addTextChangedListener { learnedNote.isVisible = DeviceRows.showsLearnedNote(it?.toString().orEmpty()) }
+            learnedNote.isVisible = DeviceRows.showsLearnedNote(graceInput.text.toString())
         }
 
         track(
@@ -818,6 +829,9 @@ class DevicesActivity : AppCompatActivity() {
         val snapshot = DeviceProfiles.find(book, key)
         val stored = snapshot?.key ?: key
         prefs.deviceProfilesRaw = DeviceProfileCodec.write(DeviceProfiles.remove(book, stored))
+        // «Dimentica» toglie anche le misure dell'attesa (Piano N° 17); «Annulla» le rimette.
+        val timingsSnapshot = DeviceTimings.entryFor(prefs.deviceTimingsRaw, stored)
+        DeviceTimings.remove(prefs.deviceTimingsRaw, stored)?.let { prefs.deviceTimingsRaw = it }
         checkNowIfRunning()
         // Subito, senza finestra di conferma: c'è «Annulla» (Piano N° 60), con lo snapshot
         // esatto preso prima della rimozione. Mai il nome del dispositivo nel testo.
@@ -840,6 +854,7 @@ class DevicesActivity : AppCompatActivity() {
                     showInfo(R.string.snackbar_undo_conflict)
                 } else {
                     prefs.deviceProfilesRaw = DeviceProfileCodec.write(restored)
+                    DeviceTimings.restore(prefs.deviceTimingsRaw, timingsSnapshot)?.let { prefs.deviceTimingsRaw = it }
                     checkNowIfRunning()
                     showInfo(R.string.device_restored)
                 }

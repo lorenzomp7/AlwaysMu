@@ -192,7 +192,7 @@ class RisoluzioneTest(unittest.TestCase):
             grace.index("connectedAppKey ="),
             grace.index("ConnectionTimingPolicy.timings("),
         )
-        self.assertIn("eff.graceSeconds, packages, connectedAppKey,", grace)
+        self.assertIn("eff.graceSeconds, packages, DeviceTimings.samplesFor(", grace)
         # E la prima nota si registra e si confronta con gli stessi valori.
         nota = corpo(service, "private fun noteFirstMusic(")
         self.assertIn("log(LogType.FIRST_NOTE, pkg = connectedAppKey,", nota)

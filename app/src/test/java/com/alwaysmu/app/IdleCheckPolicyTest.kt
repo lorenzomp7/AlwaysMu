@@ -200,4 +200,38 @@ class IdleCheckPolicyTest {
             IdleCheckPolicy.nextCheckDelayMs(OutputDecision.ALLOW, false, false, false, 30_000L, quietHold = false),
         )
     }
+
+    private fun playing(
+        decision: OutputDecision = OutputDecision.ALLOW,
+        snoozedUntilReconnect: Boolean = false,
+        timedSnoozeActive: Boolean = false,
+        callRequiresPolling: Boolean = false,
+        askHold: Boolean = false,
+        quietHold: Boolean = false,
+        timedSnoozeAlarmArmed: Boolean = false,
+        capPollNeeded: Boolean = false,
+        watchedSessionPlaying: Boolean = true,
+    ) = IdleCheckPolicy.nextCheckDelayMs(
+        decision, snoozedUntilReconnect, timedSnoozeActive, callRequiresPolling, 60_000L,
+        askHold, quietHold, timedSnoozeAlarmArmed, capPollNeeded, watchedSessionPlaying,
+    )
+
+    @Test
+    fun `sessione seguita che suona allunga l'intervallo per quattro`() {
+        assertEquals(240_000L, playing())
+        assertEquals(60_000L, playing(watchedSessionPlaying = false))
+    }
+
+    @Test
+    fun `il fattore quattro non cambia gli altri rami`() {
+        assertNull(playing(quietHold = true))
+        assertNull(playing(askHold = true))
+        assertNull(playing(snoozedUntilReconnect = true))
+        assertNull(playing(timedSnoozeActive = true, timedSnoozeAlarmArmed = true))
+        assertEquals(60_000L, playing(timedSnoozeActive = true))
+        assertEquals(60_000L, playing(callRequiresPolling = true))
+        assertEquals(60_000L, playing(timedSnoozeActive = true, capPollNeeded = true))
+        assertEquals(60_000L, playing(decision = OutputDecision.WAIT_FOR_OUTPUT))
+        assertEquals(60_000L, playing(decision = OutputDecision.DEVICE_OFF))
+    }
 }
