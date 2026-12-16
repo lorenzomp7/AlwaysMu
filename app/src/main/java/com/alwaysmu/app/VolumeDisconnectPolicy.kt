@@ -121,8 +121,7 @@ object VolumeDisconnectPolicy {
 
     /** Stesso dispositivo, anche rinominato: chiave uguale o stessi tipo e indirizzo noto. */
     fun sameKey(a: DeviceKey?, b: DeviceKey?): Boolean {
-        if (a == null || b == null) return false
-        return a == b || (a.kind == b.kind && a.addr.isNotEmpty() && a.addr == b.addr)
+        return DeviceKeyMatch.same(a, b)
     }
 
     /**

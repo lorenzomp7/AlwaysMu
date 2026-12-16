@@ -3334,10 +3334,7 @@ class MusicWatchdogService : Service() {
     }
 
     /** true se [a] e [b] sono lo stesso dispositivo (anche rinominato: stessi ultimi 2 byte). */
-    private fun matchesKey(a: DeviceKey?, b: DeviceKey?): Boolean {
-        if (a == null || b == null) return false
-        return a == b || (a.kind == b.kind && a.addr.isNotEmpty() && a.addr == b.addr)
-    }
+    private fun matchesKey(a: DeviceKey?, b: DeviceKey?): Boolean = DeviceKeyMatch.same(a, b)
 
     /** true se [key] è il dispositivo dell'episodio. */
     private fun matchesAskDevice(key: DeviceKey?): Boolean = matchesKey(askKey, key)

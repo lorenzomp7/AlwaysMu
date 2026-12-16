@@ -52,7 +52,7 @@ import androidx.core.os.HandlerCompat
 class MusicController(
     private val context: Context,
     private val keyHandler: Handler = Handler(Looper.getMainLooper()),
-) {
+) : VolumeHardware {
 
     private val audio = context.getSystemService(AudioManager::class.java)
     private val sessionManager = context.getSystemService(MediaSessionManager::class.java)
@@ -277,7 +277,7 @@ class MusicController(
         audio.mode == AudioManager.MODE_IN_COMMUNICATION || audio.isBluetoothScoOn
 
     /** Durante chiamate / suoneria (anche screening e reindirizzamenti) non vogliamo far partire la musica. */
-    fun isInCall(): Boolean = AfterCall.isCallMode(audio.mode)
+    override fun isInCall(): Boolean = AfterCall.isCallMode(audio.mode)
 
     /**
      * Avvisa quando cambia il modo audio (chiamata iniziata o finita). Solo da Android 12
@@ -397,7 +397,7 @@ class MusicController(
     }
 
     /** Dispositivo attivo per il tipo d'uscita [kind] (chiave solo in memoria, mai nel registro). */
-    fun activeOutputKey(kind: OutputKind, lastConnected: DeviceKey?): DeviceKey? =
+    override fun activeOutputKey(kind: OutputKind, lastConnected: DeviceKey?): DeviceKey? =
         DeviceProfiles.activeKey(kind, routedOutputs(), outputDevices(), Build.VERSION.SDK_INT, lastConnected)
 
     /** Chiave di un'uscita collegata o rimossa (null per altoparlante, SCO e simili). */
@@ -409,7 +409,7 @@ class MusicController(
         context.getSystemService(UiModeManager::class.java)?.currentModeType == Configuration.UI_MODE_TYPE_CAR
 
     /** Tipo dell'uscita attuale: Bluetooth, cablata, auto o altoparlante. */
-    fun currentOutputKind(): OutputKind =
+    override fun currentOutputKind(): OutputKind =
         OutputPolicy.currentKind(mediaOutputTypes(), Build.VERSION.SDK_INT, isCarMode())
 
     /** Avvisa quando si collegano o scollegano uscite audio (solo uscite, nessun permesso). */
@@ -784,7 +784,7 @@ class MusicController(
 
     // ---------- Volume ----------
 
-    fun applyVolume(percent: Int): Boolean =
+    override fun applyVolume(percent: Int): Boolean =
         applyVolumeIndex(VolumeMath.indexFor(percent, maxVolumeIndex()))
 
     /**
@@ -792,7 +792,7 @@ class MusicController(
      * graduale, Piano N° 28), limitato a 0..massimo. false se Android rifiuta
      * (es. modalità «Non disturbare»).
      */
-    fun applyVolumeIndex(index: Int): Boolean {
+    override fun applyVolumeIndex(index: Int): Boolean {
         val target = index.coerceIn(0, maxVolumeIndex())
         return try {
             if (audio.getStreamVolume(AudioManager.STREAM_MUSIC) != target) {
@@ -806,7 +806,7 @@ class MusicController(
     }
 
     /** Indice massimo del flusso musica. */
-    fun maxVolumeIndex(): Int = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+    override fun maxVolumeIndex(): Int = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
 
     /**
      * Piano N° 53: stessa percentuale sul flusso della chiamata (STREAM_VOICE_CALL), tra il suo
@@ -832,9 +832,9 @@ class MusicController(
         return VolumeMath.percentFor(audio.getStreamVolume(AudioManager.STREAM_MUSIC), max)
     }
 
-    fun currentVolumeIndex(): Int = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+    override fun currentVolumeIndex(): Int = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
 
-    fun volumeIndexFor(percent: Int): Int =
+    override fun volumeIndexFor(percent: Int): Int =
         VolumeMath.indexFor(percent, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC))
 
     /**
@@ -842,7 +842,7 @@ class MusicController(
      * non lascia cambiare il volume del flusso musica; va mostrato nello stato invece di
      * riprovare a imporlo.
      */
-    fun isVolumeFixed(): Boolean = audio.isVolumeFixed
+    override fun isVolumeFixed(): Boolean = audio.isVolumeFixed
 
     // ---------- Avvio riproduzione ----------
 
