@@ -6,11 +6,22 @@ A intervalli regolari (**da 10 secondi a 1 ora**, predefinito 30 s) controlla se
 Se non c'è, apre l'app scelta, preme **play**
 e imposta il **volume** scelto.
 
+Richiede Android 8.0 o successivo (API 26). Italiano · [English version](README.en.md)
+
+## Primi passi
+
+Alla prima apertura una **configurazione guidata in tre schermate** ti accompagna: scegli l'app da
+avviare, concedi i permessi (*Notifica*, *Mostra sopra altre app*, *Batteria senza limitazioni*,
+*Accesso alle notifiche* solo nella versione completa) e premi *Avvia AlwaysMu*. Con *Più tardi*
+puoi chiuderla in qualsiasi momento: non si ripresenta e non cambia nessuna impostazione.
+
 ## App supportate
 
 Spotify, Amazon Music, Deezer, Tidal, Apple Music, YouTube Music, SoundCloud, Qobuz,
 Idagio, Mixcloud, Audiomack, Bandcamp, Brave Browser. Dal campo **«App da avviare»**,
-che apre un pannello con ricerca, si può scegliere qualsiasi app installata.
+che apre un pannello dal basso con ricerca, si può scegliere qualsiasi app installata o
+*App musicale predefinita del telefono*. Nel pannello le app sono divise in *App del catalogo*,
+*Comandabili senza aprirla* e *Altre app*.
 
 Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
 
@@ -21,8 +32,20 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
   - viene impostato ogni volta che AlwaysMu fa partire la musica; se lo cambi a mano, AlwaysMu
     rispetta il tuo volume fino alla prossima connessione (o al cambio di uscita o di volume scelto);
   - con l'opzione *Volume sempre a ogni controllo* viene reimpostato a ogni controllo,
-    anche dopo un cambio a mano.
-- Controllo periodico (intervallo impostabile da 10 s a 1 ora) con un servizio in primo piano (notifica fissa con stato e pulsante *Ferma controllo*).
+    anche dopo un cambio a mano;
+  - con l'opzione *Alza il volume gradualmente* (in *Avanzate*, spenta di default, anche per
+    dispositivo) il volume parte due passi sotto il valore scelto e sale di un passo ogni mezzo
+    secondo, a partire dalla musica; un tuo tocco sui tasti del volume ferma la salita.
+- Controllo periodico con un servizio in primo piano (notifica fissa con stato e pulsante *Ferma controllo*).
+  L'intervallo si sceglie con i chip *30 s*, *1 min*, *5 min*, *15 min*, *1 h* o con *Personalizza*
+  (da 10 s a 1 ora, con − e +): il valore si salva subito e a servizio attivo il controllo riparte.
+- Schermata principale: icona di stato sempre presente (fermo, attivo, musica in riproduzione con
+  una spunta animata), riga *Ultimo controllo … fa · prossimo tra …*, vibrazione leggera su
+  *Avvia*/*Ferma*, snackbar con *Annulla* al posto delle finestre di conferma, contenuto largo
+  al massimo 600 dp in orizzontale. Con le animazioni di sistema spente non ci sono spunta né
+  vibrazione. Le opzioni meno usate stanno nella sezione *Avanzate*, ripiegata di default.
+  Le descrizioni per TalkBack sono curate (stato letto una volta, tasti del volume e slider
+  compresi).
 - Non avvia la musica durante chiamate o con il telefono che squilla.
 - Riparte da solo dopo il riavvio del telefono, se era attivo.
 - Pulsante *Controlla ora* per un controllo immediato.
@@ -134,6 +157,15 @@ Il controllo "c'è musica?" vale per qualsiasi app che stia riproducendo audio.
   non verificabile e il Play dalla notifica non è applicabile; nella completa la sessione si
   vede con l'accesso concesso e i pulsanti della notifica si guardano con l'accesso
   concesso. Dichiarato non vuol dire provato: l'esito vero si vede solo sul telefono.
+- *Prova davvero i metodi* (dalla schermata *Prova questa app*, apre *Prova app*): prova sul
+  serio, uno alla volta, i metodi per far partire la musica — prima con l'app chiusa, poi con
+  l'app in background — e mostra una tabella app × metodo con il tempo fino alla prima nota
+  (fino a 12 passi nella versione completa, 8–10 nella standard). Fino ad Android 13 chiude
+  l'app da sola; da Android 14 ti chiede di toccare *Forza interruzione* e poi *Ho chiuso
+  l'app*. Può essere annullata in qualsiasi momento; al termine indica il metodo più rapido.
+- *Risveglio con dispositivo associato* (opzionale, da Android 12): se hai associato un
+  dispositivo Bluetooth con Android, la sua vicinanza può risvegliare AlwaysMu e, in più,
+  consente l'apertura dell'app in background senza *Mostra sopra altre app*.
 
 ## Come fa partire la musica
 
@@ -241,20 +273,21 @@ Gli APK si trovano in `app/build/outputs/apk/standard/debug/` e `app/build/outpu
 Per gli APK come quelli delle release (non debuggable, con il profilo d'avvio):
 `./gradlew assembleStandardRelease assembleCompletaRelease`, in `app/build/outputs/apk/<flavor>/release/`.
 
-Struttura del codice (`app/src/main/java/com/alwaysmu/app/`):
+Il codice è in `app/src/main/java/com/alwaysmu/app/`. Le classi principali:
 
 - `MainActivity.kt`: interfaccia (scelta app, volume, sezione «Per funzionare bene», avvio/stop)
-- `PermissionRows.kt`: righe della sezione «Per funzionare bene» (stato, contatore, suggerimento sulle impostazioni con limitazioni)
 - `MusicWatchdogService.kt`: servizio in primo piano con il controllo periodico
 - `MusicController.kt`: rilevamento musica, volume, comandi play, apertura app
 - `MusicApp.kt`: elenco app supportate con i nomi dei pacchetti
-- `CompatibilityPolicy.kt`, `CompatibilityActivity.kt`: controllo di compatibilità in sola
-  lettura («Prova questa app») e tabella degli ultimi controlli
-- `UrlFallbackPolicy.kt`: pagina scelta http o https da aprire al posto dell'app (validazione,
-  persistenza fuori dal backup, decisione dell'apertura); `BrowserPagePolicy.kt`: per quali app
-  vale (Brave e browser fuori catalogo)
 - `MediaListenerService.kt`: sessioni multimediali e, per il Play dalla notifica, pulsanti delle notifiche dell'app scelta
-- `BootReceiver.kt`: riavvio automatico dopo il boot
+- `BootReceiver.kt`: riavvio automatico dopo il boot e dopo l'aggiornamento
+
+La logica decisionale sta in funzioni pure con test JVM (`app/src/test/`): sono le classi
+`*Policy.kt` e simili. La mappa completa dei file, gruppo per gruppo, e i dettagli di ogni
+comportamento sono in [`AGENTS.md`](AGENTS.md) e nei documenti in [`docs/`](docs/)
+(avvio e comandi, volume, regole e pause, interfaccia, profili per dispositivo, registro e
+privacy, compatibilità delle app musicali). Per verificare:
+`./gradlew testStandardDebugUnitTest`.
 
 ## Versione standard e versione completa
 
