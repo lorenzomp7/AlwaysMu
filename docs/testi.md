@@ -27,7 +27,8 @@ hanno da 2 a 5 parole. Due sole eccezioni, entrambe in `scripts/test_strings.py`
 - (a) i testi di una parola imposti alla lettera dall'Excel di un'altra voce, con la voce e il
   testo fissati in `ETICHETTE_IMPOSTE_EXCEL`: «Annulla» e «Riprova» delle snackbar (60),
   «Concedi» (56), «Avanzate» (59), «Copia» e «Condividi» (7), «Ferma» della scorciatoia (64) e
-  «Dispositivi» (10). Gli altri testi imposti (voci 1, 13, 25, 39, 41, 57, 58, «%1$s non
+  «Dispositivi» (10); più, in `ETICHETTE_LUNGHE_IMPOSTE`, «Accendi lo schermo per aprire
+  l'app» (38, 6 parole, saltata solo dal massimo di parole). Gli altri testi imposti (voci 1, 13, 25, 39, 41, 57, 58, «%1$s non
   risponde» della 60) hanno già 2 o più parole o non sono etichette lette dalla guardia e li
   fissano altri test: `StringheImposteTest` («Avvia musica», «Non ora», «Apri app»,
   «Automatico», «Chiedi», «Personalizza», «Niente», «Dispositivi» del titolo, «In attesa di

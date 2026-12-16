@@ -111,7 +111,8 @@ class AttemptBudget(
      * volta e mai se è comparso un nuovo player (un secondo PLAY_PAUSE o uno su musica che parte la fermerebbe).
      * SEARCH (ricerca vuota, Piano N° 13) solo con la scelta del dispositivo ([searchEnabled]), dopo
      * almeno un'apertura dell'app (così la cadenza resta quella del backoff), mai dopo una
-     * pagina scelta U (Piano N° 33) e una volta per tentativo. URL solo con pagina
+     * pagina scelta U (Piano N° 33) e una volta per tentativo; con [beforeOpening] (Piano N° 38,
+     * telefono bloccato e opzione spenta) anche prima dell'apertura. URL solo con pagina
      * configurata ([urlConfigured]) e apertura disponibile ([openingAvailable]: app
      * apribile e gestore presente), nello stesso tetto di LAUNCH.
      */
@@ -124,6 +125,7 @@ class AttemptBudget(
         searchEnabled: Boolean = false,
         urlConfigured: Boolean = false,
         openingAvailable: Boolean = false,
+        beforeOpening: Boolean = false,
     ): Boolean {
         if (inCall || phase != PlaybackPhase.STOPPED) return false
         return when (cmd) {
@@ -133,7 +135,7 @@ class AttemptBudget(
             StartCommand.RESUME -> resumes < maxResumes
             StartCommand.PLAY_PAUSE -> playPauseEnabled && plays + notificationPlays >= 1 &&
                 playPauses < maxPlayPauses && !newMediaPlayer
-            StartCommand.SEARCH -> searchEnabled && launches >= 1 && urls == 0 && searches < maxSearches
+            StartCommand.SEARCH -> searchEnabled && (launches >= 1 || beforeOpening) && urls == 0 && searches < maxSearches
         }
     }
 

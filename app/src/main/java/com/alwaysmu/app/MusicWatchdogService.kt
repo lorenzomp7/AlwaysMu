@@ -4577,7 +4577,8 @@ class MusicWatchdogService : Service() {
         if (!deferOpening &&
             MethodRanker.launchFirst(plan, avail, noSession, attemptEff?.openAppFirst ?: prefs.openAppFirst, attemptStats)
         ) {
-            openAndPlay(app, pkg)
+            // Piano N° 38: bloccato e opzione spenta, prima ripresa e ricerca vuota, poi l'apertura.
+            if (LaunchBridgePolicy.defersOpening(lockedRoute())) resumeOrOpen(app, pkg) else openAndPlay(app, pkg)
             return
         }
         if (MethodRanker.first(plan, avail) == StartMethod.BROWSER) {
@@ -4641,13 +4642,23 @@ class MusicWatchdogService : Service() {
         if (budget.resumes == 0 && !music.hasSession(pkg)) {
             browserTargets = music.browserTargets(pkg)
             val avail = if (browserTargets.isNotEmpty()) setOf(StartMethod.BROWSER) else emptySet()
-            if (MethodRanker.resumeBeforeLaunch(plan, avail)) {
-                resumeThenVerify(app, pkg) { openAndPlay(app, pkg) }
+            if (LaunchBridgePolicy.resumeBeforeOpening(lockedRoute(), MethodRanker.resumeBeforeLaunch(plan, avail))) {
+                resumeThenVerify(app, pkg) { searchThenOpen(app, pkg) }
                 return
             }
         }
-        openAndPlay(app, pkg)
+        searchThenOpen(app, pkg)
     }
+
+    /** Piano N° 38: bloccato e opzione spenta, ricerca vuota dalla sessione prima di aprire. */
+    private fun searchThenOpen(app: MusicApp, pkg: String) {
+        val canOpen = RelaunchBackoff.canLaunch(relaunchBackoffState(), System.currentTimeMillis())
+        val first = LaunchBridgePolicy.sessionSearchBeforeOpening(lockedRoute(), canOpen)
+        if (!first || !sendSearch(app, pkg, sessionOnly = true)) return openAndPlay(app, pkg)
+        awaitStart(StartupVerify.initialDelayMs(pkg)) { onVerified(it, app) { openAndPlay(app, pkg) } }
+    }
+
+    private fun lockedRoute() = LaunchBridgePolicy.route(prefs.launchBridgeEnabled, music.isKeyguardLocked())
 
     /**
      * Ripresa senza aprire l'app (Piano N° 8): una per tentativo ([AttemptBudget]), al massimo due
@@ -4794,32 +4805,17 @@ class MusicWatchdogService : Service() {
     }
 
     /**
-     * Apre l'app (o la pagina scelta U, Piano N° 33, se attiva per l'app
-     * efficace) e poi preme play. Non la riapre se è stata aperta da poco
-     * senza successo: backoff, privilegio e tetto di apertura sono gli
-     * stessi per U e L, e U esclude la ricerca vuota Q del tentativo.
-     * Predefinita senza launcher (Piano N° 42): nessuna apertura e nessuna
-     * pagina, solo un altro PLAY con un metodo non provato; la ricerca
-     * vuota resta esclusa perché richiede un'apertura.
-     *
-     * Con pagina nello snapshot si rilegge fresca prima di ogni consumo:
-     * solo se identica vale U; cancellata, cambiata o aggiunta durante il
-     * tentativo = L normale. Decisione pura [UrlFallbackPolicy.decide] con
-     * guardie fresche ([urlOpeningGuardsPass]), rete Piano N° 26 (offline
-     * certo con opt-in acceso: nessuna navigazione, nessun consumo, ramo
-     * senza apertura; opt-in spento U come L), preflight del gestore VIEW
-     * (assente o query fallita = ripiego L stesso tentativo senza CMD U,
-     * budget o backoff consumati), backoff, privilegio (overlay, companion
-     * mai alla cieca; il tocco Piano N° 39 non è un privilegio) e budget. Solo dopo tutto questo
-     * si consumano backoff, budget e CMD U e si invia: invio non fallito =
-     * stato generico senza indirizzo, attesa come L e PLAY con N già usato
-     * escluso; invio fallito dopo il preflight = U conta, niente ripiego L
-     * immediato, PLAY con metodi non provati e candidato avviso Piano N° 39.
-     * Il tocco già aperto dall'attività ([LaunchFallbackPolicy.openStep]) salta
-     * apertura e backoff. Senza privilegio ma con gestore presente il candidato avviso si arma
-     * anche per U (bersaglio VIEW; al tocco la pagina si rilegge valida del
-     * nuovo tentativo, altrimenti si apre l'app) con budget, backoff e
-     * statistiche puliti.
+     * Apre l'app (o la pagina scelta U, Piano N° 33, se attiva per l'app efficace) e poi preme
+     * play. Non la riapre se è stata aperta da poco senza successo: backoff, privilegio e tetto di
+     * apertura sono gli stessi per U e L, e U esclude la ricerca vuota Q. Predefinita senza
+     * launcher (Piano N° 42): nessuna apertura, solo un altro PLAY con un metodo non provato.
+     * Con pagina nello snapshot si rilegge fresca prima di consumarla ([UrlFallbackPolicy.decide],
+     * [urlOpeningGuardsPass]): cambiata o cancellata = L; rete offline certa con opt-in acceso =
+     * nessuna navigazione; gestore VIEW assente = ripiego L senza consumi. Solo dopo backoff,
+     * privilegio (mai alla cieca; il tocco Piano N° 39 non lo è) e budget si consumano e si
+     * invia. Invio fallito dopo il preflight = U conta, PLAY con metodi non provati e candidato
+     * avviso Piano N° 39 (che si arma anche senza privilegio con gestore presente). Il tocco già
+     * aperto dall'attività ([LaunchFallbackPolicy.openStep]) salta apertura e backoff.
      */
     private fun openAndPlay(app: MusicApp, pkg: String) {
         if (!attemptCanOpenApp) {
@@ -5170,7 +5166,7 @@ class MusicWatchdogService : Service() {
      * prima; playlist (CMD P, mai l'URI) con lo stesso invio delle altre aperture
      * ([MusicController.openPlaylist]), nello slot della ricerca. false se nessun comando inviato.
      */
-    private fun sendSearch(app: MusicApp, pkg: String): Boolean {
+    private fun sendSearch(app: MusicApp, pkg: String, sessionOnly: Boolean = false): Boolean {
         val eff = attemptEff
         val action = EmptyResumePolicy.forAttempt(eff)
         if (action == EmptyResume.None) return false
@@ -5183,10 +5179,11 @@ class MusicWatchdogService : Service() {
                 music.hasSessionFor(pkg),
                 PlayFromSearchPolicy.actionsSupportSearch(music.sessionActions(pkg)),
             )
+        if (sessionOnly && !sessionSearch) return false
         val command = EmptyCommandPolicy.decide(
             action = action,
             inCall = inCall,
-            budgetAllows = budget.allows(StartCommand.SEARCH, music.playbackPhase(), inCall, searchEnabled = true),
+            budgetAllows = budget.allows(StartCommand.SEARCH, music.playbackPhase(), inCall, searchEnabled = true, beforeOpening = sessionOnly),
             canLaunchFromBackground = action is EmptyResume.Search && music.canLaunchFromBackground(),
             searchTargetPresent = action is EmptyResume.Search && music.playFromSearchTarget(pkg) != null,
             hasLaunchPrivilege = action is EmptyResume.Playlist && music.hasBackgroundLaunchPrivilege(),
@@ -5209,7 +5206,7 @@ class MusicWatchdogService : Service() {
                 // l'intent come prima, solo con overlay e attività. Senza nessuna delle due
                 // nessun comando: niente «Q» fittizio nel registro.
                 val viaSession = sessionSearch && music.playFromSearchViaSession(pkg)
-                val route = PlayFromSearchPolicy.route(viaSession, music.canLaunchFromBackground(), music.playFromSearchTarget(pkg) != null)
+                val route = PlayFromSearchPolicy.route(viaSession, music.canLaunchFromBackground() && !sessionOnly, music.playFromSearchTarget(pkg) != null)
                 if (route == SearchRoute.NONE) return false
                 // Anche un intent rifiutato conta: una sola ricerca vuota per tentativo.
                 budget.record(StartCommand.SEARCH)
@@ -5337,10 +5334,12 @@ class MusicWatchdogService : Service() {
                 val main = when (
                     NoMusicStatus.hint(
                         music.canLaunchFromBackground(), BuildConfig.HAS_MEDIA_LISTENER, music.hasNotificationAccess(),
+                        lockedOff = LaunchBridgePolicy.defersOpening(lockedRoute()),
                     )
                 ) {
                     NoMusicHint.OVERLAY -> getString(R.string.status_no_music_overlay, app.label)
                     NoMusicHint.ACCESS -> getString(R.string.status_no_music_access, app.label)
+                    NoMusicHint.LOCKED -> getString(R.string.status_no_music_locked, app.label)
                     NoMusicHint.NONE -> getString(R.string.status_no_music, app.label)
                 }
                 finishAttempt(NoMusicStatus.join(main, extra), AttemptResult.NO_MUSIC, app.label)

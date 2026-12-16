@@ -135,6 +135,29 @@ class AvvisoRipartenzaTest(unittest.TestCase):
         )
 
 
+class AttivitaPonteTest(unittest.TestCase):
+    """Piano N° 38: attività-ponte non esportata, trasparente, fuori dai recenti, senza permessi."""
+
+    def test_attivita_e_tema(self):
+        manifest = testo(MANIFEST_MAIN)
+        att = [a for a in ET.parse(MANIFEST_MAIN).getroot().iter("activity")
+               if a.get(f"{AND}name") == ".LaunchBridgeActivity"]
+        self.assertEqual(1, len(att))
+        self.assertEqual("false", att[0].get(f"{AND}exported"))
+        self.assertEqual("true", att[0].get(f"{AND}excludeFromRecents"))
+        self.assertEqual("@style/Theme.AlwaysMuBridge", att[0].get(f"{AND}theme"))
+        self.assertEqual([], list(att[0].iter("intent-filter")))
+        self.assertNotIn("DISABLE_KEYGUARD", manifest)
+        temi = testo(RES / "values" / "themes.xml")
+        self.assertIn('name="Theme.AlwaysMuBridge" parent="@android:style/Theme.Translucent.NoTitleBar"', temi)
+        self.assertIn('<item name="android:windowAnimationStyle">@null</item>', temi)
+
+    def test_non_tra_i_componenti_esportati(self):
+        componenti = json.loads(testo(ROOT / "scripts" / "componenti-esportati.json"))
+        for flavor in ("standard", "completa"):
+            self.assertNotIn("com.alwaysmu.app.LaunchBridgeActivity", componenti[flavor])
+
+
 class PlayDallaNotificaTest(unittest.TestCase):
     """Piano N° 12: solo la completa dichiara il listener delle notifiche."""
 

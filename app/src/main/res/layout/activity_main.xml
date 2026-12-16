@@ -311,6 +311,20 @@
                 android:text="@string/home_return_note"
                 android:textSize="12sp" />
 
+            <!-- Apertura con il telefono bloccato (Piano N° 38): attività-ponte, spenta di default -->
+            <CheckBox
+                android:id="@+id/launchBridge"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/launch_bridge" />
+
+            <TextView
+                android:id="@+id/launchBridgeNote"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/launch_bridge_note"
+                android:textSize="12sp" />
+
             <!-- Fasce di silenzio (Piano N° 16): interruttore, riepilogo fascia e scelta orari/giorni -->
             <CheckBox
                 android:id="@+id/quietHours"

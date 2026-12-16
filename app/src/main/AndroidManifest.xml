@@ -170,6 +170,17 @@
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <!-- Attività-ponte (Piano N° 38): non esportata (la raggiunge solo il PendingIntent
+             immutabile di launchApp), trasparente, senza interfaccia, fuori dai recenti; chiede lo
+             sblocco con requestDismissKeyguard e apre l'app. Nessun permesso nuovo. -->
+        <activity
+            android:name=".LaunchBridgeActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:taskAffinity=""
+            android:theme="@style/Theme.AlwaysMuBridge" />
+
         <!-- Tocco sull'avviso di ripartenza (Piano N° 39): non esportata, trasparente, senza
              storia né recenti, chiusa subito; apre l'app e avvisa il servizio. -->
         <activity

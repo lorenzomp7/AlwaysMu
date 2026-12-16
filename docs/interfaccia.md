@@ -218,7 +218,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   slider; il titolo è «Volume della musica») e la barra fissa (Avvia/Ferma, «Controlla ora»). Dentro «Avanzate», in ordine: testo
   introduttivo, «Come funziona il controllo» con l'intervallo, «Volume sempre a ogni controllo» con «Applica
   volume ora», schermo spento, le opzioni del servizio (apri prima, salita graduale, ritorno
-  Home, fasce di silenzio, «Avvia la musica su», pausa automatica e attesa dopo la
+  Home, «Accendi lo schermo per aprire l'app» (Piano N° 38, `launchBridge` e `launchBridgeNote`), fasce di silenzio, «Avvia la musica su», pausa automatica e attesa dopo la
   connessione, punto 3), «Dispositivi» (punto 10), «Per funzionare bene», le opzioni dell'app
   (tasto di riserva, contenuti scaricati, pagina di
   riserva, «Prova questa app», nota Spotify), «Risveglio con dispositivo associato»

@@ -487,4 +487,32 @@ class AttemptBudgetTest {
             )
         }
     }
+
+    // ---------- SEARCH prima dell'apertura (Piano N° 38) ----------
+
+    @Test
+    fun `SEARCH prima dell'apertura solo se richiesto`() {
+        val b = AttemptBudget()
+        assertTrue(b.allows(StartCommand.SEARCH, stopped, inCall = false, searchEnabled = true, beforeOpening = true))
+        assertFalse(b.allows(StartCommand.SEARCH, stopped, inCall = false, searchEnabled = true, beforeOpening = false))
+        assertFalse(b.allows(StartCommand.SEARCH, stopped, inCall = false, searchEnabled = true))
+    }
+
+    @Test
+    fun `SEARCH prima dell'apertura una volta sola e mai senza scelta del dispositivo`() {
+        val b = AttemptBudget()
+        assertFalse(b.allows(StartCommand.SEARCH, stopped, inCall = false, searchEnabled = false, beforeOpening = true))
+        b.record(StartCommand.SEARCH)
+        assertFalse(b.allows(StartCommand.SEARCH, stopped, inCall = false, searchEnabled = true, beforeOpening = true))
+    }
+
+    @Test
+    fun `SEARCH prima dell'apertura negata con pagina scelta, in chiamata o musica non ferma`() {
+        val u = AttemptBudget().apply { record(StartCommand.URL) }
+        assertFalse(u.allows(StartCommand.SEARCH, stopped, inCall = false, searchEnabled = true, beforeOpening = true))
+        val b = AttemptBudget()
+        assertFalse(b.allows(StartCommand.SEARCH, stopped, inCall = true, searchEnabled = true, beforeOpening = true))
+        assertFalse(b.allows(StartCommand.SEARCH, PlaybackPhase.STARTING, inCall = false, searchEnabled = true, beforeOpening = true))
+        assertFalse(b.allows(StartCommand.SEARCH, PlaybackPhase.PLAYING, inCall = false, searchEnabled = true, beforeOpening = true))
+    }
 }

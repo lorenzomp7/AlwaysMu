@@ -207,7 +207,7 @@ class ServizioTest(unittest.TestCase):
     def test_q_preclusa_e_backoff_fine_tentativo(self):
         budget = sorgente("AttemptBudget.kt")
         self.assertIn("launches + urls < maxLaunches", budget)
-        self.assertIn("launches >= 1 && urls == 0", budget)
+        self.assertIn("(launches >= 1 || beforeOpening) && urls == 0", budget)
         finish = corpo(self.servizio, "private fun finishAttempt(")
         self.assertIn("budget.launches + budget.urls", finish)
         # Ricerca vuota passa dal budget: dopo U non parte.

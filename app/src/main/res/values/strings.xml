@@ -275,6 +275,8 @@
     <string name="gradual_volume">Alza il volume gradualmente</string>
     <string name="home_return">Dopo l\'avvio torna alla Home</string>
     <string name="home_return_note">Solo se AlwaysMu ha aperto l\'app musicale con schermo acceso e telefono sbloccato e la musica è partita: dopo circa un secondo e mezzo mostro la schermata Home. Non posso tornare all\'app di prima, per esempio il navigatore, senza l\'accesso ai dati di utilizzo. Non mi accorgo nemmeno se nel frattempo hai cambiato app o stai usando il telefono: in quel caso lascia spenta questa opzione.</string>
+    <string name="launch_bridge">Accendi lo schermo per aprire l\'app</string>
+    <string name="launch_bridge_note">Solo con il telefono bloccato: accendo lo schermo e Android ti chiede il PIN, la sequenza o l\'impronta. Il blocco resta, non lo salto. Dopo lo sblocco apro l\'app musicale; se non sblocchi, la apro dietro il blocco come con l\'opzione spenta. Serve «Mostra sopra altre app».</string>
     <string name="gradual_volume_note">Parte 2 passi sotto il volume scelto e sale di un passo ogni mezzo secondo. Si ferma se tocchi il volume.</string>
     <string name="quiet_hours">Fasce di silenzio</string>
     <string name="quiet_hours_note">In una fascia AlwaysMu non avvia la musica; quella già in riproduzione continua.</string>
@@ -360,6 +362,7 @@
     <string name="status_playing_app">%1$s in riproduzione</string>
     <string name="status_started">%1$s avviata</string>
     <string name="status_no_music">Nessuna musica dopo il play su %1$s: controlla che ci sia qualcosa da riprendere</string>
+    <string name="status_no_music_locked">Telefono bloccato, nessuna musica su %1$s: sbloccalo o attiva «Accendi lo schermo per aprire l\'app»</string>
     <string name="status_no_music_overlay">Nessuna musica dopo il play su %1$s: concedi «Mostra sopra altre app»</string>
     <string name="status_no_music_access">Nessuna musica dopo il play su %1$s: attiva l\'accesso alle notifiche</string>
     <!-- Piano N° 28: scelta a 3 stati nella schermata «Dispositivi» -->

@@ -1637,16 +1637,27 @@ class MusicController(
      * associato o tocco su una notifica non apre nulla. [LaunchDispatch.PI] e
      * [LaunchDispatch.DIRECT] significano solo invio accettato, non app aperta:
      * lo dice la verifica successiva del tentativo. Se il PendingIntent fallisce
-     * parte la riserva `startActivity`: FAILED solo se falliscono entrambe.
+     * parte la riserva `startActivity`: FAILED solo se falliscono entrambe. Con il telefono
+     * bloccato e l'opzione «Accendi lo schermo per aprire l'app» accesa (Piano N° 38) si apre
+     * [LaunchBridgeActivity] (pacchetto nel data URI), che chiede lo sblocco e poi apre l'app.
      */
     fun launchApp(pkg: String): LaunchDispatch {
-        val intent = try {
-            context.packageManager.getLaunchIntentForPackage(pkg)
-        } catch (_: Exception) {
-            null
-        } ?: return LaunchDispatch.FAILED
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        val intent = launchIntentFor(pkg) ?: return LaunchDispatch.FAILED
+        if (LaunchBridgePolicy.usesBridge(Prefs(context).launchBridgeEnabled, isKeyguardLocked())) {
+            val bridge = Intent(context, LaunchBridgeActivity::class.java)
+                .setData(Uri.fromParts(LaunchBridgePolicy.PACKAGE_SCHEME, pkg, null))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            return startActivityWithBalOptIn(bridge, LaunchBridgePolicy.REQUEST_CODE)
+        }
         return startActivityWithBalOptIn(intent, REQ_LAUNCH)
+    }
+
+    /** Intent di apertura dell'app (stessi flag di [launchApp]); null se l'app non è apribile. */
+    fun launchIntentFor(pkg: String): Intent? = try {
+        context.packageManager.getLaunchIntentForPackage(pkg)
+            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+    } catch (_: Exception) {
+        null
     }
 
     /**

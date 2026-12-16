@@ -69,6 +69,8 @@ ETICHETTE_IMPOSTE_EXCEL = {
     "shortcut_ferma": (64, "Ferma"),
     "section_devices": (10, "Dispositivi"),
 }
+# Etichette imposte alla lettera dall'Excel che superano il massimo di parole (nome → (voce, testo)).
+ETICHETTE_LUNGHE_IMPOSTE = {"launch_bridge": (38, "Accendi lo schermo per aprire l'app")}
 # Simboli o abbreviazioni usati come testo di un widget: il layout deve dare un
 # contentDescription completo (regola 5).
 GLIFI_DESCRITTI = {
@@ -336,6 +338,8 @@ class ValoriTest(unittest.TestCase):
         self.assertIn("shortcut_controlla_ora_long", nomi)  # sonda: le scorciatoie
         for name in sorted(nomi):
             with self.subTest(name=name):
+                if name in ETICHETTE_LUNGHE_IMPOSTE:
+                    continue
                 self.assertLessEqual(parole(self.values[name]), PAROLE_MAX_ETICHETTA,
                                      self.values[name])
 
@@ -357,6 +361,14 @@ class ValoriTest(unittest.TestCase):
                 self.assertEqual(self.values[name], testo, f"testo imposto dalla voce {voce}")
                 self.assertIn(name, nomi, "voce inerte: la guardia non la legge come etichetta")
                 self.assertLess(parole(testo), PAROLE_MIN_ETICHETTA, "ha già 2 parole: togliere")
+
+    def test_etichette_lunghe_imposte(self):
+        nomi = etichette_pulsanti()
+        for name, (voce, testo) in ETICHETTE_LUNGHE_IMPOSTE.items():
+            with self.subTest(name=name):
+                self.assertEqual(self.values[name], testo, f"testo imposto dalla voce {voce}")
+                self.assertIn(name, nomi, "voce inerte: la guardia non la legge come etichetta")
+                self.assertGreater(parole(testo), PAROLE_MAX_ETICHETTA, "rientra nel massimo: togliere")
 
     def test_simboli_con_contentdescription(self):
         self.assertEqual(glifi_senza_descrizione(), [])
