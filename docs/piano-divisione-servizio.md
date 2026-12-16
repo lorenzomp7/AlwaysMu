@@ -67,6 +67,8 @@ anche fuori dalla sezione circa 40 volte (uscita audio, wake lock, `onDestroy`, 
   applicazione rifiutata) con test propri; `matchesKey` con i casi di oggi.
 - Pixel: nessuna prova (niente cambia).
 - Rischio: basso. Da solo non porta beneficio: si fa solo insieme al passo 2.
+- Stato: **fatto, da provare** (Piano N° 69, passi 1-2 insieme). `VolumeObserver` non c'è ancora:
+  verrà nel passo 4. `matchesKey` è `DeviceKeyMatch.same`; nel servizio resta come delega di una riga.
 
 ### Passo 2 – Disconnessione (N° 30) (sessione 1)
 - Cosa: `VolumeDisconnect` con lo stato `lastObservedVolume`, `volumeConnectionState`,
@@ -87,6 +89,10 @@ anche fuori dalla sezione circa 40 volte (uscita audio, wake lock, `onDestroy`, 
 - Pixel: cuffie Bluetooth con «ripristina» (staccate: volume del telefono tornato) e con
   «salva come mio» (staccate: percentuale imparata nel profilo); riga VOL nel registro.
 - Rischio: medio-basso. È la parte con meno legami.
+- Stato: **fatto, da provare** sul Pixel (Piano N° 69, passi 1-2): `VolumeDisconnect.kt` con
+  `VolumeDisconnectHost` nel servizio e `VolumeDisconnectTest`. `noteAppliedVolume` resta nel servizio
+  come delega di una riga; `noteValidatedVolume` (fine sorveglianza) è senza filtro del nudge. Prima
+  del passo 3 prova sul Pixel obbligatoria; «Fatta» non si segna finché Lorenzo non l'ha provata.
 
 ### Passo 3 – Rampa (N° 28) (sessione 1)
 - Cosa: `VolumeRampRunner` con `volumeRamp`, token `VOLUME_RAMP_TOKEN` e le righe 2928–3090.

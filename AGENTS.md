@@ -33,6 +33,9 @@ Volume → [docs/volume.md](docs/volume.md)
 - `VolumeMath.kt`, `VolumeOverridePolicy.kt`: conversioni, tetto, volume solo all'avvio o sempre.
 - `VolumeRampPolicy.kt`, `VolumeGuardPolicy.kt`, `VolumeSequencePolicy.kt`, `VolumeGuardWatcher.kt`: salita graduale, sorveglianza dopo la connessione, volume alla connessione e collegamenti Android della finestra (observer, broadcast).
 - `VolumeDisconnectPolicy.kt`, `VolumeNudgePolicy.kt`: volume alla disconnessione e ri-sincronizzazione.
+- `VolumeDisconnect.kt`: volume alla disconnessione tolto dal servizio (Piano N° 69, passi 1-2), con `VolumeHardware.kt`
+  (implementata da `MusicController`), `Clock.kt`, `Scheduler.kt` (orologio e compiti rimandati sostituibili nei test) e
+  `DeviceKeyMatch.kt` (stesso dispositivo, anche rinominato).
 
 Regole e pause → [docs/regole-e-pause.md](docs/regole-e-pause.md)
 - `OutputPolicy.kt`: uscita audio, quando avviare o mettere in pausa.

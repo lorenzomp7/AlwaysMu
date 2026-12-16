@@ -83,15 +83,17 @@ class CodecTest(unittest.TestCase):
 class ServizioTest(unittest.TestCase):
     def setUp(self):
         self.servizio = sorgente("MusicWatchdogService.kt")
+        # Piano N° 69 passo 2: la logica del Piano N° 30 vive in VolumeDisconnect.kt.
+        self.vd = sorgente("VolumeDisconnect.kt")
 
     def test_snapshot_congelato_alla_connessione_vera_non_all_apply(self):
         grace = corpo(self.servizio, "private fun openConnectGrace(")
         self.assertIn(
-            "beginVolumeConnection(graceKey ?: activeKey, now, "
+            "volumeDisconnect.beginVolumeConnection(graceKey ?: activeKey, now, "
             "freezeSnapshot = resetRelaunchBackoff)",
             grace,
         )
-        begin = corpo(self.servizio, "private fun beginVolumeConnection(")
+        begin = corpo(self.vd, "fun beginVolumeConnection(")
         self.assertIn("VolumeDisconnectPolicy.freeze(", begin)
         self.assertIn("lastObservedVolume", begin)
         # La prima applicazione non congela nulla.
@@ -100,26 +102,31 @@ class ServizioTest(unittest.TestCase):
         self.assertNotIn("lastObservedVolume =", apply_body)
 
     def test_osservazione_solo_uscita_stabile_mai_finestra_guardia(self):
-        observe = corpo(self.servizio, "private fun observeStableVolume(")
+        observe = corpo(self.vd, "fun observeStableVolume(")
         self.assertIn("matchesKey(beforeKey, key)", observe)
         self.assertIn("guardWasActive || pendingApplyWasActive", observe)
         self.assertIn("volumeObservationBlocked(key)", observe)
-        blocked = corpo(self.servizio, "private fun volumeObservationBlocked(")
-        self.assertIn("volumeGuard != null", blocked)
-        self.assertIn("music.isInCall()", blocked)
-        self.assertIn("music.isVolumeFixed()", blocked)
+        # Funzione a espressione: guardia dell'host, chiamata e volume fisso.
+        self.assertIn(
+            "host.volumeWorkBlocksObservation(key) || music.isInCall() || music.isVolumeFixed()",
+            self.vd,
+        )
+        # La guardia della sorveglianza è letta dal servizio, nell'host.
+        host_blocked = corpo(self.servizio, "override fun volumeWorkBlocksObservation(")
+        self.assertIn("volumeGuard != null", host_blocked)
         # Mai leggere il volume finale allo scollegamento.
         removed = corpo(self.servizio, "private fun onOutputsRemoved(")
         self.assertNotIn("currentVolumeIndex", removed)
-        self.assertIn("lastDisconnectEventKeys", removed)
+        self.assertIn("volumeDisconnect.noteDisconnectEvent(", removed)
 
     def test_note_applied_quattro_punti_solo_successo(self):
         # Definizione + chiamate solo dopo un successo: immediata non
         # first-guard, percorsi senza nudge e ripristino del nudge
         # (Piano N° 43, mai nel gap), riapplicazione della sorveglianza,
         # passi della rampa, tetto.
-        # 11: anche il punto di partenza della rampa prima del play (Piano N° 28).
-        self.assertEqual(self.servizio.count("noteAppliedVolume("), 11)
+        # 12: 10 chiamate (anche il punto di partenza della rampa prima del play, Piano
+        # N° 28) più il delegato a [VolumeDisconnect], che ne contiene 2 (Piano N° 69).
+        self.assertEqual(self.servizio.count("noteAppliedVolume("), 12)
         immediata = corpo(self.servizio, "private fun applyVolumeWithOverride(")
         self.assertIn("noteAppliedVolume(targetIndex, activeKey, volumeConnectionId)", immediata)
         self.assertIn("noteAppliedVolume(pre, activeKey, volumeConnectionId)", immediata)
@@ -137,39 +144,43 @@ class ServizioTest(unittest.TestCase):
         self.assertIn("expired && state != null && !state.userStopped", finish)
         self.assertIn("!state.stepChangeSeen", finish)
         self.assertIn("state.lastObservedIndex == state.targetIndex", finish)
+        self.assertIn(
+            "volumeDisconnect.noteValidatedVolume(state.targetIndex, state.outputKey, state.connectionId)",
+            finish,
+        )
 
     def test_trigger_solo_evento_reale_mai_instradamento_manuale(self):
-        trigger = corpo(self.servizio, "private fun maybeScheduleVolumeDisconnect(")
+        trigger = corpo(self.vd, "fun maybeScheduleVolumeDisconnect(")
         self.assertIn("DisconnectVolumeMode.LEAVE", trigger)
         self.assertIn("OutputPolicy.lossFromEvent(lastDisconnectEventAtMs, now)", trigger)
         self.assertIn("lastDisconnectEventKeys.any { matchesKey(it, before) }", trigger)
         self.assertIn("enteredCar", trigger)
         # Provenienza dell'evento: rimozione, noisy, uscita dalla modalità auto.
-        self.assertGreaterEqual(self.servizio.count("lastDisconnectEventAtMs = now"), 3)
+        self.assertGreaterEqual(self.servizio.count("volumeDisconnect.noteDisconnectEvent(now"), 3)
         refresh = corpo(self.servizio, "private fun refreshOutput(")
-        self.assertIn("maybeScheduleVolumeDisconnect(beforeKey, now, enteredCar = entered)", refresh)
-        self.assertIn("matchesKey(it.key, activeKey)) cancelVolumeDisconnect()", refresh)
+        self.assertIn("volumeDisconnect.maybeScheduleVolumeDisconnect(beforeKey, now, enteredCar = entered)", refresh)
+        self.assertIn("matchesKey(it.key, activeKey)) volumeDisconnect.cancelVolumeDisconnect()", refresh)
 
     def test_pending_singolo_token_wake_lock_e_cancellazioni(self):
-        trigger = corpo(self.servizio, "private fun maybeScheduleVolumeDisconnect(")
-        self.assertIn("handler.removeCallbacksAndMessages(VOLUME_DISCONNECT_TOKEN)", trigger)
-        self.assertIn("VOLUME_DISCONNECT_TOKEN,", trigger)
+        trigger = corpo(self.vd, "fun maybeScheduleVolumeDisconnect(")
+        self.assertIn("scheduler.cancel(VOLUME_DISCONNECT_TOKEN)", trigger)
+        self.assertIn("scheduler.postDelayed(VOLUME_DISCONNECT_TOKEN", trigger)
         self.assertIn("VolumeDisconnectPolicy.FIRE_DELAY_MS", trigger)
-        self.assertIn("updateWakeLock()", trigger)
+        self.assertIn("host.updateWakeLock()", trigger)
         wake = corpo(self.servizio, "private fun updateWakeLock()")
-        self.assertIn("pendingVolumeDisconnect != null", wake)
+        self.assertIn("volumeDisconnect.hasPending", wake)
         # «Ferma» e distruzione cancellano; il ricollegamento dello stesso
         # dispositivo annulla in refresh e in openConnectGrace.
         self.assertIn(
-            "cancelVolumeDisconnect(updateWake = false)",
+            "volumeDisconnect.cancelVolumeDisconnect(updateWake = false)",
             corpo(self.servizio, "override fun onDestroy()"),
         )
-        self.assertGreaterEqual(self.servizio.count("cancelVolumeDisconnect"), 5)
-        begin = corpo(self.servizio, "private fun beginVolumeConnection(")
+        self.assertGreaterEqual(self.servizio.count("cancelVolumeDisconnect"), 3)
+        begin = corpo(self.vd, "fun beginVolumeConnection(")
         self.assertIn("matchesKey(it.key, key)) cancelVolumeDisconnect()", begin)
 
     def test_fuoco_guardie_fresche_e_log_senza_dispositivo(self):
-        fire = corpo(self.servizio, "private fun fireVolumeDisconnect(")
+        fire = corpo(self.vd, "private fun fireVolumeDisconnect(")
         for atteso in (
             "music.currentOutputKind()",
             "music.activeOutputKey(kindNow, lastConnectedKey)",

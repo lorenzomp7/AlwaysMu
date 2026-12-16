@@ -156,6 +156,19 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   modo diverso da LEAVE (RESTORE|KEPT|LEARN|SKIP_SAME|SKIP_CALL|SKIP_OUTPUT|
   SKIP_STALE|FAILED; SKIP_USER e SKIP_RAISE solo righe vecchie; value indice ripristinato o percentuale imparata, mai nome o
   indirizzo del dispositivo).
+- `VolumeDisconnect.kt` (Piano N° 69, passi 1-2, «fatti, da provare» sul Pixel): la logica del
+  Piano N° 30 (stato in memoria, osservazione, snapshot, pending e fuoco a +3 s) spostata da
+  `MusicWatchdogService` senza cambiare i corpi, senza import Android. Usa `VolumeHardware`
+  (implementata da `MusicController`), `Clock`, `Scheduler` (`HandlerScheduler` sullo stesso
+  `Handler` del servizio) e `VolumeDisconnectHost`, che il servizio implementa con le sole letture
+  del suo stato (`volumeWorkBlocksObservation`, `isNudgeStep`, `isUnrestoredNudgeStep`, profili, log,
+  wake lock). `DeviceKeyMatch.same` è il confronto dei dispositivi (anche rinominati). Il servizio
+  resta proprietario del ciclo di vita («Ferma» e `onDestroy` annullano il pending prima di
+  `destroyed = true`). `noteValidatedVolume` è la copia di `noteAppliedVolume` senza il filtro del
+  passo del nudge, voluta (a fine sorveglianza naturale): non unirle. Test: `VolumeDisconnectTest`
+  (caratterizzazione sul codice spostato, con `FakeClock`, `ScriptedScheduler`, `FakeVolumeHardware`
+  e `FakeVolumeDisconnectHost`) e le guardie di `scripts/test_volume_disconnect.py` e
+  `scripts/test_volume_nudge.py`, ora sui file nuovi.
 - `VolumeNudgePolicy.kt`: ri-sincronizzazione del volume (Piano N° 43), pura e
   testata, guardie in `scripts/test_volume_nudge.py`. Opt-in stretto per dispositivo
   (`volumeNudge` nel profilo, spento di default, per i tipi di `VolumeNudgePolicy.appliesTo`:

@@ -313,6 +313,7 @@ class ServizioTest(unittest.TestCase):
             "updateConnectionObserved(",
             "beginVolumeConnection(",
             "VolumeDisconnectPolicy.freeze(",
+            "volumeDisconnect.",
         ):
             self.assertNotIn(vietato, cancella)
             self.assertNotIn(vietato, risolvi)
@@ -482,28 +483,36 @@ class ServizioTest(unittest.TestCase):
         )
         # Nel gap: osservazione stabile ferma, ultimo osservato e indice
         # imposto mai target - 1 (LEARN mai abbassato, fail-closed).
-        observe = corpo(self.servizio, "private fun observeStableVolume(")
-        blocked = corpo(self.servizio, "private fun volumeObservationBlocked(")
+        # Piano N° 69: la logica è in VolumeDisconnect.kt, le tre letture dello stato del
+        # servizio (nudge, sorveglianza) sono nell'host del servizio.
+        vd = sorgente("VolumeDisconnect.kt")
+        observe = corpo(vd, "fun observeStableVolume(")
+        blocked = corpo(self.servizio, "override fun volumeWorkBlocksObservation(")
+        unrestored = corpo(self.servizio, "override fun isUnrestoredNudgeStep(")
         self.assertIn("volumeObservationBlocked(key)", observe)
+        self.assertIn("host.volumeWorkBlocksObservation(key)", vd)
+        self.assertIn("host.isUnrestoredNudgeStep(key, index)", observe)
         self.assertIn("pendingVolumeNudge != null", blocked)
         # Anche con cancellazione rimandata non risolta su quel
         # dispositivo: passo abbassato mai osservato come stabile.
         self.assertIn("cancelledVolumeNudgeAwaitingReturn?.let {", blocked)
         # E dopo la risoluzione, finché il target non è riapplicato
         # (atteso azzerato nello stesso ambito): mai stabile a target - 1.
-        self.assertIn("index == VolumeNudgePolicy.stepIndexFor(overrideTarget, music.maxVolumeIndex())", observe)
-        self.assertIn("volumeOverride.expectedIndex == null", observe)
+        self.assertIn("index == VolumeNudgePolicy.stepIndexFor(overrideTarget, music.maxVolumeIndex())", unrestored)
+        self.assertIn("volumeOverride.expectedIndex == null", unrestored)
         refresh = corpo(self.servizio, "private fun refreshOutput(")
         self.assertIn("volumeGuard != null || pendingVolumeNudge != null", refresh)
         self.assertIn("cancelledVolumeNudgeAwaitingReturn?.let {", refresh)
+        nudge_step = corpo(self.servizio, "override fun isNudgeStep(")
+        self.assertIn("pendingVolumeNudge?.let {", nudge_step)
+        self.assertIn("cancelledVolumeNudgeAwaitingReturn?.let {", nudge_step)
+        self.assertIn("index == it.stepIndex", nudge_step)
         for firma in (
-            "private fun updateConnectionObserved(",
-            "private fun noteAppliedVolume(",
+            "fun updateConnectionObserved(",
+            "fun noteAppliedVolume(",
         ):
-            body = corpo(self.servizio, firma)
-            self.assertIn("pendingVolumeNudge?.let {", body)
-            self.assertIn("cancelledVolumeNudgeAwaitingReturn?.let {", body)
-            self.assertIn("index == it.stepIndex", body)
+            body = corpo(vd, firma)
+            self.assertIn("host.isNudgeStep(key, connectionId, index)", body)
 
 
 class RegistroTest(unittest.TestCase):
