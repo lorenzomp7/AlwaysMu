@@ -83,6 +83,7 @@ class CodecTest(unittest.TestCase):
 class ServizioTest(unittest.TestCase):
     def setUp(self):
         self.servizio = sorgente("MusicWatchdogService.kt")
+        self.runner = sorgente("VolumeGuardRunner.kt")
         # Piano N° 69 passo 2: la logica del Piano N° 30 vive in VolumeDisconnect.kt.
         self.vd = sorgente("VolumeDisconnect.kt")
 
@@ -124,14 +125,15 @@ class ServizioTest(unittest.TestCase):
         # first-guard, percorsi senza nudge e ripristino del nudge
         # (Piano N° 43, mai nel gap), riapplicazione della sorveglianza,
         # passi della rampa, tetto.
-        # 12 nel servizio: 8 chiamate (anche il punto di partenza della rampa prima del play,
-        # Piano N° 28), il delegato a [VolumeDisconnect] (firma e corpo) e l'host della rampa
-        # (firma e corpo); i passi della rampa stanno in VolumeRampRunner (Piano N° 69, passo 3).
-        self.assertEqual(self.servizio.count("noteAppliedVolume("), 12)
+        # 13 nel servizio: 7 chiamate (anche il punto di partenza della rampa prima del play,
+        # Piano N° 28), il delegato a [VolumeDisconnect] (firma e corpo) e gli host della rampa e
+        # della sorveglianza (firma e corpo); i passi della rampa stanno in VolumeRampRunner
+        # (passo 3) e la reimpostazione della sorveglianza in VolumeGuardRunner (passo 4).
+        self.assertEqual(self.servizio.count("noteAppliedVolume("), 13)
         immediata = corpo(self.servizio, "private fun applyVolumeWithOverride(")
         self.assertIn("noteAppliedVolume(targetIndex, activeKey, volumeConnectionId)", immediata)
         self.assertIn("noteAppliedVolume(pre, activeKey, volumeConnectionId)", immediata)
-        guardia = corpo(self.servizio, "private fun onVolumeGuardObserved(")
+        guardia = corpo(self.runner, "private fun onVolumeGuardObserved(")
         self.assertIn(
             "noteAppliedVolume(state.targetIndex, state.outputKey, state.connectionId)",
             guardia,
@@ -141,12 +143,12 @@ class ServizioTest(unittest.TestCase):
         tetto = corpo(self.servizio, "private fun applyVolumeCap(")
         self.assertIn("noteAppliedVolume(capIndex, activeKey, volumeConnectionId)", tetto)
         # Già al target: validazione solo a scadenza senza cambio utente.
-        finish = corpo(self.servizio, "private fun finishVolumeGuard(")
+        finish = corpo(self.runner, "fun finishVolumeGuard(")
         self.assertIn("expired && state != null && !state.userStopped", finish)
         self.assertIn("!state.stepChangeSeen", finish)
         self.assertIn("state.lastObservedIndex == state.targetIndex", finish)
         self.assertIn(
-            "volumeDisconnect.noteValidatedVolume(state.targetIndex, state.outputKey, state.connectionId)",
+            "host.noteValidatedVolume(state.targetIndex, state.outputKey, state.connectionId)",
             finish,
         )
 

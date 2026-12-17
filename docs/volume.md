@@ -180,6 +180,15 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   spegne la rampa con `cancelAttempt` e `handler.removeCallbacksAndMessages(null)`. Test: `VolumeRampRunnerTest`
   (con `FakeVolumeRampHost`), `Qa28RampaTest`, `VolumeRampPolicyTest` e le guardie di `scripts/test_volume_ramp.py`,
   `scripts/test_volume_nudge.py` e `scripts/test_volume_disconnect.py`.
+- `VolumeGuardRunner.kt` (Piano N° 69, passo 4, «fatto, da provare» sul Pixel): la sorveglianza del Piano N° 11
+  (`volumeGuard`, `guarded*`, `guardStopped*`, `pendingVolumeApply`, `VOLUME_SETTLE_TOKEN`, guardie, attesa di 1,5 s, finestra
+  di 4 s, reimpostazione, blocco dopo un cambio a mano, salvataggio nel profilo) spostata da `MusicWatchdogService`
+  senza cambiare i corpi, senza import Android. Usa `VolumeHardware`, `Clock`, `Scheduler`, `VolumeObserver`
+  (`VolumeGuardWatcher`: observer, broadcast e rilettura ogni mezzo secondo, restano lì) e `VolumeGuardHost`, che il
+  servizio implementa con le letture del suo stato, `applyVolumeWithOverride`, `refreshOutput`, `postCheck` e le chiamate a
+  `VolumeDisconnect`. Il nudge (Piano N° 43) resta nel servizio e parla col runner. Test: `VolumeGuardRunnerTest`
+  (con `FakeVolumeGuardHost`, `FakeVolumeObserver`), `VolumeGuardPolicyTest` e le guardie di `scripts/test_volume_guard.py`,
+  `scripts/test_volume_nudge.py` e `scripts/test_volume_disconnect.py`.
 - `VolumeNudgePolicy.kt`: ri-sincronizzazione del volume (Piano N° 43), pura e
   testata, guardie in `scripts/test_volume_nudge.py`. Opt-in stretto per dispositivo
   (`volumeNudge` nel profilo, spento di default, per i tipi di `VolumeNudgePolicy.appliesTo`:

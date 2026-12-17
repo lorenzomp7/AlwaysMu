@@ -38,6 +38,8 @@ Volume → [docs/volume.md](docs/volume.md)
   `DeviceKeyMatch.kt` (stesso dispositivo, anche rinominato).
 - `VolumeRampRunner.kt` (con `VolumeRampHost`): salita graduale tolta dal servizio (Piano N° 69, passo 3), sugli stessi
   `VolumeHardware` e `Scheduler`; `applyVolumeWithOverride` e la ripresa restano nel servizio.
+- `VolumeGuardRunner.kt` (con `VolumeGuardHost`), `VolumeObserver.kt`: sorveglianza del volume dopo la connessione tolta dal servizio
+  (Piano N° 69, passo 4); observer e broadcast restano in `VolumeGuardWatcher.kt`; il nudge resta nel servizio.
 
 Regole e pause → [docs/regole-e-pause.md](docs/regole-e-pause.md)
 - `OutputPolicy.kt`: uscita audio, quando avviare o mettere in pausa.

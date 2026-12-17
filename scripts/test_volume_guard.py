@@ -75,6 +75,7 @@ class CodecTest(unittest.TestCase):
 class ServizioTest(unittest.TestCase):
     def setUp(self):
         self.servizio = sorgente("MusicWatchdogService.kt")
+        self.runner = sorgente("VolumeGuardRunner.kt")
 
     def test_attesa_stabilizzazione_solo_prima_applicazione(self):
         corpo_apply = corpo(self.servizio, "private fun applyVolumeWithOverride(")
@@ -82,7 +83,7 @@ class ServizioTest(unittest.TestCase):
         self.assertIn("VolumeGuardPolicy.settleDelayMs(", corpo_apply)
         self.assertIn("schedulePendingVolumeApply(delayMs)", corpo_apply)
         # L'applicazione rimandata ricontrolla guardie e impostazioni fresche.
-        pending = corpo(self.servizio, "private fun onPendingVolumeApply(")
+        pending = corpo(self.runner, "private fun onPendingVolumeApply(")
         self.assertIn("volumeGuardGuardsPass(pending.key, pending.connectionId)", pending)
         self.assertIn("bypassSettle = true", pending)
 
@@ -93,16 +94,16 @@ class ServizioTest(unittest.TestCase):
         self.assertIn("Settings.System.CONTENT_URI, true", watcher)
         self.assertIn("unregisterContentObserver(it)", corpo(watcher, "fun stop()"))
         self.assertEqual(self.servizio.count("contentResolver.registerContentObserver("), 0)
-        start = corpo(self.servizio, "private fun startVolumeGuard(")
+        start = corpo(self.runner, "fun startVolumeGuard(")
         self.assertIn("volumeGuardWatcher.start(", start)
         # Rimozione a chiusura, chiamata da destroy, stop e nuova connessione.
-        finish = corpo(self.servizio, "private fun finishVolumeGuard(")
+        finish = corpo(self.runner, "fun finishVolumeGuard(")
         self.assertIn("volumeGuardWatcher.stop()", finish)
-        self.assertIn("finishVolumeGuard()", corpo(self.servizio, "override fun onDestroy()"))
-        self.assertGreaterEqual(self.servizio.count("finishVolumeGuard()"), 5)
+        self.assertIn("volumeGuardRunner.finishVolumeGuard()", corpo(self.servizio, "override fun onDestroy()"))
+        self.assertGreaterEqual(self.servizio.count("volumeGuardRunner.finishVolumeGuard()"), 4)
 
     def test_guardie_complete(self):
-        guardie = corpo(self.servizio, "private fun volumeGuardGuardsPass(")
+        guardie = corpo(self.runner, "fun volumeGuardGuardsPass(")
         for atteso in (
             "music.isInCall()",
             "music.isVolumeFixed()",
@@ -118,13 +119,13 @@ class ServizioTest(unittest.TestCase):
             self.assertIn(atteso, guardie)
         # Tetto N° 29 fermo nella finestra; rampa N° 28 apre la finestra a fine corsa.
         cap = corpo(self.servizio, "private fun applyVolumeCap(")
-        self.assertIn("guardActive = volumeGuard != null", cap)
+        self.assertIn("guardActive = volumeGuardRunner.volumeGuard != null", cap)
         self.assertIn("armGuardOnComplete = firstGuard", self.servizio)
         # Override esistente: blocco dopo cambio a mano anche con «sempre».
         self.assertIn("VolumeGuardPolicy.blocksApply(", self.servizio)
 
     def test_salvataggio_solo_se_opzione_profilo(self):
-        save = corpo(self.servizio, "private fun maybeSaveManualVolume(")
+        save = corpo(self.runner, "private fun maybeSaveManualVolume(")
         self.assertIn("VolumeGuardPolicy.shouldSave(state, profile.saveManualVolume)", save)
         self.assertIn("profile.copy(volumePercent = percent)", save)
         # Mai nome del dispositivo in stato, registro o log da qui.

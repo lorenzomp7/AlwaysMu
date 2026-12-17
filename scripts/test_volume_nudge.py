@@ -146,7 +146,8 @@ class ServizioTest(unittest.TestCase):
         self.runner = sorgente("VolumeRampRunner.kt")
         self.ramp = corpo(self.runner, "private fun applyVolumeRampStep(")
         self.cap = corpo(self.servizio, "private fun applyVolumeCap(")
-        self.guard = corpo(self.servizio, "private fun onVolumeGuardObserved(")
+        self.guard_runner = sorgente("VolumeGuardRunner.kt")
+        self.guard = corpo(self.guard_runner, "private fun onVolumeGuardObserved(")
 
     def test_solo_tre_punti_first_guard(self):
         # Servizio (5): definizione, due chiamate in applyVolumeWithOverride
@@ -453,7 +454,7 @@ class ServizioTest(unittest.TestCase):
             anticipata.index("afterCancelledNudgeReturn"),
             anticipata.index("markVolumeNudgeInterventionBlock"),
         )
-        start = corpo(self.servizio, "private fun startVolumeGuard(")
+        start = corpo(self.guard_runner, "fun startVolumeGuard(")
         self.assertIn("VolumeGuardPolicy.startAfterNudgeIntervention(", start)
         self.assertIn("intervenedIndex", start)
         # Ripristino: un solo retry immediato (due applicazioni in tutto).

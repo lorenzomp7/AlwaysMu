@@ -67,8 +67,8 @@ anche fuori dalla sezione circa 40 volte (uscita audio, wake lock, `onDestroy`, 
   applicazione rifiutata) con test propri; `matchesKey` con i casi di oggi.
 - Pixel: nessuna prova (niente cambia).
 - Rischio: basso. Da solo non porta beneficio: si fa solo insieme al passo 2.
-- Stato: **fatto, da provare** (Piano N° 69, passi 1-2 insieme). `VolumeObserver` non c'è ancora:
-  verrà nel passo 4. `matchesKey` è `DeviceKeyMatch.same`; nel servizio resta come delega di una riga.
+- Stato: **fatto, da provare** (Piano N° 69, passi 1-2 insieme). `VolumeObserver` è arrivato col
+  passo 4. `matchesKey` è `DeviceKeyMatch.same`; nel servizio resta come delega di una riga.
 
 ### Passo 2 – Disconnessione (N° 30) (sessione 1)
 - Cosa: `VolumeDisconnect` con lo stato `lastObservedVolume`, `volumeConnectionState`,
@@ -129,6 +129,14 @@ anche fuori dalla sezione circa 40 volte (uscita audio, wake lock, `onDestroy`, 
 - Pixel: connessione cuffie e auto con volume che il sistema riporta indietro; passo a mano nei
   4 s; «salva il volume cambiato a mano».
 - Rischio: alto. ContentObserver e tempi reali; il caso dell'auto si vede solo sul telefono.
+- Stato: **fatto, da provare** sul Pixel (Piano N° 69, passo 4): `VolumeGuardRunner.kt` con `VolumeGuardHost`,
+  `VolumeObserver.kt` (implementato da `VolumeGuardWatcher`) e `VolumeGuardRunnerTest` (con `FakeVolumeGuardHost` e
+  `FakeVolumeObserver`). `armOrMarkVolumeGuardAfterNudgeIntervention` resta nel servizio (usa `PendingVolumeNudge`, del
+  passo 5), come `applyVolumeWithOverride`, `maybeScheduleConnectVolume`, `firstApplyFromIndex`, `connectVolumeAppliedId` e
+  `connectPreStartAtMs`. Il nudge scrive `guardStopped*` e chiama `armOrMarkVolumeGuard`, `markVolumeGuarded` e
+  `startVolumeGuard` sul runner, che non chiama mai il nudge. La cadenza reale di 500 ms e il ContentObserver restano nel
+  watcher, senza test JVM. Prova sul Pixel: connessione cuffie e auto con volume che il sistema riporta indietro; passo a
+  mano nei 4 s; «salva il volume cambiato a mano».
 
 ### Passo 5 – Nudge (N° 43) e direttore (sessione 2)
 - Cosa: `VolumeNudgeRunner` con `pendingVolumeNudge`, `cancelledVolumeNudgeAwaitingReturn`,
