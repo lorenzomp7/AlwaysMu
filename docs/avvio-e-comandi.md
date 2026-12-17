@@ -508,6 +508,26 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   «Home richiesta/non richiesta» senza etichette. Test JVM
   `HomeReturnPolicyTest`/`EventLogFormatTest`, guardie in
   `scripts/test_home_return.py`.
+- `LaunchBridgePolicy.kt` (pura e testata) e `LaunchBridgeActivity.kt` (Piano N° 38): apertura con il
+  telefono bloccato. Opzione «Accendi lo schermo per aprire l'app» in «Avanzate» (chiave
+  `launch_bridge_enabled`, spenta di default, corrotta = spenta, nessun campo AMDEV). Solo in
+  `MusicController.launchApp` (D4: non per pagina scelta, playlist o ricerca con intent), se
+  `isKeyguardLocked` e opzione accesa: PendingIntent BAL (request code 38, pacchetto nel data URI
+  `package:`) verso l'attività-ponte, non esportata, trasparente, fuori dai recenti, senza
+  animazioni, senza interfaccia. Accende lo schermo (`setTurnScreenOn`, `setShowWhenLocked`) e
+  chiama `requestDismissKeyguard`: PIN, sequenza o impronta, il blocco non si salta (niente
+  `DISABLE_KEYGUARD`). Dopo ogni esito (D2: anche annullato o errore) apre l'app, tranne a servizio
+  fermo o in chiamata (`afterDismiss`, riletti freschi). Opzione spenta e telefono bloccato
+  (`LOCKED_OFF`, D1 e D3): con «Apri l'app prima di play» prima la ripresa (R) e la ricerca vuota
+  dalla sessione (Q, solo `sessionOnly`, `AttemptBudget` con `beforeOpening`), nessun PLAY prima di
+  aprire, poi l'apertura dietro il blocco come prima; se nulla parte lo stato è «Telefono bloccato,
+  nessuna musica…» (`NoMusicHint.LOCKED`, vince su OVERLAY e ACCESS). Limiti: serve «Mostra sopra
+  altre app» o un dispositivo companion; durante la schermata del PIN il tentativo prosegue (PLAY
+  dopo 6 s, può chiudersi «senza musica» prima dello sblocco e riprovare col backoff); il registro
+  non distingue ponte e apertura diretta; niente ritorno alla Home (voce 40) dopo il ponte; lettura
+  del blocco fallita = bloccato; senza PIN o con Smart Lock Android sblocca senza credenziali.
+  Test JVM `LaunchBridgePolicyTest`, `AttemptBudgetTest`, `NoMusicStatusTest`,
+  `StringheImposteTest`; guardie in `scripts/test_manifest.py`.
 - `CompanionWakePolicy.kt` (pura e testata), `CompanionWakeManager.kt`, `CompanionWakeService.kt`:
   risveglio opzionale quando un dispositivo Bluetooth associato con Android (CompanionDeviceManager,
   da Android 12) è vicino (chiave `companion_wake_enabled` in `alwaysmu_devices`): solo con servizio e

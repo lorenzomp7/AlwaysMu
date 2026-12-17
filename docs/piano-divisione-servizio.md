@@ -67,6 +67,8 @@ anche fuori dalla sezione circa 40 volte (uscita audio, wake lock, `onDestroy`, 
   applicazione rifiutata) con test propri; `matchesKey` con i casi di oggi.
 - Pixel: nessuna prova (niente cambia).
 - Rischio: basso. Da solo non porta beneficio: si fa solo insieme al passo 2.
+- Stato: **fatto, da provare** (Piano N° 69, passi 1-2 insieme). `VolumeObserver` non c'è ancora:
+  verrà nel passo 4. `matchesKey` è `DeviceKeyMatch.same`; nel servizio resta come delega di una riga.
 
 ### Passo 2 – Disconnessione (N° 30) (sessione 1)
 - Cosa: `VolumeDisconnect` con lo stato `lastObservedVolume`, `volumeConnectionState`,
@@ -87,6 +89,10 @@ anche fuori dalla sezione circa 40 volte (uscita audio, wake lock, `onDestroy`, 
 - Pixel: cuffie Bluetooth con «ripristina» (staccate: volume del telefono tornato) e con
   «salva come mio» (staccate: percentuale imparata nel profilo); riga VOL nel registro.
 - Rischio: medio-basso. È la parte con meno legami.
+- Stato: **fatto, da provare** sul Pixel (Piano N° 69, passi 1-2): `VolumeDisconnect.kt` con
+  `VolumeDisconnectHost` nel servizio e `VolumeDisconnectTest`. `noteAppliedVolume` resta nel servizio
+  come delega di una riga; `noteValidatedVolume` (fine sorveglianza) è senza filtro del nudge. Prima
+  del passo 3 prova sul Pixel obbligatoria; «Fatta» non si segna finché Lorenzo non l'ha provata.
 
 ### Passo 3 – Rampa (N° 28) (sessione 1)
 - Cosa: `VolumeRampRunner` con `volumeRamp`, token `VOLUME_RAMP_TOKEN` e le righe 2928–3090.
@@ -101,6 +107,13 @@ anche fuori dalla sezione circa 40 volte (uscita audio, wake lock, `onDestroy`, 
   nel tentativo nessuna salita prima della musica partita.
 - Pixel: rampa per dispositivo in auto e in cuffia; tocco dei tasti volume durante la salita.
 - Rischio: medio (correzioni recenti di B: aspettare che 637a66f e c82767a siano in main_muse).
+- Stato: **fatto, da provare** sul Pixel (Piano N° 69, passo 3): `VolumeRampRunner.kt` con `VolumeRampHost`
+  nel servizio e `VolumeRampRunnerTest` (con `FakeVolumeRampHost`). `Clock` e `log`
+  non servono: la rampa non scrive righe di registro e non legge l'orologio. `applyVolumeWithOverride`,
+  `resumeRampIfPlaying` e `maybeResumeVolumeRamp` restano nel servizio (`attemptPlayingSeen` e `musicStarted`
+  si usano solo lì). «Ferma» e `onDestroy` non hanno chiamate nuove: la rampa si spegne con `cancelAttempt` e
+  `handler.removeCallbacksAndMessages(null)` (stesso `Handler` di `HandlerScheduler`). Prova sul Pixel: rampa per
+  dispositivo in auto e in cuffia; tocco dei tasti volume durante la salita.
 
 ### Passo 4 – Guardia (N° 11) e applicazione rimandata (sessione 2)
 - Cosa: `VolumeGuardRunner` con `volumeGuard`, `volumeGuardWatcher` (observer e broadcast, `VolumeGuardWatcher.kt`), `guarded*`,

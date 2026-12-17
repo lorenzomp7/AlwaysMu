@@ -29,4 +29,18 @@ class NoMusicStatusTest {
         assertEquals("A", NoMusicStatus.join("A", ""))
         assertEquals("B", NoMusicStatus.join("", "B"))
     }
+
+    @Test
+    fun `telefono bloccato con apertura rimandata vince su tutto`() {
+        assertEquals(NoMusicHint.LOCKED, NoMusicStatus.hint(true, false, false, lockedOff = true))
+        assertEquals(NoMusicHint.LOCKED, NoMusicStatus.hint(false, true, false, lockedOff = true))
+        assertEquals(NoMusicHint.LOCKED, NoMusicStatus.hint(true, true, false, lockedOff = true))
+    }
+
+    @Test
+    fun `senza telefono bloccato il consiglio non cambia`() {
+        assertEquals(NoMusicHint.OVERLAY, NoMusicStatus.hint(false, true, false, lockedOff = false))
+        assertEquals(NoMusicHint.ACCESS, NoMusicStatus.hint(true, true, false, lockedOff = false))
+        assertEquals(NoMusicHint.NONE, NoMusicStatus.hint(true, false, false, lockedOff = false))
+    }
 }

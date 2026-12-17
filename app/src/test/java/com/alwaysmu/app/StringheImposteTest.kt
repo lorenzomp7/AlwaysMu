@@ -68,4 +68,10 @@ class StringheImposteTest {
         assertEquals("In attesa di cuffie o auto", value("status_wait_output"))
         assertEquals("Avvio", value("channel_launch_fallback_name"))
     }
+
+    @Test
+    fun `voce 38 etichetta dell'opzione e stato con telefono bloccato`() {
+        assertEquals("Accendi lo schermo per aprire l\\'app", value("launch_bridge"))
+        assertTrue(value("status_no_music_locked").startsWith("Telefono bloccato"))
+    }
 }

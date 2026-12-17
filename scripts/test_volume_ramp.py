@@ -76,17 +76,20 @@ class PolicyTest(unittest.TestCase):
 class ServizioTest(unittest.TestCase):
     def setUp(self):
         self.servizio = sorgente("MusicWatchdogService.kt")
+        # La salita vive in VolumeRampRunner (Piano N° 69, passo 3).
+        self.runner = sorgente("VolumeRampRunner.kt")
 
     def test_rampa_solo_da_apply_volume_with_override(self):
         # Un solo punto di avvio rampa, dentro applyVolumeWithOverride, e
         # solo con opt-in acceso (per dispositivo, altrimenti generale),
         # salita graduale e guardie già valide.
-        self.assertEqual(self.servizio.count("startVolumeRamp("), 2)  # def + chiamata
+        self.assertEqual(self.servizio.count("startVolumeRamp("), 1)  # solo la chiamata
+        self.assertEqual(self.runner.count("startVolumeRamp("), 1)  # la definizione
         applica = corpo(self.servizio, "private fun applyVolumeWithOverride")
         self.assertIn("VolumeRampPolicy.rampStart(", applica)
         self.assertIn("VolumeRampPolicy.isGradual(", applica)
-        self.assertIn("volumeRampGuardsPass(", applica)
-        self.assertIn("startVolumeRamp(", applica)
+        self.assertIn("volumeRampRunner.volumeRampGuardsPass(", applica)
+        self.assertIn("volumeRampRunner.startVolumeRamp(", applica)
         # Altrimenti applicazione immediata come prima.
         self.assertIn("music.applyVolume(percent)", applica)
         # Il tetto (N° 29) non passa dalla rampa: abbassa subito.
@@ -95,39 +98,43 @@ class ServizioTest(unittest.TestCase):
         self.assertIn("music.applyVolume(cap)", tetto)
 
     def test_token_dedicato_e_cancellazione(self):
-        self.assertIn("private val VOLUME_RAMP_TOKEN = Any()", self.servizio)
-        passo = corpo(self.servizio, "private fun applyVolumeRampStep")
-        self.assertIn("HandlerCompat.postDelayed(", passo)
+        self.assertIn("val VOLUME_RAMP_TOKEN = Any()", self.runner)
+        self.assertNotIn("VOLUME_RAMP_TOKEN", self.servizio)
+        passo = corpo(self.runner, "private fun applyVolumeRampStep")
+        self.assertIn("scheduler.postDelayed(", passo)
         self.assertIn("VOLUME_RAMP_TOKEN", passo)
         self.assertIn("VolumeRampPolicy.STEP_DELAY_MS", passo)
-        cancella = corpo(self.servizio, "private fun cancelVolumeRamp")
-        self.assertIn(
-            "handler.removeCallbacksAndMessages(VOLUME_RAMP_TOKEN)", cancella)
+        cancella = corpo(self.runner, "fun cancelVolumeRamp")
+        self.assertIn("scheduler.cancel(VOLUME_RAMP_TOKEN)", cancella)
+        # Niente Android nel runner: il Handler del servizio sta dietro lo Scheduler.
+        self.assertNotIn("import android", self.runner)
         # Nuovo controllo/tentativo che riapplica il volume: passi vecchi via.
         applica = corpo(self.servizio, "private fun applyVolumeWithOverride")
-        self.assertIn("cancelVolumeRamp()", applica)
-        self.assertLess(applica.index("cancelVolumeRamp()"),
-                        applica.index("startVolumeRamp("))
+        self.assertIn("volumeRampRunner.cancelVolumeRamp()", applica)
+        self.assertLess(applica.index("volumeRampRunner.cancelVolumeRamp()"),
+                        applica.index("volumeRampRunner.startVolumeRamp("))
         # Annullamento del tentativo (chiamata, scollegamento, pausa, Ferma):
         # rampa sospesa, volume lasciato dov'è, riprende quando suona.
         annulla = corpo(self.servizio, "private fun cancelAttempt")
-        self.assertIn("suspendVolumeRamp", annulla)
+        self.assertIn("volumeRampRunner.suspendVolumeRamp", annulla)
         # I passi programmati tengono sveglio il telefono.
         wake = corpo(self.servizio, "private fun updateWakeLock")
-        self.assertIn("volumeRamp != null", wake)
+        self.assertIn("volumeRampRunner.volumeRamp != null", wake)
 
     def test_guardie_fresche_a_ogni_passo(self):
-        passo = corpo(self.servizio, "private fun applyVolumeRampStep")
+        passo = corpo(self.runner, "private fun applyVolumeRampStep")
         self.assertIn("volumeRampGuardsPass(", passo)
         # Piano N° 28: ogni scarto dall'atteso (tocco), anche di un indice, ferma la salita.
         self.assertIn("VolumeRampPolicy.shouldAbortStep(ramp.expectedIndex, currentIndex, echo, ramp.systemIndex)", passo)
         self.assertIn("ramp.echoIndex = VolumeRampPolicy.echoAfterStep(ramp.expectedIndex, step)", passo)
         self.assertNotIn("shouldAbortAfterJump", self.servizio)
-        guardie = corpo(self.servizio, "private fun volumeRampGuardsPass")
+        self.assertNotIn("shouldAbortAfterJump", self.runner)
+        guardie = corpo(self.runner, "fun volumeRampGuardsPass")
         for attesa in (
             # Opt-in riletto fresco (per dispositivo, altrimenti generale):
             # spegnerlo ferma la rampa al passo dopo.
             "if (!effectiveFor(outputKey).gradualVolume) return false",
+            "destroyed || !host.serviceEnabled",
             "music.isInCall()",
             "isQuietNow()",
             "askEpisode.phase != AskPhase.NONE",
@@ -145,19 +152,20 @@ class ServizioTest(unittest.TestCase):
         self.assertNotIn("targetPercent", guardie)
         self.assertNotIn("volumePercent !=", guardie)
         self.assertNotIn("targetPercent", self.servizio)
+        self.assertNotIn("targetPercent", self.runner)
 
     def test_indice_atteso_sincronizzato_e_abort_cambio_manuale(self):
-        passo = corpo(self.servizio, "private fun applyVolumeRampStep")
+        passo = corpo(self.runner, "private fun applyVolumeRampStep")
         self.assertIn("music.applyVolumeIndex(step)", passo)
         self.assertIn("VolumeOverridePolicy.onRampStep(volumeOverride, step)",
                       passo)
-        abort = corpo(self.servizio, "private fun abortVolumeRamp")
+        abort = corpo(self.runner, "private fun abortVolumeRamp")
         self.assertIn("userOverride = true", abort)
         # L'abort non tocca il volume: nessuna applicazione lì dentro.
         self.assertNotIn("applyVolume", abort)
 
     def test_passo_fallito_e_opt_in_spento_senza_cambio_manuale(self):
-        passo = corpo(self.servizio, "private fun applyVolumeRampStep")
+        passo = corpo(self.runner, "private fun applyVolumeRampStep")
         # Passo rifiutato da Android: stop riprovabile, non abort permanente.
         fallito = passo[passo.index("if (!music.applyVolumeIndex(step))"):]
         self.assertIn("stopVolumeRampForRetry(ramp)", fallito)
@@ -169,7 +177,7 @@ class ServizioTest(unittest.TestCase):
         self.assertIn("stopVolumeRampForRetry(ramp)", spento)
         self.assertNotIn("abortVolumeRamp(ramp)", spento)
         # Lo stop riprovabile azzera l'atteso senza userOverride.
-        stop = corpo(self.servizio, "private fun stopVolumeRampForRetry")
+        stop = corpo(self.runner, "private fun stopVolumeRampForRetry")
         self.assertIn(
             "VolumeOverridePolicy.onRampRetryableStop(volumeOverride)", stop)
         self.assertNotIn("userOverride", stop)

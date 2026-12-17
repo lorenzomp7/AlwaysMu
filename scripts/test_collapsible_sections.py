@@ -36,6 +36,7 @@ GROUPS = {
             "keepAwake", "keepAwakeNote",
             "openAppFirst",
             "gradualVolume", "gradualVolumeNote",
+            "launchBridge", "launchBridgeNote",
             "quietHours", "quietHoursSummary",
             "quietHoursButton", "startOutputLabel", "startOutputGroup",
             "startOutputExternal", "startOutputAny", "autoPauseLabel",

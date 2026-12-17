@@ -115,6 +115,19 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean(KEY_HOME_RETURN_ENABLED, v).apply()
 
     /**
+     * «Accendi lo schermo per aprire l'app» (Piano N° 38, [LaunchBridgePolicy]): con il telefono
+     * bloccato l'apertura passa dall'attività-ponte che chiede lo sblocco. Spenta di default;
+     * valore corrotto = spenta. Nessun campo AMDEV.
+     */
+    var launchBridgeEnabled: Boolean
+        get() = try {
+            sp.getBoolean(KEY_LAUNCH_BRIDGE_ENABLED, false)
+        } catch (_: ClassCastException) {
+            false
+        }
+        set(v) = sp.edit().putBoolean(KEY_LAUNCH_BRIDGE_ENABLED, v).apply()
+
+    /**
      * Prima configurazione (Piano N° 57, [FirstRunPolicy]): null = chiave assente
      * (mai vista, o versione precedente senza la chiave), false = in corso,
      * true = completata o saltata. Un valore di tipo corrotto vale true: meglio
@@ -561,6 +574,7 @@ class Prefs(context: Context) {
         const val KEY_SUCCESS_SEQ = "success_seq"
         const val KEY_GRADUAL_VOLUME_ENABLED = "gradual_volume_enabled"
         const val KEY_HOME_RETURN_ENABLED = "home_return_enabled"
+        const val KEY_LAUNCH_BRIDGE_ENABLED = "launch_bridge_enabled"
         const val KEY_FIRST_RUN_SETUP_DONE = "first_run_setup_done"
         const val KEY_QUIET_HOURS_ENABLED = "quiet_hours_enabled"
         const val KEY_QUIET_HOURS_START = "quiet_hours_start"

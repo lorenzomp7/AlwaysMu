@@ -176,7 +176,7 @@ object VolumeRampPolicy {
  * Salita graduale in corso (Piano N° 28, [VolumeRampPolicy]), solo in memoria: passi restanti,
  * indice atteso (ultimo passo riuscito), target, uscita e connessione a cui appartiene. Un nuovo
  * controllo o tentativo che riapplica il volume la cancella e ridecide da capo; i passi
- * programmati portano `VOLUME_RAMP_TOKEN` nel servizio.
+ * programmati portano `VOLUME_RAMP_TOKEN` in `VolumeRampRunner`.
  */
 class VolumeRamp(
     val steps: List<Int>,

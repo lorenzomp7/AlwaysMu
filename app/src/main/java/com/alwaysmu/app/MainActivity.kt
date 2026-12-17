@@ -283,6 +283,11 @@ class MainActivity : AppCompatActivity() {
             isChecked = prefs.homeReturnEnabled
             setOnCheckedChangeListener { _, checked -> prefs.homeReturnEnabled = checked }
         }
+        // Telefono bloccato (Piano N° 38): letta fresca da MusicController.launchApp.
+        findViewById<CheckBox>(R.id.launchBridge).apply {
+            isChecked = prefs.launchBridgeEnabled
+            setOnCheckedChangeListener { _, checked -> prefs.launchBridgeEnabled = checked }
+        }
 
         setupQuietHours()
 
@@ -504,20 +509,15 @@ class MainActivity : AppCompatActivity() {
     // ---------- Sezioni collassabili (Piano N° 59) ----------
 
     /**
-     * Un'unica sezione ripiegabile, «Avanzate» (solo GONE/VISIBLE, senza
-     * animazione): dentro stanno testo introduttivo, intervallo, volume
-     * sempre, schermo spento, opzioni del servizio, dispositivi, permessi,
-     * opzioni dell'app, risveglio, diagnostica e scorciatoie. In vista
-     * restano header, prima configurazione, «App musicale», «Volume» e la
-     * barra fissa.
+     * Un'unica sezione ripiegabile, «Avanzate» (solo GONE/VISIBLE, senza animazione): dentro
+     * stanno testo introduttivo, intervallo, volume sempre, schermo spento, opzioni del servizio,
+     * dispositivi, permessi, opzioni dell'app, risveglio, diagnostica e scorciatoie. In vista
+     * restano header, prima configurazione, «App musicale», «Volume» e la barra fissa.
      *
-     * Stato iniziale da [SectionCollapsePolicy.resolve]: ripristinato da
-     * [savedInstanceState] (id espansi, sconosciuti ignorati) > salvato
-     * nelle preferenze > ripiegata. Qui non si
-     * scrive nessuna preferenza: lo stato salvato si scrive solo al tocco
-     * dell'utente sul toggle, altrimenti una prima installazione
-     * sembrerebbe «vecchia» allo snapshot della prima configurazione
-     * (Piano N° 57).
+     * Stato iniziale da [SectionCollapsePolicy.resolve]: ripristinato da [savedInstanceState]
+     * (id espansi, sconosciuti ignorati) > salvato nelle preferenze > ripiegata. Lo stato si
+     * scrive solo al tocco sul toggle, altrimenti una prima installazione sembrerebbe «vecchia»
+     * allo snapshot della prima configurazione (Piano N° 57).
      */
     private fun setupCollapsibleSections(savedInstanceState: Bundle?) {
         sectionViews = mapOf(

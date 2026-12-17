@@ -26,12 +26,18 @@ Avvio della musica e comandi → [docs/avvio-e-comandi.md](docs/avvio-e-comandi.
 - `EmptyResumePolicy.kt` (`EmptyResumePolicy`, `EmptyCommandPolicy`, `PlaylistUriPolicy`): cosa fare senza niente da riprendere, per dispositivo (ricerca vuota o playlist).
 - `CommandableAppsPolicy.kt`, `DefaultMusicAppPolicy.kt`: app comandabili e app musicale predefinita.
 - `LaunchDispatch.kt` (`LaunchDispatchPolicy`): apertura in background (Piano N° 23), `LaunchFallbackPolicy.kt`, `HomeReturnPolicy.kt`.
+- `LaunchBridgePolicy.kt`, `LaunchBridgeActivity.kt`: apertura con il telefono bloccato, opzione «Accendi lo schermo per aprire l'app» (Piano N° 38).
 - `CompanionWakePolicy.kt`, `CompanionWakeManager.kt`, `CompanionWakeService.kt`: risveglio companion.
 
 Volume → [docs/volume.md](docs/volume.md)
 - `VolumeMath.kt`, `VolumeOverridePolicy.kt`: conversioni, tetto, volume solo all'avvio o sempre.
 - `VolumeRampPolicy.kt`, `VolumeGuardPolicy.kt`, `VolumeSequencePolicy.kt`, `VolumeGuardWatcher.kt`: salita graduale, sorveglianza dopo la connessione, volume alla connessione e collegamenti Android della finestra (observer, broadcast).
 - `VolumeDisconnectPolicy.kt`, `VolumeNudgePolicy.kt`: volume alla disconnessione e ri-sincronizzazione.
+- `VolumeDisconnect.kt`: volume alla disconnessione tolto dal servizio (Piano N° 69, passi 1-2), con `VolumeHardware.kt`
+  (implementata da `MusicController`), `Clock.kt`, `Scheduler.kt` (orologio e compiti rimandati sostituibili nei test) e
+  `DeviceKeyMatch.kt` (stesso dispositivo, anche rinominato).
+- `VolumeRampRunner.kt` (con `VolumeRampHost`): salita graduale tolta dal servizio (Piano N° 69, passo 3), sugli stessi
+  `VolumeHardware` e `Scheduler`; `applyVolumeWithOverride` e la ripresa restano nel servizio.
 
 Regole e pause → [docs/regole-e-pause.md](docs/regole-e-pause.md)
 - `OutputPolicy.kt`: uscita audio, quando avviare o mettere in pausa.
