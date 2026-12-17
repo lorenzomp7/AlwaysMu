@@ -142,15 +142,20 @@ class ServizioTest(unittest.TestCase):
         self.apply_body = corpo(self.servizio, "private fun applyVolumeWithOverride(")
         self.maybe = corpo(self.servizio, "private fun maybeNudgeThenArmGuard(")
         self.restore = corpo(self.servizio, "private fun onVolumeNudgeRestore(")
-        self.ramp = corpo(self.servizio, "private fun applyVolumeRampStep(")
+        # La rampa vive in VolumeRampRunner (Piano N° 69, passo 3).
+        self.runner = sorgente("VolumeRampRunner.kt")
+        self.ramp = corpo(self.runner, "private fun applyVolumeRampStep(")
         self.cap = corpo(self.servizio, "private fun applyVolumeCap(")
         self.guard = corpo(self.servizio, "private fun onVolumeGuardObserved(")
 
     def test_solo_tre_punti_first_guard(self):
-        # Definizione + chiamate: già al target e immediata in
-        # applyVolumeWithOverride, rampa completata (due rami: già al
-        # target a fine rampa e ultimo passo applicato).
+        # Servizio (5): definizione, due chiamate in applyVolumeWithOverride
+        # (già al target e immediata) e host della rampa (override + delega).
+        # Runner (5): dichiarazione dell'host, scorciatoia (firma + delega)
+        # e i due rami della rampa completata (già al target a fine rampa e
+        # ultimo passo applicato).
         self.assertEqual(self.servizio.count("maybeNudgeThenArmGuard("), 5)
+        self.assertEqual(self.runner.count("maybeNudgeThenArmGuard("), 5)
         self.assertEqual(self.apply_body.count("maybeNudgeThenArmGuard("), 2)
         self.assertEqual(self.ramp.count("maybeNudgeThenArmGuard("), 2)
         # Già al target: caso principale, override rispettato = niente nudge.
@@ -180,7 +185,7 @@ class ServizioTest(unittest.TestCase):
         self.assertIn("it.targetIndex == targetIndex", self.apply_body)
         self.assertIn("cancelVolumeNudge()", self.apply_body)
         # Abort rampa: niente finestra né nudge, segnata come fatta.
-        abort = corpo(self.servizio, "private fun abortVolumeRamp(")
+        abort = corpo(self.runner, "private fun abortVolumeRamp(")
         self.assertNotIn("maybeNudge", abort)
         self.assertIn("markVolumeGuarded(ramp.outputKey)", abort)
         # Applicazione rifiutata: nessun maybe fuori dal successo.

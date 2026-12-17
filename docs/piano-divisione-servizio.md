@@ -107,6 +107,13 @@ anche fuori dalla sezione circa 40 volte (uscita audio, wake lock, `onDestroy`, 
   nel tentativo nessuna salita prima della musica partita.
 - Pixel: rampa per dispositivo in auto e in cuffia; tocco dei tasti volume durante la salita.
 - Rischio: medio (correzioni recenti di B: aspettare che 637a66f e c82767a siano in main_muse).
+- Stato: **fatto, da provare** sul Pixel (Piano N° 69, passo 3): `VolumeRampRunner.kt` con `VolumeRampHost`
+  nel servizio e `VolumeRampRunnerTest` (con `FakeVolumeRampHost`). `Clock` e `log`
+  non servono: la rampa non scrive righe di registro e non legge l'orologio. `applyVolumeWithOverride`,
+  `resumeRampIfPlaying` e `maybeResumeVolumeRamp` restano nel servizio (`attemptPlayingSeen` e `musicStarted`
+  si usano solo lì). «Ferma» e `onDestroy` non hanno chiamate nuove: la rampa si spegne con `cancelAttempt` e
+  `handler.removeCallbacksAndMessages(null)` (stesso `Handler` di `HandlerScheduler`). Prova sul Pixel: rampa per
+  dispositivo in auto e in cuffia; tocco dei tasti volume durante la salita.
 
 ### Passo 4 – Guardia (N° 11) e applicazione rimandata (sessione 2)
 - Cosa: `VolumeGuardRunner` con `volumeGuard`, `volumeGuardWatcher` (observer e broadcast, `VolumeGuardWatcher.kt`), `guarded*`,

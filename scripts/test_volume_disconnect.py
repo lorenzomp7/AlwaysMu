@@ -124,8 +124,9 @@ class ServizioTest(unittest.TestCase):
         # first-guard, percorsi senza nudge e ripristino del nudge
         # (Piano N° 43, mai nel gap), riapplicazione della sorveglianza,
         # passi della rampa, tetto.
-        # 12: 10 chiamate (anche il punto di partenza della rampa prima del play, Piano
-        # N° 28) più il delegato a [VolumeDisconnect], che ne contiene 2 (Piano N° 69).
+        # 12 nel servizio: 8 chiamate (anche il punto di partenza della rampa prima del play,
+        # Piano N° 28), il delegato a [VolumeDisconnect] (firma e corpo) e l'host della rampa
+        # (firma e corpo); i passi della rampa stanno in VolumeRampRunner (Piano N° 69, passo 3).
         self.assertEqual(self.servizio.count("noteAppliedVolume("), 12)
         immediata = corpo(self.servizio, "private fun applyVolumeWithOverride(")
         self.assertIn("noteAppliedVolume(targetIndex, activeKey, volumeConnectionId)", immediata)
@@ -135,7 +136,7 @@ class ServizioTest(unittest.TestCase):
             "noteAppliedVolume(state.targetIndex, state.outputKey, state.connectionId)",
             guardia,
         )
-        rampa = corpo(self.servizio, "private fun applyVolumeRampStep(")
+        rampa = corpo(sorgente("VolumeRampRunner.kt"), "private fun applyVolumeRampStep(")
         self.assertIn("noteAppliedVolume(step, ramp.outputKey, ramp.connectionId)", rampa)
         tetto = corpo(self.servizio, "private fun applyVolumeCap(")
         self.assertIn("noteAppliedVolume(capIndex, activeKey, volumeConnectionId)", tetto)

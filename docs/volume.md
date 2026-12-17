@@ -37,8 +37,8 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   dopo un salto in su o in giù (`echoAfterStep`) e un salto esatto a `systemIndex`
   (`shouldAbortStep`); `reachedTarget` chiude la salita. Le guardie (chiamata, silenzio, domanda,
   altra uscita, annullamento del tentativo) non sono un tocco: la salita si sospende
-  (`suspendVolumeRamp`), il volume resta all'ultimo passo e riprende, senza limite di tempo, al
-  controllo che vede suonare la musica (`maybeResumeVolumeRamp`, anche in pausa a tempo: la pausa a
+  (`suspendVolumeRamp` in `VolumeRampRunner.kt`), il volume resta all'ultimo passo e riprende, senza limite di tempo, al
+  controllo che vede suonare la musica (`maybeResumeVolumeRamp` nel servizio, anche in pausa a tempo: la pausa a
   tempo non è una guardia); un tocco durante la guardia vale come cambio a mano.
   La ripresa avviene a ogni controllo che vede suonare, anche durante la finestra di tolleranza
   della connessione (`resumeRampIfPlaying`, prima del suo ritorno), così l'app che riprende da
@@ -169,6 +169,17 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   (caratterizzazione sul codice spostato, con `FakeClock`, `ScriptedScheduler`, `FakeVolumeHardware`
   e `FakeVolumeDisconnectHost`) e le guardie di `scripts/test_volume_disconnect.py` e
   `scripts/test_volume_nudge.py`, ora sui file nuovi.
+- `VolumeRampRunner.kt` (Piano N° 69, passo 3, «fatto, da provare» sul Pixel): la salita graduale del
+  Piano N° 28 (`volumeRamp`, `VOLUME_RAMP_TOKEN`, guardie, passi, tocco, sospensione, stop riprovabile,
+  cancellazione) spostata da `MusicWatchdogService` senza cambiare i corpi, senza import Android. Usa
+  `VolumeHardware`, `Scheduler` (`HandlerScheduler` sullo stesso `Handler` del servizio) e `VolumeRampHost`,
+  che il servizio implementa con le sole letture del suo stato (`volumeOverride` letto e scritto sempre
+  dall'host, `effectiveFor`, `isQuietNow`, `askEpisode`, `firstApplyFromIndex`) e le chiamate a rampa finita
+  (`noteAppliedVolume`, `maybeNudgeThenArmGuard`, `markVolumeGuarded`, `updateWakeLock`). Non servono `Clock` né
+  registro. `applyVolumeWithOverride`, `resumeRampIfPlaying` e `maybeResumeVolumeRamp` restano nel servizio, che
+  spegne la rampa con `cancelAttempt` e `handler.removeCallbacksAndMessages(null)`. Test: `VolumeRampRunnerTest`
+  (con `FakeVolumeRampHost`), `Qa28RampaTest`, `VolumeRampPolicyTest` e le guardie di `scripts/test_volume_ramp.py`,
+  `scripts/test_volume_nudge.py` e `scripts/test_volume_disconnect.py`.
 - `VolumeNudgePolicy.kt`: ri-sincronizzazione del volume (Piano N° 43), pura e
   testata, guardie in `scripts/test_volume_nudge.py`. Opt-in stretto per dispositivo
   (`volumeNudge` nel profilo, spento di default, per i tipi di `VolumeNudgePolicy.appliesTo`:

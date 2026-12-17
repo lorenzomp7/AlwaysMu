@@ -36,6 +36,8 @@ Volume → [docs/volume.md](docs/volume.md)
 - `VolumeDisconnect.kt`: volume alla disconnessione tolto dal servizio (Piano N° 69, passi 1-2), con `VolumeHardware.kt`
   (implementata da `MusicController`), `Clock.kt`, `Scheduler.kt` (orologio e compiti rimandati sostituibili nei test) e
   `DeviceKeyMatch.kt` (stesso dispositivo, anche rinominato).
+- `VolumeRampRunner.kt` (con `VolumeRampHost`): salita graduale tolta dal servizio (Piano N° 69, passo 3), sugli stessi
+  `VolumeHardware` e `Scheduler`; `applyVolumeWithOverride` e la ripresa restano nel servizio.
 
 Regole e pause → [docs/regole-e-pause.md](docs/regole-e-pause.md)
 - `OutputPolicy.kt`: uscita audio, quando avviare o mettere in pausa.
