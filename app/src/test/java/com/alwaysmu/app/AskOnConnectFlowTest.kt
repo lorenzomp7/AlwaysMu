@@ -8,9 +8,12 @@ import org.junit.Test
 /**
  * Caratterizzazione di «Chiedi alla connessione» (Piano N° 25, Piano N° 69 passo 6.4): il codice
  * spostato da `MusicWatchdogService` gira qui con orologio, pianificatore e host finti. Due
- * dispositivi Bluetooth (A e B) e l'altoparlante; orologio da 100 000 ms. Non testata (non
- * raggiungibile): la scadenza del lampo in anticipo (`now < askBlipUntilMs`), perché ogni
- * allungamento riprogramma la scadenza.
+ * dispositivi Bluetooth (A e B) e l'altoparlante; orologio da 100 000 ms. Non testato (non
+ * raggiungibile): il primo controllo `now < askBlipUntilMs` di `onAskBlipExpired`, perché ogni
+ * allungamento riprogramma la scadenza; il secondo, dopo `refreshOutput`, sì (un nuovo evento di
+ * uscita dentro la rilettura allunga il lampo). I `assertFalse(askDeclinedNoNotif)` dove il
+ * valore è già falso per costruzione (attesa che arma, risposta a una domanda presentata)
+ * restano: `askDeclinedNoNotif` vero implica fase DECLINED, quindi lì non è raggiungibile.
  */
 class AskOnConnectFlowTest {
 
@@ -289,6 +292,84 @@ class AskOnConnectFlowTest {
         assertEquals(AskPhase.ARMED, f.askEpisode.phase)
     }
 
+    @Test
+    fun nuovoEventoDiUscitaNellaRiletturaAllungaIlLampo() {
+        armed()
+        blip()
+        host.events.clear()
+        var once = true
+        host.onRefreshOutput = { now ->
+            if (once) {
+                once = false
+                host.lastOutputEventAt = now
+                f.onAskOutputChanged(a, now)
+            }
+        }
+        scheduler.advanceBy(4_000L)
+        // fine nuova = 104 000 + 5000 = 109 000: episodio ancora conservato, scadenza riprogrammata.
+        assertEquals(AskPhase.ARMED, f.askEpisode.phase)
+        assertTrue(f.askBlipPending())
+        assertEquals(1, scheduler.pendingCount(token))
+        assertEquals(0, host.count("postCheck"))
+        scheduler.advanceBy(4_999L)
+        assertTrue(f.askBlipPending())
+        scheduler.advanceBy(1L)
+        assertEquals(AskEpisode(), f.askEpisode)
+        assertEquals(
+            listOf("refreshOutput:104000", "updateWakeLock", "refreshOutput:109000", "cancelAsk", "postCheck", "updateWakeLock"),
+            host.events,
+        )
+    }
+
+    @Test
+    fun rientranzaAttesaDiBArmataDentroLaRilettura() {
+        armed(a)
+        active(null)
+        f.armAsk(b)
+        assertEquals(setOf(b), f.askPendingKeys)
+        host.lastOutputEventAt = clock.now - 1000L
+        f.onAskOutputChanged(a, clock.now)
+        host.events.clear()
+        host.onRefreshOutput = { now ->
+            f.clearAskEpisode()
+            active(b)
+            f.onAskOutputChanged(null, now)
+            f.activatePendingAsk()
+        }
+        scheduler.advanceBy(4_000L)
+        assertEquals(AskEpisode(AskPhase.ARMED, 2L), f.askEpisode)
+        assertTrue(f.askPendingKeys.isEmpty())
+        assertFalse(f.askBlipPending())
+        assertTrue(f.sameAskDevice())
+        // postCheck di activatePendingAsk, poi quello del ritorno silenzioso; nessuna chiusura dopo la rilettura.
+        assertEquals(
+            listOf("refreshOutput:104000", "cancelAsk", "postCheck", "postCheck", "updateWakeLock"),
+            host.events,
+        )
+    }
+
+    @Test
+    fun rimandoSenzaPacchettoNonChiedeSeStaPartendo() {
+        armed()
+        host.phase = PlaybackPhase.STARTING
+        host.packageByApp.clear()
+        host.startingPackages.add("com.music")
+        assertTrue(f.askGateThenStart(host.effective(), app))
+        assertTrue(host.startingQueries.isEmpty())
+        assertEquals("setStatus:STARTING_OTHER", host.events.first { it.startsWith("setStatus") })
+    }
+
+    @Test
+    fun rimandoControllaIlPacchettoDellAppScelta() {
+        armed()
+        host.phase = PlaybackPhase.STARTING
+        host.packageByApp["app"] = "com.altra"
+        host.startingPackages.add("com.music")
+        f.askGateThenStart(host.effective(), app)
+        assertEquals(listOf("com.altra"), host.startingQueries)
+        assertEquals("setStatus:STARTING_OTHER", host.events.first { it.startsWith("setStatus") })
+    }
+
     // 7. onConnectGraceOpened
 
     @Test
@@ -419,11 +500,11 @@ class AskOnConnectFlowTest {
     fun musicaInPartenzaRimandaDiDueSecondi() {
         armed()
         host.phase = PlaybackPhase.STARTING
-        host.starting = true
+        host.startingPackages.add("com.music")
         host.events.clear()
         assertTrue(f.askGateThenStart(host.effective(), app))
         assertEquals(listOf("setStatus:STARTING:Musica", "scheduleNext:2000"), host.events)
-        host.starting = false
+        host.startingPackages.clear()
         host.events.clear()
         assertTrue(f.askGateThenStart(host.effective(), app))
         assertEquals(listOf("setStatus:STARTING_OTHER", "scheduleNext:2000"), host.events)

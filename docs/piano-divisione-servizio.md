@@ -209,7 +209,7 @@ In ordine di rischio crescente, ognuna con i suoi test di caratterizzazione:
    fascia che inizia a schermo spento (riga QUIET START, nessun controllo periodico, uscita a fine fascia), «Pausa 1 h»
    (allarme alla scadenza, ripresa) e «Ferma» durante una pausa.
 4. **«Chiedi alla connessione»** (3125–3559) → `AskOnConnectFlow`. Pixel: domanda alla
-   connessione, «Non ora», «Apri app», timeout di 2 min, lampo. Rischio medio.
+   connessione, «Non ora», «Apri app», lampo; nessuna scadenza: senza risposta la domanda resta e non parte nulla (voce 25, rev. G3). Rischio medio.
    Stato: **fatto, da provare** sul Pixel (Piano N° 69, passo 6.4, E9): `AskOnConnectFlow.kt` (con `AskOnConnectHost`),
    `AskOnConnectFlowTest` e `FakeAskOnConnectHost`. Corpi spostati parola per parola (`armAsk`, `activatePendingAsk`,
    `addAskPending`, `removeAskPending`, `clearAskEpisode`, `sameAskDevice`, `askBlipPending`, `onAskOutputChanged`, il lampo,
@@ -230,9 +230,11 @@ In ordine di rischio crescente, ognuna con i suoi test di caratterizzazione:
    `LinkedHashSet` pubblico in lettura (l'host del servizio lo espone come `Set`), `askEpisode` e `askDeclinedNoNotif` hanno il
    setter privato; (6) `ASK_DEFER_MS` e `ASK_BLIP_ROUTING_MS` passano nel companion del flusso. Nel servizio restano
    `matchesKey`, `askWaitingStatus`, `askDeclinedStatus`, `canPresentAsk`, `askOpenAction`, `askAction`, le costanti delle
-   notifiche e la cancellazione in `onCreate`. Non testata (non raggiungibile): la scadenza del lampo in anticipo
-   (`now < askBlipUntilMs`), perché ogni allungamento riprogramma la scadenza. Prova sul Pixel: domanda alla connessione,
-   «Avvia», «Non ora» e swipe, «Apri app», scadenza di 2 min, lampo del Bluetooth entro 5 s (episodio conservato, nessun secondo
+   notifiche e la cancellazione in `onCreate`. Non testato (non raggiungibile): solo il primo controllo `now < askBlipUntilMs`
+   di `onAskBlipExpired`, perché ogni allungamento riprogramma la scadenza; il secondo, dopo `refreshOutput` (un nuovo evento
+   di uscita nella rilettura allunga il lampo), è testato, come la rientranza con `activatePendingAsk`. Resta come deviazione
+   dichiarata `askPendingKeys` come `LinkedHashSet` pubblico in lettura (deviazione 5 sopra). Prova sul Pixel: domanda alla connessione,
+   «Avvia», «Non ora» e swipe, «Apri app», lampo del Bluetooth entro 5 s (episodio conservato, nessun secondo
    SHOWN) e notifiche dell'app spente (stato NONOTIF).
 5. **Notifica e stato** (5622–5893) → `ServiceNotifier`. Rischio basso, ma tocca tutto.
    Stato: **fatto, da provare** sul Pixel (Piano N° 69, passo 6.5, E10, variante a di Lorenzo, 18/12/2026): `ServiceNotifier.kt`
@@ -247,6 +249,10 @@ In ordine di rischio crescente, ognuna con i suoi test di caratterizzazione:
    `serviceNotifier.statusSeq` (6 punti), `playingStatusSeq` resta nel servizio. Il servizio crea l'oggetto in `onCreate`
    subito dopo `music`, prima di qualunque `setStatus`. Prova sul Pixel: notifica e stato come prima (testi, azioni, canale,
    icona, nota «volume fisso») e stato live con titolo Spotify nella versione standard.
+   Test del QA su E8-E10: `QuietAndSnoozeAlarmsQaTest`, `AskOnConnectFlowQaTest`, `ServiceNotifierQaTest` (JVM) e
+   `scripts/test_cablaggio_g15.py` (8 test Python di cablaggio sul servizio, aggiunti dal QA su richiesta delle mutazioni
+   sopravvissute): deviazione dalla regola «niente nuovi test Python che cercano stringhe», perché il servizio non gira sulla JVM
+   e quei collegamenti non hanno altra copertura.
 Da non toccare in queste sessioni: `runCheck`/`startPlayback`/tentativo (4069–5465), il cuore
 del servizio; si valuta solo dopo i passi 1–6, con l'obiettivo dell'Excel di scendere sotto le
 2500 righe.

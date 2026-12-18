@@ -21,7 +21,9 @@ class FakeAskOnConnectHost : AskOnConnectHost {
     var quiet = false
     var resolution = DefaultMusicAppResolution(DefaultMusicAppDecision("x", "com.x", null), null)
     var phase = PlaybackPhase.STOPPED
-    var starting = false
+    val packageByApp = mutableMapOf<String, String?>("app" to "com.music")
+    val startingPackages = mutableSetOf<String>()
+    val startingQueries = mutableListOf<String>()
     var canPresent = true
     var notifyResult = true
     var onRefreshOutput: ((Long) -> Unit)? = null
@@ -46,7 +48,7 @@ class FakeAskOnConnectHost : AskOnConnectHost {
         askOnConnect = optInAll && key !in optOut,
     )
 
-    override fun packageFor(appKey: String): String? = "com.music"
+    override fun packageFor(appKey: String): String? = packageByApp[appKey]
 
     override fun isQuietNow(): Boolean = quiet
 
@@ -58,7 +60,10 @@ class FakeAskOnConnectHost : AskOnConnectHost {
 
     override fun playbackPhase(): PlaybackPhase = phase
 
-    override fun isStartingFor(pkg: String): Boolean = starting
+    override fun isStartingFor(pkg: String): Boolean {
+        startingQueries.add(pkg)
+        return pkg in startingPackages
+    }
 
     override fun startPlayback() {
         events.add("startPlayback")

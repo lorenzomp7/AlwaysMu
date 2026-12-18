@@ -141,8 +141,9 @@ class ServizioTest(unittest.TestCase):
         status = corpo(sorgente("ServiceNotifier.kt"), "fun setStatus(status: StatusText)")
         self.assertIn("host.isVolumeFixed()", status)
         self.assertIn("host.volumeFixedText()", status)
-        self.assertIn("music.isVolumeFixed()", self.servizio)
-        self.assertIn("R.string.status_volume_fixed", self.servizio)
+        host = corpo(self.servizio, "private val serviceNotifierHost = object")
+        self.assertIn("music.isVolumeFixed()", host)
+        self.assertIn("R.string.status_volume_fixed", host)
         controller = sorgente("MusicController.kt")
         self.assertIn("fun isVolumeFixed(): Boolean = audio.isVolumeFixed", controller)
 

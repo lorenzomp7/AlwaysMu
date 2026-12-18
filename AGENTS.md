@@ -29,7 +29,7 @@ Avvio della musica e comandi → [docs/avvio-e-comandi.md](docs/avvio-e-comandi.
 - `HomeReturnRunner.kt` (con `HomeReturnHost`), `LaunchFallbackNotifier.kt` (con `LaunchFallbackHost`): ritorno alla Home
   (Piano N° 40) e avviso di ripartenza (Piano N° 39) tolti dal servizio (Piano N° 69, passo 6); la notifica Android resta nel servizio.
 - `QuietAndSnoozeAlarms.kt` (con `QuietAndSnoozeAlarmsHost`): stato delle fasce di silenzio e allarmi di transizione e di fine pausa
-  (Piano N° 18) tolti dal servizio (Piano N° 69, passo 6.3); AlarmManager e PendingIntent restano nel servizio, dietro l'host.
+  (Piano N° 16 e N° 18) tolti dal servizio (Piano N° 69, passo 6.3); AlarmManager e PendingIntent restano nel servizio, dietro l'host.
 - `LaunchBridgePolicy.kt`, `LaunchBridgeActivity.kt`: apertura con il telefono bloccato, opzione «Accendi lo schermo per aprire l'app» (Piano N° 38).
 - `CompanionWakePolicy.kt`, `CompanionWakeManager.kt`, `CompanionWakeService.kt`: risveglio companion.
 

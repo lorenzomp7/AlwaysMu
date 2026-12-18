@@ -435,9 +435,8 @@ class HardcodedTest(unittest.TestCase):
         # testi di stato scritti nel codice: i testi arrivano dall'host o da strings.xml.
         for nome in ("QuietAndSnoozeAlarms.kt", "AskOnConnectFlow.kt", "ServiceNotifier.kt"):
             percorso = SOURCES / nome
-            if not percorso.exists():
-                continue
             with self.subTest(file=nome):
+                self.assertTrue(percorso.exists())
                 self.assertEqual(set_status_hardcoded(percorso.read_text(encoding="utf-8")), [])
 
 
