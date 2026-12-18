@@ -526,21 +526,51 @@ class MusicWatchdogService : Service() {
         override fun flushLog() = this@MusicWatchdogService.flushLog()
     }
 
+    private lateinit var quietAndSnoozeAlarms: QuietAndSnoozeAlarms
+
     /**
-     * Ore di silenzio (Piano N° 16): istante dell'allarme di transizione programmato
-     * ([QuietHoursPolicy.ALARM_UNKNOWN_MS] = non ancora deciso in questa istanza o
-     * allarme già consegnato, null = nessuno) e ultimo stato visto dal controllo
-     * (null = non ancora visto in questa istanza), per la riga QUIET solo ai cambi
-     * osservati. Lo stato si rilegge fresco a ogni uso ([quietStateNow]), mai in cache.
+     * Ore di silenzio (Piano N° 16) e allarme di fine pausa (Piano N° 18), creati in [onCreate]
+     * (Piano N° 69, passo 6.3): stato e logica stanno in [QuietAndSnoozeAlarms]; qui restano
+     * AlarmManager e i PendingIntent per l'host.
      */
-    private var quietAlarmAtMs: Long? = QuietHoursPolicy.ALARM_UNKNOWN_MS
-    private var lastQuiet: Boolean? = null
-    /**
-     * Pausa a tempo (Piano N° 18): istante (elapsedRealtime) dell'allarme di fine pausa
-     * programmato ([SnoozePolicy.ALARM_UNKNOWN_MS] = non ancora deciso in questa istanza
-     * o allarme già consegnato, null = nessuno). Si allinea solo in [syncSnoozeAlarm].
-     */
-    private var snoozeAlarmAtMs: Long? = SnoozePolicy.ALARM_UNKNOWN_MS
+    private val quietAndSnoozeAlarmsHost = object : QuietAndSnoozeAlarmsHost {
+        override val activeKey: DeviceKey? get() = this@MusicWatchdogService.activeKey
+        override val serviceEnabled: Boolean get() = prefs.enabled
+        override val quietSchedule: QuietSchedule get() = prefs.quietSchedule
+        override val snoozeUntil: Long get() = prefs.snoozeUntil
+        override val snoozeUntilReconnect: Boolean get() = prefs.snoozeUntilReconnect
+        override val zone: ZoneId get() = ZoneId.systemDefault()
+
+        override fun currentTimeMillis(): Long = System.currentTimeMillis()
+
+        override fun effectiveFor(key: DeviceKey?): EffectiveSettings = this@MusicWatchdogService.effectiveFor(key)
+
+        override fun dropStaleSnooze(now: Long) = this@MusicWatchdogService.dropStaleSnooze(now)
+
+        override fun programQuietAlarm(next: Long?) {
+            val alarm = getSystemService(AlarmManager::class.java)
+            if (next == null) alarm.cancel(quietPendingIntent())
+            else alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, quietPendingIntent())
+        }
+
+        override fun cancelQuietAlarmIntent() {
+            getSystemService(AlarmManager::class.java)?.cancel(quietPendingIntent())
+        }
+
+        override fun programSnoozeAlarm(next: Long?) {
+            val alarm = getSystemService(AlarmManager::class.java)
+            if (next == null) alarm.cancel(snoozePendingIntent())
+            else alarm.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, next, snoozePendingIntent())
+        }
+
+        override fun cancelSnoozeAlarmIntent() {
+            getSystemService(AlarmManager::class.java)?.cancel(snoozePendingIntent())
+        }
+
+        override fun log(type: LogType, pkg: String, detail: String, value: Long) =
+            this@MusicWatchdogService.log(type, pkg, detail, value)
+    }
+
     /** Da quando la sessione dell'app scelta è in errore (elapsedRealtime), solo in memoria. */
     private var sessionErrorSince: Long? = null
 
@@ -849,7 +879,7 @@ class MusicWatchdogService : Service() {
         homeReturnRunner.clearHomeReturn()
         // Allarme alla (nuova) scadenza (Piano N° 18): se la pausa era già attiva e si
         // allunga, l'allarme si sposta; niente controlli periodici salvo eccezioni.
-        syncSnoozeAlarm(now)
+        quietAndSnoozeAlarms.syncSnoozeAlarm(now)
         log(LogType.SNOOZE, detail = "AUTO", value = minutes.toLong())
         flushLog()
         setStatus(snoozeStatus(now))
@@ -865,7 +895,7 @@ class MusicWatchdogService : Service() {
             askHold = AskOnConnectPolicy.askHold(askEpisode, askBlipPending()),
             quietHold = isQuietNow(),
             timedSnoozeAlarmArmed = SnoozePolicy.isAlarmArmed(
-                snoozeAlarmAtMs, prefs.snoozeUntil, prefs.snoozeUntilReconnect, now,
+                quietAndSnoozeAlarms.snoozeAlarmAtMs, prefs.snoozeUntil, prefs.snoozeUntilReconnect, now,
             ),
             capPollNeeded = DeviceProfiles.capsVolume(decision, effective(), music.isInCall()),
         )
@@ -883,6 +913,7 @@ class MusicWatchdogService : Service() {
         volumeGuardRunner = VolumeGuardRunner(music, SystemClockClock, HandlerScheduler(handler), VolumeGuardWatcher(this, handler), volumeGuardHost)
         volumeNudgeRunner = VolumeNudgeRunner(music, HandlerScheduler(handler), volumeGuardRunner, volumeNudgeHost)
         volumeDirector = VolumeDirector(music, SystemClockClock, volumeRampRunner, volumeGuardRunner, volumeNudgeRunner, volumeDirectorHost)
+        quietAndSnoozeAlarms = QuietAndSnoozeAlarms(SystemClockClock, quietAndSnoozeAlarmsHost)
         homeReturnRunner = HomeReturnRunner(music, SystemClockClock, HandlerScheduler(handler), homeReturnHost)
         launchFallbackNotifier = LaunchFallbackNotifier(music, SystemClockClock, HandlerScheduler(handler), launchFallbackHost)
         // Stato live di un'istanza precedente nello stesso processo: non vale più,
@@ -1003,7 +1034,7 @@ class MusicWatchdogService : Service() {
         // Pausa a tempo ancora valida dello stesso boot (riavvio del servizio, Piano
         // N° 18): allarme riarmato alla scadenza; a controllo fermo nessun allarme
         // resta da un'istanza precedente (lo cancella anche la consegna, sotto).
-        if (prefs.enabled) syncSnoozeAlarm(now) else cancelSnoozeAlarm()
+        if (prefs.enabled) quietAndSnoozeAlarms.syncSnoozeAlarm(now) else quietAndSnoozeAlarms.cancelSnoozeAlarm()
         if (ConnectGrace.startupConnect(external, now)) {
             log(LogType.OUTPUT_ON, detail = outputKind.name, name = activeKey?.name.orEmpty())
             // Uscita esterna già collegata entro 5 min dal boot: connessione di avvio, si arma
@@ -1060,8 +1091,8 @@ class MusicWatchdogService : Service() {
             // «Ferma» annulla anche la decisione sul volume alla disconnessione (Piano N° 30).
             volumeDisconnect.cancelVolumeDisconnect(updateWake = false)
             prefs.enabled = false
-            cancelQuietAlarm()
-            cancelSnoozeAlarm()
+            quietAndSnoozeAlarms.cancelQuietAlarm()
+            quietAndSnoozeAlarms.cancelSnoozeAlarm()
             clearAskEpisode()
             launchFallbackNotifier.clearLaunchFallback()
             // «Ferma»: candidato e pending Home azzerati subito (Piano N° 40).
@@ -1091,11 +1122,11 @@ class MusicWatchdogService : Service() {
         // TIME_CHANGED la riprogramma invece di credere l'allarme ancora programmato.
         if (intent?.action == ACTION_QUIET_TRANSITION) {
             if (!prefs.enabled) {
-                cancelQuietAlarm()
+                quietAndSnoozeAlarms.cancelQuietAlarm()
                 stopSelf()
                 return START_NOT_STICKY
             }
-            quietAlarmAtMs = QuietHoursPolicy.ALARM_UNKNOWN_MS
+            quietAndSnoozeAlarms.quietAlarmAtMs = QuietHoursPolicy.ALARM_UNKNOWN_MS
         }
         // Allarme di fine pausa a tempo (Piano N° 18): solo un risveglio. Se il
         // controllo è fermo non lo riaccende; se è attivo il controllo postato sotto
@@ -1105,11 +1136,11 @@ class MusicWatchdogService : Service() {
         // avvia nulla. L'allarme consegnato è consumato: stato azzerato a sconosciuto.
         if (intent?.action == ACTION_SNOOZE_END) {
             if (!prefs.enabled) {
-                cancelSnoozeAlarm()
+                quietAndSnoozeAlarms.cancelSnoozeAlarm()
                 stopSelf()
                 return START_NOT_STICKY
             }
-            snoozeAlarmAtMs = SnoozePolicy.ALARM_UNKNOWN_MS
+            quietAndSnoozeAlarms.snoozeAlarmAtMs = SnoozePolicy.ALARM_UNKNOWN_MS
         }
         when (intent?.action) {
             ACTION_SNOOZE_15 -> {
@@ -1126,7 +1157,7 @@ class MusicWatchdogService : Service() {
                 lastSnoozeActionAt = SystemClock.elapsedRealtime()
                 prefs.setReconnectSnooze(bootCount())
                 // «Fino alla connessione» non ha allarme: quello a tempo si cancella.
-                syncSnoozeAlarm()
+                quietAndSnoozeAlarms.syncSnoozeAlarm()
                 // Ingresso in pausa: l'avviso di ripartenza si cancella subito (Piano N° 39).
                 launchFallbackNotifier.clearLaunchFallback()
                 // Ingresso in pausa: anche candidato e pending Home (Piano N° 40).
@@ -1138,7 +1169,7 @@ class MusicWatchdogService : Service() {
                 cancelPauseConfirm()
                 pauseDetector.reset()
                 prefs.clearSnooze()
-                syncSnoozeAlarm()
+                quietAndSnoozeAlarms.syncSnoozeAlarm()
                 // «Riprendi» è anche l'uscita da un «Non ora» (Piano N° 25): chiude l'episodio e
                 // il controllo postato sotto rivaluta i guard e avvia.
                 clearAskEpisode()
@@ -1182,8 +1213,8 @@ class MusicWatchdogService : Service() {
         volumeNudgeRunner.cancelVolumeNudge(updateWake = false)
         volumeDisconnect.cancelVolumeDisconnect(updateWake = false)
         destroyed = true
-        cancelQuietAlarm()
-        cancelSnoozeAlarm()
+        quietAndSnoozeAlarms.cancelQuietAlarm()
+        quietAndSnoozeAlarms.cancelSnoozeAlarm()
         // Anche «Ferma» dall'app (stopService): la domanda si cancella con l'episodio.
         clearAskEpisode()
         launchFallbackNotifier.clearLaunchFallback()
@@ -1743,7 +1774,7 @@ class MusicWatchdogService : Service() {
         }
         // Pausa tolta: allarme cancellato. Pausa manuale a tempo rimasta: allarme
         // intatto alla sua scadenza (armamento idempotente, Piano N° 18).
-        syncSnoozeAlarm()
+        quietAndSnoozeAlarms.syncSnoozeAlarm()
     }
 
     /** Cambio di uscita: il rilevatore di pausa riparte da zero e la conferma in attesa si annulla. */
@@ -1767,7 +1798,7 @@ class MusicWatchdogService : Service() {
         homeReturnRunner.clearHomeReturn()
         // Allarme alla scadenza (Piano N° 18): il controllo postato da onStartCommand
         // toglie i controlli periodici e rilascia il wake lock, salvo eccezioni.
-        syncSnoozeAlarm(now)
+        quietAndSnoozeAlarms.syncSnoozeAlarm(now)
         // La fermata che segue entro 5 s è data da AlwaysMu, non dall'utente.
         lastSnoozeActionAt = SystemClock.elapsedRealtime()
         pauseIfPlaying()
@@ -2611,27 +2642,11 @@ class MusicWatchdogService : Service() {
     // Ore di silenzio (Piano N° 16)
     // ------------------------------------------------------------------
 
-    /**
-     * Stato fresco dell'elenco di fasce: ora reale e fuso di sistema riletti a ogni chiamata,
-     * mai in cache; il prossimo cambio unisce le fasce che si toccano (fine e allarme).
-     */
-    private fun quietStateNow(): QuietState =
-        QuietHoursPolicy.state(prefs.quietSchedule, System.currentTimeMillis(), ZoneId.systemDefault())
-
     /** true se adesso le ore di silenzio valgono sul dispositivo attivo (lettura fresca). */
-    private fun isQuietNow(): Boolean = isQuietFor(activeKey)
-
-    /**
-     * Ore di silenzio per [key] (Piano N° 16): nella fascia (lettura fresca, come
-     * [quietStateNow]) e il dispositivo non ha «Ignora le ore di silenzio» (AMDEV8).
-     */
-    private fun isQuietFor(key: DeviceKey?): Boolean = QuietHoursPolicy.appliesTo(
-        QuietHoursPolicy.isQuiet(prefs.quietSchedule, System.currentTimeMillis(), ZoneId.systemDefault()),
-        effectiveFor(key).ignoreQuietHours,
-    )
+    private fun isQuietNow(): Boolean = quietAndSnoozeAlarms.isQuietNow()
 
     /** Testo di stato nella fascia, con l'ora di fine se nota. */
-    private fun quietStatus(state: QuietState = quietStateNow()): String {
+    private fun quietStatus(state: QuietState = quietAndSnoozeAlarms.quietStateNow()): String {
         val next = state.nextTransitionMs ?: return getString(R.string.status_quiet)
         val hhmm = SimpleDateFormat("HH:mm", Locale.ITALY).format(Date(next))
         return getString(R.string.status_quiet_until, hhmm)
@@ -2645,29 +2660,6 @@ class MusicWatchdogService : Service() {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    /**
-     * Allarme alla prossima transizione (inizio o fine fascia): inesatto ma con risveglio
-     * ([AlarmManager.setAndAllowWhileIdle] su RTC_WAKEUP, nessun permesso di allarme esatto),
-     * così in silenzio non servono controlli periodici né wake lock. Si riprogramma solo se
-     * l'istante cambia o lo stato è sconosciuto (mai deciso, o allarme già consegnato e
-     * consumato: vedi [QuietHoursPolicy.shouldProgramAlarm]); fascia spenta o controllo
-     * fermo: nessun allarme.
-     */
-    private fun scheduleQuietAlarm(state: QuietState) {
-        val next = if (prefs.enabled) state.nextTransitionMs else null
-        if (!QuietHoursPolicy.shouldProgramAlarm(quietAlarmAtMs, next)) return
-        val alarm = getSystemService(AlarmManager::class.java)
-        if (next == null) alarm.cancel(quietPendingIntent())
-        else alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, quietPendingIntent())
-        quietAlarmAtMs = next
-    }
-
-    /** Nessun allarme di transizione: «Ferma», distruzione del servizio, allarme a controllo fermo. */
-    private fun cancelQuietAlarm() {
-        getSystemService(AlarmManager::class.java)?.cancel(quietPendingIntent())
-        quietAlarmAtMs = null
-    }
-
     /** PendingIntent dell'allarme di fine pausa: servizio, motivo RESTART, request code suo. */
     private fun snoozePendingIntent(): PendingIntent = PendingIntent.getService(
         this, REQ_SNOOZE_END,
@@ -2675,39 +2667,6 @@ class MusicWatchdogService : Service() {
             .putExtra(EXTRA_REASON, StartReason.RESTART.code),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
-
-    /**
-     * Unico punto di armamento dell'allarme di fine pausa a tempo (Piano N° 18),
-     * idempotente: allinea l'allarme programmato alla scadenza salvata
-     * ([SnoozePolicy.alarmAtMs]) e lo (ri)programma o cancella solo se l'istante
-     * cambia o lo stato è sconosciuto ([SnoozePolicy.shouldRearm]). Allarme inesatto
-     * ma con risveglio ([AlarmManager.setAndAllowWhileIdle] su
-     * ELAPSED_REALTIME_WAKEUP, la stessa base della scadenza salvata, nessun permesso
-     * di allarme esatto): può arrivare in ritardo in Doze, mai in anticipo sulla
-     * scadenza. Prima scarta una pausa stantia o di un altro boot
-     * ([dropStaleSnooze]), così non si arma mai una scadenza non valida. Lo chiamano
-     * pausa manuale e automatica, «Riprendi», «fino alla connessione», fine pausa
-     * alla connessione, avvio del servizio e ogni controllo (consegna compresa: se
-     * la pausa si è allungata riarma invece di avviare). true se l'allarme è armato
-     * alla scadenza attiva.
-     */
-    private fun syncSnoozeAlarm(now: Long = SystemClock.elapsedRealtime()): Boolean {
-        dropStaleSnooze(now)
-        val next = SnoozePolicy.alarmAtMs(prefs.snoozeUntil, prefs.snoozeUntilReconnect, now)
-        if (SnoozePolicy.shouldRearm(snoozeAlarmAtMs, next)) {
-            val alarm = getSystemService(AlarmManager::class.java)
-            if (next == null) alarm.cancel(snoozePendingIntent())
-            else alarm.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, next, snoozePendingIntent())
-            snoozeAlarmAtMs = next
-        }
-        return SnoozePolicy.isAlarmArmed(snoozeAlarmAtMs, prefs.snoozeUntil, prefs.snoozeUntilReconnect, now)
-    }
-
-    /** Nessun allarme di fine pausa: «Ferma», distruzione del servizio, allarme a controllo fermo. */
-    private fun cancelSnoozeAlarm() {
-        getSystemService(AlarmManager::class.java)?.cancel(snoozePendingIntent())
-        snoozeAlarmAtMs = null
-    }
 
     /** Contabilità della musica che suona (backoff, prima nota, rilevatore) e suo testo di stato. */
     private fun notePlaying(now: Long, selectedPackage: String?): StatusText {
@@ -2775,17 +2734,12 @@ class MusicWatchdogService : Service() {
         // allarme alla prossima transizione e tentativo a cavallo della fascia annullato
         // subito. Nessun bypass: «Controlla ora», «Riprendi» e «Avvia» della domanda
         // arrivano tutti qui e nella fascia non avviano nulla.
-        val quietState = quietStateNow()
-        QuietHoursPolicy.transitionLogDetail(lastQuiet, quietState.quiet)?.let {
-            log(LogType.QUIET, detail = it)
-        }
-        lastQuiet = quietState.quiet
-        scheduleQuietAlarm(quietState)
+        val quietState = quietAndSnoozeAlarms.observeQuietOnCheck()
         // Allarme di fine pausa allineato a ogni controllo (Piano N° 18): alla
         // consegna, se la pausa si è allungata, riarma alla nuova scadenza e il ramo
         // pausa qui sotto non avvia nulla; se è scaduta o tolta, cancella. Prima del
         // wake lock, così la decisione di dormire vede l'allarme già armato.
-        syncSnoozeAlarm()
+        quietAndSnoozeAlarms.syncSnoozeAlarm()
         // Avviso di ripartenza (Piano N° 39): episodio scaduto o guardie cadute
         // (uscita non ammessa, musica in riproduzione, chiamata, silenzio, pausa)
         // lo cancellano subito, anche con un tentativo in corso o in finestra
@@ -3000,7 +2954,7 @@ class MusicWatchdogService : Service() {
                 // cadenza pianificata come prima; la chiamata sotto Android 12 è già
                 // callRequiresPolling qui sopra.
                 timedSnoozeAlarmArmed = SnoozePolicy.isAlarmArmed(
-                    snoozeAlarmAtMs, prefs.snoozeUntil, prefs.snoozeUntilReconnect, now,
+                    quietAndSnoozeAlarms.snoozeAlarmAtMs, prefs.snoozeUntil, prefs.snoozeUntilReconnect, now,
                 ),
                 capPollNeeded = DeviceProfiles.capsVolume(startDecision(now), eff, inCall),
                 watchedSessionPlaying = playing && music.watchedSessionPlaying(),
@@ -4418,7 +4372,7 @@ class MusicWatchdogService : Service() {
         val now = SystemClock.elapsedRealtime()
         val decision = startDecision(now)
         val snoozeAlarmArmed = SnoozePolicy.isAlarmArmed(
-            snoozeAlarmAtMs, prefs.snoozeUntil, prefs.snoozeUntilReconnect, now,
+            quietAndSnoozeAlarms.snoozeAlarmAtMs, prefs.snoozeUntil, prefs.snoozeUntilReconnect, now,
         )
         val hold = WakePolicy.shouldHold(
             keepAwake = prefs.keepAwake && prefs.enabled,

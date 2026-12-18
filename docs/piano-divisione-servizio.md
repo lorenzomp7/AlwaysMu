@@ -196,6 +196,18 @@ In ordine di rischio crescente, ognuna con i suoi test di caratterizzazione:
    (apertura, Play, nessun nuovo avviso), chiusura con swipe, scadenza dopo 60 s e notifiche spente (riga NONOTIF).
 3. **Fasce di silenzio e allarmi** (3944–4035) → `QuietAndSnoozeAlarms`. Pixel: fascia che inizia
    a schermo spento; pausa 1 h. Rischio medio (allarmi).
+   Stato: **fatto, da provare** sul Pixel (Piano N° 69, passo 6.3, E8): `QuietAndSnoozeAlarms.kt` (con
+   `QuietAndSnoozeAlarmsHost`), `QuietAndSnoozeAlarmsTest` e `FakeQuietAndSnoozeAlarmsHost`. Corpi spostati parola per
+   parola (`quietStateNow`, `isQuietNow`, `isQuietFor`, `scheduleQuietAlarm`, `cancelQuietAlarm`, `syncSnoozeAlarm`,
+   `cancelSnoozeAlarm` e i tre stati `quietAlarmAtMs`, `lastQuiet`, `snoozeAlarmAtMs`); cambiano solo `SystemClock` →
+   `clock`, `prefs.*` e `activeKey` → `host.*`, `System.currentTimeMillis()` → `host.currentTimeMillis()` e
+   `ZoneId.systemDefault()` → `host.zone`. Deviazioni: (1) le chiamate ad AlarmManager e i PendingIntent restano nel servizio
+   dietro l'host (`programQuietAlarm`, `programSnoozeAlarm`, `cancelQuietAlarmIntent`, `cancelSnoozeAlarmIntent`), con la
+   cancellazione con `?.` e la programmazione non-null come prima; (2) funzione nuova `observeQuietOnCheck()` con le righe di
+   `runCheck` sulla fascia (unico tocco a `runCheck`); (3) `currentTimeMillis` e `zone` nuovi nell'host. Nel servizio restano
+   `quietStatus`, `quietPendingIntent`, `snoozePendingIntent` e `isQuietNow` come delega di una riga (19 punti). Prova sul Pixel:
+   fascia che inizia a schermo spento (riga QUIET START, nessun controllo periodico, uscita a fine fascia), «Pausa 1 h»
+   (allarme alla scadenza, ripresa) e «Ferma» durante una pausa.
 4. **«Chiedi alla connessione»** (3125–3559) → `AskOnConnectFlow`. Pixel: domanda alla
    connessione, «Non ora», «Apri app», timeout di 2 min, lampo. Rischio medio.
 5. **Notifica e stato** (5622–5893) → `ServiceNotifier`. Rischio basso, ma tocca tutto.
