@@ -55,6 +55,8 @@ Regole e pause → [docs/regole-e-pause.md](docs/regole-e-pause.md)
 - `SnoozePolicy.kt`, `PauseDetector.kt`: pause dalla notifica e pausa dell'utente.
 - `ConnectGrace.kt`, `ConnectionTimingPolicy.kt`: tolleranza dopo la connessione e suo apprendimento.
 - `AskOnConnectPolicy.kt`, `AskOpenActivity.kt`: «chiedi alla connessione» e il suo pulsante «Apri app».
+- `AskOnConnectFlow.kt` (con `AskOnConnectHost`): episodio, attese, lampo e cancello della domanda tolti dal servizio (Piano N° 69,
+  passo 6.4); la notifica Android della domanda (costruzione e invio) resta nel servizio, dietro l'host.
 - `WakePolicy.kt`, `IdleCheckPolicy.kt`, `AfterCall.kt`: wake lock, controlli a riposo, chiamate.
 - `QuietHoursPolicy.kt` (`QuietWindow`, `QuietSchedule`), `QuietScheduleCodec.kt`: fasce di silenzio (elenco, formato AMQH1), per dispositivo con `appliesTo`.
 

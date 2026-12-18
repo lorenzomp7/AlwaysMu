@@ -210,6 +210,30 @@ In ordine di rischio crescente, ognuna con i suoi test di caratterizzazione:
    (allarme alla scadenza, ripresa) e «Ferma» durante una pausa.
 4. **«Chiedi alla connessione»** (3125–3559) → `AskOnConnectFlow`. Pixel: domanda alla
    connessione, «Non ora», «Apri app», timeout di 2 min, lampo. Rischio medio.
+   Stato: **fatto, da provare** sul Pixel (Piano N° 69, passo 6.4, E9): `AskOnConnectFlow.kt` (con `AskOnConnectHost`),
+   `AskOnConnectFlowTest` e `FakeAskOnConnectHost`. Corpi spostati parola per parola (`armAsk`, `activatePendingAsk`,
+   `addAskPending`, `removeAskPending`, `clearAskEpisode`, `sameAskDevice`, `askBlipPending`, `onAskOutputChanged`, il lampo,
+   `askGateThenStart`, `presentAsk`, `onAskAnswer` e gli stati `askEpisode`, `askKey`, `askPendingKeys`, `askSeq`,
+   `askDeclinedNoNotif`, `askBlipUntilMs`); cambiano solo `SystemClock.elapsedRealtime()` → `clock.elapsedRealtime()`,
+   `handler.removeCallbacks`/`postDelayed(askBlipRunnable)` → `scheduler.cancel`/`postDelayed(ASK_BLIP_TOKEN)`,
+   `prefs.enabled` → `host.serviceEnabled`, `music.<metodo>()` e le letture di `activeKey`, `outputKind`, `lastOutputEventAt`,
+   `attemptInProgress`, `destroyed` → `host.*`, `getString(R.string.…)` del cancello → `host.waitOutputStatus()`,
+   `host.startingWaitStatus(label)`, `host.startingWaitOtherStatus()`. Deviazioni: (1) `presentAsk` divisa come in 6.2: stato,
+   registro e ordine restano nel flusso, costruzione e invio della notifica (da `val open` al `notify`) passano parola per
+   parola in `notifyAsk` del servizio, che torna `false` al posto del `catch`; ora `askEpisode = presented(...)` precede la
+   costruzione (che non legge l'episodio): l'unica differenza teorica è che un'eccezione nella costruzione lascerebbe
+   PRESENTED; (2) la cancellazione della notifica in `onAskAnswer` (senza `?.`) e quella di `clearAskEpisode` (con `?.`) sono
+   due metodi host distinti (`cancelAskNotificationOnAnswer`, `cancelAskNotification`), così non cambia nemmeno il caso
+   impossibile di NotificationManager nullo; (3) `onConnectGraceOpened(now, graceMs)` nuova, con le righe del lampo di
+   `openConnectGrace`; (4) il Runnable del lampo diventa token `ASK_BLIP_TOKEN` (`HandlerScheduler` usa lo stesso `Handler`:
+   `removeCallbacksAndMessages(null)` di «Ferma» e `onDestroy` lo svuota come prima); (5) `askPendingKeys` è un
+   `LinkedHashSet` pubblico in lettura (l'host del servizio lo espone come `Set`), `askEpisode` e `askDeclinedNoNotif` hanno il
+   setter privato; (6) `ASK_DEFER_MS` e `ASK_BLIP_ROUTING_MS` passano nel companion del flusso. Nel servizio restano
+   `matchesKey`, `askWaitingStatus`, `askDeclinedStatus`, `canPresentAsk`, `askOpenAction`, `askAction`, le costanti delle
+   notifiche e la cancellazione in `onCreate`. Non testata (non raggiungibile): la scadenza del lampo in anticipo
+   (`now < askBlipUntilMs`), perché ogni allungamento riprogramma la scadenza. Prova sul Pixel: domanda alla connessione,
+   «Avvia», «Non ora» e swipe, «Apri app», scadenza di 2 min, lampo del Bluetooth entro 5 s (episodio conservato, nessun secondo
+   SHOWN) e notifiche dell'app spente (stato NONOTIF).
 5. **Notifica e stato** (5622–5893) → `ServiceNotifier`. Rischio basso, ma tocca tutto.
 Da non toccare in queste sessioni: `runCheck`/`startPlayback`/tentativo (4069–5465), il cuore
 del servizio; si valuta solo dopo i passi 1–6, con l'obiettivo dell'Excel di scendere sotto le

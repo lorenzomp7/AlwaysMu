@@ -430,6 +430,17 @@ class HardcodedTest(unittest.TestCase):
         )
 
 
+    def test_nessun_set_status_hardcoded_nelle_classi_spostate(self):
+        # Le classi tolte dal servizio (Piano N° 69, passi 6.3-6.5) non devono riportare
+        # testi di stato scritti nel codice: i testi arrivano dall'host o da strings.xml.
+        for nome in ("QuietAndSnoozeAlarms.kt", "AskOnConnectFlow.kt", "ServiceNotifier.kt"):
+            percorso = SOURCES / nome
+            if not percorso.exists():
+                continue
+            with self.subTest(file=nome):
+                self.assertEqual(set_status_hardcoded(percorso.read_text(encoding="utf-8")), [])
+
+
 class SondeTest(unittest.TestCase):
     """Casi che le guardie devono respingere (prima passavano) e casi
     limite che devono restare validi."""

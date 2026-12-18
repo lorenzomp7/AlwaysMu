@@ -112,8 +112,15 @@ class RisoluzioneTest(unittest.TestCase):
             start.index("attemptInProgress = true"),
         )
         # Anche il cancello «chiedi» non presenta domande a vuoto.
-        gate = corpo(service, "private fun askGateThenStart(")
-        self.assertIn("music.defaultMusicAppResolution().decision.fallback", gate)
+        # Dal passo 6.4 (Piano N° 69) il cancello sta in AskOnConnectFlow.kt e legge la
+        # risoluzione fresca dall'host, che la chiede a music.defaultMusicAppResolution().
+        gate = corpo(sorgente("AskOnConnectFlow.kt"), "fun askGateThenStart(")
+        self.assertIn("host.defaultMusicAppResolution().decision.fallback", gate)
+        self.assertIn(
+            "override fun defaultMusicAppResolution(): DefaultMusicAppResolution = "
+            "music.defaultMusicAppResolution()",
+            service,
+        )
         # La scelta non viene mai riscritta dal servizio.
         self.assertNotIn("prefs.selectedApp =", service)
         # Risolta senza launcher: pacchetto risolto usato per i comandi
