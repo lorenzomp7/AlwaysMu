@@ -122,8 +122,6 @@ class MusicWatchdogService : Service() {
     private var offlineSeenSinceOnline = false
     /** Fine dell'ultimo tentativo (elapsedRealtime), 0 = nessuno: salita in attesa (Piano N° 28). */
     private var attemptEndedAtMs = 0L
-    /** Scritture dello stato ([setStatus]), solo in memoria. */
-    private var statusSeq = 0L
     private var playingStatusSeq = -1L
     private var lastTitleRefreshAtMs: Long? = null
     /**
@@ -172,61 +170,16 @@ class MusicWatchdogService : Service() {
     private var volumeOverride = VolumeOverrideState()
 
     /**
-     * Sorveglianza del volume dopo la connessione (Piano N° 11, [VolumeGuardPolicy]),
-     * solo in memoria: finestra in corso con il suo [VolumeGuardWatcher] (acceso solo
-     * nella finestra), applicazione in attesa che l'uscita si stabilizzi, connessione e
-     * dispositivo già sorvegliati (una finestra per connessione) e cambio a mano che
-     * blocca le imposizioni successive per la stessa connessione e target. Le chiavi
-     * (col nome) mai in registro, stato o log.
+     * Sorveglianza del volume dopo la connessione (Piano N° 11), creata in [onCreate] subito dopo
+     * [volumeRampRunner] (Piano N° 69, passo 4): finestra, applicazione in attesa, dispositivo già
+     * sorvegliato e blocco dopo un cambio a mano stanno in [VolumeGuardRunner].
      */
-    private var volumeGuard: VolumeGuardState? = null
-    private val volumeGuardWatcher by lazy { VolumeGuardWatcher(this, handler) }
+    private lateinit var volumeGuardRunner: VolumeGuardRunner
 
     /** Volume letto prima della prima applicazione della connessione (quello che Android ripristina). */
     private var firstApplyFromIndex: Int? = null
     private var connectVolumeAppliedId: Long? = null
     private var connectPreStartAtMs = 0L
-    private var guardedConnectionId: Long? = null
-    private var guardedKey: DeviceKey? = null
-    private var guardStoppedConnectionId: Long? = null
-    private var guardStoppedKey: DeviceKey? = null
-    private var guardStoppedTargetIndex: Int? = null
-
-    private class PendingVolumeApply(val key: DeviceKey?, val connectionId: Long, val atConnect: Boolean = false, val atStart: Boolean = atConnect)
-
-    private var pendingVolumeApply: PendingVolumeApply? = null
-
-    /**
-     * Ri-sincronizzazione del volume in corso (Piano N° 43,
-     * [VolumeNudgePolicy]), solo in memoria: passo già applicato
-     * ([stepIndex]), ripristino al target programmato dopo
-     * [VolumeNudgePolicy.STEP_GAP_MS] con [VOLUME_NUDGE_TOKEN]. Chiave,
-     * connessione e target sono quelli della prima applicazione: mai un
-     * ripiego su chiave o connessione fresche. La chiave (col nome) mai
-     * in registro, stato o log.
-     */
-    private class PendingVolumeNudge(
-        val key: DeviceKey,
-        val connectionId: Long,
-        val targetIndex: Int,
-        val stepIndex: Int,
-    )
-
-    private var pendingVolumeNudge: PendingVolumeNudge? = null
-
-    /**
-     * Cancellazione della ri-sincronizzazione rimandata (Piano N° 43):
-     * il pending è stato annullato mentre l'uscita attiva non era il suo
-     * dispositivo (lampo, instradamento sull'uscita di ripiego), quindi
-     * il volume letto allora era quello del ripiego e non ha deciso
-     * nulla sull'atteso. Al ritorno del dispositivo
-     * ([resolveCancelledVolumeNudgeOnReturn]) si rilegge il suo volume:
-     * ancora al passo atteso azzerato e target riapplicabile, diverso
-     * intervento e atteso resta. Nessun timer e nessun wake lock: lo
-     * risolve il refresh del ritorno o la prima applicazione/tetto su
-     * quel dispositivo; una nuova connessione lo scarta.
-     */
-    private var cancelledVolumeNudgeAwaitingReturn: PendingVolumeNudge? = null
 
     /** Volume alla disconnessione (Piano N° 30), creato in [onCreate] subito dopo [music] (Piano N° 69). */
     private lateinit var volumeDisconnect: VolumeDisconnect
@@ -246,18 +199,18 @@ class MusicWatchdogService : Service() {
             }
 
         override fun volumeWorkBlocksObservation(key: DeviceKey): Boolean {
-            if (volumeGuard != null || pendingVolumeApply != null || pendingVolumeNudge != null) return true
-            if (cancelledVolumeNudgeAwaitingReturn?.let { matchesKey(it.key, key) && it.connectionId == volumeConnectionId } == true) return true
+            if (volumeGuardRunner.volumeGuard != null || volumeGuardRunner.pendingVolumeApply != null || volumeNudgeRunner.pendingVolumeNudge != null) return true
+            if (volumeNudgeRunner.cancelledVolumeNudgeAwaitingReturn?.let { matchesKey(it.key, key) && it.connectionId == volumeConnectionId } == true) return true
             return false
         }
 
         override fun isNudgeStep(key: DeviceKey, connectionId: Long, index: Int): Boolean {
-            pendingVolumeNudge?.let {
+            volumeNudgeRunner.pendingVolumeNudge?.let {
                 if (matchesKey(it.key, key) && it.connectionId == connectionId &&
                     index == it.stepIndex
                 ) return true
             }
-            cancelledVolumeNudgeAwaitingReturn?.let {
+            volumeNudgeRunner.cancelledVolumeNudgeAwaitingReturn?.let {
                 if (matchesKey(it.key, key) && it.connectionId == connectionId &&
                     index == it.stepIndex
                 ) return true
@@ -271,7 +224,7 @@ class MusicWatchdogService : Service() {
                 volumeOverride.expectedIndex == null &&
                 matchesKey(volumeOverride.outputKey, key) &&
                 volumeOverride.connectionId == volumeConnectionId &&
-                guardedConnectionId == volumeConnectionId && matchesKey(guardedKey, key)
+                volumeGuardRunner.guardedConnectionId == volumeConnectionId && matchesKey(volumeGuardRunner.guardedKey, key)
         }
 
         override fun log(type: LogType, detail: String, value: Long) =
@@ -291,7 +244,7 @@ class MusicWatchdogService : Service() {
         override val lastConnectedKey: DeviceKey? get() = this@MusicWatchdogService.lastConnectedKey
         override val destroyed: Boolean get() = this@MusicWatchdogService.destroyed
         override val serviceEnabled: Boolean get() = prefs.enabled
-        override val askEpisode: AskEpisode get() = this@MusicWatchdogService.askEpisode
+        override val askEpisode: AskEpisode get() = askOnConnectFlow.askEpisode
         override val firstApplyFromIndex: Int? get() = this@MusicWatchdogService.firstApplyFromIndex
         override var volumeOverride: VolumeOverrideState
             get() = this@MusicWatchdogService.volumeOverride
@@ -307,9 +260,65 @@ class MusicWatchdogService : Service() {
             this@MusicWatchdogService.noteAppliedVolume(index, key, connectionId)
 
         override fun maybeNudgeThenArmGuard(targetIndex: Int, noteAppliedOnSkip: Boolean, allowNudge: Boolean) =
-            this@MusicWatchdogService.maybeNudgeThenArmGuard(targetIndex, noteAppliedOnSkip, allowNudge)
+            volumeNudgeRunner.maybeNudgeThenArmGuard(targetIndex, noteAppliedOnSkip, allowNudge)
 
-        override fun markVolumeGuarded(key: DeviceKey?) = this@MusicWatchdogService.markVolumeGuarded(key)
+        override fun markVolumeGuarded(key: DeviceKey?) = volumeGuardRunner.markVolumeGuarded(key)
+
+        override fun updateWakeLock() = this@MusicWatchdogService.updateWakeLock()
+    }
+
+    private val volumeGuardHost = object : VolumeGuardHost {
+        override val activeKey: DeviceKey? get() = this@MusicWatchdogService.activeKey
+        override val volumeConnectionId: Long get() = this@MusicWatchdogService.volumeConnectionId
+        override val lastConnectedKey: DeviceKey? get() = this@MusicWatchdogService.lastConnectedKey
+        override val destroyed: Boolean get() = this@MusicWatchdogService.destroyed
+        override val serviceEnabled: Boolean get() = prefs.enabled
+        override val askEpisode: AskEpisode get() = askOnConnectFlow.askEpisode
+        override val attemptInProgress: Boolean get() = this@MusicWatchdogService.attemptInProgress
+        override val firstApplyFromIndex: Int? get() = this@MusicWatchdogService.firstApplyFromIndex
+        override var connectVolumeAppliedId: Long?
+            get() = this@MusicWatchdogService.connectVolumeAppliedId
+            set(value) {
+                this@MusicWatchdogService.connectVolumeAppliedId = value
+            }
+        override var volumeOverride: VolumeOverrideState
+            get() = this@MusicWatchdogService.volumeOverride
+            set(value) {
+                this@MusicWatchdogService.volumeOverride = value
+            }
+        override var deviceProfilesRaw: String?
+            get() = prefs.deviceProfilesRaw
+            set(value) {
+                prefs.deviceProfilesRaw = value
+            }
+
+        override fun effective(): EffectiveSettings = this@MusicWatchdogService.effective()
+
+        override fun effectiveFor(key: DeviceKey?): EffectiveSettings = this@MusicWatchdogService.effectiveFor(key)
+
+        override fun isQuietNow(): Boolean = this@MusicWatchdogService.isQuietNow()
+
+        override fun startDecision(now: Long, kind: OutputKind, key: DeviceKey?): OutputDecision =
+            this@MusicWatchdogService.startDecision(now, kind, key)
+
+        override fun refreshOutput() = this@MusicWatchdogService.refreshOutput()
+
+        override fun postCheck() = this@MusicWatchdogService.postCheck()
+
+        override fun applyVolumeWithOverride(
+            percent: Int, enforce: Boolean, bypassSettle: Boolean, atConnect: Boolean, atStart: Boolean,
+        ) = volumeDirector.applyVolumeWithOverride(
+            percent, enforce, bypassSettle = bypassSettle, atConnect = atConnect, atStart = atStart,
+        )
+
+        override fun noteAppliedVolume(index: Int, key: DeviceKey?, connectionId: Long) =
+            this@MusicWatchdogService.noteAppliedVolume(index, key, connectionId)
+
+        override fun updateConnectionObserved(key: DeviceKey?, connectionId: Long, index: Int, now: Long) =
+            volumeDisconnect.updateConnectionObserved(key, connectionId, index, now)
+
+        override fun noteValidatedVolume(index: Int, key: DeviceKey?, connectionId: Long) =
+            volumeDisconnect.noteValidatedVolume(index, key, connectionId)
 
         override fun updateWakeLock() = this@MusicWatchdogService.updateWakeLock()
     }
@@ -319,77 +328,324 @@ class MusicWatchdogService : Service() {
         volumeDisconnect.noteAppliedVolume(index, key, connectionId)
 
     /**
-     * «Chiedi alla connessione» (Piano N° 25), solo in memoria: episodio corrente, dispositivo a
-     * cui appartiene (mai in stato, notifica o registro), contatore degli episodi per scartare
-     * le risposte vecchie e se il rifiuto è per notifiche disattivate (testo di stato diverso).
+     * Ri-sincronizzazione del volume (Piano N° 43), creata in [onCreate] subito dopo
+     * [volumeGuardRunner] (Piano N° 69, passo 5): il passo in corso e la cancellazione rimandata
+     * stanno in [VolumeNudgeRunner].
      */
-    private var askEpisode = AskEpisode()
-    private var askKey: DeviceKey? = null
+    private lateinit var volumeNudgeRunner: VolumeNudgeRunner
+
+    private val volumeNudgeHost = object : VolumeNudgeHost {
+        override val activeKey: DeviceKey? get() = this@MusicWatchdogService.activeKey
+        override val volumeConnectionId: Long get() = this@MusicWatchdogService.volumeConnectionId
+        override val lastConnectedKey: DeviceKey? get() = this@MusicWatchdogService.lastConnectedKey
+        override val destroyed: Boolean get() = this@MusicWatchdogService.destroyed
+        override val serviceEnabled: Boolean get() = prefs.enabled
+        override var volumeOverride: VolumeOverrideState
+            get() = this@MusicWatchdogService.volumeOverride
+            set(value) {
+                this@MusicWatchdogService.volumeOverride = value
+            }
+
+        override fun effectiveFor(key: DeviceKey?): EffectiveSettings = this@MusicWatchdogService.effectiveFor(key)
+
+        override fun noteAppliedVolume(index: Int, key: DeviceKey?, connectionId: Long) =
+            this@MusicWatchdogService.noteAppliedVolume(index, key, connectionId)
+
+        override fun log(type: LogType, detail: String, value: Long) =
+            this@MusicWatchdogService.log(type, detail = detail, value = value)
+
+        override fun flushLog() = this@MusicWatchdogService.flushLog()
+
+        override fun updateWakeLock() = this@MusicWatchdogService.updateWakeLock()
+    }
+
     /**
-     * Dispositivi collegati con l'opt-in acceso mentre un altro era attivo (Piano N° 25): la
-     * domanda è in attesa e si arma quando diventano attivi, prima del primo avvio su di loro
-     * ([AskOnConnectPolicy.onActive]), anche se l'instradamento ci arriva senza una nuova
-     * connessione. Solo in memoria (mai in stato, notifica o registro), consumata alla prima
-     * attivazione o a una nuova connessione vera dello stesso dispositivo; uno scollegamento non
-     * la toglie, così un ricollegamento lampo la conserva come l'episodio.
+     * Applicazione del volume (Piano N° 11, 28, 29, 43), creata in [onCreate] subito dopo
+     * [volumeNudgeRunner] (Piano N° 69, passo 5): l'unico punto che imposta il volume scelto.
+     * Il servizio chiama ancora direttamente i runner per accensione, spegnimento, «Ferma» e
+     * cambio uscita.
      */
-    private val askPendingKeys = LinkedHashSet<DeviceKey>()
-    private var askSeq = 0L
-    private var askDeclinedNoNotif = false
+    private lateinit var volumeDirector: VolumeDirector
+
+    private val volumeDirectorHost = object : VolumeDirectorHost {
+        override val activeKey: DeviceKey? get() = this@MusicWatchdogService.activeKey
+        override val volumeConnectionId: Long get() = this@MusicWatchdogService.volumeConnectionId
+        override val connectedAt: Long get() = this@MusicWatchdogService.connectedAt
+        override val attemptInProgress: Boolean get() = this@MusicWatchdogService.attemptInProgress
+        override val attemptPlayingSeen: Boolean get() = this@MusicWatchdogService.attemptPlayingSeen
+        override val attemptVolume: Int get() = this@MusicWatchdogService.attemptVolume
+        override val attemptEff: EffectiveSettings? get() = this@MusicWatchdogService.attemptEff
+        override var volumeOverride: VolumeOverrideState
+            get() = this@MusicWatchdogService.volumeOverride
+            set(value) {
+                this@MusicWatchdogService.volumeOverride = value
+            }
+        override var firstApplyFromIndex: Int?
+            get() = this@MusicWatchdogService.firstApplyFromIndex
+            set(value) {
+                this@MusicWatchdogService.firstApplyFromIndex = value
+            }
+        override var connectPreStartAtMs: Long
+            get() = this@MusicWatchdogService.connectPreStartAtMs
+            set(value) {
+                this@MusicWatchdogService.connectPreStartAtMs = value
+            }
+
+        override fun isAnyMusicPlaying(): Boolean = music.isAnyMusicPlaying()
+
+        override fun isQuietNow(): Boolean = this@MusicWatchdogService.isQuietNow()
+
+        override fun startDecision(now: Long): OutputDecision = this@MusicWatchdogService.startDecision(now)
+
+        override fun noteAppliedVolume(index: Int, key: DeviceKey?, connectionId: Long) =
+            this@MusicWatchdogService.noteAppliedVolume(index, key, connectionId)
+    }
+
+    private lateinit var askOnConnectFlow: AskOnConnectFlow
+
     /**
-     * Lampo in corso (Piano N° 25): fine della finestra entro cui il dispositivo della domanda
-     * può ricollegarsi conservando l'episodio (0 = nessun lampo). Fase, notifica presentata e
-     * scadenza originale restano; oltre la finestra lo scollegamento è vero e l'episodio si
-     * chiude con ricontrollo. Un ricollegamento lampo allunga la fine fino a fine finestra di
-     * tolleranza, così l'instradamento ha tempo di tornare su di lui.
+     * «Chiedi alla connessione» (Piano N° 25), creato in [onCreate] dopo [launchFallbackNotifier]
+     * (Piano N° 69, passo 6.4): episodio, attese, lampo e cancello stanno in [AskOnConnectFlow],
+     * solo in memoria; qui restano le letture del servizio per l'host, i testi, la notifica della
+     * domanda e la sua cancellazione.
      */
-    private var askBlipUntilMs = 0L
-    private val askBlipRunnable = Runnable { onAskBlipExpired() }
+    private val askOnConnectHost = object : AskOnConnectHost {
+        override val activeKey: DeviceKey? get() = this@MusicWatchdogService.activeKey
+        override val outputKind: OutputKind get() = this@MusicWatchdogService.outputKind
+        override val lastOutputEventAt: Long get() = this@MusicWatchdogService.lastOutputEventAt
+        override val attemptInProgress: Boolean get() = this@MusicWatchdogService.attemptInProgress
+        override val destroyed: Boolean get() = this@MusicWatchdogService.destroyed
+        override val serviceEnabled: Boolean get() = prefs.enabled
+
+        override fun effective(): EffectiveSettings = this@MusicWatchdogService.effective()
+
+        override fun effectiveFor(key: DeviceKey?): EffectiveSettings = this@MusicWatchdogService.effectiveFor(key)
+
+        override fun packageFor(appKey: String): String? = this@MusicWatchdogService.packageFor(appKey)
+
+        override fun isQuietNow(): Boolean = this@MusicWatchdogService.isQuietNow()
+
+        override fun quietStatus(): String = this@MusicWatchdogService.quietStatus()
+
+        override fun defaultMusicAppResolution(): DefaultMusicAppResolution = music.defaultMusicAppResolution()
+
+        override fun defaultMusicAppFallbackStatus(fallback: DefaultMusicAppFallback): String =
+            this@MusicWatchdogService.defaultMusicAppFallbackStatus(fallback)
+
+        override fun playbackPhase(): PlaybackPhase = music.playbackPhase()
+
+        override fun isStartingFor(pkg: String): Boolean = music.isStartingFor(pkg)
+
+        override fun startPlayback() = this@MusicWatchdogService.startPlayback()
+
+        override fun postCheck() = this@MusicWatchdogService.postCheck()
+
+        override fun scheduleNext(delayMs: Long) = this@MusicWatchdogService.scheduleNext(delayMs)
+
+        override fun refreshOutput(now: Long) = this@MusicWatchdogService.refreshOutput(now)
+
+        override fun updateWakeLock() = this@MusicWatchdogService.updateWakeLock()
+
+        override fun setStatus(text: String) = this@MusicWatchdogService.setStatus(text)
+
+        override fun waitOutputStatus(): String = getString(R.string.status_wait_output)
+
+        override fun startingWaitStatus(label: String): String = getString(R.string.status_starting_wait, label)
+
+        override fun startingWaitOtherStatus(): String = getString(R.string.status_starting_wait_other)
+
+        override fun askWaitingStatus(selectedApp: MusicApp): String =
+            this@MusicWatchdogService.askWaitingStatus(selectedApp)
+
+        override fun askDeclinedStatus(): String = this@MusicWatchdogService.askDeclinedStatus()
+
+        override fun canPresentAsk(): Boolean = this@MusicWatchdogService.canPresentAsk()
+
+        override fun notifyAsk(episodeId: Long, selectedApp: MusicApp): Boolean =
+            this@MusicWatchdogService.notifyAsk(episodeId, selectedApp)
+
+        override fun cancelAskNotification() {
+            getSystemService(NotificationManager::class.java)?.cancel(ASK_NOTIFICATION_ID)
+        }
+
+        override fun cancelAskNotificationOnAnswer() {
+            getSystemService(NotificationManager::class.java).cancel(ASK_NOTIFICATION_ID)
+        }
+
+        override fun log(type: LogType, pkg: String, detail: String, value: Long) =
+            this@MusicWatchdogService.log(type, pkg, detail, value)
+
+        override fun flushLog() = this@MusicWatchdogService.flushLog()
+    }
+
     /**
-     * Avviso di ripartenza (Piano N° 39, [LaunchFallbackPolicy]), solo in
-     * memoria: candidato armato nel tentativo in corso, episodio presentato
-     * (id monotono, pacchetto e istante di presentazione; id 0 = nessuno),
-     * fine della finestra del tocco (elapsedRealtime, 0 = nessuna) e
-     * tentativo per cui la finestra è stata armata, per non ri-notificare
-     * l'episodio se la finestra scade prima dell'invio. Mai etichette o
-     * dispositivi nel registro: l'etichetta sta solo nel candidato, per il
-     * testo della notifica.
+     * Avviso di ripartenza (Piano N° 39, [LaunchFallbackPolicy]), creato in [onCreate] subito dopo
+     * [homeReturnRunner] (Piano N° 69, passo 6): candidato, episodio presentato, scadenza e
+     * finestra del tocco stanno in [LaunchFallbackNotifier], solo in memoria. Qui restano la
+     * parte Android (notifica, canale, permessi) e le costanti.
      */
-    private var launchFallbackCandidate: LaunchFallbackPolicy.Candidate? = null
-    private var launchFallbackSeq = 0L
-    private var launchFallbackEpisodeId = 0L
-    private var launchFallbackPkg = ""
-    private var launchFallbackPresentedAtMs = 0L
-    private var launchFallbackTapUntilMs = 0L
-    private var launchFallbackTapPkg = ""
-    private var launchFallbackTapAttemptSeq = -1
+    private lateinit var launchFallbackNotifier: LaunchFallbackNotifier
+
+    private val launchFallbackHost = object : LaunchFallbackHost {
+        override val attemptSeq: Int get() = this@MusicWatchdogService.attemptSeq
+        override val attemptInProgress: Boolean get() = this@MusicWatchdogService.attemptInProgress
+        override val destroyed: Boolean get() = this@MusicWatchdogService.destroyed
+        override val serviceEnabled: Boolean get() = prefs.enabled
+        override val snoozeUntil: Long get() = prefs.snoozeUntil
+        override val snoozeUntilReconnect: Boolean get() = prefs.snoozeUntilReconnect
+        override val askEpisode: AskEpisode get() = askOnConnectFlow.askEpisode
+        override val askPendingKeys: Set<DeviceKey> get() = askOnConnectFlow.askPendingKeys
+        override val sessionErrorSince: Long? get() = this@MusicWatchdogService.sessionErrorSince
+        override val sdkInt: Int get() = Build.VERSION.SDK_INT
+
+        override fun isQuietNow(): Boolean = this@MusicWatchdogService.isQuietNow()
+
+        override fun dropStaleSnooze(now: Long) = this@MusicWatchdogService.dropStaleSnooze(now)
+
+        override fun startDecisionNow(now: Long): OutputDecision = this@MusicWatchdogService.startDecisionNow(now)
+
+        override fun isAnyMusicPlaying(): Boolean = music.isAnyMusicPlaying()
+
+        override fun playbackPhase(): PlaybackPhase = music.playbackPhase()
+
+        override fun canPresentLaunchFallback(): Boolean = this@MusicWatchdogService.canPresentLaunchFallback()
+
+        override fun notifyLaunchFallback(episodeId: Long, candidate: LaunchFallbackPolicy.Candidate): Boolean =
+            this@MusicWatchdogService.notifyLaunchFallback(episodeId, candidate)
+
+        override fun cancelLaunchFallbackNotification() {
+            getSystemService(NotificationManager::class.java)?.cancel(LAUNCH_FALLBACK_NOTIFICATION_ID)
+        }
+
+        override fun log(type: LogType, pkg: String, detail: String, value: Long) =
+            this@MusicWatchdogService.log(type, pkg, detail, value)
+
+        override fun flushLog() = this@MusicWatchdogService.flushLog()
+    }
+
     /**
-     * Ritorno alla Home (Piano N° 40, [HomeReturnPolicy]), solo in memoria:
-     * candidato armato all'apertura riuscita dell'app musicale nel tentativo
-     * in corso, pending consumato a PLAYING verificato e in attesa del fuoco
-     * dopo [HomeReturnPolicy.HOME_DELAY_MS] (token [HOME_TOKEN], nessun wake
-     * lock: se il telefono dorme il fuoco slitta e la stantietà abortisce) e
-     * istante dell'ultimo invio riuscito per il cooldown. Mai etichette o
-     * dispositivi nel registro: solo pacchetto, codice chiuso e ms.
+     * Ritorno alla Home (Piano N° 40, [HomeReturnPolicy]), creato in [onCreate] subito dopo
+     * [volumeDirector] (Piano N° 69, passo 6): candidato, pending, fuoco e cooldown stanno in
+     * [HomeReturnRunner], solo in memoria; qui restano le letture del servizio per l'host.
      */
-    private var homeReturnCandidate: HomeReturnPolicy.Candidate? = null
-    private var homeReturnPending: HomeReturnPolicy.Pending? = null
-    private var homeReturnLastSentAtMs: Long? = null
+    private lateinit var homeReturnRunner: HomeReturnRunner
+
+    private val homeReturnHost = object : HomeReturnHost {
+        override val attemptSeq: Int get() = this@MusicWatchdogService.attemptSeq
+        override val attemptInProgress: Boolean get() = this@MusicWatchdogService.attemptInProgress
+        override val attemptKey: DeviceKey? get() = this@MusicWatchdogService.attemptKey
+        override val lastConnectedKey: DeviceKey? get() = this@MusicWatchdogService.lastConnectedKey
+        override val destroyed: Boolean get() = this@MusicWatchdogService.destroyed
+        override val serviceEnabled: Boolean get() = prefs.enabled
+        override val snoozeUntil: Long get() = prefs.snoozeUntil
+        override val snoozeUntilReconnect: Boolean get() = prefs.snoozeUntilReconnect
+        override val hasMediaListener: Boolean get() = BuildConfig.HAS_MEDIA_LISTENER
+
+        override fun effectiveFor(key: DeviceKey?): EffectiveSettings = this@MusicWatchdogService.effectiveFor(key)
+
+        override fun effectivePackage(): String? = this@MusicWatchdogService.effectivePackage()
+
+        override fun isQuietNow(): Boolean = this@MusicWatchdogService.isQuietNow()
+
+        override fun dropStaleSnooze(now: Long) = this@MusicWatchdogService.dropStaleSnooze(now)
+
+        override fun startDecision(now: Long, kind: OutputKind, key: DeviceKey?): OutputDecision =
+            this@MusicWatchdogService.startDecision(now, kind, key)
+
+        override fun isInteractiveFailClosed(): Boolean = music.isInteractiveFailClosed()
+
+        override fun isKeyguardLocked(): Boolean = music.isKeyguardLocked()
+
+        override fun isCallLikeAudio(): Boolean = music.isCallLikeAudio()
+
+        override fun hasNotificationAccess(): Boolean = music.hasNotificationAccess()
+
+        override fun playbackPhase(): PlaybackPhase = music.playbackPhase()
+
+        override fun playingPackage(): String? = music.playingPackage()
+
+        override fun isOwnAppForeground(): Boolean = music.isOwnAppForeground()
+
+        override fun goHome(): LaunchDispatch = music.goHome()
+
+        override fun log(type: LogType, pkg: String, detail: String, value: Long) =
+            this@MusicWatchdogService.log(type, pkg, detail, value)
+
+        override fun flushLog() = this@MusicWatchdogService.flushLog()
+    }
+
+    private lateinit var serviceNotifier: ServiceNotifier
+
     /**
-     * Ore di silenzio (Piano N° 16): istante dell'allarme di transizione programmato
-     * ([QuietHoursPolicy.ALARM_UNKNOWN_MS] = non ancora deciso in questa istanza o
-     * allarme già consegnato, null = nessuno) e ultimo stato visto dal controllo
-     * (null = non ancora visto in questa istanza), per la riga QUIET solo ai cambi
-     * osservati. Lo stato si rilegge fresco a ogni uso ([quietStateNow]), mai in cache.
+     * Scrittura dello stato (Piano N° 69, passo 6.5), creata in [onCreate] subito dopo [music]:
+     * contatore e [setStatus] stanno in [ServiceNotifier]; qui restano la costruzione e l'invio
+     * della notifica di stato.
      */
-    private var quietAlarmAtMs: Long? = QuietHoursPolicy.ALARM_UNKNOWN_MS
-    private var lastQuiet: Boolean? = null
+    private val serviceNotifierHost = object : ServiceNotifierHost {
+        override val serviceEnabled: Boolean get() = prefs.enabled
+
+        override var lastStatus: String
+            get() = prefs.lastStatus
+            set(value) {
+                prefs.lastStatus = value
+            }
+
+        override fun isVolumeFixed(): Boolean =
+            this@MusicWatchdogService::music.isInitialized && music.isVolumeFixed()
+
+        override fun volumeFixedText(): String = getString(R.string.status_volume_fixed)
+
+        override fun notifyStatus(line: String) {
+            getSystemService(NotificationManager::class.java)
+                .notify(NOTIF_ID, buildNotification(line))
+        }
+    }
+
+    private lateinit var quietAndSnoozeAlarms: QuietAndSnoozeAlarms
+
     /**
-     * Pausa a tempo (Piano N° 18): istante (elapsedRealtime) dell'allarme di fine pausa
-     * programmato ([SnoozePolicy.ALARM_UNKNOWN_MS] = non ancora deciso in questa istanza
-     * o allarme già consegnato, null = nessuno). Si allinea solo in [syncSnoozeAlarm].
+     * Ore di silenzio (Piano N° 16) e allarme di fine pausa (Piano N° 18), creati in [onCreate]
+     * (Piano N° 69, passo 6.3): stato e logica stanno in [QuietAndSnoozeAlarms]; qui restano
+     * AlarmManager e i PendingIntent per l'host.
      */
-    private var snoozeAlarmAtMs: Long? = SnoozePolicy.ALARM_UNKNOWN_MS
+    private val quietAndSnoozeAlarmsHost = object : QuietAndSnoozeAlarmsHost {
+        override val activeKey: DeviceKey? get() = this@MusicWatchdogService.activeKey
+        override val serviceEnabled: Boolean get() = prefs.enabled
+        override val quietSchedule: QuietSchedule get() = prefs.quietSchedule
+        override val snoozeUntil: Long get() = prefs.snoozeUntil
+        override val snoozeUntilReconnect: Boolean get() = prefs.snoozeUntilReconnect
+        override val zone: ZoneId get() = ZoneId.systemDefault()
+
+        override fun currentTimeMillis(): Long = System.currentTimeMillis()
+
+        override fun effectiveFor(key: DeviceKey?): EffectiveSettings = this@MusicWatchdogService.effectiveFor(key)
+
+        override fun dropStaleSnooze(now: Long) = this@MusicWatchdogService.dropStaleSnooze(now)
+
+        override fun programQuietAlarm(next: Long?) {
+            val alarm = getSystemService(AlarmManager::class.java)
+            if (next == null) alarm.cancel(quietPendingIntent())
+            else alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, quietPendingIntent())
+        }
+
+        override fun cancelQuietAlarmIntent() {
+            getSystemService(AlarmManager::class.java)?.cancel(quietPendingIntent())
+        }
+
+        override fun programSnoozeAlarm(next: Long?) {
+            val alarm = getSystemService(AlarmManager::class.java)
+            if (next == null) alarm.cancel(snoozePendingIntent())
+            else alarm.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, next, snoozePendingIntent())
+        }
+
+        override fun cancelSnoozeAlarmIntent() {
+            getSystemService(AlarmManager::class.java)?.cancel(snoozePendingIntent())
+        }
+
+        override fun log(type: LogType, pkg: String, detail: String, value: Long) =
+            this@MusicWatchdogService.log(type, pkg, detail, value)
+    }
+
     /** Da quando la sessione dell'app scelta è in errore (elapsedRealtime), solo in memoria. */
     private var sessionErrorSince: Long? = null
 
@@ -546,7 +802,7 @@ class MusicWatchdogService : Service() {
         if (destroyed || !prefs.enabled) return@Runnable
         // Sotto Android 12: il modo audio può cambiare dopo il callback (chiamata rifiutata subito).
         if (modeListener == null && !lastSeenInCall && music.isInCall()) onCallSeen()
-        syncLaunchFallback() // avviso tolto appena suona la musica, anche nella standard
+        launchFallbackNotifier.syncLaunchFallback() // avviso tolto appena suona la musica, anche nella standard
         probeStream()
     }
 
@@ -605,11 +861,11 @@ class MusicWatchdogService : Service() {
         val now = SystemClock.elapsedRealtime()
         val title = music.spotifyTrackTitleForStatus()
         if (SpotifyBroadcastPolicy.titleRefresh(
-                sticky, playingStatusSeq == statusSeq, shown, title, lastTitleRefreshAtMs, now,
+                sticky, playingStatusSeq == serviceNotifier.statusSeq, shown, title, lastTitleRefreshAtMs, now,
             )
         ) {
             setStatus(playingStatusText())
-            playingStatusSeq = statusSeq
+            playingStatusSeq = serviceNotifier.statusSeq
             lastTitleRefreshAtMs = now
         }
     }
@@ -693,12 +949,12 @@ class MusicWatchdogService : Service() {
         val snooze = SnoozePolicy.onUserPause(prefs.snoozeUntil, prefs.snoozeIsAuto, now, minutes)
         prefs.setTimedSnooze(snooze.untilMs, auto = snooze.isAuto, boot = bootCount())
         // Ingresso in pausa automatica: avviso di ripartenza cancellato (Piano N° 39).
-        clearLaunchFallback()
+        launchFallbackNotifier.clearLaunchFallback()
         // Ingresso in pausa automatica: anche candidato e pending Home (Piano N° 40).
-        clearHomeReturn()
+        homeReturnRunner.clearHomeReturn()
         // Allarme alla (nuova) scadenza (Piano N° 18): se la pausa era già attiva e si
         // allunga, l'allarme si sposta; niente controlli periodici salvo eccezioni.
-        syncSnoozeAlarm(now)
+        quietAndSnoozeAlarms.syncSnoozeAlarm(now)
         log(LogType.SNOOZE, detail = "AUTO", value = minutes.toLong())
         flushLog()
         setStatus(snoozeStatus(now))
@@ -711,10 +967,10 @@ class MusicWatchdogService : Service() {
             timedSnoozeActive = !prefs.snoozeUntilReconnect && prefs.snoozeUntil > now,
             callRequiresPolling = music.isInCall() && modeListener == null,
             plannedDelayMs = nextCheckDelay(now),
-            askHold = AskOnConnectPolicy.askHold(askEpisode, askBlipPending()),
+            askHold = AskOnConnectPolicy.askHold(askOnConnectFlow.askEpisode, askOnConnectFlow.askBlipPending()),
             quietHold = isQuietNow(),
             timedSnoozeAlarmArmed = SnoozePolicy.isAlarmArmed(
-                snoozeAlarmAtMs, prefs.snoozeUntil, prefs.snoozeUntilReconnect, now,
+                quietAndSnoozeAlarms.snoozeAlarmAtMs, prefs.snoozeUntil, prefs.snoozeUntilReconnect, now,
             ),
             capPollNeeded = DeviceProfiles.capsVolume(decision, effective(), music.isInCall()),
         )
@@ -727,8 +983,16 @@ class MusicWatchdogService : Service() {
         super.onCreate()
         prefs = Prefs(this)
         music = MusicController(this)
+        serviceNotifier = ServiceNotifier(serviceNotifierHost)
         volumeDisconnect = VolumeDisconnect(music, SystemClockClock, HandlerScheduler(handler), volumeDisconnectHost)
         volumeRampRunner = VolumeRampRunner(music, HandlerScheduler(handler), volumeRampHost)
+        volumeGuardRunner = VolumeGuardRunner(music, SystemClockClock, HandlerScheduler(handler), VolumeGuardWatcher(this, handler), volumeGuardHost)
+        volumeNudgeRunner = VolumeNudgeRunner(music, HandlerScheduler(handler), volumeGuardRunner, volumeNudgeHost)
+        volumeDirector = VolumeDirector(music, SystemClockClock, volumeRampRunner, volumeGuardRunner, volumeNudgeRunner, volumeDirectorHost)
+        quietAndSnoozeAlarms = QuietAndSnoozeAlarms(SystemClockClock, quietAndSnoozeAlarmsHost)
+        homeReturnRunner = HomeReturnRunner(music, SystemClockClock, HandlerScheduler(handler), homeReturnHost)
+        launchFallbackNotifier = LaunchFallbackNotifier(music, SystemClockClock, HandlerScheduler(handler), launchFallbackHost)
+        askOnConnectFlow = AskOnConnectFlow(SystemClockClock, HandlerScheduler(handler), askOnConnectHost)
         // Stato live di un'istanza precedente nello stesso processo: non vale più,
         // finché il primo controllo non ne pubblica uno nuovo resta il generico salvato.
         LiveStatus.clear()
@@ -815,8 +1079,8 @@ class MusicWatchdogService : Service() {
                 if (modeListener == null && !lastSeenInCall && music.isInCall()) onCallSeen()
                 if (music.isLocalMusicActive()) {
                     // Musica partita da sola o a mano: la domanda non serve più (Piano N° 25).
-                    clearAskEpisode()
-                    clearLaunchFallback()
+                    askOnConnectFlow.clearAskEpisode()
+                    launchFallbackNotifier.clearLaunchFallback()
                     clearRelaunchBackoffIfSelectedPlays()
                     // Musica partita entro 30 s da un tentativo finito in caricamento dopo un comando: arma.
                     val afterStillStarting = pauseArming.onPlayingSeen(SystemClock.elapsedRealtime())
@@ -847,13 +1111,13 @@ class MusicWatchdogService : Service() {
         // Pausa a tempo ancora valida dello stesso boot (riavvio del servizio, Piano
         // N° 18): allarme riarmato alla scadenza; a controllo fermo nessun allarme
         // resta da un'istanza precedente (lo cancella anche la consegna, sotto).
-        if (prefs.enabled) syncSnoozeAlarm(now) else cancelSnoozeAlarm()
+        if (prefs.enabled) quietAndSnoozeAlarms.syncSnoozeAlarm(now) else quietAndSnoozeAlarms.cancelSnoozeAlarm()
         if (ConnectGrace.startupConnect(external, now)) {
             log(LogType.OUTPUT_ON, detail = outputKind.name, name = activeKey?.name.orEmpty())
             // Uscita esterna già collegata entro 5 min dal boot: connessione di avvio, si arma
             // la domanda se il dispositivo la chiede (Piano N° 25). A già collegato oltre quella
             // finestra (attivazione del servizio) non si arma nulla.
-            armAsk(activeKey)
+            askOnConnectFlow.armAsk(activeKey)
             openConnectGrace(outputKind, now, resetRelaunchBackoff = false)
         }
         flushLog()
@@ -865,7 +1129,7 @@ class MusicWatchdogService : Service() {
         // fermo e la chiusura non fa partire controlli.
         if (intent?.action == ACTION_LAUNCH_FALLBACK_TAP) {
             if (!prefs.enabled) {
-                clearLaunchFallback()
+                launchFallbackNotifier.clearLaunchFallback()
                 stopSelf()
                 return START_NOT_STICKY
             }
@@ -874,20 +1138,20 @@ class MusicWatchdogService : Service() {
             // normale qui sotto, con tutte le guardie fresche e nessun bypass di
             // pausa, chiamata, ore di silenzio o domanda alla connessione.
             val sent = intent.getStringExtra(LaunchFallbackTapActivity.EXTRA_DISPATCH)
-            onLaunchFallbackTap(
+            launchFallbackNotifier.onLaunchFallbackTap(
                 intent.getLongExtra(EXTRA_LAUNCH_FALLBACK_EPISODE, -1L),
                 LaunchFallbackPolicy.parseDispatch(sent),
             )
         }
         if (intent?.action == ACTION_LAUNCH_FALLBACK_DISMISS) {
             if (!prefs.enabled) {
-                clearLaunchFallback()
+                launchFallbackNotifier.clearLaunchFallback()
                 stopSelf()
                 return START_NOT_STICKY
             }
             // Chiusura di un episodio presentato: consumata senza controlli.
             // Episodio sconosciuto (processo ricreato): controllo normale sotto.
-            if (onLaunchFallbackDismiss(intent.getLongExtra(EXTRA_LAUNCH_FALLBACK_EPISODE, -1L))) {
+            if (launchFallbackNotifier.onLaunchFallbackDismiss(intent.getLongExtra(EXTRA_LAUNCH_FALLBACK_EPISODE, -1L))) {
                 return START_STICKY
             }
         }
@@ -898,18 +1162,18 @@ class MusicWatchdogService : Service() {
             music.clearLastTrack()
             // «Ferma» chiude la sorveglianza del volume (Piano N° 11), salvando
             // l'eventuale cambio a mano già visto se il profilo lo chiede.
-            finishVolumeGuard()
-            cancelPendingVolumeApply()
-            cancelVolumeNudge(updateWake = false)
+            volumeGuardRunner.finishVolumeGuard()
+            volumeGuardRunner.cancelPendingVolumeApply()
+            volumeNudgeRunner.cancelVolumeNudge(updateWake = false)
             // «Ferma» annulla anche la decisione sul volume alla disconnessione (Piano N° 30).
             volumeDisconnect.cancelVolumeDisconnect(updateWake = false)
             prefs.enabled = false
-            cancelQuietAlarm()
-            cancelSnoozeAlarm()
-            clearAskEpisode()
-            clearLaunchFallback()
+            quietAndSnoozeAlarms.cancelQuietAlarm()
+            quietAndSnoozeAlarms.cancelSnoozeAlarm()
+            askOnConnectFlow.clearAskEpisode()
+            launchFallbackNotifier.clearLaunchFallback()
             // «Ferma»: candidato e pending Home azzerati subito (Piano N° 40).
-            clearHomeReturn()
+            homeReturnRunner.clearHomeReturn()
             getSystemService(NotificationManager::class.java).cancel(RETRY_FAILURE_NOTIFICATION_ID)
             // «Ferma» toglie anche la pausa temporanea: al prossimo avvio si riparte da zero.
             prefs.clearSnooze()
@@ -935,11 +1199,11 @@ class MusicWatchdogService : Service() {
         // TIME_CHANGED la riprogramma invece di credere l'allarme ancora programmato.
         if (intent?.action == ACTION_QUIET_TRANSITION) {
             if (!prefs.enabled) {
-                cancelQuietAlarm()
+                quietAndSnoozeAlarms.cancelQuietAlarm()
                 stopSelf()
                 return START_NOT_STICKY
             }
-            quietAlarmAtMs = QuietHoursPolicy.ALARM_UNKNOWN_MS
+            quietAndSnoozeAlarms.quietAlarmAtMs = QuietHoursPolicy.ALARM_UNKNOWN_MS
         }
         // Allarme di fine pausa a tempo (Piano N° 18): solo un risveglio. Se il
         // controllo è fermo non lo riaccende; se è attivo il controllo postato sotto
@@ -949,11 +1213,11 @@ class MusicWatchdogService : Service() {
         // avvia nulla. L'allarme consegnato è consumato: stato azzerato a sconosciuto.
         if (intent?.action == ACTION_SNOOZE_END) {
             if (!prefs.enabled) {
-                cancelSnoozeAlarm()
+                quietAndSnoozeAlarms.cancelSnoozeAlarm()
                 stopSelf()
                 return START_NOT_STICKY
             }
-            snoozeAlarmAtMs = SnoozePolicy.ALARM_UNKNOWN_MS
+            quietAndSnoozeAlarms.snoozeAlarmAtMs = SnoozePolicy.ALARM_UNKNOWN_MS
         }
         when (intent?.action) {
             ACTION_SNOOZE_15 -> {
@@ -970,11 +1234,11 @@ class MusicWatchdogService : Service() {
                 lastSnoozeActionAt = SystemClock.elapsedRealtime()
                 prefs.setReconnectSnooze(bootCount())
                 // «Fino alla connessione» non ha allarme: quello a tempo si cancella.
-                syncSnoozeAlarm()
+                quietAndSnoozeAlarms.syncSnoozeAlarm()
                 // Ingresso in pausa: l'avviso di ripartenza si cancella subito (Piano N° 39).
-                clearLaunchFallback()
+                launchFallbackNotifier.clearLaunchFallback()
                 // Ingresso in pausa: anche candidato e pending Home (Piano N° 40).
-                clearHomeReturn()
+                homeReturnRunner.clearHomeReturn()
                 pauseIfPlaying()
             }
             ACTION_RESUME -> {
@@ -982,19 +1246,19 @@ class MusicWatchdogService : Service() {
                 cancelPauseConfirm()
                 pauseDetector.reset()
                 prefs.clearSnooze()
-                syncSnoozeAlarm()
+                quietAndSnoozeAlarms.syncSnoozeAlarm()
                 // «Riprendi» è anche l'uscita da un «Non ora» (Piano N° 25): chiude l'episodio e
                 // il controllo postato sotto rivaluta i guard e avvia.
-                clearAskEpisode()
+                askOnConnectFlow.clearAskEpisode()
             }
             // Risposta alla domanda (Piano N° 25): «Avvia» chiude l'episodio e il controllo
             // postato sotto rivaluta tutti i guard; «Non ora» (anche swipe, deleteIntent)
             // sopprime gli avvii finché il dispositivo resta collegato. ACTION_CHECK_NOW invece
             // non chiude nulla: passa dal cancello come un controllo normale.
-            ACTION_ASK_PLAY -> onAskAnswer(intent.getLongExtra(EXTRA_ASK_EPISODE, -1L), play = true)
-            ACTION_ASK_SKIP -> onAskAnswer(intent.getLongExtra(EXTRA_ASK_EPISODE, -1L), play = false)
+            ACTION_ASK_PLAY -> askOnConnectFlow.onAskAnswer(intent.getLongExtra(EXTRA_ASK_EPISODE, -1L), play = true)
+            ACTION_ASK_SKIP -> askOnConnectFlow.onAskAnswer(intent.getLongExtra(EXTRA_ASK_EPISODE, -1L), play = false)
             // «Apri app» (Piano N° 25): l'app la apre AskOpenActivity; qui vale «Non ora».
-            ACTION_ASK_OPEN -> onAskAnswer(intent.getLongExtra(EXTRA_ASK_EPISODE, -1L), play = false, opened = true)
+            ACTION_ASK_OPEN -> askOnConnectFlow.onAskAnswer(intent.getLongExtra(EXTRA_ASK_EPISODE, -1L), play = false, opened = true)
         }
         // Perché è partito (Piano N° 37): boot e aggiornamento aspettano, l'utente e le azioni della
         // notifica (senza extra = USER) tolgono l'attesa, un riavvio di Android la lascia com'è.
@@ -1021,18 +1285,18 @@ class MusicWatchdogService : Service() {
         clearTrackObservation()
         music.clearLastTrack()
         // Sorveglianza del volume chiusa e observer tolto (Piano N° 11).
-        finishVolumeGuard()
-        cancelPendingVolumeApply()
-        cancelVolumeNudge(updateWake = false)
+        volumeGuardRunner.finishVolumeGuard()
+        volumeGuardRunner.cancelPendingVolumeApply()
+        volumeNudgeRunner.cancelVolumeNudge(updateWake = false)
         volumeDisconnect.cancelVolumeDisconnect(updateWake = false)
         destroyed = true
-        cancelQuietAlarm()
-        cancelSnoozeAlarm()
+        quietAndSnoozeAlarms.cancelQuietAlarm()
+        quietAndSnoozeAlarms.cancelSnoozeAlarm()
         // Anche «Ferma» dall'app (stopService): la domanda si cancella con l'episodio.
-        clearAskEpisode()
-        clearLaunchFallback()
+        askOnConnectFlow.clearAskEpisode()
+        launchFallbackNotifier.clearLaunchFallback()
         // Distruzione: candidato e pending Home azzerati (Piano N° 40).
-        clearHomeReturn()
+        homeReturnRunner.clearHomeReturn()
         // Un tentativo in corso finisce nel log come annullato.
         cancelAttempt()
         // Qui e non solo su ACTION_STOP: anche «Ferma» dall'app (stopService).
@@ -1133,9 +1397,9 @@ class MusicWatchdogService : Service() {
         // l'uscita non è stabile per l'osservazione del Piano N° 30.
         // Anche la ri-sincronizzazione in corso (Piano N° 43) conta come
         // sorveglianza attiva: il passo non è un volume stabile.
-        val guardWasActive = volumeGuard != null || pendingVolumeNudge != null ||
-            cancelledVolumeNudgeAwaitingReturn?.let { matchesKey(it.key, activeKey) } == true
-        val pendingApplyWasActive = pendingVolumeApply != null
+        val guardWasActive = volumeGuardRunner.volumeGuard != null || volumeNudgeRunner.pendingVolumeNudge != null ||
+            volumeNudgeRunner.cancelledVolumeNudgeAwaitingReturn?.let { matchesKey(it.key, activeKey) } == true
+        val pendingApplyWasActive = volumeGuardRunner.pendingVolumeApply != null
         outputKind = music.currentOutputKind()
         activeKey = music.activeOutputKey(outputKind, lastConnectedKey)
         if (OutputPolicy.clearsNoisyHold(before, outputKind)) lastNoisyAt = 0L
@@ -1173,7 +1437,7 @@ class MusicWatchdogService : Service() {
                 // Ingresso in modalità auto come connessione vera (Piano N° 25): si arma la
                 // domanda del dispositivo attivo (modalità auto o autoradio Bluetooth). Con la
                 // finestra ancora aperta l'episodio del Bluetooth appena collegato resta.
-                armAsk(activeKey)
+                askOnConnectFlow.armAsk(activeKey)
                 openConnectGrace(OutputKind.CAR, now, resetRelaunchBackoff = true)
             }
         }
@@ -1211,20 +1475,20 @@ class MusicWatchdogService : Service() {
         // Sorveglianza del volume (Piano N° 11): se il dispositivo attivo non è più
         // quello sorvegliato la finestra si chiude (salvando l'ultimo valore osservato,
         // non quello dell'uscita nuova) e l'applicazione in attesa si annulla.
-        volumeGuard?.let { if (!matchesKey(it.outputKey, activeKey)) finishVolumeGuard() }
-        pendingVolumeApply?.let { if (!matchesKey(it.key, activeKey)) cancelPendingVolumeApply() }
+        volumeGuardRunner.volumeGuard?.let { if (!matchesKey(it.outputKey, activeKey)) volumeGuardRunner.finishVolumeGuard() }
+        volumeGuardRunner.pendingVolumeApply?.let { if (!matchesKey(it.key, activeKey)) volumeGuardRunner.cancelPendingVolumeApply() }
         // Cambio di uscita o di connessione: la ri-sincronizzazione in
         // corso (Piano N° 43) si annulla, mai ripiego su chiave o
         // connessione fresche.
-        pendingVolumeNudge?.let {
+        volumeNudgeRunner.pendingVolumeNudge?.let {
             if (!matchesKey(it.key, activeKey) || it.connectionId != volumeConnectionId) {
-                cancelVolumeNudge()
+                volumeNudgeRunner.cancelVolumeNudge()
             }
         }
         // Ritorno del dispositivo di una cancellazione rimandata (Piano
         // N° 43): la decisione sull'atteso si prende ora, sul suo volume,
         // prima dell'osservazione stabile e di ogni applicazione.
-        resolveCancelledVolumeNudgeOnReturn()
+        volumeNudgeRunner.resolveCancelledVolumeNudgeOnReturn()
         // Osservazione del volume su uscita attiva stabile (Piano N° 30):
         // ai controlli e ai refresh con attivo invariato, mai nella finestra
         // di sorveglianza del Piano N° 11.
@@ -1237,8 +1501,8 @@ class MusicWatchdogService : Service() {
         // l'attesa del nuovo attivo, se si era collegato mentre un altro era attivo: si arma
         // qui, dopo l'eventuale chiusura dell'episodio precedente, prima che il controllo
         // arrivi al cancello e avvii su di lui senza chiedere.
-        onAskOutputChanged(beforeKey, now)
-        activatePendingAsk()
+        askOnConnectFlow.onAskOutputChanged(beforeKey, now)
+        askOnConnectFlow.activatePendingAsk()
     }
 
     /** Un evento di uscita conferma una perdita vista prima (es. dal controllo periodico). */
@@ -1363,7 +1627,7 @@ class MusicWatchdogService : Service() {
         // stesso dispositivo che torna entro la finestra del lampo (anche se la classificazione
         // dice CONNECT, es. noisy senza rimozione) ripristina l'episodio conservato, «Non ora»
         // compreso: armAsk lo riconosce e non riarma.
-        if (added == AddedOutput.CONNECT) armAsk(key)
+        if (added == AddedOutput.CONNECT) askOnConnectFlow.armAsk(key)
         // Un lampo riapre la finestra ma non azzera il backoff delle aperture.
         // Attesa del dispositivo che si collega (anche se non è ancora quello attivo).
         openConnectGrace(
@@ -1390,9 +1654,9 @@ class MusicWatchdogService : Service() {
         if (destroyed) return
         // Nuova finestra di connessione: la sorveglianza del volume precedente si
         // chiude (Piano N° 11) e l'applicazione in attesa non vale più.
-        finishVolumeGuard()
-        cancelPendingVolumeApply()
-        cancelVolumeNudge(updateWake = false)
+        volumeGuardRunner.finishVolumeGuard()
+        volumeGuardRunner.cancelPendingVolumeApply()
+        volumeNudgeRunner.cancelVolumeNudge(updateWake = false)
         cancelAttempt()
         if (resetRelaunchBackoff) {
             clearRelaunchBackoff()
@@ -1402,7 +1666,7 @@ class MusicWatchdogService : Service() {
             // Nuova connessione vera: una cancellazione rimandata della
             // connessione precedente non vale più (ambito nuovo, il piano
             // riapplica come sempre); un lampo invece la conserva.
-            cancelledVolumeNudgeAwaitingReturn = null
+            volumeNudgeRunner.cancelledVolumeNudgeAwaitingReturn = null
         }
         // Volume alla disconnessione (Piano N° 30): una connessione vera
         // congela ora lo snapshot dell'uscita di ripiego dall'ultima
@@ -1445,16 +1709,7 @@ class MusicWatchdogService : Service() {
         log(LogType.GRACE, value = graceMs)
         awaitingFirstNote = true
         connectedKind = kind
-        // Lampo del dispositivo della domanda (Piano N° 25): la finestra del lampo si allunga
-        // fino a fine tolleranza (+1 s), così se l'instradamento torna su di lui solo a fine
-        // finestra l'episodio è ancora conservato; se resta altrove, alla scadenza si chiude.
-        if (askBlipUntilMs > 0L && askEpisode.phase != AskPhase.NONE) {
-            val until = now + graceMs + ASK_BLIP_ROUTING_MS
-            if (until > askBlipUntilMs) {
-                askBlipUntilMs = until
-                scheduleAskBlipExpiry(now)
-            }
-        }
+        askOnConnectFlow.onConnectGraceOpened(now, graceMs)
         postCheck()
         updateWakeLock()
     }
@@ -1516,7 +1771,7 @@ class MusicWatchdogService : Service() {
             // Chiamata: osservazione del brano annullata senza riga (N° 22).
             clearTrackObservation()
             // Ingresso in chiamata: candidato e pending Home azzerati (Piano N° 40).
-            clearHomeReturn()
+            homeReturnRunner.clearHomeReturn()
             // Mai musica in chiamata: un tentativo in corso si ferma subito.
             cancelAttempt(getString(R.string.status_in_call))
         } else if (AfterCall.isCallEnd(lastSeenInCall, inCall)) {
@@ -1569,9 +1824,9 @@ class MusicWatchdogService : Service() {
         // Chiamata: osservazione del brano annullata senza riga (N° 22).
         clearTrackObservation()
         // Ingresso in chiamata: avviso di ripartenza cancellato (Piano N° 39).
-        clearLaunchFallback()
+        launchFallbackNotifier.clearLaunchFallback()
         // Ingresso in chiamata: candidato e pending Home azzerati (Piano N° 40).
-        clearHomeReturn()
+        homeReturnRunner.clearHomeReturn()
         cancelAttempt(getString(R.string.status_in_call))
         if (modeListener == null) {
             postCheck(AfterCall.pollDuringCallMs(nextCheckDelay(SystemClock.elapsedRealtime())))
@@ -1587,7 +1842,7 @@ class MusicWatchdogService : Service() {
         }
         // Pausa tolta: allarme cancellato. Pausa manuale a tempo rimasta: allarme
         // intatto alla sua scadenza (armamento idempotente, Piano N° 18).
-        syncSnoozeAlarm()
+        quietAndSnoozeAlarms.syncSnoozeAlarm()
     }
 
     /** Cambio di uscita: il rilevatore di pausa riparte da zero e la conferma in attesa si annulla. */
@@ -1606,12 +1861,12 @@ class MusicWatchdogService : Service() {
         val now = SystemClock.elapsedRealtime()
         prefs.setTimedSnooze(now + durationMs, auto = false, boot = bootCount())
         // Ingresso in pausa: avviso di ripartenza cancellato subito (Piano N° 39).
-        clearLaunchFallback()
+        launchFallbackNotifier.clearLaunchFallback()
         // Ingresso in pausa: anche candidato e pending Home (Piano N° 40).
-        clearHomeReturn()
+        homeReturnRunner.clearHomeReturn()
         // Allarme alla scadenza (Piano N° 18): il controllo postato da onStartCommand
         // toglie i controlli periodici e rilascia il wake lock, salvo eccezioni.
-        syncSnoozeAlarm(now)
+        quietAndSnoozeAlarms.syncSnoozeAlarm(now)
         // La fermata che segue entro 5 s è data da AlwaysMu, non dall'utente.
         lastSnoozeActionAt = SystemClock.elapsedRealtime()
         pauseIfPlaying()
@@ -1701,7 +1956,7 @@ class MusicWatchdogService : Service() {
             SessionPauseEvent.PAUSED -> false
         }
         // Musica in riproduzione: avviso di ripartenza cancellato (Piano N° 39).
-        if (playing) clearLaunchFallback()
+        if (playing) launchFallbackNotifier.clearLaunchFallback()
         val now = SystemClock.elapsedRealtime()
         // Fermata entro 15 s da un avvio di AlwaysMu con un comando: conta anche sotto i 5 s di musica.
         val quick = PauseArming.quickPause(pauseArming.commandStartAtMs, now)
@@ -1938,780 +2193,16 @@ class MusicWatchdogService : Service() {
         CheckSchedule.onCancelled()
     }
 
-    /**
-     * Con [enforce] («sempre») il volume si impone a ogni controllo; senza («solo all'avvio») un
-     * cambio a mano resta ([VolumeOverridePolicy]). Unico punto che imposta il volume scelto
-     * ([percent] già min(scelto, tetto); il tetto N° 29 abbassa a parte). Con «Alza gradualmente»
-     * (N° 28) l'avvio ([atStart]) parte da target − 2 e sale a musica partita ([VolumeRampPolicy.rampStart]).
-     * Prima applicazione della connessione (N° 11): a uscita stabilizzata ([bypassSettle]), poi
-     * finestra di 4 s, sul punto di partenza a musica ferma; solo qui può partire il ritocco,
-     * solo con volume già uguale (N° 43, [maybeNudgeThenArmGuard]); volume fisso: nessuna imposizione.
-     */
-    private fun applyVolumeWithOverride(
-        percent: Int, enforce: Boolean, bypassSettle: Boolean = false, tolerantPending: Boolean = true,
-        atConnect: Boolean = false, atStart: Boolean = atConnect || attemptInProgress,
-    ) {
-        val targetIndex = music.volumeIndexFor(percent)
-        val musicStarted = VolumeSequencePolicy.musicStarted(attemptInProgress, attemptPlayingSeen, music.isAnyMusicPlaying())
-        // Ritorno del dispositivo di una cancellazione rimandata (Piano
-        // N° 43) visto qui prima del refresh: decisione sull'atteso sul
-        // suo volume, prima di blocco, piano e prima sorveglianza (niente
-        // secondo nudge, target riapplicabile se ancora il passo).
-        resolveCancelledVolumeNudgeOnReturn()
-        // Ri-sincronizzazione in corso (Piano N° 43) sullo stesso ambito
-        // (dispositivo, connessione, target): la governa lei, un controllo
-        // «sempre» o un tentativo non deve reimporre il target nel gap né
-        // far partire un secondo nudge. Ambito diverso (nuovo tentativo o
-        // controllo che riapplica con altro target/uscita): il pending non
-        // vale più e si annulla, consumando la prima sorveglianza di
-        // quella connessione (al massimo un nudge per connessione).
-        pendingVolumeNudge?.let {
-            if (matchesKey(it.key, activeKey) && it.connectionId == volumeConnectionId &&
-                it.targetIndex == targetIndex
-            ) return
-            cancelVolumeNudge()
-        }
-        // Cambio a mano nella finestra di sorveglianza (Piano N° 11): si smette di
-        // imporre il volume per questa connessione e target, anche con «sempre».
-        if (VolumeGuardPolicy.blocksApply(
-                guardStoppedConnectionId, guardStoppedKey, guardStoppedTargetIndex,
-                volumeConnectionId, activeKey, targetIndex,
-            )
-        ) return
-        // Finestra in corso sullo stesso ambito: la governa lei (un controllo «sempre» non
-        // reimpone sopra un passo dell'utente); sul punto di partenza cede quando parte la musica.
-        volumeGuard?.let {
-            if (it.connectionId == volumeConnectionId && matchesKey(it.outputKey, activeKey)) {
-                if (VolumeSequencePolicy.windowGoverns(it.targetIndex, it.rampTargetIndex, targetIndex, musicStarted)) return
-                if (it.rampTargetIndex != null) finishVolumeGuard(save = false)
-            }
-        }
-        // Salita già in corso sullo stesso ambito: la governano i suoi passi (un controllo «sempre» non la rifà).
-        if (volumeRampRunner.volumeRamp?.let { VolumeSequencePolicy.rampGoverns(it.outputKey, it.connectionId, it.targetIndex, activeKey, volumeConnectionId, targetIndex) } == true) return
-        val firstGuard = isFirstVolumeGuard(activeKey)
-        if (music.isVolumeFixed()) {
-            // Volume fisso (Piano N° 11): niente imposizioni né sorveglianza; lo
-            // stato lo mostra (setStatus). Segnata come già sorvegliata, così un
-            // cambio di uscita che lo sblocca non apre una finestra tardiva.
-            if (firstGuard) markVolumeGuarded(activeKey)
-            return
-        }
-        if (firstGuard && !bypassSettle) {
-            // Prima applicazione della connessione: aspetta che l'uscita si
-            // stabilizzi (Piano N° 11), poi applica e sorveglia. I comandi di
-            // play del tentativo non aspettano: solo il volume è rimandato.
-            val delayMs = VolumeGuardPolicy.settleDelayMs(
-                connectedAt, SystemClock.elapsedRealtime(),
-            )
-            if (delayMs > 0L && volumeGuardGuardsPass(activeKey, volumeConnectionId)) {
-                schedulePendingVolumeApply(delayMs)
-                return
-            }
-            // Guardie già cadute (chiamata, pausa, domanda): applicazione
-            // immediata come prima e nessuna finestra, via
-            // maybeNudgeThenArmGuard (che senza guardie non fa il nudge).
-        }
-        val currentIndex = music.currentVolumeIndex()
-        // Volume del sistema da riconoscere nella finestra (Piano N° 11): letto prima della prima applicazione.
-        if (firstGuard && firstApplyFromIndex == null) firstApplyFromIndex = currentIndex
-        val plan = VolumeOverridePolicy.plan(
-            state = volumeOverride,
-            outputKey = activeKey,
-            connectionId = volumeConnectionId,
-            targetIndex = targetIndex,
-            currentIndex = currentIndex,
-            enforceVolume = enforce,
-            tolerantPending = tolerantPending,
-            systemIndex = firstApplyFromIndex,
-        )
-        volumeOverride = plan.state
-        val maxIndex = music.maxVolumeIndex()
-        val rampGuards = volumeRampRunner.volumeRampGuardsPass(activeKey, volumeConnectionId, targetIndex)
-        val start = VolumeRampPolicy.rampStart(
-            rampGuards, atStart, musicStarted, plan.shouldApply, plan.rampFrom,
-            plan.state.userOverride, currentIndex, targetIndex, maxIndex,
-        )
-        if (start == null && !plan.shouldApply) {
-            if (firstGuard) {
-                // Già al target: sorveglia comunque, il sistema può ripristinare
-                // il suo volume subito dopo; è anche il caso principale del
-                // nudge (Piano N° 43: il volume mostrato è già il target ma
-                // la cuffia suona a un altro livello). Cambio a mano già
-                // rispettato dall'override: nessun nudge, il volume è
-                // dell'utente (la finestra resta quella di prima).
-                if (currentIndex == targetIndex) {
-                    maybeNudgeThenArmGuard(
-                        targetIndex,
-                        noteAppliedOnSkip = false,
-                        allowNudge = !plan.state.userOverride,
-                    )
-                } else markVolumeGuarded(activeKey)
-            }
-            return
-        }
-        // Nuovo controllo o tentativo che riapplica il volume: i passi della
-        // rampa precedente non valgono più, si ridecide dal volume corrente.
-        volumeRampRunner.cancelVolumeRamp()
-        // Senza avvio: riapplicazione «mantieni» a passi dal volume corrente, come prima.
-        val legacy = start == null && rampGuards && VolumeRampPolicy.isGradual(currentIndex, targetIndex, maxIndex)
-        if (start != null || legacy) {
-            val pre = start?.index ?: currentIndex
-            if (pre != currentIndex) {
-                if (!music.applyVolumeIndex(pre)) {
-                    volumeOverride = VolumeOverridePolicy.onRampRetryableStop(volumeOverride)
-                    return
-                }
-                noteAppliedVolume(pre, activeKey, volumeConnectionId)
-            }
-            if (start?.hold == true) {
-                // Punto di partenza (Piano N° 28): la salita parte con la musica; alla connessione
-                // la finestra N° 11 si apre ora su di esso, senza consumare quella della connessione.
-                volumeOverride = VolumeOverridePolicy.onRampPreStart(volumeOverride, pre)
-                if (atConnect) connectPreStartAtMs = SystemClock.elapsedRealtime()
-                if (firstGuard && plan.rampFrom == null && volumeGuardGuardsPass(activeKey, volumeConnectionId)) {
-                    startVolumeGuard(pre, rampTargetIndex = targetIndex)
-                }
-                return
-            }
-            // Rampa N° 28: la finestra di sorveglianza si apre a rampa finita.
-            if (start != null) volumeOverride = VolumeOverridePolicy.onRampStep(volumeOverride, pre)
-            volumeRampRunner.startVolumeRamp(
-                pre, targetIndex, maxIndex, armGuardOnComplete = firstGuard, fromStartPoint = start != null,
-                echoIndex = VolumeRampPolicy.echoAfterStep(currentIndex, pre),
-            )
-        } else if (music.applyVolume(percent)) {
-            volumeOverride = VolumeOverridePolicy.onApplied(volumeOverride)
-            if (firstGuard) {
-                // Valore diverso già inviato: niente ritocco, l'imposto N° 30 si registra subito.
-                maybeNudgeThenArmGuard(targetIndex, noteAppliedOnSkip = true, allowNudge = false)
-            } else {
-                noteAppliedVolume(targetIndex, activeKey, volumeConnectionId)
-            }
-        }
-        // Applicazione rifiutata: niente nudge, non segnata come
-        // sorvegliata, il prossimo controllo o tentativo riprova e apre la
-        // finestra allora.
-    }
-
-    /** Prima applicazione da sorvegliare per [key] in questa connessione (solo uscite esterne). */
-    private fun isFirstVolumeGuard(key: DeviceKey?): Boolean =
-        key != null && key.kind != DeviceKind.SPEAKER &&
-            !(guardedConnectionId == volumeConnectionId && matchesKey(guardedKey, key))
-
-    private fun markVolumeGuarded(key: DeviceKey?) {
-        guardedConnectionId = volumeConnectionId
-        guardedKey = key
-    }
-
-    /**
-     * Guardie della sorveglianza del volume (Piano N° 11), rilette all'apertura, a ogni
-     * osservazione e all'applicazione rimandata: servizio attivo, mai in chiamata o
-     * squillo, fuori dalle ore di silenzio (la pausa a tempo non conta: impostare il volume
-     * non avvia musica) e nessuna domanda «chiedi alla connessione» in corso, stessa connessione e dispositivo, con
-     * l'instradamento riletto ora (come le guardie della rampa N° 28: un cambio di
-     * uscita senza evento non deve far reimporre il volume sull'uscita sbagliata),
-     * uscita ammessa e dispositivo attivo ([OutputDecision.ALLOW]: mai DEVICE_OFF,
-     * WAIT_FOR_OUTPUT o HOLD_AFTER_NOISY) e volume non fisso.
-     */
-    private fun volumeGuardGuardsPass(key: DeviceKey?, connectionId: Long): Boolean {
-        if (destroyed || !prefs.enabled) return false
-        if (connectionId != volumeConnectionId) return false
-        val kind = music.currentOutputKind()
-        val freshKey = music.activeOutputKey(kind, lastConnectedKey)
-        if (!matchesKey(key, freshKey)) return false
-        if (music.isInCall() || music.isVolumeFixed() || isQuietNow()) return false
-        val now = SystemClock.elapsedRealtime()
-        if (askEpisode.phase != AskPhase.NONE) return false
-        return startDecision(now, kind, freshKey) == OutputDecision.ALLOW
-    }
-
-    /** Apre la finestra di sorveglianza se le guardie valgono, altrimenti la segna come fatta. */
-    private fun armOrMarkVolumeGuard(targetIndex: Int) {
-        if (volumeGuardGuardsPass(activeKey, volumeConnectionId)) {
-            startVolumeGuard(targetIndex)
-        } else {
-            // Es. «sempre» in chiamata o in silenzio: il volume si è applicato come
-            // prima, ma nessuna finestra tardiva quando le guardie tornano.
-            markVolumeGuarded(activeKey)
-        }
-    }
-
-    /**
-     * Finestra dopo un intervento nel gap della ri-sincronizzazione
-     * (Piano N° 43): base sul passo e, fuori tolleranza, cambio
-     * dell'utente già marcato ([VolumeGuardPolicy.startAfterNudgeIntervention]),
-     * così un passo a mano a target − 2 o i passi fino a target + 2 nel
-     * gap non si riclassificano come salto del sistema da reimporre
-     * (REAPPLY). Fuori tolleranza si bloccano anche le imposizioni
-     * successive per la stessa connessione, dispositivo e target, come
-     * dopo uno STOP_USER nella finestra (anche con «sempre»); il blocco
-     * vale pure se le guardie cadono proprio ora e la finestra non si
-     * apre. Entro la tolleranza nessun blocco: classifica la finestra
-     * dalla base sul passo.
-     */
-    private fun armOrMarkVolumeGuardAfterNudgeIntervention(
-        pending: PendingVolumeNudge,
-        intervenedIndex: Int,
-    ) {
-        markVolumeNudgeInterventionBlock(pending, intervenedIndex)
-        if (volumeGuardGuardsPass(pending.key, pending.connectionId)) {
-            startVolumeGuard(pending.targetIndex, intervenedIndex, nudgeStepIndex = pending.stepIndex)
-        } else {
-            markVolumeGuarded(pending.key)
-        }
-    }
-
-    /**
-     * Blocco dopo un intervento nel gap fuori tolleranza (Piano N° 43,
-     * [VolumeNudgePolicy.interventionBlocksApply]): imposizioni bloccate
-     * per la stessa connessione, dispositivo e target come dopo uno
-     * STOP_USER nella finestra, anche con «sempre», e `userOverride`
-     * marcato sullo stesso ambito. Vale in ogni percorso in cui
-     * l'intervento si legge sul dispositivo del pending: finestra
-     * specifica ([armOrMarkVolumeGuardAfterNudgeIntervention]), uscita
-     * anticipata del ripristino con guardie cadute o opt-in spento
-     * ([onVolumeNudgeRestore]), cancellazione immediata sul dispositivo
-     * del pending ([cancelVolumeNudge]: lampo, routing, «Ferma») e
-     * risoluzione della cancellazione rimandata al suo ritorno
-     * ([resolveCancelledVolumeNudgeOnReturn]), dove la finestra non si
-     * apre ma il blocco dichiarato deve valere lo stesso: senza,
-     * l'atteso da solo non ferma «sempre», che nel piano
-     * ignora l'atteso e reimporrebbe il target sopra l'intervento.
-     * Chiamata subito dopo
-     * [VolumeOverridePolicy.afterCancelledNudgeReturn], così l'ambito
-     * del pending è già ripristinato e `userOverride` si marca su
-     * quello. Entro tolleranza nessun blocco.
-     */
-    private fun markVolumeNudgeInterventionBlock(
-        pending: PendingVolumeNudge,
-        intervenedIndex: Int,
-    ) {
-        if (!VolumeNudgePolicy.interventionBlocksApply(intervenedIndex, pending.targetIndex)) {
-            return
-        }
-        guardStoppedConnectionId = pending.connectionId
-        guardStoppedKey = pending.key
-        guardStoppedTargetIndex = pending.targetIndex
-        if (matchesKey(volumeOverride.outputKey, pending.key) &&
-            volumeOverride.connectionId == pending.connectionId &&
-            volumeOverride.targetIndex == pending.targetIndex
-        ) {
-            volumeOverride = volumeOverride.copy(userOverride = true)
-        }
-    }
-
-    /**
-     * Prima applicazione della connessione (Piano N° 11) con eventuale ri-sincronizzazione
-     * (Piano N° 43): unico punto da cui il ritocco può partire, solo con il volume già uguale
-     * al target (applicazione già al target o rampa arrivata da sola, [allowNudge] true);
-     * mai dopo un valore diverso già inviato, da riapplicazioni, dal tetto, con override
-     * rispettato o con applicazione rifiutata.
-     *
-     * Senza ritocco ([VolumeNudgePolicy.decide]) il flusso è quello di prima: con
-     * [noteAppliedOnSkip] l'indice imposto si registra ora e la finestra si apre o si segna
-     * fatta. Col ritocco: guardie fresche, opt-in riletto dal profilo e target invariato,
-     * poi il passo di [VolumeMath.nudgeSteps] (target − 1, o 1 con target 0) solo se il
-     * volume è ancora il target. Passo rifiutato: riga `VOL NUDGE_FAILED`, sorveglianza
-     * normale, nessun secondo tentativo. Nel gap l'atteso dell'override è il passo, l'imposto
-     * N° 30 non si registra e ultimo osservato e snapshot non lo vedono mai; la finestra si
-     * apre solo dopo il ripristino ([onVolumeNudgeRestore]).
-     */
-    private fun maybeNudgeThenArmGuard(
-        targetIndex: Int,
-        noteAppliedOnSkip: Boolean,
-        allowNudge: Boolean = true,
-    ) {
-        val key = activeKey
-        val connectionId = volumeConnectionId
-        val decision = if (allowNudge && key != null) {
-            VolumeNudgePolicy.decide(
-                kind = key.kind,
-                optIn = effectiveFor(key).volumeNudge,
-                fixedVolume = music.isVolumeFixed(), currentIndex = music.currentVolumeIndex(),
-                targetIndex = targetIndex,
-                maxIndex = music.maxVolumeIndex(),
-            )
-        } else {
-            null
-        }
-        if (key == null || decision !is VolumeNudgeDecision.Nudge) {
-            // Percorso senza nudge (skip non registrato): come prima.
-            if (noteAppliedOnSkip) noteAppliedVolume(targetIndex, key, connectionId)
-            armOrMarkVolumeGuard(targetIndex)
-            return
-        }
-        // Guardie fresche prima del passo: le stesse della
-        // sorveglianza, opt-in riletto dal profilo e target invariato
-        // (indice della percentuale effettiva, già col tetto).
-        if (!volumeGuardGuardsPass(key, connectionId)) {
-            if (noteAppliedOnSkip) noteAppliedVolume(targetIndex, key, connectionId)
-            markVolumeGuarded(key)
-            return
-        }
-        val eff = effectiveFor(key)
-        if (!eff.volumeNudge || music.volumeIndexFor(eff.volumePercent) != targetIndex) {
-            if (noteAppliedOnSkip) noteAppliedVolume(targetIndex, key, connectionId)
-            armOrMarkVolumeGuard(targetIndex)
-            return
-        }
-        if (music.currentVolumeIndex() != targetIndex) {
-            // Non siamo al target: niente passo alla cieca, si arma la
-            // sorveglianza normale che classifica il valore com'è.
-            armOrMarkVolumeGuard(targetIndex)
-            return
-        }
-        if (!music.applyVolumeIndex(decision.stepIndex)) {
-            // Passo rifiutato: al massimo una riga per connessione,
-            // nessun ripiego, sorveglianza normale sul target.
-            log(LogType.VOLUME, detail = "NUDGE_FAILED", value = targetIndex.toLong())
-            flushLog()
-            armOrMarkVolumeGuard(targetIndex)
-            return
-        }
-        val pending = PendingVolumeNudge(key, connectionId, targetIndex, decision.stepIndex)
-        pendingVolumeNudge = pending
-        // Un nuovo nudge sostituisce un'eventuale cancellazione rimandata
-        // precedente: l'atteso lo governa questo pending.
-        cancelledVolumeNudgeAwaitingReturn = null
-        // Indice atteso sincronizzato col passo, come un passo
-        // riuscito della rampa: il gap non è un cambio a mano.
-        volumeOverride = VolumeOverridePolicy.onRampStep(volumeOverride, decision.stepIndex)
-        HandlerCompat.postDelayed(
-            handler,
-            { onVolumeNudgeRestore(pending) },
-            VOLUME_NUDGE_TOKEN,
-            VolumeNudgePolicy.STEP_GAP_MS,
-        )
-        // Wake lock tenuto finché il pending è vivo: il ripristino a
-        // +100 ms deve scattare anche a schermo spento.
-        updateWakeLock()
-    }
-
-    /**
-     * Ripristino dopo il passo (Piano N° 43), a +[VolumeNudgePolicy.STEP_GAP_MS]:
-     * guardie fresche ([volumeGuardGuardsPass]), opt-in riletto dal
-     * profilo e target invariato prima del passo su, come prima del passo
-     * giù. Se una guardia è caduta, l'opt-in si è spento o il target è
-     * cambiato non si forza nulla e la finestra non si apre: sul
-     * dispositivo del pending, se il volume è ancora al passo
-     * l'atteso si azzera senza cambio a mano permanente, così il prossimo
-     * controllo riapplica il target; se invece è intervenuto fuori
-     * tolleranza (target − 2, target + 2) si imposta comunque il blocco
-     * dell'intervento ([markVolumeNudgeInterventionBlock]:
-     * `guardStopped` e `userOverride` sullo stesso ambito), così
-     * «sempre» non reimpone il target sopra la scelta a mano quando le
-     * guardie tornano. Se l'uscita attiva non è il dispositivo del
-     * pending la lettura è quella del ripiego e non decide: decisione
-     * rimandata al ritorno ([cancelledVolumeNudgeAwaitingReturn]). La
-     * prima sorveglianza della connessione si segna fatta (niente
-     * finestra sul passo, che si leggerebbe come passo
-     * dell'utente). Se il volume
-     * non è più il passo, qualcuno o qualcosa è intervenuto
-     * ([VolumeNudgeRestoreDecision.ABORT_INTERVENED]): non si forza e si
-     * arma la finestra specifica con base sul passo
-     * ([armOrMarkVolumeGuardAfterNudgeIntervention]), così un passo a
-     * mano a target − 2 o i passi fino a target + 2 nel gap non si
-     * riclassificano come salto del sistema da reimporre. Ripristino
-     * rifiutato: un solo retry immediato, poi si
-     * lascia il passo con atteso azzerato e nessun `userOverride`
-     * permanente ([VolumeOverridePolicy.onRampRetryableStop]), riga
-     * `VOL NUDGE_FAILED` e nessuna finestra. Ripristino riuscito: atteso
-     * e indice imposto al target solo ora, riga `VOL NUDGE`, poi la
-     * finestra di sorveglianza con passo visto pulito.
-     */
-    private fun onVolumeNudgeRestore(pending: PendingVolumeNudge) {
-        if (pendingVolumeNudge !== pending) return
-        pendingVolumeNudge = null
-        handler.removeCallbacksAndMessages(VOLUME_NUDGE_TOKEN)
-        if (destroyed) return
-        val eff = effectiveFor(pending.key)
-        if (!prefs.enabled ||
-            !volumeGuardGuardsPass(pending.key, pending.connectionId) ||
-            !eff.volumeNudge ||
-            music.volumeIndexFor(eff.volumePercent) != pending.targetIndex
-        ) {
-            // Uscita anticipata: niente forzatura e niente finestra, ma
-            // la decisione sull'atteso e il blocco dell'intervento fuori
-            // tolleranza valgono come nel percorso normale, letti sul
-            // dispositivo del pending; se l'attivo è un'altra uscita la
-            // lettura è del ripiego e la decisione si rimanda al ritorno.
-            val freshKey = music.activeOutputKey(music.currentOutputKind(), lastConnectedKey)
-            if (pending.connectionId == volumeConnectionId &&
-                matchesKey(pending.key, freshKey)
-            ) {
-                val currentIndex = music.currentVolumeIndex()
-                volumeOverride = VolumeOverridePolicy.afterCancelledNudgeReturn(
-                    pending.key, pending.connectionId, pending.targetIndex, pending.stepIndex, currentIndex,
-                )
-                markVolumeNudgeInterventionBlock(pending, currentIndex)
-            } else if (pending.connectionId == volumeConnectionId) {
-                cancelledVolumeNudgeAwaitingReturn = pending
-            }
-            if (pending.connectionId == volumeConnectionId) markVolumeGuarded(pending.key)
-            updateWakeLock()
-            return
-        }
-        val currentIndex = music.currentVolumeIndex()
-        when (VolumeNudgePolicy.restoreDecision(currentIndex, pending.stepIndex)) {
-            VolumeNudgeRestoreDecision.ABORT_INTERVENED -> {
-                armOrMarkVolumeGuardAfterNudgeIntervention(pending, currentIndex)
-            }
-            VolumeNudgeRestoreDecision.RESTORE -> {
-                if (music.applyVolumeIndex(pending.targetIndex) ||
-                    music.applyVolumeIndex(pending.targetIndex)
-                ) {
-                    volumeOverride = VolumeOverridePolicy.onRampStep(
-                        volumeOverride, pending.targetIndex,
-                    )
-                    noteAppliedVolume(pending.targetIndex, pending.key, pending.connectionId)
-                    log(LogType.VOLUME, detail = "NUDGE", value = pending.targetIndex.toLong())
-                    flushLog()
-                    armOrMarkVolumeGuard(pending.targetIndex)
-                } else {
-                    volumeOverride = VolumeOverridePolicy.onRampRetryableStop(volumeOverride)
-                    log(
-                        LogType.VOLUME,
-                        detail = "NUDGE_FAILED",
-                        value = pending.targetIndex.toLong(),
-                    )
-                    flushLog()
-                    markVolumeGuarded(pending.key)
-                }
-            }
-        }
-        updateWakeLock()
-    }
-
-    /**
-     * Annulla la ri-sincronizzazione in corso (Piano N° 43): «Ferma»,
-     * distruzione, cambio di uscita o connessione in [refreshOutput],
-     * nuova finestra di connessione e nuovo tentativo o controllo che
-     * riapplica con ambito diverso. Mai un ripiego su chiave o
-     * connessione fresche: il pending porta le sue e muore con loro. La
-     * prima sorveglianza di quella connessione si segna fatta, così un
-     * ritorno sullo stesso dispositivo senza nuova connessione non fa un
-     * secondo nudge (al massimo uno per connessione).
-     *
-     * La decisione sull'atteso ([VolumeNudgePolicy.cancelDecision]) si
-     * prende solo sul volume del dispositivo del pending: se è quello
-     * attivo e il volume è ancora al passo, l'atteso
-     * si azzera senza cambio a mano permanente
-     * ([VolumeOverridePolicy.afterCancelledNudgeReturn]): altrimenti, con
-     * «solo all'avvio», atteso e corrente al passo si confermerebbero
-     * a vicenda e il target non si riapplicherebbe mai più sullo stesso
-     * ambito (lampo senza nuova connessione, instradamento che torna
-     * sullo stesso dispositivo, «Ferma» poi «Avvia»). Se lì il volume non
-     * è più il passo qualcuno è intervenuto nel gap e l'atteso resta,
-     * così il piano lo legge come cambio a mano; fuori tolleranza
-     * (target − 2, target + 2) si imposta subito dopo anche il blocco
-     * dell'intervento ([markVolumeNudgeInterventionBlock], ambito già
-     * ripristinato), così «sempre» non reimpone il target sopra la
-     * scelta a mano. Entro tolleranza nessun blocco: ancora al passo
-     * il target resta riapplicabile. Se invece l'uscita
-     * attiva non è il dispositivo del pending (lampo o instradamento sul
-     * ripiego) il volume letto è quello del ripiego e non decide nulla:
-     * la decisione si rimanda al ritorno del dispositivo
-     * ([cancelledVolumeNudgeAwaitingReturn],
-     * [resolveCancelledVolumeNudgeOnReturn]), senza condizionare
-     * l'azzeramento alla lettura corrente. La marcatura resta in ogni
-     * caso, quindi niente secondo nudge: il prossimo controllo riapplica
-     * solo il target. Stato e snapshot del Piano N° 30 non si toccano:
-     * il passo non diventa ultimo osservato né imposto.
-     */
-    private fun cancelVolumeNudge(updateWake: Boolean = true) {
-        val pending = pendingVolumeNudge ?: return
-        pendingVolumeNudge = null
-        handler.removeCallbacksAndMessages(VOLUME_NUDGE_TOKEN)
-        val freshKey = music.activeOutputKey(music.currentOutputKind(), lastConnectedKey)
-        val activeIsPending = matchesKey(pending.key, freshKey)
-        val currentIndex = if (activeIsPending) music.currentVolumeIndex() else null
-        when (
-            VolumeNudgePolicy.cancelDecision(
-                activeIsPendingDevice = activeIsPending,
-                currentIndex = currentIndex,
-                stepIndex = pending.stepIndex,
-            )
-        ) {
-            VolumeNudgeCancelDecision.CLEAR_EXPECTED,
-            VolumeNudgeCancelDecision.KEEP_EXPECTED,
-            -> {
-                val cancelledIndex = checkNotNull(currentIndex)
-                volumeOverride = VolumeOverridePolicy.afterCancelledNudgeReturn(
-                    pending.key, pending.connectionId, pending.targetIndex, pending.stepIndex,
-                    cancelledIndex,
-                )
-                // Intervento fuori tolleranza nel gap: blocco anche
-                // alla cancellazione immediata (lampo, routing,
-                // «Ferma»), ambito già ripristinato qui sopra, così
-                // «sempre» non reimpone sopra la scelta a mano.
-                markVolumeNudgeInterventionBlock(pending, cancelledIndex)
-            }
-            VolumeNudgeCancelDecision.DEFER_UNTIL_RETURN -> {
-                if (pending.connectionId == volumeConnectionId) {
-                    cancelledVolumeNudgeAwaitingReturn = pending
-                }
-            }
-        }
-        if (pending.connectionId == volumeConnectionId) markVolumeGuarded(pending.key)
-        if (updateWake) updateWakeLock()
-    }
-
-    /**
-     * Risolve una cancellazione rimandata (Piano N° 43) quando il suo
-     * dispositivo è di nuovo quello attivo nella stessa connessione:
-     * rilegge il suo volume e decide l'atteso come alla cancellazione
-     * ([VolumeOverridePolicy.afterCancelledNudgeReturn]) — ancora
-     * al passo atteso azzerato e target riapplicabile dal prossimo
-     * controllo o tentativo sullo stesso ambito, diverso intervento
-     * precedente allo scollegamento e atteso resta il passo, così il
-     * piano lo legge come cambio a mano anche se un controllo sul ripiego
-     * ha sovrascritto lo stato nel frattempo; fuori tolleranza
-     * (target − 2, target + 2) si imposta subito dopo anche il blocco
-     * dell'intervento ([markVolumeNudgeInterventionBlock], ambito già
-     * ripristinato), così «sempre» non reimpone il target sopra la
-     * scelta a mano. Entro tolleranza nessun blocco: ancora al passo
-     * il target resta riapplicabile, senza secondo nudge. La prima
-     * sorveglianza si segna di nuovo fatta per questo dispositivo: niente secondo nudge
-     * nella stessa connessione anche se la marcatura è stata sovrascritta
-     * da un altro dispositivo nel frattempo. Chiamata dal refresh del
-     * ritorno e, come rete di sicurezza, prima di applicazione e tetto;
-     * con un'altra uscita attiva o una connessione diversa non decide
-     * nulla (connessione diversa: rimando scartato). Stato e snapshot
-     * del Piano N° 30 non si toccano.
-     */
-    private fun resolveCancelledVolumeNudgeOnReturn() {
-        val deferred = cancelledVolumeNudgeAwaitingReturn ?: return
-        if (deferred.connectionId != volumeConnectionId) {
-            cancelledVolumeNudgeAwaitingReturn = null
-            return
-        }
-        if (!matchesKey(deferred.key, activeKey)) return
-        // Anche l'instradamento riletto ora deve essere il suo: con
-        // l'attivo in cache stantio la lettura sarebbe del ripiego.
-        val freshKey = music.activeOutputKey(music.currentOutputKind(), lastConnectedKey)
-        if (!matchesKey(deferred.key, freshKey)) return
-        cancelledVolumeNudgeAwaitingReturn = null
-        markVolumeGuarded(deferred.key)
-        val currentIndex = music.currentVolumeIndex()
-        volumeOverride = VolumeOverridePolicy.afterCancelledNudgeReturn(
-            deferred.key, deferred.connectionId, deferred.targetIndex, deferred.stepIndex,
-            currentIndex,
-        )
-        // Intervento fuori tolleranza prima dello scollegamento:
-        // blocco anche alla risoluzione rimandata, ambito già
-        // ripristinato qui sopra, così «sempre» non reimpone sopra
-        // la scelta a mano.
-        markVolumeNudgeInterventionBlock(deferred, currentIndex)
-    }
-
-    /**
-     * Applicazione rimandata a uscita stabilizzata (Piano N° 11): allo scadere
-     * ricontrolla tutto da capo con le impostazioni fresche del dispositivo attivo;
-     * se le guardie non valgono (chiamata, silenzio, pausa, domanda) nessun bypass:
-     * un controllo normale decide come sempre.
-     */
-    private fun schedulePendingVolumeApply(delayMs: Long, atConnect: Boolean = false) {
-        val pending = PendingVolumeApply(activeKey, volumeConnectionId, atConnect, atConnect || attemptInProgress)
-        pendingVolumeApply = pending
-        handler.removeCallbacksAndMessages(VOLUME_SETTLE_TOKEN)
-        HandlerCompat.postDelayed(
-            handler,
-            { onPendingVolumeApply(pending) },
-            VOLUME_SETTLE_TOKEN,
-            delayMs,
-        )
-        updateWakeLock()
-    }
-
-    /** Scadenza dell'attesa di stabilizzazione: ricontrollo completo, poi applicazione. */
-    private fun onPendingVolumeApply(pending: PendingVolumeApply) {
-        if (pendingVolumeApply !== pending) return
-        pendingVolumeApply = null
-        updateWakeLock()
-        if (destroyed || !prefs.enabled) return
-        refreshOutput()
-        if (pending.connectionId != volumeConnectionId || !matchesKey(pending.key, activeKey)) return
-        if (!volumeGuardGuardsPass(pending.key, pending.connectionId)) {
-            postCheck()
-            return
-        }
-        if (pending.atConnect) connectVolumeAppliedId = pending.connectionId
-        val eff = effective()
-        applyVolumeWithOverride(
-            eff.volumePercent, eff.enforceVolume, bypassSettle = true, atConnect = pending.atConnect, atStart = pending.atStart,
-        )
-    }
-
-    private fun cancelPendingVolumeApply() {
-        pendingVolumeApply = null
-        handler.removeCallbacksAndMessages(VOLUME_SETTLE_TOKEN)
-    }
-
     /** Volume del profilo alla connessione (Piano N° 11), una volta per connessione: [VolumeSequencePolicy.connectApplyDelayMs]. */
     private fun maybeScheduleConnectVolume(now: Long) {
         if (!VolumeSequencePolicy.connectApplyPending(connectVolumeAppliedId, volumeConnectionId)) return
         val delay = VolumeSequencePolicy.connectApplyDelayMs(
-            firstGuard = isFirstVolumeGuard(activeKey),
-            busy = pendingVolumeApply != null || volumeGuard != null || pendingVolumeNudge != null,
-            guardsPass = volumeGuardGuardsPass(activeKey, volumeConnectionId),
+            firstGuard = volumeGuardRunner.isFirstVolumeGuard(activeKey),
+            busy = volumeGuardRunner.pendingVolumeApply != null || volumeGuardRunner.volumeGuard != null || volumeNudgeRunner.pendingVolumeNudge != null,
+            guardsPass = volumeGuardRunner.volumeGuardGuardsPass(activeKey, volumeConnectionId),
             connectedAtMs = connectedAt, nowMs = now, graceMs = graceMs,
         ) ?: return
-        schedulePendingVolumeApply(delay, atConnect = true)
-    }
-
-    /**
-     * Apre la finestra di sorveglianza di 4 s (Piano N° 11): [VolumeGuardWatcher] (observer su
-     * Settings.System, broadcast del volume e riletture) acceso solo ora e tolto a fine finestra.
-     */
-    private fun startVolumeGuard(
-        targetIndex: Int, intervenedIndex: Int? = null, rampTargetIndex: Int? = null, nudgeStepIndex: Int? = null,
-    ) {
-        finishVolumeGuard()
-        // Sul punto di partenza della salita (Piano N° 28) la finestra della connessione non si consuma.
-        if (rampTargetIndex == null) markVolumeGuarded(activeKey)
-        val now = SystemClock.elapsedRealtime()
-        volumeGuard = if (intervenedIndex == null) {
-            VolumeGuardPolicy.start(
-                volumeConnectionId, activeKey, targetIndex, now, systemIndex = firstApplyFromIndex,
-                rampTargetIndex = rampTargetIndex,
-            )
-        } else {
-            // Intervento nel gap del ritocco (Piano N° 43): base sul passo,
-            // fuori tolleranza cambio dell'utente già marcato.
-            VolumeGuardPolicy.startAfterNudgeIntervention(
-                volumeConnectionId, activeKey, targetIndex, requireNotNull(nudgeStepIndex), intervenedIndex, now,
-                systemIndex = firstApplyFromIndex,
-            )
-        }
-        volumeGuardWatcher.start(
-            now + VolumeGuardPolicy.WINDOW_MS,
-            onExact = { prev, new -> onVolumeGuardObserved(exact = prev to new) },
-            onReading = { final -> onVolumeGuardReading(final) },
-        )
-        updateWakeLock()
-    }
-
-    /** Rilettura nella finestra; alla scadenza ultima lettura e chiusura. */
-    private fun onVolumeGuardReading(final: Boolean) {
-        if (volumeGuard == null) return
-        onVolumeGuardObserved(final = final)
-        if (final) finishVolumeGuard(expired = true)
-    }
-
-    /**
-     * Un cambio di volume osservato nella finestra: guardie fresche e target
-     * invariato, poi la classificazione pura ([VolumeGuardPolicy.onObserved]):
-     * salto del sistema → reimposta il target (già col tetto N° 29, immediato,
-     * mai a rampa); cambi dell'utente → si smette di imporre per questa
-     * connessione e si osserva fino a fine finestra per l'eventuale salvataggio.
-     * [exact] è un evento esatto del broadcast (prima, dopo), altrimenti si rilegge
-     * il volume. Con [final] l'ultima lettura vale come a fine finestra.
-     */
-    private fun onVolumeGuardObserved(final: Boolean = false, exact: Pair<Int, Int>? = null) {
-        val state = volumeGuard ?: return
-        if (destroyed || !prefs.enabled) {
-            finishVolumeGuard()
-            return
-        }
-        if (!volumeGuardGuardsPass(state.outputKey, state.connectionId)) {
-            // Chiamata, silenzio, pausa o domanda iniziati nella finestra: si
-            // chiude senza contendere; l'eventuale cambio a mano già visto si
-            // salva comunque se il profilo lo chiede.
-            finishVolumeGuard()
-            return
-        }
-        if (music.volumeIndexFor(effectiveFor(state.outputKey).volumePercent) != VolumeGuardPolicy.profileTargetIndex(state)) {
-            // Target cambiato dall'utente nelle impostazioni: finestra chiusa
-            // senza salvataggio, il nuovo volume lo applica il prossimo controllo.
-            finishVolumeGuard(save = false)
-            return
-        }
-        val now = if (final) state.endsAtMs else SystemClock.elapsedRealtime()
-        val decision = if (exact != null) {
-            VolumeGuardPolicy.onExactChange(state, exact.first, exact.second, now)
-        } else {
-            VolumeGuardPolicy.onObserved(state, music.currentVolumeIndex(), now, final)
-        }
-        volumeGuard = decision.state
-        // Ultimo osservato della connessione (Piano N° 30) dalle sole
-        // osservazioni della sorveglianza: un salto del sistema resta il
-        // target in attesa di riapplicazione, un passo dell'utente è suo.
-        volumeDisconnect.updateConnectionObserved(
-            state.outputKey, state.connectionId, decision.state.lastObservedIndex, now,
-        )
-        when (decision.action) {
-            VolumeGuardAction.IGNORE -> Unit
-            VolumeGuardAction.REAPPLY -> {
-                if (music.applyVolumeIndex(state.targetIndex)) {
-                    volumeOverride = VolumeSequencePolicy.afterGuardReapply(volumeOverride, state)
-                    noteAppliedVolume(state.targetIndex, state.outputKey, state.connectionId)
-                } else {
-                    // Reimpostazione rifiutata: finestra chiusa senza cambio a
-                    // mano permanente, riprova il prossimo controllo.
-                    volumeOverride = VolumeOverridePolicy.onRampRetryableStop(volumeOverride)
-                    finishVolumeGuard(save = false)
-                }
-            }
-            VolumeGuardAction.STOP_USER -> {
-                guardStoppedConnectionId = state.connectionId
-                guardStoppedKey = state.outputKey
-                guardStoppedTargetIndex = VolumeGuardPolicy.profileTargetIndex(state)
-                volumeOverride = volumeOverride.copy(userOverride = true)
-            }
-            VolumeGuardAction.EXPIRED -> finishVolumeGuard(expired = true)
-        }
-    }
-
-    /**
-     * Chiude la finestra di sorveglianza: observer tolto, riletture cancellate e,
-     * con [save], eventuale salvataggio del volume cambiato a mano nel profilo.
-     * Solo a scadenza naturale ([expired]) e senza cambio dell'utente il
-     * target già presente viene validato come indice imposto per il Piano
-     * N° 30; una chiusura anticipata (guardie cadute, cambio uscita,
-     * «Ferma») non lo approva mai.
-     */
-    private fun finishVolumeGuard(save: Boolean = true, expired: Boolean = false) {
-        val state = volumeGuard
-        volumeGuard = null
-        volumeGuardWatcher.stop()
-        updateWakeLock()
-        if (expired && state != null && !state.userStopped && !state.stepChangeSeen &&
-            state.lastObservedIndex == state.targetIndex
-        ) {
-            volumeDisconnect.noteValidatedVolume(state.targetIndex, state.outputKey, state.connectionId)
-        }
-        if (state != null && save) maybeSaveManualVolume(state)
-    }
-
-    /**
-     * «Salva il volume cambiato a mano» (Piano N° 11): solo se il profilo del
-     * dispositivo ha l'opzione accesa ora e il cambio era a passi
-     * ([VolumeGuardPolicy.shouldSave]); diventa il volume proprio del profilo,
-     * il resto delle scelte intatto. Il blocco delle imposizioni si sposta sul
-     * nuovo target (già col tetto), così l'arrotondamento percentuale non fa
-     * riaggiustare il volume appena scelto dall'utente.
-     */
-    private fun maybeSaveManualVolume(state: VolumeGuardState) {
-        val key = state.outputKey ?: return
-        if (key.kind == DeviceKind.SPEAKER) return
-        val book = DeviceProfileCodec.parse(prefs.deviceProfilesRaw)
-        val profile = DeviceProfiles.find(book, key) ?: return
-        if (!VolumeGuardPolicy.shouldSave(state, profile.saveManualVolume)) return
-        val percent = VolumeMath.percentFor(state.lastObservedIndex, music.maxVolumeIndex())
-        if (profile.volumePercent != percent) {
-            prefs.deviceProfilesRaw = DeviceProfileCodec.write(
-                DeviceProfiles.put(book, profile.copy(volumePercent = percent)),
-            )
-        }
-        val newTarget = music.volumeIndexFor(effectiveFor(key).volumePercent)
-        guardStoppedConnectionId = state.connectionId
-        guardStoppedKey = key
-        guardStoppedTargetIndex = newTarget
-        volumeOverride = volumeOverride.copy(
-            targetIndex = newTarget,
-            expectedIndex = state.lastObservedIndex,
-            userOverride = true,
-        )
+        volumeGuardRunner.schedulePendingVolumeApply(delay, atConnect = true)
     }
 
     /**
@@ -2739,340 +2230,22 @@ class MusicWatchdogService : Service() {
                 otherAppPlaying = VolumeRampPolicy.otherAppPlaying(music.playingPackage(), selectedPackage),
             ) || !volumeRampRunner.volumeRampGuardsPass(activeKey, volumeConnectionId, targetIndex)
         ) return
-        applyVolumeWithOverride(eff.volumePercent, enforce = false, tolerantPending = false)
-    }
-
-    /**
-     * Tetto al volume (Piano N° 29): a ogni controllo esistente, dopo «mantieni», abbassa il
-     * volume corrente sopra il tetto del dispositivo attivo, anche alzato a mano; mai lo alza
-     * (confronto per indice, non per percentuale). Solo [DeviceProfiles.capsVolume]: uscita
-     * ammessa e dispositivo attivo, mai in chiamata o con squillo; in pausa temporanea resta
-     * attivo come «mantieni» (questo punto del controllo precede il ramo snooze). Se
-     * l'applicazione fallisce lo stato override non si sincronizza e si riprova al prossimo
-     * controllo. Nessun controllo nuovo: nelle ore di silenzio (Piano N° 16), dove non ci
-     * sono controlli periodici, si applica solo ai controlli innescati da eventi (uscita,
-     * riproduzione, «Controlla ora», transizione di fascia…); un volume alzato a mano sopra
-     * il tetto può restare così fino al prossimo controllo o alla fine della fascia.
-     */
-    private fun applyVolumeCap(eff: EffectiveSettings, decision: OutputDecision, inCall: Boolean) {
-        // Ritorno del dispositivo di una cancellazione rimandata (Piano
-        // N° 43): decisione sull'atteso prima che il tetto lo sincronizzi.
-        resolveCancelledVolumeNudgeOnReturn()
-        if (music.isVolumeFixed()) return
-        // Nella finestra di sorveglianza (Piano N° 11) governa lei: il tetto
-        // riprende a fine finestra (al massimo 4 s dopo), così un cambio a
-        // passi sopra il tetto non viene letto come salto del sistema. Nel gap
-        // della ri-sincronizzazione (Piano N° 43) il tetto è un no-op sullo
-        // stesso ambito: governa il ripristino, e il target è già min(scelto, tetto).
-        if (!VolumeSequencePolicy.capAllowed(
-                guardActive = volumeGuard != null,
-                nudgeSameScope = pendingVolumeNudge?.let {
-                    matchesKey(it.key, activeKey) && it.connectionId == volumeConnectionId
-                } == true,
-                capsVolume = DeviceProfiles.capsVolume(decision, eff, inCall),
-                rampActive = volumeRampRunner.volumeRamp != null,
-            )
-        ) return
-        val cap = eff.maxVolumePercent ?: return
-        val capIndex = VolumeMath.capIndexIfOver(music.currentVolumeIndex(), cap, music.maxVolumeIndex()) ?: return
-        if (music.applyVolume(cap)) {
-            volumeOverride = VolumeOverridePolicy.onCapped(volumeOverride, capIndex)
-            noteAppliedVolume(capIndex, activeKey, volumeConnectionId)
-        }
-    }
-
-    private fun applyAttemptVolume() {
-        // «Mantieni volume» sospeso nelle ore di silenzio (Piano N° 16); il tetto si applica
-        // solo ai controlli/eventi che avvengono nella fascia, senza polling dedicato.
-        if (isQuietNow()) return
-        val eff = checkNotNull(attemptEff)
-        if (eff.enforceVolume && startDecision(SystemClock.elapsedRealtime()) == OutputDecision.DEVICE_OFF) return
-        applyVolumeWithOverride(attemptVolume, enforce = eff.enforceVolume)
+        volumeDirector.applyVolumeWithOverride(eff.volumePercent, enforce = false, tolerantPending = false)
     }
 
     // ------------------------------------------------------------------
     // «Chiedi alla connessione» (Piano N° 25)
     // ------------------------------------------------------------------
 
-    /**
-     * Connessione vera di [key] ([AskOnConnectPolicy.onConnect]): sostituisce l'episodio
-     * precedente solo se [key] è il dispositivo attivo, armandone uno nuovo con l'opt-in acceso
-     * o chiudendo il precedente senza domanda. Se si collega mentre un altro dispositivo è
-     * attivo l'episodio corrente resta intatto in ogni fase (ARMED, PRESENTED, DECLINED): con
-     * l'opt-in acceso la domanda va in attesa ([askPendingKeys]) e si arma alla sua attivazione,
-     * senza opt-in o disattivato si ignora. Lo stesso dispositivo che torna entro la finestra
-     * del lampo ripristina l'episodio conservato com'era (fase, «Non ora», notifica e scadenza
-     * originale): niente nuova domanda e niente log SHOWN duplicato. La domanda si presenta più
-     * tardi, al primo controllo che avvierebbe la musica.
-     */
-    private fun armAsk(key: DeviceKey?) {
-        val eff = effectiveFor(key)
-        when (
-            AskOnConnectPolicy.onConnect(
-                sameDevice = matchesAskDevice(key),
-                newIsActive = key != null && matchesKey(key, activeKey),
-                // Finestra del lampo già scaduta ma scadenza non ancora girata (telefono
-                // addormentato): è una connessione nuova, non un ritorno lampo.
-                blipPending = askBlipPending() && SystemClock.elapsedRealtime() <= askBlipUntilMs,
-                askEnabled = eff.askOnConnect,
-                deviceEnabled = eff.enabled,
-            )
-        ) {
-            AskConnect.KEEP -> if (sameAskDevice()) cancelAskBlipWait()
-            AskConnect.DEFER -> key?.let(::addAskPending)
-            AskConnect.IGNORE -> key?.let(::removeAskPending)
-            AskConnect.ARM -> {
-                key?.let(::removeAskPending)
-                clearAskEpisode()
-                askEpisode = AskOnConnectPolicy.arm(eff.askOnConnect, eff.enabled, ++askSeq)
-                askKey = key
-            }
-            AskConnect.CLEAR -> {
-                key?.let(::removeAskPending)
-                clearAskEpisode()
-            }
-        }
-    }
-
-    /**
-     * Il dispositivo attivo era in attesa di domanda (collegato mentre un altro era attivo):
-     * episodio armato ora ([AskOnConnectPolicy.onActive]), con ricontrollo immediato così la
-     * domanda si presenta al cancello invece di un avvio senza chiedere; dentro un controllo il
-     * ricontrollo postato lo toglie il calcolo dell'inattività se la domanda è già presentata o
-     * rifiutata. Con un altro episodio in corso (lampo del precedente) l'attesa resta e si
-     * rivaluta a ogni [refreshOutput], anche alla chiusura di quello senza cambio di attivo.
-     */
-    private fun activatePendingAsk() {
-        val key = activeKey ?: return
-        if (askPendingKeys.none { matchesKey(it, key) }) return
-        val eff = effectiveFor(key)
-        when (
-            AskOnConnectPolicy.onActive(
-                pending = true, askEpisode, sameAskDevice(), eff.askOnConnect, eff.enabled,
-            )
-        ) {
-            AskActivation.ARM -> {
-                removeAskPending(key)
-                askEpisode = AskOnConnectPolicy.arm(eff.askOnConnect, eff.enabled, ++askSeq)
-                askKey = key
-                askDeclinedNoNotif = false
-                if (prefs.enabled && !attemptInProgress) {
-                    postCheck()
-                }
-            }
-            AskActivation.DISCARD -> removeAskPending(key)
-            AskActivation.WAIT, AskActivation.NONE -> Unit
-        }
-    }
-
-    /** Attesa di domanda per [key]: una sola per dispositivo, le più vecchie escono oltre 20. */
-    private fun addAskPending(key: DeviceKey) {
-        removeAskPending(key)
-        askPendingKeys.add(key)
-        while (askPendingKeys.size > 20) askPendingKeys.remove(askPendingKeys.first())
-    }
-
-    private fun removeAskPending(key: DeviceKey) {
-        askPendingKeys.removeAll { matchesKey(it, key) }
-    }
-
-    /** Episodio chiuso: domanda cancellata e attesa del lampo rimossa. Lo stato lo scrive chi chiama. */
-    private fun clearAskEpisode() {
-        askEpisode = AskEpisode()
-        askKey = null
-        askDeclinedNoNotif = false
-        askBlipUntilMs = 0L
-        handler.removeCallbacks(askBlipRunnable)
-        getSystemService(NotificationManager::class.java)?.cancel(ASK_NOTIFICATION_ID)
-    }
-
     /** true se [a] e [b] sono lo stesso dispositivo (anche rinominato: stessi ultimi 2 byte). */
     private fun matchesKey(a: DeviceKey?, b: DeviceKey?): Boolean = DeviceKeyMatch.same(a, b)
-
-    /** true se [key] è il dispositivo dell'episodio. */
-    private fun matchesAskDevice(key: DeviceKey?): Boolean = matchesKey(askKey, key)
-
-    /** true se il dispositivo dell'episodio è ancora quello attivo. */
-    private fun sameAskDevice(): Boolean = matchesAskDevice(activeKey)
-
-    /** true se un lampo è in corso: episodio conservato in attesa del ricollegamento. */
-    private fun askBlipPending(): Boolean = askBlipUntilMs > 0L && askEpisode.phase != AskPhase.NONE
-
-    /**
-     * Dispositivo attivo cambiato, visto da [refreshOutput] ([beforeKey] prima del cambio):
-     * sparito a un evento di uscita recente → episodio conservato in attesa del lampo
-     * ([AskDetach.WAIT_BLIP], notifica e scadenza originale intatte, niente avvii altrove);
-     * audio spostato su altoparlante o altro dispositivo già collegato senza evento recente →
-     * episodio chiuso e ricontrollo immediato, così il cancello avvia come sempre
-     * ([AskDetach.CLOSE], in attesa di risposta non ci sono controlli periodici). Se è tornato
-     * lui l'attesa del lampo finisce e l'episodio riprende com'era.
-     */
-    private fun onAskOutputChanged(beforeKey: DeviceKey?, now: Long) {
-        if (askEpisode.phase == AskPhase.NONE) return
-        when (
-            AskOnConnectPolicy.detach(
-                askEpisode, matchesAskDevice(beforeKey), sameAskDevice(), askBlipPending(),
-                lastOutputEventAt, now,
-            )
-        ) {
-            AskDetach.KEEP -> if (sameAskDevice()) cancelAskBlipWait()
-            AskDetach.WAIT_BLIP -> beginAskBlipWait(now)
-            AskDetach.CLOSE -> {
-                clearAskEpisode()
-                // Con un tentativo in corso decide lui (annullato o finito, poi controllo);
-                // postare qui farebbe solo un controllo in più a vuoto.
-                if (prefs.enabled && !attemptInProgress) {
-                    postCheck()
-                }
-            }
-        }
-    }
-
-    /**
-     * Inizia (o conferma) l'attesa del lampo: fine finestra dall'evento di uscita, mai
-     * accorciata né allungata dai ricontrolli successivi (la allunga solo la finestra di
-     * tolleranza di un ricollegamento, in [openConnectGrace]).
-     */
-    private fun beginAskBlipWait(now: Long) {
-        val until = lastOutputEventAt + ConnectGrace.RECONNECT_BLIP_MS
-        if (until > askBlipUntilMs) askBlipUntilMs = until
-        scheduleAskBlipExpiry(now)
-        updateWakeLock()
-    }
-
-    /** Scadenza del lampo programmata una volta sola; già scaduta la gestisce chi la chiama. */
-    private fun scheduleAskBlipExpiry(now: Long) {
-        handler.removeCallbacks(askBlipRunnable)
-        val delay = askBlipUntilMs - now
-        if (delay > 0L) handler.postDelayed(askBlipRunnable, delay)
-    }
-
-    /** Il dispositivo della domanda è tornato attivo: attesa del lampo finita, episodio com'era. */
-    private fun cancelAskBlipWait() {
-        if (askBlipUntilMs == 0L) return
-        askBlipUntilMs = 0L
-        handler.removeCallbacks(askBlipRunnable)
-    }
-
-    /**
-     * Fine della finestra del lampo: se il dispositivo è tornato attivo l'episodio resta,
-     * altrimenti lo scollegamento è vero: episodio chiuso (uscita da un «Non ora») e
-     * ricontrollo immediato sull'uscita attuale. Il ritorno può essere silenzioso (nessun
-     * evento): la rilettura qui sotto cancella l'attesa del lampo ([cancelAskBlipWait] in
-     * [onAskOutputChanged]), ma durante il lampo i controlli periodici erano fermi, quindi
-     * anche col dispositivo tornato serve un ricontrollo immediato come nel ramo di chiusura
-     * ([AskOnConnectPolicy.recheckOnBlipReturn]): un ARMED altrimenti non verrebbe mai
-     * presentato e PRESENTED/DECLINED resterebbero con stato e wake lock del lampo. Un solo
-     * controllo e attesa già cancellata: niente loop.
-     */
-    private fun onAskBlipExpired() {
-        if (destroyed || !askBlipPending()) return
-        var now = SystemClock.elapsedRealtime()
-        if (now < askBlipUntilMs) {
-            scheduleAskBlipExpiry(now)
-            return
-        }
-        // L'instradamento può essere tornato su di lui senza eventi: si rilegge prima di chiudere.
-        refreshOutput(now)
-        now = SystemClock.elapsedRealtime()
-        if (!askBlipPending()) {
-            // Episodio rimasto sul suo dispositivo: ritorno silenzioso, ricontrollo immediato
-            // (presenta, stato d'attesa o «Non ora» secondo la fase) e wake lock coerente
-            // (rilasciato in attesa di risposta o dopo un «Non ora», tenuto da armato).
-            // Episodio chiuso o sostituito nella rilettura: ha già deciso lei, niente doppione.
-            if (askEpisode.phase != AskPhase.NONE && sameAskDevice()) {
-                if (AskOnConnectPolicy.recheckOnBlipReturn(
-                        askEpisode, sameAskDevice(), prefs.enabled, attemptInProgress,
-                    )
-                ) {
-                    postCheck()
-                }
-                updateWakeLock()
-            }
-            return
-        }
-        if (now < askBlipUntilMs) {
-            scheduleAskBlipExpiry(now)
-            return
-        }
-        clearAskEpisode()
-        if (prefs.enabled && !attemptInProgress) {
-            postCheck()
-        }
-        updateWakeLock()
-    }
-
-    /**
-     * Ultimo cancello prima di [startPlayback], dopo tutti gli altri guard del controllo.
-     * true se ha rimandato di poco perché la musica sta partendo da sola (STARTING): il
-     * ricontrollo breve non va cancellato dal calcolo dell'inattività.
-     */
-    private fun askGateThenStart(eff: EffectiveSettings, selectedApp: MusicApp): Boolean {
-        // Ore di silenzio (Piano N° 16): la domanda non si presenta mai nella fascia;
-        // l'episodio ARMED o DECLINED resta com'è e si rivaluta a fine fascia.
-        if (isQuietNow()) {
-            setStatus(quietStatus())
-            return false
-        }
-        // Predefinita non risolvibile (Piano N° 42): niente domanda e
-        // niente avvio a vuoto, stato chiaro e scelta invariata.
-        if (DefaultMusicAppPolicy.isDefaultKey(eff.appKey)) {
-            music.defaultMusicAppResolution().decision.fallback?.let { fallback ->
-                setStatus(defaultMusicAppFallbackStatus(fallback))
-                return false
-            }
-        }
-        val phaseStopped = music.playbackPhase() == PlaybackPhase.STOPPED
-        when (
-            AskOnConnectPolicy.gate(
-                askEpisode, sameAskDevice(), eff.askOnConnect, phaseStopped,
-                blipPending = askBlipPending(),
-            )
-        ) {
-            AskGate.START -> startPlayback()
-            AskGate.CLEAR_START -> {
-                // Dispositivo attivo diverso o opzione spenta nel frattempo: episodio chiuso,
-                // si avvia come sempre.
-                clearAskEpisode()
-                startPlayback()
-            }
-            AskGate.PRESENT -> presentAsk(selectedApp)
-            AskGate.WAIT -> setStatus(
-                // Durante un lampo l'uscita attiva è quella di ripiego: stato d'attesa (o il
-                // «Non ora» già dato), non «aspetto la tua risposta» sull'uscita sbagliata.
-                if (askBlipPending() && !sameAskDevice()) {
-                    if (askEpisode.phase == AskPhase.DECLINED) askDeclinedStatus()
-                    else getString(R.string.status_wait_output)
-                } else {
-                    askWaitingStatus(selectedApp)
-                }
-            )
-            AskGate.SUPPRESSED -> {
-                setStatus(askDeclinedStatus())
-                updateWakeLock()
-            }
-            AskGate.DEFER -> {
-                val pkg = packageFor(eff.appKey)
-                setStatus(
-                    if (pkg != null && music.isStartingFor(pkg)) {
-                        getString(R.string.status_starting_wait, selectedApp.label)
-                    } else {
-                        getString(R.string.status_starting_wait_other)
-                    }
-                )
-                scheduleNext(ASK_DEFER_MS)
-                return true
-            }
-        }
-        return false
-    }
 
     /** Stato in attesa di risposta: solo tipo d'uscita e app, mai il nome del dispositivo. */
     private fun askWaitingStatus(selectedApp: MusicApp): String =
         getString(R.string.status_ask_waiting, outputLabel(outputKind), selectedApp.label)
 
     private fun askDeclinedStatus(): String =
-        getString(if (askDeclinedNoNotif) R.string.status_ask_no_notif else R.string.status_ask_declined)
+        getString(if (askOnConnectFlow.askDeclinedNoNotif) R.string.status_ask_no_notif else R.string.status_ask_declined)
 
     /** Notifiche dell'app e canale della domanda attivi: senza, la domanda non si può presentare. */
     private fun canPresentAsk(): Boolean {
@@ -3084,20 +2257,12 @@ class MusicWatchdogService : Service() {
     }
 
     /**
-     * Presenta la domanda, una volta sola per episodio. Presentazione impossibile (notifiche o
-     * canale disattivati): fail-closed, episodio DECLINED come un «Non ora», stato e registro.
+     * Notifica della domanda (canale «Chiedi alla connessione»), costruita e inviata per
+     * [AskOnConnectFlow] (Piano N° 69, passo 6.4): le righe di `presentAsk` da `val open` al
+     * `notify`. false dove prima c'era il `catch` (permesso revocato tra il controllo e la
+     * presentazione: come notifiche disattivate).
      */
-    private fun presentAsk(selectedApp: MusicApp) {
-        if (!canPresentAsk()) {
-            askEpisode = AskOnConnectPolicy.declined(askEpisode)
-            askDeclinedNoNotif = true
-            log(LogType.ASK, detail = "NONOTIF")
-            flushLog()
-            setStatus(askDeclinedStatus())
-            updateWakeLock()
-            return
-        }
-        val episodeId = askEpisode.episodeId
+    private fun notifyAsk(episodeId: Long, selectedApp: MusicApp): Boolean {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
@@ -3118,23 +2283,12 @@ class MusicWatchdogService : Service() {
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build()
-        askEpisode = AskOnConnectPolicy.presented(askEpisode)
         try {
             getSystemService(NotificationManager::class.java).notify(ASK_NOTIFICATION_ID, notification)
         } catch (_: Exception) {
-            // Permesso revocato tra il controllo e la presentazione: come notifiche disattivate.
-            askEpisode = AskOnConnectPolicy.declined(askEpisode)
-            askDeclinedNoNotif = true
-            log(LogType.ASK, detail = "NONOTIF")
-            flushLog()
-            setStatus(askDeclinedStatus())
-            updateWakeLock()
-            return
+            return false
         }
-        log(LogType.ASK, detail = "SHOWN")
-        flushLog()
-        setStatus(askWaitingStatus(selectedApp))
-        updateWakeLock()
+        return true
     }
 
     /**
@@ -3162,148 +2316,9 @@ class MusicWatchdogService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-    /**
-     * Risposta alla domanda: vecchia o non presentata si ignora (il controllo postato da
-     * onStartCommand passa dal cancello e non avvia). «Avvia» chiude l'episodio: avvia il controllo postato, rivalutando i guard.
-     */
-    private fun onAskAnswer(episodeId: Long, play: Boolean, opened: Boolean = false) {
-        val answered = AskOnConnectPolicy.answer(askEpisode, episodeId, play)
-        if (answered == null) {
-            // «Non ora» (o swipe) arrivato senza episodio, es. processo morto mentre la domanda
-            // era presentata: fail-closed, il rifiuto vale per il dispositivo attivo che chiede
-            // conferma, altrimenti il controllo postato sotto avvierebbe la musica.
-            val eff = effective()
-            if (!play && askEpisode.phase == AskPhase.NONE && eff.askOnConnect && eff.enabled &&
-                OutputPolicy.isExternal(outputKind)
-            ) {
-                askEpisode = AskEpisode(AskPhase.DECLINED, episodeId)
-                askKey = activeKey
-                askDeclinedNoNotif = false
-                log(LogType.ASK, detail = "NO")
-                flushLog()
-                setStatus(askDeclinedStatus())
-                updateWakeLock()
-            }
-            return
-        }
-        log(LogType.ASK, detail = if (play) "YES" else if (opened) "OPEN" else "NO")
-        flushLog()
-        if (play) {
-            clearAskEpisode()
-        } else {
-            askEpisode = answered
-            askDeclinedNoNotif = false
-            getSystemService(NotificationManager::class.java).cancel(ASK_NOTIFICATION_ID)
-            setStatus(askDeclinedStatus())
-            updateWakeLock()
-        }
-    }
-
     // ------------------------------------------------------------------
     // Avviso di ripartenza (Piano N° 39)
     // ------------------------------------------------------------------
-
-    /**
-     * Unico punto di cancellazione dell'episodio presentato: notifica id
-     * [LAUNCH_FALLBACK_NOTIFICATION_ID] tolta, scadenza rimossa, finestra del
-     * tocco chiusa. Riga di registro solo per chiusura e scadenza (e tocco,
-     * che passa di qui prima di armare la finestra): le altre cancellazioni
-     * (musica in riproduzione, «Ferma», distruzione, ingresso in pausa,
-     * silenzio o chiamata) sono silenziose.
-     */
-    private fun clearLaunchFallback(logDetail: String? = null) {
-        if (logDetail != null && launchFallbackEpisodeId != 0L) {
-            val shown = (SystemClock.elapsedRealtime() - launchFallbackPresentedAtMs).coerceAtLeast(0L)
-            val value = if (logDetail == "TAP" || logDetail == "TIMEOUT") shown else 0L
-            log(LogType.LAUNCH, launchFallbackPkg, logDetail, value)
-            flushLog()
-        }
-        launchFallbackEpisodeId = 0L
-        launchFallbackPkg = ""
-        launchFallbackPresentedAtMs = 0L
-        launchFallbackTapUntilMs = 0L
-        launchFallbackTapPkg = ""
-        handler.removeCallbacksAndMessages(LAUNCH_FALLBACK_TOKEN)
-        getSystemService(NotificationManager::class.java)?.cancel(LAUNCH_FALLBACK_NOTIFICATION_ID)
-    }
-
-    /**
-     * Allineamento a ogni controllo e a ogni sonda del flusso audio
-     * ([LaunchFallbackPolicy.syncAction]): scadenza con riga TIMEOUT, le altre
-     * guardie cadute (musica, chiamata, silenzio, pausa, servizio fermo) senza riga.
-     */
-    private fun syncLaunchFallback() {
-        if (launchFallbackEpisodeId == 0L && launchFallbackTapUntilMs == 0L) return
-        val now = SystemClock.elapsedRealtime()
-        dropStaleSnooze(now)
-        when (
-            LaunchFallbackPolicy.syncAction(
-                launchFallbackEpisodeId, launchFallbackPresentedAtMs, launchFallbackTapUntilMs, now,
-                serviceEnabled = prefs.enabled, inCall = music.isInCall(), quiet = isQuietNow(),
-                snoozed = SnoozePolicy.isActive(prefs.snoozeUntil, prefs.snoozeUntilReconnect, now),
-                musicPlaying = music.isAnyMusicPlaying(),
-                outputAllowed = startDecisionNow(now) == OutputDecision.ALLOW,
-            )
-        ) {
-            LaunchFallbackSync.TIMEOUT -> clearLaunchFallback("TIMEOUT")
-            LaunchFallbackSync.CLEAR -> clearLaunchFallback()
-            else -> Unit
-        }
-    }
-
-    /**
-     * Tocco sull'avviso (l'attività ha già aperto l'app): episodio valido
-     * consumato con riga TAP; con invio accettato riga LNCH e finestra del tocco
-     * legata al pacchetto, poi il controllo preme Play senza toccare il backoff.
-     */
-    private fun onLaunchFallbackTap(episodeId: Long, dispatch: LaunchDispatch?) {
-        val now = SystemClock.elapsedRealtime()
-        val pkg = launchFallbackPkg
-        // Episodio non valido (già consumato, altro o scaduto): niente da fare e la
-        // finestra armata da un primo tocco resta; la scadenza la toglie la sincronizzazione.
-        if (!LaunchFallbackPolicy.tapEpisodeValid(
-                episodeId, launchFallbackEpisodeId, launchFallbackPresentedAtMs, now,
-            )
-        ) return
-        clearLaunchFallback("TAP")
-        if (!LaunchFallbackPolicy.tapArmsWindow(true, dispatch)) return
-        log(LogType.LAUNCH, pkg, dispatch?.name.orEmpty(), Build.VERSION.SDK_INT.toLong())
-        launchFallbackTapUntilMs = now + LaunchFallbackPolicy.TAP_WINDOW_MS
-        launchFallbackTapPkg = pkg
-        if (attemptInProgress) launchFallbackTapAttemptSeq = attemptSeq
-    }
-
-    /**
-     * Chiusura dell'avviso (swipe): true se l'episodio presentato è stato
-     * consumato (riga DISMISS) e non serve nessun controllo; false se
-     * l'episodio è sconosciuto e decide il controllo normale. Una chiusura
-     * vecchia mentre un altro episodio è presentato non lo tocca.
-     */
-    private fun onLaunchFallbackDismiss(episodeId: Long): Boolean {
-        if (launchFallbackEpisodeId != 0L && episodeId != launchFallbackEpisodeId) return true
-        if (launchFallbackEpisodeId == 0L) {
-            clearLaunchFallback()
-            return false
-        }
-        clearLaunchFallback("DISMISS")
-        return true
-    }
-
-    /** Scadenza dei 60 s: episodio consumato con riga TIMEOUT, una sola volta. */
-    private fun onLaunchFallbackTimeout(episodeId: Long) {
-        if (destroyed || episodeId != launchFallbackEpisodeId) return
-        val now = SystemClock.elapsedRealtime()
-        if (!LaunchFallbackPolicy.episodeExpired(launchFallbackPresentedAtMs, now)) {
-            val remaining = LaunchFallbackPolicy.NOTIFICATION_TIMEOUT_MS -
-                (now - launchFallbackPresentedAtMs)
-            HandlerCompat.postDelayed(
-                handler, { onLaunchFallbackTimeout(episodeId) },
-                LAUNCH_FALLBACK_TOKEN, remaining.coerceAtLeast(1L),
-            )
-            return
-        }
-        clearLaunchFallback("TIMEOUT")
-    }
 
     /** Notifiche dell'app e canale dell'avviso attivi: senza, l'avviso non si può presentare. */
     private fun canPresentLaunchFallback(): Boolean {
@@ -3325,54 +2340,11 @@ class MusicWatchdogService : Service() {
         )
 
     /**
-     * Presentazione a fine tentativo (solo da [finishAttempt] senza musica):
-     * matrice pura con guardie fresche, sempre (nessun opt-in, cooldown o
-     * soppressione per la notifica dei fallimenti); notifiche spente = riga NONOTIF.
-     */
-    private fun maybePresentLaunchFallback(result: AttemptResult) {
-        val candidate = launchFallbackCandidate ?: return
-        launchFallbackCandidate = null
-        // Episodio precedente scaduto durante il tentativo: consumato ora,
-        // così non blocca come se fosse ancora attivo (mai sostituzione attiva).
-        syncLaunchFallback()
-        val now = SystemClock.elapsedRealtime()
-        dropStaleSnooze(now)
-        val decision = LaunchFallbackPolicy.shouldPresent(
-            candidate = candidate,
-            currentAttemptSeq = attemptSeq,
-            resultNoMusic = result == AttemptResult.NO_MUSIC,
-            musicPlayingOrStarting = music.playbackPhase() != PlaybackPhase.STOPPED ||
-                music.isAnyMusicPlaying(),
-            serviceEnabled = prefs.enabled && !destroyed,
-            inCall = music.isInCall(),
-            quiet = isQuietNow(),
-            snoozed = SnoozePolicy.isActive(prefs.snoozeUntil, prefs.snoozeUntilReconnect, now),
-            askWaitingOrDeclined = askEpisode.phase != AskPhase.NONE || askPendingKeys.isNotEmpty(),
-            outputAllow = startDecisionNow(now) == OutputDecision.ALLOW,
-            sessionErrorBlocking = SessionErrorPolicy.blocksOpenings(sessionErrorSince),
-            episodeAlreadyPresented = launchFallbackEpisodeId != 0L,
-            notificationsEnabled = canPresentLaunchFallback(),
-        )
-        when (decision) {
-            LaunchFallbackDecision.PRESENT -> presentLaunchFallback(candidate)
-            LaunchFallbackDecision.NOTIFICATIONS_OFF -> {
-                log(LogType.LAUNCH, candidate.pkg, "NONOTIF")
-                flushLog()
-            }
-            LaunchFallbackDecision.BLOCKED -> Unit
-        }
-    }
-
-    /**
      * Notifica toccabile dell'avviso (canale «Avvio»): solo l'etichetta
      * dell'app, mai dispositivo; il corpo apre [LaunchFallbackTapActivity]
      * (mai un servizio), swipe = chiusura, scadenza 60 s; riga SHOWN a riuscita.
      */
-    private fun presentLaunchFallback(candidate: LaunchFallbackPolicy.Candidate) {
-        val episodeId = ++launchFallbackSeq
-        launchFallbackEpisodeId = episodeId
-        launchFallbackPkg = candidate.pkg
-        launchFallbackPresentedAtMs = SystemClock.elapsedRealtime()
+    private fun notifyLaunchFallback(episodeId: Long, candidate: LaunchFallbackPolicy.Candidate): Boolean {
         val text = getString(R.string.notif_launch_fallback_text, candidate.label)
         val notification = NotificationCompat.Builder(this, LaunchFallbackPolicy.CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
@@ -3403,199 +2375,20 @@ class MusicWatchdogService : Service() {
         } catch (_: Exception) {
             // Permesso revocato tra il controllo e la presentazione: come
             // notifiche disattivate.
-            clearLaunchFallback()
-            log(LogType.LAUNCH, candidate.pkg, "NONOTIF")
-            flushLog()
-            return
+            return false
         }
-        log(LogType.LAUNCH, candidate.pkg, "SHOWN")
-        flushLog()
-        handler.removeCallbacksAndMessages(LAUNCH_FALLBACK_TOKEN)
-        HandlerCompat.postDelayed(
-            handler, { onLaunchFallbackTimeout(episodeId) },
-            LAUNCH_FALLBACK_TOKEN, LaunchFallbackPolicy.NOTIFICATION_TIMEOUT_MS,
-        )
-    }
-
-    // ------------------------------------------------------------------
-    // Ritorno alla Home (Piano N° 40)
-    // ------------------------------------------------------------------
-
-    /**
-     * Unico punto di azzeramento di candidato e pending Home: nuovo
-     * tentativo, tentativo annullato, fine tentativo senza musica,
-     * «Ferma», distruzione, ingresso in chiamata, ore di silenzio o pausa.
-     * Sempre senza riga HOME: la riga (al massimo una per tentativo
-     * riuscito, solo con opt-in e candidato) la scrivono la programmazione
-     * scaduta e il fuoco.
-     */
-    private fun clearHomeReturn() {
-        homeReturnCandidate = null
-        homeReturnPending = null
-        handler.removeCallbacksAndMessages(HOME_TOKEN)
-    }
-
-    /**
-     * «Dopo l'avvio torna alla Home» per il dispositivo del tentativo (Piano N° 40, AMDEV8):
-     * per dispositivo, altrimenti generale; riletto fresco ad armamento, programmazione e fuoco.
-     */
-    private fun homeReturnEnabledForAttempt(): Boolean = effectiveFor(attemptKey).homeReturn
-
-    /**
-     * Armamento a un'apertura riuscita (L/TAP/U con dispatch diverso da
-     * FAILED in [openAndPlay], Q con invio riuscito in [sendSearch]):
-     * [HomeReturnPolicy.arm] decide con opt-in, schermo interattivo
-     * fail-closed e keyguard sbloccato in questo momento. L'ultima apertura
-     * decide: sostituisce il candidato precedente o lo azzera se le guardie
-     * sono cadute. Mai per comandi senza apertura, backoff, candidato
-     * dell'avviso senza tocco, SELF o STILL_STARTING.
-     */
-    private fun armHomeReturn(source: HomeReturnPolicy.Source, pkg: String) {
-        homeReturnCandidate = HomeReturnPolicy.arm(
-            attemptSeq = attemptSeq,
-            pkg = pkg,
-            source = source,
-            dispatchedAtElapsedMs = SystemClock.elapsedRealtime(),
-            optInEnabled = homeReturnEnabledForAttempt(),
-            interactive = music.isInteractiveFailClosed(),
-            keyguardLocked = music.isKeyguardLocked(),
-        )
-    }
-
-    /**
-     * Programmazione da [finishPlaying] dopo `finishAttempt(PLAYING)`:
-     * candidato dello stesso tentativo e pacchetto con apertura → PLAYING
-     * entro [HomeReturnPolicy.MAX_DISPATCH_TO_PLAYING_MS], consumato una
-     * volta sola e fuoco a +[HomeReturnPolicy.HOME_DELAY_MS] con token
-     * dedicato, senza wake lock (se il telefono dorme il fuoco slitta e la
-     * stantietà abortisce). Candidato scaduto con opt-in ancora acceso:
-     * una riga SKIP_STALE. Candidato assente o di un altro tentativo:
-     * niente, in silenzio.
-     */
-    private fun scheduleHomeReturn(pkg: String) {
-        val candidate = homeReturnCandidate ?: return
-        homeReturnCandidate = null
-        val now = SystemClock.elapsedRealtime()
-        val pending = HomeReturnPolicy.schedule(candidate, attemptSeq, pkg, now)
-        if (pending == null) {
-            if (homeReturnEnabledForAttempt() &&
-                HomeReturnPolicy.isStaleAtPlaying(candidate, attemptSeq, pkg, now)
-            ) {
-                log(
-                    LogType.HOME, candidate.pkg,
-                    HomeReturnPolicy.Decision.SKIP_STALE.logDetail.orEmpty(),
-                    (now - candidate.dispatchedAtElapsedMs).coerceAtLeast(0L),
-                )
-                flushLog()
-            }
-            return
-        }
-        homeReturnPending = pending
-        handler.removeCallbacksAndMessages(HOME_TOKEN)
-        HandlerCompat.postDelayed(
-            handler, { fireHomeReturn(pending) },
-            HOME_TOKEN, HomeReturnPolicy.HOME_DELAY_MS,
-        )
-    }
-
-    /**
-     * Fuoco della richiesta Home: pending consumato una volta sola, guardie
-     * tutte fresche in [HomeReturnPolicy.decide] (opt-in e servizio attivo,
-     * schermo interattivo e keyguard fail-closed, chiamata o audio da
-     * chiamata, silenzio, pausa, app efficace e uscita e chiave dispositivo
-     * invariate, fase PLAYING con attribuzione certa solo nella completa con
-     * accesso, AlwaysMu non in primo piano, stantietà e cooldown). SEND =
-     * [MusicController.goHome]: invio accettato scrive SENT_L/Q/TAP e arma
-     * il cooldown, rifiutato scrive FAILED; nessuno stato dichiara la Home
-     * mostrata. Ogni SKIP scrive la sua riga, salvo opt-in spento o
-     * servizio fermo/distrutto (silenzio). Value = ms dall'apertura.
-     */
-    private fun fireHomeReturn(pending: HomeReturnPolicy.Pending) {
-        if (homeReturnPending !== pending) return
-        homeReturnPending = null
-        handler.removeCallbacksAndMessages(HOME_TOKEN)
-        val candidate = pending.candidate
-        val now = SystemClock.elapsedRealtime()
-        dropStaleSnooze(now)
-        val kind = music.currentOutputKind()
-        val freshKey = music.activeOutputKey(kind, lastConnectedKey)
-        val completeWithAccess =
-            BuildConfig.HAS_MEDIA_LISTENER && music.hasNotificationAccess()
-        val decision = HomeReturnPolicy.decide(
-            pending = pending,
-            currentAttemptSeq = attemptSeq,
-            attemptInProgress = attemptInProgress,
-            optInEnabled = homeReturnEnabledForAttempt(),
-            serviceEnabled = prefs.enabled,
-            destroyed = destroyed,
-            interactive = music.isInteractiveFailClosed(),
-            keyguardLocked = music.isKeyguardLocked(),
-            inCall = music.isInCall(),
-            callLikeAudio = music.isCallLikeAudio(),
-            quiet = isQuietNow(),
-            snoozed = SnoozePolicy.isActive(prefs.snoozeUntil, prefs.snoozeUntilReconnect, now),
-            effectivePackage = effectivePackage(),
-            outputAllowed = startDecision(now, kind, freshKey) == OutputDecision.ALLOW,
-            deviceKeyChanged = !(attemptKey == freshKey || matchesKey(attemptKey, freshKey)),
-            playbackPhase = music.playbackPhase(),
-            completeWithAccess = completeWithAccess,
-            playingPackage = if (completeWithAccess) music.playingPackage() else null,
-            ownAppForeground = music.isOwnAppForeground(),
-            nowElapsedMs = now,
-            lastSentAtElapsedMs = homeReturnLastSentAtMs,
-        )
-        if (decision == HomeReturnPolicy.Decision.SEND) {
-            val dispatch = music.goHome()
-            val sentAt = SystemClock.elapsedRealtime()
-            if (dispatch != LaunchDispatch.FAILED) {
-                homeReturnLastSentAtMs = sentAt
-                log(
-                    LogType.HOME, candidate.pkg, candidate.source.sentDetail,
-                    (sentAt - candidate.dispatchedAtElapsedMs).coerceAtLeast(0L),
-                )
-            } else {
-                log(
-                    LogType.HOME, candidate.pkg, "FAILED",
-                    (sentAt - candidate.dispatchedAtElapsedMs).coerceAtLeast(0L),
-                )
-            }
-            flushLog()
-            return
-        }
-        if (homeReturnEnabledForAttempt() && prefs.enabled && !destroyed) {
-            log(
-                LogType.HOME, candidate.pkg, decision.logDetail.orEmpty(),
-                (now - candidate.dispatchedAtElapsedMs).coerceAtLeast(0L),
-            )
-            flushLog()
-        }
+        return true
     }
 
     // ------------------------------------------------------------------
     // Ore di silenzio (Piano N° 16)
     // ------------------------------------------------------------------
 
-    /**
-     * Stato fresco dell'elenco di fasce: ora reale e fuso di sistema riletti a ogni chiamata,
-     * mai in cache; il prossimo cambio unisce le fasce che si toccano (fine e allarme).
-     */
-    private fun quietStateNow(): QuietState =
-        QuietHoursPolicy.state(prefs.quietSchedule, System.currentTimeMillis(), ZoneId.systemDefault())
-
     /** true se adesso le ore di silenzio valgono sul dispositivo attivo (lettura fresca). */
-    private fun isQuietNow(): Boolean = isQuietFor(activeKey)
-
-    /**
-     * Ore di silenzio per [key] (Piano N° 16): nella fascia (lettura fresca, come
-     * [quietStateNow]) e il dispositivo non ha «Ignora le ore di silenzio» (AMDEV8).
-     */
-    private fun isQuietFor(key: DeviceKey?): Boolean = QuietHoursPolicy.appliesTo(
-        QuietHoursPolicy.isQuiet(prefs.quietSchedule, System.currentTimeMillis(), ZoneId.systemDefault()),
-        effectiveFor(key).ignoreQuietHours,
-    )
+    private fun isQuietNow(): Boolean = quietAndSnoozeAlarms.isQuietNow()
 
     /** Testo di stato nella fascia, con l'ora di fine se nota. */
-    private fun quietStatus(state: QuietState = quietStateNow()): String {
+    private fun quietStatus(state: QuietState = quietAndSnoozeAlarms.quietStateNow()): String {
         val next = state.nextTransitionMs ?: return getString(R.string.status_quiet)
         val hhmm = SimpleDateFormat("HH:mm", Locale.ITALY).format(Date(next))
         return getString(R.string.status_quiet_until, hhmm)
@@ -3609,29 +2402,6 @@ class MusicWatchdogService : Service() {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    /**
-     * Allarme alla prossima transizione (inizio o fine fascia): inesatto ma con risveglio
-     * ([AlarmManager.setAndAllowWhileIdle] su RTC_WAKEUP, nessun permesso di allarme esatto),
-     * così in silenzio non servono controlli periodici né wake lock. Si riprogramma solo se
-     * l'istante cambia o lo stato è sconosciuto (mai deciso, o allarme già consegnato e
-     * consumato: vedi [QuietHoursPolicy.shouldProgramAlarm]); fascia spenta o controllo
-     * fermo: nessun allarme.
-     */
-    private fun scheduleQuietAlarm(state: QuietState) {
-        val next = if (prefs.enabled) state.nextTransitionMs else null
-        if (!QuietHoursPolicy.shouldProgramAlarm(quietAlarmAtMs, next)) return
-        val alarm = getSystemService(AlarmManager::class.java)
-        if (next == null) alarm.cancel(quietPendingIntent())
-        else alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, quietPendingIntent())
-        quietAlarmAtMs = next
-    }
-
-    /** Nessun allarme di transizione: «Ferma», distruzione del servizio, allarme a controllo fermo. */
-    private fun cancelQuietAlarm() {
-        getSystemService(AlarmManager::class.java)?.cancel(quietPendingIntent())
-        quietAlarmAtMs = null
-    }
-
     /** PendingIntent dell'allarme di fine pausa: servizio, motivo RESTART, request code suo. */
     private fun snoozePendingIntent(): PendingIntent = PendingIntent.getService(
         this, REQ_SNOOZE_END,
@@ -3639,39 +2409,6 @@ class MusicWatchdogService : Service() {
             .putExtra(EXTRA_REASON, StartReason.RESTART.code),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
-
-    /**
-     * Unico punto di armamento dell'allarme di fine pausa a tempo (Piano N° 18),
-     * idempotente: allinea l'allarme programmato alla scadenza salvata
-     * ([SnoozePolicy.alarmAtMs]) e lo (ri)programma o cancella solo se l'istante
-     * cambia o lo stato è sconosciuto ([SnoozePolicy.shouldRearm]). Allarme inesatto
-     * ma con risveglio ([AlarmManager.setAndAllowWhileIdle] su
-     * ELAPSED_REALTIME_WAKEUP, la stessa base della scadenza salvata, nessun permesso
-     * di allarme esatto): può arrivare in ritardo in Doze, mai in anticipo sulla
-     * scadenza. Prima scarta una pausa stantia o di un altro boot
-     * ([dropStaleSnooze]), così non si arma mai una scadenza non valida. Lo chiamano
-     * pausa manuale e automatica, «Riprendi», «fino alla connessione», fine pausa
-     * alla connessione, avvio del servizio e ogni controllo (consegna compresa: se
-     * la pausa si è allungata riarma invece di avviare). true se l'allarme è armato
-     * alla scadenza attiva.
-     */
-    private fun syncSnoozeAlarm(now: Long = SystemClock.elapsedRealtime()): Boolean {
-        dropStaleSnooze(now)
-        val next = SnoozePolicy.alarmAtMs(prefs.snoozeUntil, prefs.snoozeUntilReconnect, now)
-        if (SnoozePolicy.shouldRearm(snoozeAlarmAtMs, next)) {
-            val alarm = getSystemService(AlarmManager::class.java)
-            if (next == null) alarm.cancel(snoozePendingIntent())
-            else alarm.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, next, snoozePendingIntent())
-            snoozeAlarmAtMs = next
-        }
-        return SnoozePolicy.isAlarmArmed(snoozeAlarmAtMs, prefs.snoozeUntil, prefs.snoozeUntilReconnect, now)
-    }
-
-    /** Nessun allarme di fine pausa: «Ferma», distruzione del servizio, allarme a controllo fermo. */
-    private fun cancelSnoozeAlarm() {
-        getSystemService(AlarmManager::class.java)?.cancel(snoozePendingIntent())
-        snoozeAlarmAtMs = null
-    }
 
     /** Contabilità della musica che suona (backoff, prima nota, rilevatore) e suo testo di stato. */
     private fun notePlaying(now: Long, selectedPackage: String?): StatusText {
@@ -3739,29 +2476,24 @@ class MusicWatchdogService : Service() {
         // allarme alla prossima transizione e tentativo a cavallo della fascia annullato
         // subito. Nessun bypass: «Controlla ora», «Riprendi» e «Avvia» della domanda
         // arrivano tutti qui e nella fascia non avviano nulla.
-        val quietState = quietStateNow()
-        QuietHoursPolicy.transitionLogDetail(lastQuiet, quietState.quiet)?.let {
-            log(LogType.QUIET, detail = it)
-        }
-        lastQuiet = quietState.quiet
-        scheduleQuietAlarm(quietState)
+        val quietState = quietAndSnoozeAlarms.observeQuietOnCheck()
         // Allarme di fine pausa allineato a ogni controllo (Piano N° 18): alla
         // consegna, se la pausa si è allungata, riarma alla nuova scadenza e il ramo
         // pausa qui sotto non avvia nulla; se è scaduta o tolta, cancella. Prima del
         // wake lock, così la decisione di dormire vede l'allarme già armato.
-        syncSnoozeAlarm()
+        quietAndSnoozeAlarms.syncSnoozeAlarm()
         // Avviso di ripartenza (Piano N° 39): episodio scaduto o guardie cadute
         // (uscita non ammessa, musica in riproduzione, chiamata, silenzio, pausa)
         // lo cancellano subito, anche con un tentativo in corso o in finestra
         // di tolleranza: per questo sta prima dei ritorni qui sotto.
-        syncLaunchFallback()
+        launchFallbackNotifier.syncLaunchFallback()
         // Sul dispositivo attivo con «Ignora le ore di silenzio» (Piano N° 16) la fascia non
         // blocca: riga QUIET e allarme qui sopra restano quelli della fascia.
         val quietHere = QuietHoursPolicy.appliesTo(quietState.quiet, effectiveFor(activeKey).ignoreQuietHours)
         // Inizio ore di silenzio: osservazione del brano annullata senza riga (N° 22).
         if (quietHere) clearTrackObservation()
         // Inizio ore di silenzio: candidato e pending Home azzerati (Piano N° 40).
-        if (quietHere) clearHomeReturn()
+        if (quietHere) homeReturnRunner.clearHomeReturn()
         if (quietHere && attemptInProgress) cancelAttempt()
         if (!attemptInProgress && prefs.relaunchFailureCount >= RelaunchBackoff.MAX_FAILURES && !prefs.relaunchFailureNoticeSent) {
             notifyRelaunchFailures()
@@ -3788,7 +2520,7 @@ class MusicWatchdogService : Service() {
         // Chiamata in corso: osservazione del brano annullata senza riga (N° 22).
         if (inCall) clearTrackObservation()
         // Chiamata in corso: candidato e pending Home azzerati (Piano N° 40).
-        if (inCall) clearHomeReturn()
+        if (inCall) homeReturnRunner.clearHomeReturn()
         flushLog()
         if (holdAfterCall(now)) return
         dropStaleSnooze(now)
@@ -3821,8 +2553,8 @@ class MusicWatchdogService : Service() {
         // controlli periodici): il salvataggio invia ACTION_CHECK_NOW e questo controllo chiude
         // subito l'episodio e la domanda, senza aspettare il cancello; pausa, chiamata o rete
         // decidono poi l'avvio come sempre e i controlli periodici riprendono (Piano N° 25).
-        if (AskOnConnectPolicy.optInOffClears(askEpisode, sameAskDevice(), eff.askOnConnect)) {
-            clearAskEpisode()
+        if (AskOnConnectPolicy.optInOffClears(askOnConnectFlow.askEpisode, askOnConnectFlow.sameAskDevice(), eff.askOnConnect)) {
+            askOnConnectFlow.clearAskEpisode()
         }
         val selectedApp = appFor(eff.appKey)
         val selectedPackage = packageFor(eff.appKey)
@@ -3833,12 +2565,12 @@ class MusicWatchdogService : Service() {
         // a questo controllo, ma nella fascia non ci sono controlli periodici per farlo
         // rispettare tra un evento e l'altro.
         if (!quiet && DeviceProfiles.enforcesVolume(startDecision(now), eff)) {
-            applyVolumeWithOverride(eff.volumePercent, enforce = true)
+            volumeDirector.applyVolumeWithOverride(eff.volumePercent, enforce = true)
         }
         // Tetto al volume (Piano N° 29), dopo «mantieni» e dopo refreshOutput: abbassa il
         // corrente sopra il tetto anche in pausa temporanea, mai in chiamata o su uscita non
         // ammessa o dispositivo disattivato.
-        applyVolumeCap(eff, startDecision(now), inCall)
+        volumeDirector.applyVolumeCap(eff, startDecision(now), inCall)
         watchSelectedSession(selectedPackage)
         // Standard: una pausa appena fatta (prima del controllo di 1 s) porta alla conferma, non a un avvio.
         probeStream()
@@ -3848,7 +2580,7 @@ class MusicWatchdogService : Service() {
         val playing = music.isAnyMusicPlaying()
         // Musica partita da sola o a mano (Piano N° 25): episodio chiuso, domanda cancellata,
         // anche se una pausa o una chiamata decidono lo stato di questo controllo.
-        if (playing) clearAskEpisode()
+        if (playing) askOnConnectFlow.clearAskEpisode()
         val sessionInError = SessionErrorPolicy.isSelectedSessionInError(
             selectedPackage, music.sessionSnapshots(),
         )
@@ -3878,13 +2610,13 @@ class MusicWatchdogService : Service() {
             // mai: contabilità e testo di riproduzione come sempre; ferma, stato della fascia.
             quiet && playing -> {
                 setStatus(notePlaying(now, selectedPackage))
-                playingStatusSeq = statusSeq
+                playingStatusSeq = serviceNotifier.statusSeq
             }
             quiet -> setStatus(quietStatus())
             playing -> {
                 val text = notePlaying(now, selectedPackage)
                 setStatus(sessionErrorStatus ?: text)
-                if (sessionErrorStatus == null) playingStatusSeq = statusSeq
+                if (sessionErrorStatus == null) playingStatusSeq = serviceNotifier.statusSeq
             }
             SessionErrorPolicy.showsStatus(errorAction) && sessionErrorStatus != null -> {
                 setStatus(sessionErrorStatus)
@@ -3938,7 +2670,7 @@ class MusicWatchdogService : Service() {
                                     // Ultimo cancello (Piano N° 25): qui il controllo avvierebbe,
                                     // dopo finestra, chiamata, pausa, errore di sessione, attesa
                                     // all'avvio e rete. La domanda si presenta solo ora.
-                                    askDeferred = askGateThenStart(eff, selectedApp)
+                                    askDeferred = askOnConnectFlow.askGateThenStart(eff, selectedApp)
                                 }
                             }
                         }
@@ -3954,7 +2686,7 @@ class MusicWatchdogService : Service() {
                 plannedDelayMs = plannedDelay,
                 // In attesa di risposta o dopo un «Non ora» nessun controllo periodico
                 // (Piano N° 25); un episodio solo armato segue la cadenza normale.
-                askHold = AskOnConnectPolicy.askHold(askEpisode, askBlipPending()),
+                askHold = AskOnConnectPolicy.askHold(askOnConnectFlow.askEpisode, askOnConnectFlow.askBlipPending()),
                 // Nella fascia nessun controllo periodico, priorità massima (Piano N° 16):
                 // risveglia l'allarme di fine fascia o un evento di sistema.
                 quietHold = isQuietNow(),
@@ -3964,7 +2696,7 @@ class MusicWatchdogService : Service() {
                 // cadenza pianificata come prima; la chiamata sotto Android 12 è già
                 // callRequiresPolling qui sopra.
                 timedSnoozeAlarmArmed = SnoozePolicy.isAlarmArmed(
-                    snoozeAlarmAtMs, prefs.snoozeUntil, prefs.snoozeUntilReconnect, now,
+                    quietAndSnoozeAlarms.snoozeAlarmAtMs, prefs.snoozeUntil, prefs.snoozeUntilReconnect, now,
                 ),
                 capPollNeeded = DeviceProfiles.capsVolume(startDecision(now), eff, inCall),
                 watchedSessionPlaying = playing && music.watchedSessionPlaying(),
@@ -4047,15 +2779,15 @@ class MusicWatchdogService : Service() {
         attemptSeq++
         // Nuovo tentativo: candidato e pending Home del precedente azzerati
         // senza riga (Piano N° 40); si riarma solo a un'apertura riuscita.
-        clearHomeReturn()
+        homeReturnRunner.clearHomeReturn()
         // Candidato dell'avviso (Piano N° 39): si riarma in questo tentativo, se
         // serve; la finestra del tocco attiva ora appartiene a questo tentativo.
-        launchFallbackCandidate = null
+        launchFallbackNotifier.launchFallbackCandidate = null
         if (LaunchFallbackPolicy.tapWindowActive(
-                launchFallbackTapUntilMs, SystemClock.elapsedRealtime(),
+                launchFallbackNotifier.launchFallbackTapUntilMs, SystemClock.elapsedRealtime(),
             )
         ) {
-            launchFallbackTapAttemptSeq = attemptSeq
+            launchFallbackNotifier.launchFallbackTapAttemptSeq = attemptSeq
         }
         browserTargets = emptyList()
         keptKind = null
@@ -4072,7 +2804,7 @@ class MusicWatchdogService : Service() {
             if (MethodRanker.isExploration(stats, BuildConfig.HAS_MEDIA_LISTENER)) 1L else 0L,
         )
         playersAtStart = music.mediaPlayerCount()
-        applyAttemptVolume()
+        volumeDirector.applyAttemptVolume()
 
         when (music.playbackPhase()) {
             PlaybackPhase.PLAYING -> finishPlaying(app)
@@ -4101,7 +2833,7 @@ class MusicWatchdogService : Service() {
         // Tocco sull'avviso (Piano N° 39): app già aperta dall'attività, si va
         // a openAndPlay senza guardare il backoff. Finestra scaduta: flusso normale.
         if (LaunchFallbackPolicy.tapOpened(
-                launchFallbackTapUntilMs, launchFallbackTapPkg, pkg, SystemClock.elapsedRealtime(),
+                launchFallbackNotifier.launchFallbackTapUntilMs, launchFallbackNotifier.launchFallbackTapPkg, pkg, SystemClock.elapsedRealtime(),
             ) && attemptCanOpenApp
         ) {
             openAndPlay(app, pkg)
@@ -4382,13 +3114,13 @@ class MusicWatchdogService : Service() {
         val otherPrivilege = music.hasBackgroundLaunchPrivilege()
         val step = LaunchFallbackPolicy.openStep(
             LaunchFallbackPolicy.tapOpened(
-                launchFallbackTapUntilMs, launchFallbackTapPkg, pkg, SystemClock.elapsedRealtime(),
+                launchFallbackNotifier.launchFallbackTapUntilMs, launchFallbackNotifier.launchFallbackTapPkg, pkg, SystemClock.elapsedRealtime(),
             ),
             attemptCanOpenApp, backoffCanLaunch, otherPrivilege,
         )
         if (step == LaunchOpenStep.TAP_ALREADY_OPEN) {
-            launchFallbackTapUntilMs = 0L
-            launchFallbackTapPkg = ""
+            launchFallbackNotifier.launchFallbackTapUntilMs = 0L
+            launchFallbackNotifier.launchFallbackTapPkg = ""
             awaitAfterOpen(app, pkg, HomeReturnPolicy.Source.TAP)
             return
         }
@@ -4443,7 +3175,7 @@ class MusicWatchdogService : Service() {
                     if (decision == UrlOpenDecision.BLOCKED && !hasPrivilege &&
                         backoffCanLaunch && guardsPass && targetPresent == true
                     ) {
-                        launchFallbackCandidate = LaunchFallbackPolicy.arm(
+                        launchFallbackNotifier.launchFallbackCandidate = LaunchFallbackPolicy.arm(
                             attemptSeq = attemptSeq,
                             pkg = pkg,
                             label = app.label,
@@ -4453,8 +3185,8 @@ class MusicWatchdogService : Service() {
                             dispatch = null,
                             launchIntentPresent = true,
                             launchRecorded = false,
-                            suppressRearm = launchFallbackTapAttemptSeq == attemptSeq,
-                        ) ?: launchFallbackCandidate
+                            suppressRearm = launchFallbackNotifier.launchFallbackTapAttemptSeq == attemptSeq,
+                        ) ?: launchFallbackNotifier.launchFallbackCandidate
                     }
                     playThenVerify(app, pkg, budget.methods.toSet(), waitExtra)
                     return
@@ -4478,7 +3210,7 @@ class MusicWatchdogService : Service() {
             // presentato solo a fine tentativo senza musica e con le guardie
             // fresche di allora. Intent assente nonostante l'app apribile è
             // escluso: il tocco non lo farebbe comparire.
-            launchFallbackCandidate = LaunchFallbackPolicy.arm(
+            launchFallbackNotifier.launchFallbackCandidate = LaunchFallbackPolicy.arm(
                 attemptSeq = attemptSeq,
                 pkg = pkg,
                 label = app.label,
@@ -4488,7 +3220,7 @@ class MusicWatchdogService : Service() {
                 dispatch = dispatch,
                 launchIntentPresent = launchIntentPresent,
                 launchRecorded = budget.launches > launchesBefore,
-            ) ?: launchFallbackCandidate
+            ) ?: launchFallbackNotifier.launchFallbackCandidate
             if (dispatch != LaunchDispatch.FAILED) {
                 awaitAfterOpen(
                     app, pkg, HomeReturnPolicy.Source.LAUNCH,
@@ -4501,7 +3233,7 @@ class MusicWatchdogService : Service() {
             // impossibile), salvo finestra del tocco scaduta prima
             // dell'invio in questo tentativo (niente ri-notifica
             // dell'episodio appena toccato).
-            launchFallbackCandidate = LaunchFallbackPolicy.arm(
+            launchFallbackNotifier.launchFallbackCandidate = LaunchFallbackPolicy.arm(
                 attemptSeq = attemptSeq,
                 pkg = pkg,
                 label = app.label,
@@ -4511,8 +3243,8 @@ class MusicWatchdogService : Service() {
                 dispatch = null,
                 launchIntentPresent = music.hasLaunchIntent(pkg),
                 launchRecorded = false,
-                suppressRearm = launchFallbackTapAttemptSeq == attemptSeq,
-            ) ?: launchFallbackCandidate
+                suppressRearm = launchFallbackNotifier.launchFallbackTapAttemptSeq == attemptSeq,
+            ) ?: launchFallbackNotifier.launchFallbackCandidate
         }
         playThenVerify(app, pkg, budget.methods.toSet())
     }
@@ -4523,7 +3255,7 @@ class MusicWatchdogService : Service() {
      * nel tentativo non si ripete (Piano N° 12).
      */
     private fun awaitAfterOpen(app: MusicApp, pkg: String, source: HomeReturnPolicy.Source) {
-        armHomeReturn(source, pkg)
+        homeReturnRunner.armHomeReturn(source, pkg)
         setStatus(getString(R.string.status_no_music_opening, app.label))
         val avoidAfterLaunch =
             if (budget.notificationPlays > 0) setOf(PlayMethod.NOTIFICATION) else emptySet()
@@ -4546,7 +3278,7 @@ class MusicWatchdogService : Service() {
             music.playbackPhase() == PlaybackPhase.STOPPED && !music.isInCall() &&
             !isQuietNow() &&
             !SnoozePolicy.isActive(prefs.snoozeUntil, prefs.snoozeUntilReconnect, now) &&
-            askEpisode.phase == AskPhase.NONE && askPendingKeys.isEmpty() &&
+            askOnConnectFlow.askEpisode.phase == AskPhase.NONE && askOnConnectFlow.askPendingKeys.isEmpty() &&
             startDecisionNow(now) == OutputDecision.ALLOW &&
             sessionErrorSince == null &&
             attemptEff?.appKey == effective().appKey &&
@@ -4573,7 +3305,7 @@ class MusicWatchdogService : Service() {
         if (dispatch != LaunchDispatch.FAILED) {
             launchesSinceConnect++
             log(LogType.LAUNCH, pkg, dispatch.name, Build.VERSION.SDK_INT.toLong())
-            armHomeReturn(HomeReturnPolicy.Source.URL, pkg)
+            homeReturnRunner.armHomeReturn(HomeReturnPolicy.Source.URL, pkg)
             setStatus(getString(R.string.status_opening_chosen_page, app.label))
             val avoidAfterUrl =
                 if (budget.notificationPlays > 0) setOf(PlayMethod.NOTIFICATION) else emptySet()
@@ -4582,7 +3314,7 @@ class MusicWatchdogService : Service() {
             }
             return
         }
-        launchFallbackCandidate = LaunchFallbackPolicy.arm(
+        launchFallbackNotifier.launchFallbackCandidate = LaunchFallbackPolicy.arm(
             attemptSeq = attemptSeq,
             pkg = pkg,
             label = app.label,
@@ -4592,7 +3324,7 @@ class MusicWatchdogService : Service() {
             dispatch = dispatch,
             launchIntentPresent = true,
             launchRecorded = budget.urls > urlsBefore,
-        ) ?: launchFallbackCandidate
+        ) ?: launchFallbackNotifier.launchFallbackCandidate
         playThenVerify(app, pkg, budget.methods.toSet())
     }
 
@@ -4766,7 +3498,7 @@ class MusicWatchdogService : Service() {
                 // Candidato Home (Piano N° 40) solo a invio riuscito: l'ultima
                 // apertura decide e sostituisce (o azzera) quello dell'apertura L.
                 if (music.playFromSearch(pkg)) {
-                    armHomeReturn(HomeReturnPolicy.Source.SEARCH, pkg)
+                    homeReturnRunner.armHomeReturn(HomeReturnPolicy.Source.SEARCH, pkg)
                 }
                 return true
             }
@@ -4781,7 +3513,7 @@ class MusicWatchdogService : Service() {
                     log(LogType.LAUNCH, pkg, "P_FAILED")
                 } else {
                     log(LogType.LAUNCH, pkg, dispatch.name, Build.VERSION.SDK_INT.toLong())
-                    armHomeReturn(HomeReturnPolicy.Source.SEARCH, pkg)
+                    homeReturnRunner.armHomeReturn(HomeReturnPolicy.Source.SEARCH, pkg)
                 }
                 return true
             }
@@ -4901,11 +3633,11 @@ class MusicWatchdogService : Service() {
         watchSelectedSession()
         if (!attemptInProgress) return
         // Musica partita: avviso di ripartenza cancellato (Piano N° 39).
-        clearLaunchFallback()
+        launchFallbackNotifier.clearLaunchFallback()
         clearRelaunchBackoff()
         // Rampa del volume (Piano N° 28) solo da qui, dopo PLAYING.
         attemptPlayingSeen = true
-        applyAttemptVolume()
+        volumeDirector.applyAttemptVolume()
         // La musica ha suonato: una fermata successiva può essere una pausa dell'utente.
         val now = SystemClock.elapsedRealtime()
         pauseDetector.onPoll(true, pauseOutputAllowed(), false, now)
@@ -4928,7 +3660,7 @@ class MusicWatchdogService : Service() {
         // pacchetto, PLAYING entro 20 s dall'apertura, consumato una volta e
         // programmato a +1,5 s senza wake lock; scaduto = riga SKIP_STALE.
         // Nessun testo di stato dichiara la Home richiesta o mostrata.
-        scheduleHomeReturn(budget.pkg)
+        homeReturnRunner.scheduleHomeReturn(budget.pkg)
         // Diagnostica del brano (N° 22): ogni tentativo riuscito, comandato o ripartito da solo.
         if (TrackCheck.observes(
                 trackRef.eligible, budget.pkg, fromAttempt = true, commanded = commanded,
@@ -4958,7 +3690,7 @@ class MusicWatchdogService : Service() {
             )
         ) return
         val attemptSeqAtSchedule = attemptSeq.toLong()
-        val statusSeqAtSchedule = statusSeq
+        val statusSeqAtSchedule = serviceNotifier.statusSeq
         val percent = attemptVolume
         HandlerCompat.postDelayed(
             handler, { confirmOpenFirstLearning(app, key, pkg, attemptSeqAtSchedule, statusSeqAtSchedule, percent) },
@@ -5000,7 +3732,7 @@ class MusicWatchdogService : Service() {
             log(LogType.LEARN, pkg, "OPEN_FIRST", key.kind.code.code.toLong(), name = key.name)
             flushLog()
         }
-        if (CallLikeLearnPolicy.showsLearnedStatus(attemptSeqThen, attemptSeq.toLong(), statusSeqThen, statusSeq)) {
+        if (CallLikeLearnPolicy.showsLearnedStatus(attemptSeqThen, attemptSeq.toLong(), statusSeqThen, serviceNotifier.statusSeq)) {
             // Nome solo nello stato live in memoria; nel salvato e nella notifica fissa il tipo.
             val (named, kind) = learnedLabels(key)
             setStatus(
@@ -5159,7 +3891,7 @@ class MusicWatchdogService : Service() {
         // Fine tentativo senza musica (STILL_STARTING compreso): candidato e
         // pending Home azzerati senza riga (Piano N° 40). Con PLAYING il
         // candidato resta per scheduleHomeReturn in finishPlaying.
-        if (result != AttemptResult.PLAYING) clearHomeReturn()
+        if (result != AttemptResult.PLAYING) homeReturnRunner.clearHomeReturn()
         // Ancora in caricamento dopo la ripresa: il collegamento resta aperto fino al tetto.
         val closedKept = if (BrowserResume.keepsOpenAtEnd(result, budget.steps.lastOrNull()?.cmd)) false else closeBrowser()
         // Fine tentativo: un'apertura U conta come L nel backoff (Piano N° 33).
@@ -5196,7 +3928,7 @@ class MusicWatchdogService : Service() {
         onAttemptFinished(budget.outcome(result, SystemClock.elapsedRealtime()), closedKept)
         // Avviso di ripartenza (Piano N° 39): solo qui, a fine tentativo,
         // candidato di questo tentativo e guardie fresche.
-        maybePresentLaunchFallback(result)
+        launchFallbackNotifier.maybePresentLaunchFallback(result)
     }
 
     /** Riepilogo del tentativo: log, registro «Ultimi comandi» e metodo ricordato, scritti una volta. */
@@ -5329,7 +4061,7 @@ class MusicWatchdogService : Service() {
                     // Fascia iniziata durante il tentativo (Piano N° 16): annullato al primo
                     // passo, prima di qualunque altro comando. Avviso di ripartenza
                     // cancellato all'ingresso nella fascia (Piano N° 39).
-                    clearLaunchFallback()
+                    launchFallbackNotifier.clearLaunchFallback()
                     cancelAttempt(quietStatus())
                     updateWakeLock()
                 } else {
@@ -5346,9 +4078,9 @@ class MusicWatchdogService : Service() {
         // Snapshot pagina scelta azzerato ad annullamento e distruzione (Piano N° 33).
         attemptBrowserUrl = null
         // Tentativo annullato: nessun avviso di ripartenza da questo tentativo.
-        launchFallbackCandidate = null
+        launchFallbackNotifier.launchFallbackCandidate = null
         // Tentativo annullato: candidato e pending Home azzerati (Piano N° 40).
-        clearHomeReturn()
+        homeReturnRunner.clearHomeReturn()
         // Osservazione del brano annullata senza riga e confronto scartato (N° 22):
         // copre chiamata, ore di silenzio, perdita dell'uscita, pausa, «Ferma».
         clearTrackObservation()
@@ -5382,7 +4114,7 @@ class MusicWatchdogService : Service() {
         val now = SystemClock.elapsedRealtime()
         val decision = startDecision(now)
         val snoozeAlarmArmed = SnoozePolicy.isAlarmArmed(
-            snoozeAlarmAtMs, prefs.snoozeUntil, prefs.snoozeUntilReconnect, now,
+            quietAndSnoozeAlarms.snoozeAlarmAtMs, prefs.snoozeUntil, prefs.snoozeUntilReconnect, now,
         )
         val hold = WakePolicy.shouldHold(
             keepAwake = prefs.keepAwake && prefs.enabled,
@@ -5391,10 +4123,10 @@ class MusicWatchdogService : Service() {
                 pauseConfirmPending || lastSeenInCall ||
                 // Attesa di stabilizzazione e finestra di sorveglianza del
                 // volume (Piano N° 11): pochi secondi, devono scattare puntuali.
-                pendingVolumeApply != null || volumeGuard != null ||
+                volumeGuardRunner.pendingVolumeApply != null || volumeGuardRunner.volumeGuard != null ||
                 // Ri-sincronizzazione del volume (Piano N° 43): CPU sveglia
                 // solo finché il pending è vivo, ripristino a +500 ms.
-                pendingVolumeNudge != null ||
+                volumeNudgeRunner.pendingVolumeNudge != null ||
                 // Pending del volume alla disconnessione (Piano N° 30):
                 // CPU sveglia solo finché è vivo, fuoco a +3 s.
                 volumeDisconnect.hasPending ||
@@ -5405,7 +4137,7 @@ class MusicWatchdogService : Service() {
             // In attesa di risposta o dopo un «Non ora» il telefono può dormire (Piano N° 25):
             // risvegliano la risposta o lo scollegamento. Durante un
             // lampo no: la finestra è breve e la sua scadenza deve scattare puntuale.
-            askHold = AskOnConnectPolicy.askHold(askEpisode) && !askBlipPending(),
+            askHold = AskOnConnectPolicy.askHold(askOnConnectFlow.askEpisode) && !askOnConnectFlow.askBlipPending(),
             // Nella fascia il telefono dorme salvo lavoro in corso (Piano N° 16):
             // risveglia l'allarme di fine fascia.
             quietHold = isQuietNow(),
@@ -5445,41 +4177,10 @@ class MusicWatchdogService : Service() {
     }
 
     /** Stato senza testo libero: live, persistito e notifica coincidono. */
-    private fun setStatus(text: String) = setStatus(StatusText(text))
+    private fun setStatus(text: String) = serviceNotifier.setStatus(text)
 
-    /**
-     * Unico punto che scrive lo stato, separando le due versioni ([StatusText], fix QA
-     * Piano N° 41 e N° 27): il live col testo libero sanificato va solo in memoria
-     * ([LiveStatus], mostrato nell'app a controllo attivo), mentre in `prefs.lastStatus`
-     * e nella notifica va solo il generico senza testo libero. Il live si pubblica prima
-     * della scrittura in preferenze, così il listener di `KEY_STATUS` in MainActivity lo
-     * trova già e annuncia quello; uno stato generico azzera il live precedente.
-     */
-    private fun setStatus(status: StatusText) {
-        // Ogni scrittura dello stato si conta (Piano N° 24: lo stato imparato non copre uno più recente).
-        statusSeq++
-        // Volume fisso (Piano N° 11): mostrato nello stato, una volta sola, in entrambe.
-        val fixedNote = if (::music.isInitialized && music.isVolumeFixed()) {
-            getString(R.string.status_volume_fixed)
-        } else {
-            null
-        }
-        fun withFixedNote(text: String): String =
-            if (fixedNote != null && !text.contains(fixedNote)) "$text · $fixedNote" else text
-        val time = SimpleDateFormat("HH:mm:ss", Locale.ITALY).format(Date())
-        val persistedLine = "[$time] ${withFixedNote(status.persisted)}"
-        val liveLine = if (status.live == status.persisted) {
-            null
-        } else {
-            "[$time] ${withFixedNote(status.live)}"
-        }
-        LiveStatus.publish(liveLine.takeIf { prefs.enabled })
-        prefs.lastStatus = persistedLine
-        if (prefs.enabled) {
-            getSystemService(NotificationManager::class.java)
-                .notify(NOTIF_ID, buildNotification(persistedLine))
-        }
-    }
+    /** Unico punto che scrive lo stato: sta in [ServiceNotifier] (Piano N° 69, passo 6.5). */
+    private fun setStatus(status: StatusText) = serviceNotifier.setStatus(status)
 
     private fun relaunchBackoffState() = RelaunchBackoff.State(
         consecutiveFailures = prefs.relaunchFailureCount,
@@ -5564,7 +4265,7 @@ class MusicWatchdogService : Service() {
         // attesa di risposta o dopo un «Non ora» (Piano N° 25) come in pausa: «Riprendi»
         // chiude l'episodio e avvia, «Ferma» ferma tutto.
         val snoozed = SnoozePolicy.isActive(prefs.snoozeUntil, prefs.snoozeUntilReconnect, SystemClock.elapsedRealtime())
-        if (snoozed || AskOnConnectPolicy.askHold(askEpisode, askBlipPending())) {
+        if (snoozed || AskOnConnectPolicy.askHold(askOnConnectFlow.askEpisode, askOnConnectFlow.askBlipPending())) {
             builder.addAction(0, getString(R.string.resume), serviceAction(ACTION_RESUME, REQ_RESUME))
             builder.addAction(0, getString(R.string.stop), serviceAction(ACTION_STOP, REQ_STOP))
         } else {
@@ -5627,10 +4328,6 @@ class MusicWatchdogService : Service() {
         private const val REQ_ASK_OPEN = 14
         /** Seconda lettura dell'auto-apprendimento «apri prima l'app» (Piano N° 24). */
         private val LEARN_TOKEN = Any()
-        /** Ricontrollo breve mentre la musica sta partendo da sola e la domanda aspetta (DEFER). */
-        private const val ASK_DEFER_MS = 2_000L
-        /** Margine dopo la finestra di tolleranza perché l'instradamento torni sul dispositivo del lampo. */
-        private const val ASK_BLIP_ROUTING_MS = 1_000L
         private const val LAUNCH_DELAY_MS = 6_000L
         private const val VERIFY_DELAY_MS = 4_000L
         private const val TAG = "AlwaysMu"
@@ -5640,14 +4337,6 @@ class MusicWatchdogService : Service() {
         private val LOSS_TOKEN = Any()
         /** Segna il secondo controllo dell'uscita dopo una rimozione. */
         private val ROUTING_TOKEN = Any()
-        /** Segna l'applicazione del volume rimandata a uscita stabilizzata (Piano N° 11). */
-        private val VOLUME_SETTLE_TOKEN = Any()
-        /** Segna il ripristino della ri-sincronizzazione del volume (Piano N° 43). */
-        private val VOLUME_NUDGE_TOKEN = Any()
-        /** Segna la scadenza dell'avviso di ripartenza (Piano N° 39). */
-        private val LAUNCH_FALLBACK_TOKEN = Any()
-        /** Segna il fuoco della richiesta Home (Piano N° 40). */
-        private val HOME_TOKEN = Any()
         /** Segna gli stadi dell'osservazione del brano (Piano N° 22). */
         private val TRACK_TOKEN = Any()
         /** Attesa dopo l'ultimo cambio di riproduzione prima di guardare il flusso audio. */

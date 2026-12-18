@@ -119,7 +119,8 @@ Regole tipografiche:
    tra orari), mai `-` o `—`;
 10. unità `s` / `min` / `h` / `ms` spaziate dal numero o dal placeholder,
    percentuale attaccata;
-11. nessun `setStatus("…")` scritto nel Kotlin di `MusicWatchdogService.kt`:
+11. nessun `setStatus("…")` scritto nel Kotlin di `MusicWatchdogService.kt` né delle classi tolte
+    dal servizio (`QuietAndSnoozeAlarms.kt`, `AskOnConnectFlow.kt`, `ServiceNotifier.kt`):
     l'allowlist è vuota, ogni testo di stato sta in `strings.xml`.
 
 ## Dove stanno i testi

@@ -19,7 +19,7 @@ class ServizioInPausaTest(unittest.TestCase):
     def test_controllo_in_pausa_durante_la_prova(self):
         servizio = sorgente("MusicWatchdogService.kt")
         inizio = servizio.index("private fun runCheck()")
-        testa = servizio[inizio:servizio.index("val quietState = quietStateNow()", inizio)]
+        testa = servizio[inizio:servizio.index("val quietState = quietAndSnoozeAlarms.observeQuietOnCheck()", inizio)]
         self.assertIn("if (TrialGate.holds(SystemClock.elapsedRealtime())) {", testa)
         self.assertIn("if (attemptInProgress) cancelAttempt()", testa)
         self.assertIn("R.string.status_trial_running", testa)

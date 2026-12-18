@@ -5,10 +5,12 @@ e mittente), privilegio noto overlay/companion senza aperture alla cieca,
 notifica toccabile sempre attiva con episodio in memoria, tocco che apre l'app
 da un'attività con guardie fresche, cancellazioni e registro LNCH.
 La logica pura (armamento, matrice, tocco, sincronizzazione, costanti) è nei
-test JVM LaunchFallbackPolicyTest/EventLogFormatTest; codice LNCH e righe
-dell'avviso senza etichette in GuardieComportamentoTest; permessi, manifest,
-layout e testi in test_manifest.py. Qui resta il cablaggio in servizio,
-controller, Prefs e MainActivity, che non è una policy pura.
+test JVM LaunchFallbackPolicyTest/EventLogFormatTest; episodio, scadenza,
+tocco e righe LNCH nel notifier in LaunchFallbackNotifierTest (Piano N° 69,
+passo 6); codice LNCH e righe dell'avviso senza etichette in
+GuardieComportamentoTest; permessi, manifest, layout e testi in
+test_manifest.py. Qui resta il cablaggio in servizio, notifier, controller,
+Prefs e MainActivity, che non è una policy pura.
 """
 
 import re
@@ -134,6 +136,9 @@ class BalTest(unittest.TestCase):
 class AvvisoTest(unittest.TestCase):
     def setUp(self):
         self.servizio = sorgente("MusicWatchdogService.kt")
+        # Episodio, scadenza, finestra del tocco e registro stanno nel notifier
+        # (Piano N° 69, passo 6); la notifica Android resta nel servizio.
+        self.notifier = sorgente("LaunchFallbackNotifier.kt")
         self.policy = sorgente("LaunchFallbackPolicy.kt")
         self.prefs = sorgente("Prefs.kt")
 
@@ -145,7 +150,7 @@ class AvvisoTest(unittest.TestCase):
         self.assertIn("NotificationManager.IMPORTANCE_HIGH", canale)
         self.assertIn("R.string.channel_launch_fallback_name", canale)
         self.assertIn("R.string.channel_launch_fallback_description", canale)
-        presenta = corpo(s, "private fun presentLaunchFallback",
+        presenta = corpo(s, "private fun notifyLaunchFallback",
                          "// ------------------------------------------------------------------\n"
                          "    // Ore di silenzio")
         self.assertIn("R.drawable.ic_notification", presenta)
@@ -171,7 +176,7 @@ class AvvisoTest(unittest.TestCase):
     def test_pending_intent_tocco_chiusura_immutabili_request_unici(self):
         s = self.servizio
         azione = corpo(s, "private fun launchFallbackAction",
-                       "private fun maybePresentLaunchFallback")
+                       "private fun notifyLaunchFallback")
         self.assertIn("PendingIntent.getService(", azione)
         self.assertIn("MusicWatchdogService::class.java", azione)
         self.assertIn("putExtra(EXTRA_LAUNCH_FALLBACK_EPISODE, episodeId)",
@@ -232,7 +237,7 @@ class AvvisoTest(unittest.TestCase):
         self.assertLess(s.index("ACTION_LAUNCH_FALLBACK_TAP"),
                         s.index("prefs.enabled = true"))
         # La chiusura consumata non posta controlli.
-        chiusura = corpo(s, "private fun onLaunchFallbackDismiss",
+        chiusura = corpo(self.notifier, "fun onLaunchFallbackDismiss",
                          "private fun onLaunchFallbackTimeout")
         self.assertIn('clearLaunchFallback("DISMISS")', chiusura)
         self.assertNotIn("checkRunnable", chiusura)
@@ -243,8 +248,8 @@ class AvvisoTest(unittest.TestCase):
         self.assertEqual(s.count("maybePresentLaunchFallback(result)"), 1)
         fine = corpo(s, "private fun finishAttempt",
                      "private fun onAttemptFinished")
-        self.assertIn("maybePresentLaunchFallback(result)", fine)
-        presenta = corpo(s, "private fun maybePresentLaunchFallback",
+        self.assertIn("launchFallbackNotifier.maybePresentLaunchFallback(result)", fine)
+        presenta = corpo(self.notifier, "fun maybePresentLaunchFallback",
                          "private fun presentLaunchFallback")
         self.assertIn("resultNoMusic = result == AttemptResult.NO_MUSIC",
                       presenta)
@@ -258,16 +263,17 @@ class AvvisoTest(unittest.TestCase):
         self.assertEqual(apri.count("LaunchFallbackPolicy.arm("), 4)
         self.assertIn("attemptCanOpenApp = attemptCanOpenApp", apri)
         self.assertIn("backoffCanLaunch = true", apri)
-        self.assertIn("suppressRearm = launchFallbackTapAttemptSeq == attemptSeq",
-                      apri)
+        self.assertIn(
+            "suppressRearm = launchFallbackNotifier.launchFallbackTapAttemptSeq == attemptSeq",
+            apri)
         # Intent di avvio assente: nessun candidato per entrambi i motivi
         # (NO_PRIVILEGE e DISPATCH_FAILED), guardia unica in testa ad arm().
         self.assertIn("!launchIntentPresent", self.policy)
 
     def test_tocco_finestra_terza_sorgente_privilegio(self):
         s = self.servizio
-        tocco = corpo(s, "private fun onLaunchFallbackTap",
-                      "private fun onLaunchFallbackDismiss")
+        tocco = corpo(self.notifier, "fun onLaunchFallbackTap",
+                      "fun onLaunchFallbackDismiss")
         self.assertIn('clearLaunchFallback("TAP")', tocco)
         self.assertIn(
             "launchFallbackTapUntilMs = now + "
@@ -288,10 +294,10 @@ class AvvisoTest(unittest.TestCase):
         controllo = corpo(s, "private fun runCheck",
                           "private fun startPlayback")
         self.assertIn("syncLaunchFallback()", controllo)
-        sync = corpo(s, "private fun syncLaunchFallback",
-                     "private fun onLaunchFallbackTap")
+        sync = corpo(self.notifier, "fun syncLaunchFallback",
+                     "fun onLaunchFallbackTap")
         self.assertIn('clearLaunchFallback("TIMEOUT")', sync)
-        self.assertIn("music.isAnyMusicPlaying()", sync)
+        self.assertIn("host.isAnyMusicPlaying()", sync)
         # Unico punto che cancella la notifica id 4, più la pulizia in onCreate.
         self.assertEqual(s.count("cancel(LAUNCH_FALLBACK_NOTIFICATION_ID)"), 2)
         for inizio, fine in (
@@ -309,15 +315,108 @@ class AvvisoTest(unittest.TestCase):
     def test_registro_lnch_avviso_dal_servizio(self):
         # Testi senza etichette: GuardieComportamentoTest/EventLogFormatTest.
         for dettaglio in ("SHOWN", "TAP", "DISMISS", "TIMEOUT", "NONOTIF"):
-            self.assertIn(f'"{dettaglio}"', self.servizio)
+            self.assertIn(f'"{dettaglio}"', self.notifier)
 
     def test_standard_e_completa_stesso_codice(self):
         # Policy e presentazione in main, nessun ramo sul flavor.
         self.assertNotIn("HAS_MEDIA_LISTENER", self.policy)
-        presenta = corpo(self.servizio, "private fun presentLaunchFallback",
+        self.assertNotIn("HAS_MEDIA_LISTENER", self.notifier)
+        presenta = corpo(self.servizio, "private fun notifyLaunchFallback",
                          "// ------------------------------------------------------------------\n"
-                         "    // Ritorno alla Home")
+                         "    // Ore di silenzio")
         self.assertNotIn("HAS_MEDIA_LISTENER", presenta)
+        # Il notifier non ha import Android: orologio, pianificatore e host sono sostituibili.
+        self.assertNotIn("import android", self.notifier)
+        self.assertNotIn("import androidx", self.notifier)
+        self.assertIn(
+            "launchFallbackNotifier = LaunchFallbackNotifier(music, SystemClockClock, "
+            "HandlerScheduler(handler), launchFallbackHost)", self.servizio)
+
+
+class CablaggioServizioTest(unittest.TestCase):
+    """Punti di chiamata del servizio verso LaunchFallbackNotifier (Piano N° 69, passo 6): stessa
+    funzione del servizio di prima, nessuna chiamata persa o spostata. QA G14."""
+
+    ATTESI = sorted([
+        ("syncLaunchFallback", "pauseProbeRunnable"), ("syncLaunchFallback", "runCheck"),
+        ("clearLaunchFallback", "pauseConfirmRunnable"), ("clearLaunchFallback", "onCreate"),
+        ("clearLaunchFallback", "onStartCommand"), ("clearLaunchFallback", "onStartCommand"),
+        ("clearLaunchFallback", "onStartCommand"), ("clearLaunchFallback", "onStartCommand"),
+        ("clearLaunchFallback", "onDestroy"), ("clearLaunchFallback", "onCallSeen"),
+        ("clearLaunchFallback", "snooze"), ("clearLaunchFallback", "onSessionState"),
+        ("clearLaunchFallback", "finishPlaying"), ("clearLaunchFallback", "postAttempt"),
+        ("onLaunchFallbackTap", "onStartCommand"), ("onLaunchFallbackDismiss", "onStartCommand"),
+        ("maybePresentLaunchFallback", "finishAttempt"),
+    ])
+
+    HOST_ATTESO = [
+        "override val attemptSeq: Int get() = this@MusicWatchdogService.attemptSeq",
+        "override val attemptInProgress: Boolean get() = this@MusicWatchdogService.attemptInProgress",
+        "override val destroyed: Boolean get() = this@MusicWatchdogService.destroyed",
+        "override val serviceEnabled: Boolean get() = prefs.enabled",
+        "override val snoozeUntil: Long get() = prefs.snoozeUntil",
+        "override val snoozeUntilReconnect: Boolean get() = prefs.snoozeUntilReconnect",
+        "override val askEpisode: AskEpisode get() = askOnConnectFlow.askEpisode",
+        "override val askPendingKeys: Set<DeviceKey> get() = askOnConnectFlow.askPendingKeys",
+        "override val sessionErrorSince: Long? get() = this@MusicWatchdogService.sessionErrorSince",
+        "override val sdkInt: Int get() = Build.VERSION.SDK_INT",
+        "override fun isQuietNow(): Boolean = this@MusicWatchdogService.isQuietNow()",
+        "override fun dropStaleSnooze(now: Long) = this@MusicWatchdogService.dropStaleSnooze(now)",
+        "override fun startDecisionNow(now: Long): OutputDecision = this@MusicWatchdogService.startDecisionNow(now)",
+        "override fun isAnyMusicPlaying(): Boolean = music.isAnyMusicPlaying()",
+        "override fun playbackPhase(): PlaybackPhase = music.playbackPhase()",
+        "override fun canPresentLaunchFallback(): Boolean = this@MusicWatchdogService.canPresentLaunchFallback()",
+        "override fun notifyLaunchFallback(episodeId: Long, candidate: LaunchFallbackPolicy.Candidate): Boolean = this@MusicWatchdogService.notifyLaunchFallback(episodeId, candidate)",
+        "override fun cancelLaunchFallbackNotification() { getSystemService(NotificationManager::class.java)?.cancel(LAUNCH_FALLBACK_NOTIFICATION_ID) }",
+        "override fun log(type: LogType, pkg: String, detail: String, value: Long) = this@MusicWatchdogService.log(type, pkg, detail, value)",
+        "override fun flushLog() = this@MusicWatchdogService.flushLog()",
+    ]
+
+    @staticmethod
+    def _sostegni(servizio, nome, interfaccia):
+        inizio = servizio.index("private val " + nome + " = object : " + interfaccia + " {")
+        blocco = servizio[inizio:servizio.index("\n    }\n", inizio)]
+        testo = " ".join(blocco.split("{", 1)[1].split())
+        return [p.strip() for p in re.split(r" (?=override )", " " + testo.strip()) if p.strip()]
+
+    def test_host_delega_al_servizio_come_prima(self):
+        servizio = (KT / "MusicWatchdogService.kt").read_text(encoding="utf-8")
+        self.assertEqual(self._sostegni(servizio, "launchFallbackHost", "LaunchFallbackHost"), self.HOST_ATTESO)
+
+    def test_notifica_android_resta_nel_servizio_con_catch_che_restituisce_false(self):
+        servizio = (KT / "MusicWatchdogService.kt").read_text(encoding="utf-8")
+        nota = servizio[servizio.index("private fun notifyLaunchFallback"):]
+        nota = nota[:nota.index("// ------------------------------------------------------------------")]
+        self.assertIn("effectiveFor(activeKey).ignoreQuietHours", nota)
+        catch = nota[nota.index("catch (_: Exception)"):]
+        self.assertIn("return false", catch)
+        self.assertNotIn("return true", catch[:catch.index("}")])
+        self.assertTrue(nota.rstrip().endswith("return true\n    }"))
+
+    def test_punti_di_chiamata_per_funzione(self):
+        intestazione = re.compile(
+            r"^    (?:(?:private|override|internal|protected) )*(?:fun|val|var) (?:<[^>]*> )?(\w+)")
+        chiamata = re.compile(
+            r"launchFallbackNotifier\.(clearLaunchFallback|syncLaunchFallback|onLaunchFallbackTap"
+            r"|onLaunchFallbackDismiss|maybePresentLaunchFallback)\(")
+        servizio = (KT / "MusicWatchdogService.kt").read_text(encoding="utf-8")
+        trovate, corrente = [], None
+        for riga in servizio.split("\n"):
+            m = intestazione.match(riga)
+            if m:
+                corrente = m.group(1)
+            for c in chiamata.finditer(riga):
+                trovate.append((c.group(1), corrente))
+        self.assertEqual(sorted(trovate), self.ATTESI)
+
+    def test_creazione_in_on_create_prima_dei_callback(self):
+        servizio = (KT / "MusicWatchdogService.kt").read_text(encoding="utf-8")
+        creazione = servizio.index("launchFallbackNotifier = LaunchFallbackNotifier(")
+        self.assertGreater(creazione, servizio.index("override fun onCreate()"))
+        self.assertLess(creazione, servizio.index("music.registerOutputCallback("))
+        self.assertLess(creazione, servizio.index("music.registerPlaybackCallback("))
+        self.assertEqual(servizio.count("launchFallbackNotifier = LaunchFallbackNotifier("), 1)
+        self.assertIn("private lateinit var launchFallbackNotifier: LaunchFallbackNotifier", servizio)
 
 
 if __name__ == "__main__":

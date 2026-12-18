@@ -176,10 +176,31 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   che il servizio implementa con le sole letture del suo stato (`volumeOverride` letto e scritto sempre
   dall'host, `effectiveFor`, `isQuietNow`, `askEpisode`, `firstApplyFromIndex`) e le chiamate a rampa finita
   (`noteAppliedVolume`, `maybeNudgeThenArmGuard`, `markVolumeGuarded`, `updateWakeLock`). Non servono `Clock` né
-  registro. `applyVolumeWithOverride`, `resumeRampIfPlaying` e `maybeResumeVolumeRamp` restano nel servizio, che
+  registro. `applyVolumeWithOverride` (dal passo 5 in `VolumeDirector`), `resumeRampIfPlaying` e `maybeResumeVolumeRamp` restano nel servizio, che
   spegne la rampa con `cancelAttempt` e `handler.removeCallbacksAndMessages(null)`. Test: `VolumeRampRunnerTest`
   (con `FakeVolumeRampHost`), `Qa28RampaTest`, `VolumeRampPolicyTest` e le guardie di `scripts/test_volume_ramp.py`,
   `scripts/test_volume_nudge.py` e `scripts/test_volume_disconnect.py`.
+- `VolumeGuardRunner.kt` (Piano N° 69, passo 4, «fatto, da provare» sul Pixel): la sorveglianza del Piano N° 11
+  (`volumeGuard`, `guarded*`, `guardStopped*`, `pendingVolumeApply`, `VOLUME_SETTLE_TOKEN`, guardie, attesa di 1,5 s, finestra
+  di 4 s, reimpostazione, blocco dopo un cambio a mano, salvataggio nel profilo) spostata da `MusicWatchdogService`
+  senza cambiare i corpi, senza import Android. Usa `VolumeHardware`, `Clock`, `Scheduler`, `VolumeObserver`
+  (`VolumeGuardWatcher`: observer, broadcast e rilettura ogni mezzo secondo, restano lì) e `VolumeGuardHost`, che il
+  servizio implementa con le letture del suo stato, `applyVolumeWithOverride`, `refreshOutput`, `postCheck` e le chiamate a
+  `VolumeDisconnect`. Il nudge (Piano N° 43) parla col runner ed è in `VolumeNudgeRunner` (passo 5). Test: `VolumeGuardRunnerTest`
+  (con `FakeVolumeGuardHost`, `FakeVolumeObserver`), `VolumeGuardPolicyTest` e le guardie di `scripts/test_volume_guard.py`,
+  `scripts/test_volume_nudge.py` e `scripts/test_volume_disconnect.py`.
+- `VolumeNudgeRunner.kt` e `VolumeDirector.kt` (Piano N° 69, passo 5, «fatto, da provare» sul Pixel): il ritocco del
+  Piano N° 43 (`pendingVolumeNudge`, `cancelledVolumeNudgeAwaitingReturn`, `VOLUME_NUDGE_TOKEN`, passo, ripristino a
+  +100 ms, cancellazione e risoluzione al ritorno) e l'unico punto che applica il volume scelto (`applyVolumeWithOverride`,
+  `applyVolumeCap`, `applyAttemptVolume`) spostati da `MusicWatchdogService` senza cambiare i corpi, senza import Android.
+  Il runner usa `VolumeHardware`, `Scheduler`, `VolumeGuardRunner` e `VolumeNudgeHost`; il direttore usa `VolumeHardware`,
+  `Clock`, i runner di salita, sorveglianza e ritocco e `VolumeDirectorHost`. Il servizio implementa gli host con le sole
+  letture e scritture del suo stato (`volumeOverride`, `firstApplyFromIndex`, `connectPreStartAtMs`, `attemptVolume`…) e
+  tiene `maybeScheduleConnectVolume`, `resumeRampIfPlaying` e `maybeResumeVolumeRamp`; per accensione, spegnimento,
+  «Ferma» e cambio uscita chiama ancora direttamente i runner (scelta D1 = a). `PendingVolumeNudge` è pubblica nel package
+  e `cancelledVolumeNudgeAwaitingReturn` ha il setter pubblico (lo azzera `openConnectGrace`). Test: `VolumeNudgeRunnerTest`
+  e `VolumeDirectorTest` (con `FakeVolumeNudgeHost`, `FakeVolumeDirectorHost`) e le guardie di `scripts/test_volume_nudge.py`,
+  `scripts/test_volume_disconnect.py`, `scripts/test_volume_guard.py` e `scripts/test_volume_ramp.py`, ora sui file nuovi.
 - `VolumeNudgePolicy.kt`: ri-sincronizzazione del volume (Piano N° 43), pura e
   testata, guardie in `scripts/test_volume_nudge.py`. Opt-in stretto per dispositivo
   (`volumeNudge` nel profilo, spento di default, per i tipi di `VolumeNudgePolicy.appliesTo`:

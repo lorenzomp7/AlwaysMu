@@ -67,8 +67,8 @@ anche fuori dalla sezione circa 40 volte (uscita audio, wake lock, `onDestroy`, 
   applicazione rifiutata) con test propri; `matchesKey` con i casi di oggi.
 - Pixel: nessuna prova (niente cambia).
 - Rischio: basso. Da solo non porta beneficio: si fa solo insieme al passo 2.
-- Stato: **fatto, da provare** (Piano N° 69, passi 1-2 insieme). `VolumeObserver` non c'è ancora:
-  verrà nel passo 4. `matchesKey` è `DeviceKeyMatch.same`; nel servizio resta come delega di una riga.
+- Stato: **fatto, da provare** (Piano N° 69, passi 1-2 insieme). `VolumeObserver` è arrivato col
+  passo 4. `matchesKey` è `DeviceKeyMatch.same`; nel servizio resta come delega di una riga.
 
 ### Passo 2 – Disconnessione (N° 30) (sessione 1)
 - Cosa: `VolumeDisconnect` con lo stato `lastObservedVolume`, `volumeConnectionState`,
@@ -129,6 +129,14 @@ anche fuori dalla sezione circa 40 volte (uscita audio, wake lock, `onDestroy`, 
 - Pixel: connessione cuffie e auto con volume che il sistema riporta indietro; passo a mano nei
   4 s; «salva il volume cambiato a mano».
 - Rischio: alto. ContentObserver e tempi reali; il caso dell'auto si vede solo sul telefono.
+- Stato: **fatto, da provare** sul Pixel (Piano N° 69, passo 4): `VolumeGuardRunner.kt` con `VolumeGuardHost`,
+  `VolumeObserver.kt` (implementato da `VolumeGuardWatcher`) e `VolumeGuardRunnerTest` (con `FakeVolumeGuardHost` e
+  `FakeVolumeObserver`). `armOrMarkVolumeGuardAfterNudgeIntervention` resta nel servizio (usa `PendingVolumeNudge`, del
+  passo 5; dal passo 5 sta in `VolumeNudgeRunner`), come `applyVolumeWithOverride` (dal passo 5 in `VolumeDirector`), `maybeScheduleConnectVolume`, `firstApplyFromIndex`, `connectVolumeAppliedId` e
+  `connectPreStartAtMs`. Il nudge scrive `guardStopped*` e chiama `armOrMarkVolumeGuard`, `markVolumeGuarded` e
+  `startVolumeGuard` sul runner, che non chiama mai il nudge. La cadenza reale di 500 ms e il ContentObserver restano nel
+  watcher, senza test JVM. Prova sul Pixel: connessione cuffie e auto con volume che il sistema riporta indietro; passo a
+  mano nei 4 s; «salva il volume cambiato a mano».
 
 ### Passo 5 – Nudge (N° 43) e direttore (sessione 2)
 - Cosa: `VolumeNudgeRunner` con `pendingVolumeNudge`, `cancelledVolumeNudgeAwaitingReturn`,
@@ -144,19 +152,107 @@ anche fuori dalla sezione circa 40 volte (uscita audio, wake lock, `onDestroy`, 
 - Pixel: autoradio con l'opzione accesa (il volume mostrato è il target ma suona diverso);
   lampo del Bluetooth durante il gap; «Ferma» durante il gap.
 - Rischio: alto. È la parte più intrecciata, con molti casi corretti in revisione.
+- Stato: **fatto, da provare** sul Pixel (Piano N° 69, passo 5): `VolumeNudgeRunner.kt` (con `VolumeNudgeHost` e
+  `PendingVolumeNudge`, ora pubblica nel package; `cancelledVolumeNudgeAwaitingReturn` ha il setter pubblico perché
+  `openConnectGrace` lo azzera) e `VolumeDirector.kt` (con `VolumeDirectorHost`: `applyVolumeWithOverride`,
+  `applyVolumeCap`, `applyAttemptVolume`), con `VolumeNudgeRunnerTest` e `VolumeDirectorTest` (`FakeVolumeNudgeHost`,
+  `FakeVolumeDirectorHost`). Corpi spostati parola per parola; cambiano solo `prefs.enabled` → `host.serviceEnabled`,
+  `HandlerCompat.postDelayed`/`removeCallbacksAndMessages` → `scheduler.postDelayed`/`cancel`,
+  `SystemClock.elapsedRealtime()` → `clock.elapsedRealtime()` e `music.isAnyMusicPlaying()` → `host.isAnyMusicPlaying()`
+  (non è in `VolumeHardware`). Deviazioni: (1) il direttore applica il volume ma il servizio chiama ancora direttamente i
+  runner dei passi 2–5 per accensione, spegnimento, «Ferma» e cambio uscita (scelta D1 = a di Lorenzo, 18/12/2026), non
+  «solo il direttore»; (2) lo stato condiviso (`volumeOverride`, `firstApplyFromIndex`, `connectVolumeAppliedId`,
+  `connectPreStartAtMs`, `attemptVolume`) resta nel servizio e passa dagli host; (3) `maybeScheduleConnectVolume`,
+  `resumeRampIfPlaying` e `maybeResumeVolumeRamp` restano nel servizio; (4) la caratterizzazione è sulla copia parola per
+  parola prima di collegare il servizio, perché il servizio non gira in JVM (come nei passi 2–4). Il commento di
+  `updateWakeLock` dice «+500 ms» ma `STEP_GAP_MS` vale 100: lasciato com'è. Prova sul Pixel: autoradio con l'opzione
+  accesa, lampo Bluetooth nel gap, «Ferma» nel gap, più connessioni, rampa e guardia.
 
 ### Passo 6 – Altre sezioni estraibili (sessione 3)
 In ordine di rischio crescente, ognuna con i suoi test di caratterizzazione:
 1. **Ritorno alla Home** (3790–3943) → `HomeReturnRunner`: la policy è già pura; host con
    attività visibile, schermo, blocco, chiamata, silenzio, snooze, `effectiveFor`. Pixel:
    apertura dell'app con Home sì/no per dispositivo. Rischio basso.
+   Stato: **fatto, da provare** sul Pixel (Piano N° 69, passo 6.1, E6): `HomeReturnRunner.kt` (con `HomeReturnHost`),
+   `HomeReturnRunnerTest` e `FakeHomeReturnHost`. Corpi spostati parola per parola; cambiano solo
+   `SystemClock.elapsedRealtime()` → `clock.elapsedRealtime()`, `handler.removeCallbacksAndMessages`/`HandlerCompat.postDelayed`
+   → `scheduler.cancel`/`postDelayed`, `prefs.enabled`/`snoozeUntil`/`snoozeUntilReconnect` → `host.*`,
+   `BuildConfig.HAS_MEDIA_LISTENER` → `host.hasMediaListener` e `music.<metodo fuori da VolumeHardware>()` → `host.<metodo>()`.
+   Il servizio crea il runner in `onCreate` prima dei callback e chiama `homeReturnRunner.` agli stessi 12 punti di
+   azzeramento, 4 di armamento e 1 di programmazione. Non testata (non raggiungibile): la guardia
+   `homeReturnPending !== pending` del fuoco. Prova sul Pixel: apertura dell'app con Home sì/no per dispositivo.
 2. **Avviso di ripartenza** (3560–3789) → `LaunchFallbackNotifier`: notifica, episodio,
    tocco via attività. Pixel: overlay negato, tocco entro 10 s. Rischio basso.
+   Stato: **fatto, da provare** sul Pixel (Piano N° 69, passo 6.2, E7): `LaunchFallbackNotifier.kt` (con
+   `LaunchFallbackHost`), `LaunchFallbackNotifierTest` e `FakeLaunchFallbackHost`. Corpi spostati parola per parola con le
+   stesse sostituzioni di 6.1, più `Build.VERSION.SDK_INT` → `host.sdkInt`, `getSystemService(...)?.cancel(...)` →
+   `host.cancelLaunchFallbackNotification()` e `canPresentLaunchFallback()` → `host.canPresentLaunchFallback()`.
+   Deviazione: `presentLaunchFallback` è divisa. Stato, riga, scadenza e ordine restano nel notifier; costruzione e invio
+   della notifica (le righe da `val text` al `notify`) passano parola per parola in `notifyLaunchFallback` del servizio,
+   che torna `false` al posto del ramo `catch` (clear, riga NONOTIF e flush restano nel notifier, stesso ordine).
+   `canPresentLaunchFallback`, `launchFallbackAction`, canale e costanti restano nel servizio. Non testata (non
+   raggiungibile): la guardia `episodeId != launchFallbackEpisodeId` in `onLaunchFallbackTimeout`, perché ogni
+   clear o nuova presentazione cancella il token. Prova sul Pixel: overlay negato con avviso, tocco entro 10 s
+   (apertura, Play, nessun nuovo avviso), chiusura con swipe, scadenza dopo 60 s e notifiche spente (riga NONOTIF).
 3. **Fasce di silenzio e allarmi** (3944–4035) → `QuietAndSnoozeAlarms`. Pixel: fascia che inizia
    a schermo spento; pausa 1 h. Rischio medio (allarmi).
+   Stato: **fatto, da provare** sul Pixel (Piano N° 69, passo 6.3, E8): `QuietAndSnoozeAlarms.kt` (con
+   `QuietAndSnoozeAlarmsHost`), `QuietAndSnoozeAlarmsTest` e `FakeQuietAndSnoozeAlarmsHost`. Corpi spostati parola per
+   parola (`quietStateNow`, `isQuietNow`, `isQuietFor`, `scheduleQuietAlarm`, `cancelQuietAlarm`, `syncSnoozeAlarm`,
+   `cancelSnoozeAlarm` e i tre stati `quietAlarmAtMs`, `lastQuiet`, `snoozeAlarmAtMs`); cambiano solo `SystemClock` →
+   `clock`, `prefs.*` e `activeKey` → `host.*`, `System.currentTimeMillis()` → `host.currentTimeMillis()` e
+   `ZoneId.systemDefault()` → `host.zone`. Deviazioni: (1) le chiamate ad AlarmManager e i PendingIntent restano nel servizio
+   dietro l'host (`programQuietAlarm`, `programSnoozeAlarm`, `cancelQuietAlarmIntent`, `cancelSnoozeAlarmIntent`), con la
+   cancellazione con `?.` e la programmazione non-null come prima; (2) funzione nuova `observeQuietOnCheck()` con le righe di
+   `runCheck` sulla fascia (unico tocco a `runCheck`); (3) `currentTimeMillis` e `zone` nuovi nell'host. Nel servizio restano
+   `quietStatus`, `quietPendingIntent`, `snoozePendingIntent` e `isQuietNow` come delega di una riga (19 punti). Prova sul Pixel:
+   fascia che inizia a schermo spento (riga QUIET START, nessun controllo periodico, uscita a fine fascia), «Pausa 1 h»
+   (allarme alla scadenza, ripresa) e «Ferma» durante una pausa.
 4. **«Chiedi alla connessione»** (3125–3559) → `AskOnConnectFlow`. Pixel: domanda alla
-   connessione, «Non ora», «Apri app», timeout di 2 min, lampo. Rischio medio.
+   connessione, «Non ora», «Apri app», lampo; nessuna scadenza: senza risposta la domanda resta e non parte nulla (voce 25, rev. G3). Rischio medio.
+   Stato: **fatto, da provare** sul Pixel (Piano N° 69, passo 6.4, E9): `AskOnConnectFlow.kt` (con `AskOnConnectHost`),
+   `AskOnConnectFlowTest` e `FakeAskOnConnectHost`. Corpi spostati parola per parola (`armAsk`, `activatePendingAsk`,
+   `addAskPending`, `removeAskPending`, `clearAskEpisode`, `sameAskDevice`, `askBlipPending`, `onAskOutputChanged`, il lampo,
+   `askGateThenStart`, `presentAsk`, `onAskAnswer` e gli stati `askEpisode`, `askKey`, `askPendingKeys`, `askSeq`,
+   `askDeclinedNoNotif`, `askBlipUntilMs`); cambiano solo `SystemClock.elapsedRealtime()` → `clock.elapsedRealtime()`,
+   `handler.removeCallbacks`/`postDelayed(askBlipRunnable)` → `scheduler.cancel`/`postDelayed(ASK_BLIP_TOKEN)`,
+   `prefs.enabled` → `host.serviceEnabled`, `music.<metodo>()` e le letture di `activeKey`, `outputKind`, `lastOutputEventAt`,
+   `attemptInProgress`, `destroyed` → `host.*`, `getString(R.string.…)` del cancello → `host.waitOutputStatus()`,
+   `host.startingWaitStatus(label)`, `host.startingWaitOtherStatus()`. Deviazioni: (1) `presentAsk` divisa come in 6.2: stato,
+   registro e ordine restano nel flusso, costruzione e invio della notifica (da `val open` al `notify`) passano parola per
+   parola in `notifyAsk` del servizio, che torna `false` al posto del `catch`; ora `askEpisode = presented(...)` precede la
+   costruzione (che non legge l'episodio): l'unica differenza teorica è che un'eccezione nella costruzione lascerebbe
+   PRESENTED; (2) la cancellazione della notifica in `onAskAnswer` (senza `?.`) e quella di `clearAskEpisode` (con `?.`) sono
+   due metodi host distinti (`cancelAskNotificationOnAnswer`, `cancelAskNotification`), così non cambia nemmeno il caso
+   impossibile di NotificationManager nullo; (3) `onConnectGraceOpened(now, graceMs)` nuova, con le righe del lampo di
+   `openConnectGrace`; (4) il Runnable del lampo diventa token `ASK_BLIP_TOKEN` (`HandlerScheduler` usa lo stesso `Handler`:
+   `removeCallbacksAndMessages(null)` di «Ferma» e `onDestroy` lo svuota come prima); (5) `askPendingKeys` è un
+   `LinkedHashSet` pubblico in lettura (l'host del servizio lo espone come `Set`), `askEpisode` e `askDeclinedNoNotif` hanno il
+   setter privato; (6) `ASK_DEFER_MS` e `ASK_BLIP_ROUTING_MS` passano nel companion del flusso. Nel servizio restano
+   `matchesKey`, `askWaitingStatus`, `askDeclinedStatus`, `canPresentAsk`, `askOpenAction`, `askAction`, le costanti delle
+   notifiche e la cancellazione in `onCreate`. Non testato (non raggiungibile): solo il primo controllo `now < askBlipUntilMs`
+   di `onAskBlipExpired`, perché ogni allungamento riprogramma la scadenza; il secondo, dopo `refreshOutput` (un nuovo evento
+   di uscita nella rilettura allunga il lampo), è testato, come la rientranza con `activatePendingAsk`. Resta come deviazione
+   dichiarata `askPendingKeys` come `LinkedHashSet` pubblico in lettura (deviazione 5 sopra). Prova sul Pixel: domanda alla connessione,
+   «Avvia», «Non ora» e swipe, «Apri app», lampo del Bluetooth entro 5 s (episodio conservato, nessun secondo
+   SHOWN) e notifiche dell'app spente (stato NONOTIF).
 5. **Notifica e stato** (5622–5893) → `ServiceNotifier`. Rischio basso, ma tocca tutto.
+   Stato: **fatto, da provare** sul Pixel (Piano N° 69, passo 6.5, E10, variante a di Lorenzo, 18/12/2026): `ServiceNotifier.kt`
+   (con `ServiceNotifierHost`), `ServiceNotifierTest` e `FakeServiceNotifierHost`. Si sposta solo `statusSeq` e i due
+   `setStatus` (testo e `StatusText`), corpi parola per parola; cambiano solo `prefs.enabled` → `host.serviceEnabled`,
+   `prefs.lastStatus = …` → `host.lastStatus = …`, `::music.isInitialized && music.isVolumeFixed()` → `host.isVolumeFixed()`,
+   `getString(R.string.status_volume_fixed)` → `host.volumeFixedText()` e `getSystemService(...).notify(NOTIF_ID,
+   buildNotification(persistedLine))` → `host.notifyStatus(persistedLine)`. Deviazioni: (1) la parte Android della notifica
+   (`buildNotification`, `serviceAction`, `createChannel`, `startInForeground`, `NOTIF_ID`, canali e `REQ_*`) resta nel servizio,
+   perché una classe pura non può avere import Android (scelta di Lorenzo: variante a); (2) il controllo `::music.isInitialized`
+   passa nell'host; (3) nel servizio restano due deleghe di una riga per `setStatus`; `statusSeq` si legge da
+   `serviceNotifier.statusSeq` (6 punti), `playingStatusSeq` resta nel servizio. Il servizio crea l'oggetto in `onCreate`
+   subito dopo `music`, prima di qualunque `setStatus`. Prova sul Pixel: notifica e stato come prima (testi, azioni, canale,
+   icona, nota «volume fisso») e stato live con titolo Spotify nella versione standard.
+   Test del QA su E8-E10: `QuietAndSnoozeAlarmsQaTest`, `AskOnConnectFlowQaTest`, `ServiceNotifierQaTest` (JVM) e
+   `scripts/test_cablaggio_g15.py` (8 test Python di cablaggio sul servizio, aggiunti dal QA su richiesta delle mutazioni
+   sopravvissute): deviazione dalla regola «niente nuovi test Python che cercano stringhe», perché il servizio non gira sulla JVM
+   e quei collegamenti non hanno altra copertura.
 Da non toccare in queste sessioni: `runCheck`/`startPlayback`/tentativo (4069–5465), il cuore
 del servizio; si valuta solo dopo i passi 1–6, con l'obiettivo dell'Excel di scendere sotto le
 2500 righe.

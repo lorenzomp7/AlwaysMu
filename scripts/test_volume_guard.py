@@ -75,14 +75,17 @@ class CodecTest(unittest.TestCase):
 class ServizioTest(unittest.TestCase):
     def setUp(self):
         self.servizio = sorgente("MusicWatchdogService.kt")
+        self.runner = sorgente("VolumeGuardRunner.kt")
 
     def test_attesa_stabilizzazione_solo_prima_applicazione(self):
-        corpo_apply = corpo(self.servizio, "private fun applyVolumeWithOverride(")
+        # Piano N° 69, passo 5: applyVolumeWithOverride sta in VolumeDirector.
+        self.director = sorgente("VolumeDirector.kt")
+        corpo_apply = corpo(self.director, "fun applyVolumeWithOverride(")
         self.assertIn("isFirstVolumeGuard(activeKey)", corpo_apply)
         self.assertIn("VolumeGuardPolicy.settleDelayMs(", corpo_apply)
         self.assertIn("schedulePendingVolumeApply(delayMs)", corpo_apply)
         # L'applicazione rimandata ricontrolla guardie e impostazioni fresche.
-        pending = corpo(self.servizio, "private fun onPendingVolumeApply(")
+        pending = corpo(self.runner, "private fun onPendingVolumeApply(")
         self.assertIn("volumeGuardGuardsPass(pending.key, pending.connectionId)", pending)
         self.assertIn("bypassSettle = true", pending)
 
@@ -93,16 +96,16 @@ class ServizioTest(unittest.TestCase):
         self.assertIn("Settings.System.CONTENT_URI, true", watcher)
         self.assertIn("unregisterContentObserver(it)", corpo(watcher, "fun stop()"))
         self.assertEqual(self.servizio.count("contentResolver.registerContentObserver("), 0)
-        start = corpo(self.servizio, "private fun startVolumeGuard(")
+        start = corpo(self.runner, "fun startVolumeGuard(")
         self.assertIn("volumeGuardWatcher.start(", start)
         # Rimozione a chiusura, chiamata da destroy, stop e nuova connessione.
-        finish = corpo(self.servizio, "private fun finishVolumeGuard(")
+        finish = corpo(self.runner, "fun finishVolumeGuard(")
         self.assertIn("volumeGuardWatcher.stop()", finish)
-        self.assertIn("finishVolumeGuard()", corpo(self.servizio, "override fun onDestroy()"))
-        self.assertGreaterEqual(self.servizio.count("finishVolumeGuard()"), 5)
+        self.assertIn("volumeGuardRunner.finishVolumeGuard()", corpo(self.servizio, "override fun onDestroy()"))
+        self.assertGreaterEqual(self.servizio.count("volumeGuardRunner.finishVolumeGuard()"), 4)
 
     def test_guardie_complete(self):
-        guardie = corpo(self.servizio, "private fun volumeGuardGuardsPass(")
+        guardie = corpo(self.runner, "fun volumeGuardGuardsPass(")
         for atteso in (
             "music.isInCall()",
             "music.isVolumeFixed()",
@@ -117,14 +120,15 @@ class ServizioTest(unittest.TestCase):
         ):
             self.assertIn(atteso, guardie)
         # Tetto N° 29 fermo nella finestra; rampa N° 28 apre la finestra a fine corsa.
-        cap = corpo(self.servizio, "private fun applyVolumeCap(")
-        self.assertIn("guardActive = volumeGuard != null", cap)
-        self.assertIn("armGuardOnComplete = firstGuard", self.servizio)
+        director = sorgente("VolumeDirector.kt")
+        cap = corpo(director, "fun applyVolumeCap(")
+        self.assertIn("guardActive = volumeGuardRunner.volumeGuard != null", cap)
+        self.assertIn("armGuardOnComplete = firstGuard", director)
         # Override esistente: blocco dopo cambio a mano anche con «sempre».
-        self.assertIn("VolumeGuardPolicy.blocksApply(", self.servizio)
+        self.assertIn("VolumeGuardPolicy.blocksApply(", director)
 
     def test_salvataggio_solo_se_opzione_profilo(self):
-        save = corpo(self.servizio, "private fun maybeSaveManualVolume(")
+        save = corpo(self.runner, "private fun maybeSaveManualVolume(")
         self.assertIn("VolumeGuardPolicy.shouldSave(state, profile.saveManualVolume)", save)
         self.assertIn("profile.copy(volumePercent = percent)", save)
         # Mai nome del dispositivo in stato, registro o log da qui.
@@ -132,9 +136,14 @@ class ServizioTest(unittest.TestCase):
         self.assertNotIn("setStatus", save)
 
     def test_volume_fisso_nello_stato(self):
-        status = corpo(self.servizio, "private fun setStatus(")
-        self.assertIn("music.isVolumeFixed()", status)
-        self.assertIn("R.string.status_volume_fixed", status)
+        # Dal passo 6.5 (Piano N° 69) la nota sta in ServiceNotifier.setStatus e le letture
+        # (volume fisso, testo) nell'host del servizio.
+        status = corpo(sorgente("ServiceNotifier.kt"), "fun setStatus(status: StatusText)")
+        self.assertIn("host.isVolumeFixed()", status)
+        self.assertIn("host.volumeFixedText()", status)
+        host = corpo(self.servizio, "private val serviceNotifierHost = object")
+        self.assertIn("music.isVolumeFixed()", host)
+        self.assertIn("R.string.status_volume_fixed", host)
         controller = sorgente("MusicController.kt")
         self.assertIn("fun isVolumeFixed(): Boolean = audio.isVolumeFixed", controller)
 

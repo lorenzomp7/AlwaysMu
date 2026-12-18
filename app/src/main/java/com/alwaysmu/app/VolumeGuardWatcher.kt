@@ -19,12 +19,12 @@ import androidx.core.os.HandlerCompat
  *   sola chiave esatta «volume_music» non scatterebbe mai);
  * - ricevitore del broadcast del volume (un evento esatto per ogni cambio: prima e dopo);
  * - rilettura ogni mezzo secondo come riserva, con l'ultima lettura a fine finestra.
- * Tutto si toglie in [stop]. La classificazione è in [VolumeGuardPolicy], nel servizio.
+ * Tutto si toglie in [stop]. La classificazione è in [VolumeGuardPolicy], in VolumeGuardRunner.
  */
 class VolumeGuardWatcher(
     private val context: Context,
     private val handler: Handler,
-) {
+) : VolumeObserver {
     private val token = Any()
     private var observer: ContentObserver? = null
     private var receiver: BroadcastReceiver? = null
@@ -38,7 +38,7 @@ class VolumeGuardWatcher(
      * con true per l'ultima, a fine finestra. false se l'observer non si è potuto registrare
      * (restano broadcast e riletture).
      */
-    fun start(endsAtMs: Long, onExact: (Int, Int) -> Unit, onReading: (Boolean) -> Unit): Boolean {
+    override fun start(endsAtMs: Long, onExact: (Int, Int) -> Unit, onReading: (Boolean) -> Unit): Boolean {
         stop()
         this.endsAtMs = endsAtMs
         this.onReading = onReading
@@ -97,7 +97,7 @@ class VolumeGuardWatcher(
     }
 
     /** Toglie observer, ricevitore e riletture. */
-    fun stop() {
+    override fun stop() {
         active = false
         observer?.let {
             try {

@@ -10,6 +10,7 @@ dedicato, testi italiani con il limite dichiarato. La matrice delle
 guardie e i confini sono nei test JVM HomeReturnPolicyTest.
 """
 
+import re
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -40,9 +41,11 @@ class PrefsTest(unittest.TestCase):
         self.assertIn("val homeReturn: Boolean? = null", profili)
         self.assertIn("homeReturn = p?.homeReturn ?: g.homeReturn", profili)
         servizio = sorgente("MusicWatchdogService.kt")
+        # L'opt-in per il tentativo si legge nel runner (Piano N° 69, passo 6); le
+        # generali restano nel servizio.
         self.assertIn(
             "private fun homeReturnEnabledForAttempt(): Boolean = "
-            "effectiveFor(attemptKey).homeReturn", servizio)
+            "effectiveFor(attemptKey).homeReturn", sorgente("HomeReturnRunner.kt"))
         self.assertIn("homeReturn = prefs.homeReturnEnabled", servizio)
         devices = sorgente("DevicesActivity.kt")
         self.assertIn("R.id.profHome", devices)
@@ -111,7 +114,10 @@ class ServizioTest(unittest.TestCase):
         # Un solo punto di armamento, chiamato da openAndPlay (dispatch L
         # riuscito), openChosenPageAndPlay (dispatch U riuscito, Piano
         # N° 33) e sendSearch (invio riuscito): mai da altri comandi.
-        self.assertEqual(servizio.count("armHomeReturn("), 5)  # def + 4 chiamate (anche la playlist, N° 13)
+        # 4 chiamate nel servizio (anche la playlist, N° 13), la definizione sta nel runner.
+        self.assertEqual(servizio.count("homeReturnRunner.armHomeReturn("), 4)
+        self.assertEqual(servizio.count("armHomeReturn("), 4)
+        self.assertIn("fun armHomeReturn(", sorgente("HomeReturnRunner.kt"))
         open_and_play = corpo(
             servizio, "private fun openAndPlay", "private fun playThenVerify")
         self.assertIn("if (dispatch != LaunchDispatch.FAILED)", open_and_play)
@@ -127,10 +133,11 @@ class ServizioTest(unittest.TestCase):
         finish = corpo(
             servizio, "private fun finishPlaying", "private fun clearAttemptTrack")
         self.assertLess(finish.index("finishAttempt("),
-                        finish.index("scheduleHomeReturn(budget.pkg)"))
+                        finish.index("homeReturnRunner.scheduleHomeReturn(budget.pkg)"))
+        runner = sorgente("HomeReturnRunner.kt")
         schedule = corpo(
-            servizio, "private fun scheduleHomeReturn", "private fun fireHomeReturn")
-        self.assertIn("HOME_TOKEN, HomeReturnPolicy.HOME_DELAY_MS", schedule)
+            runner, "fun scheduleHomeReturn", "private fun fireHomeReturn")
+        self.assertIn("scheduler.postDelayed(HOME_TOKEN, HomeReturnPolicy.HOME_DELAY_MS)", schedule)
         self.assertNotIn("wakeLock", schedule)
         self.assertNotIn("acquire", schedule)
         # Il pending non tiene sveglia la CPU.
@@ -140,19 +147,25 @@ class ServizioTest(unittest.TestCase):
     def test_fuoco_guardie_fresche_e_log(self):
         servizio = sorgente("MusicWatchdogService.kt")
         fire = corpo(
-            servizio, "private fun fireHomeReturn", "// Ore di silenzio (Piano N° 16)")
+            sorgente("HomeReturnRunner.kt"), "private fun fireHomeReturn", "companion object")
         for guardia in (
-            "homeReturnEnabledForAttempt()", "prefs.enabled", "destroyed",
-            "music.isInteractiveFailClosed()", "music.isKeyguardLocked()",
-            "music.isInCall()", "music.isCallLikeAudio()", "isQuietNow()",
+            "homeReturnEnabledForAttempt()", "host.serviceEnabled", "destroyed",
+            "host.isInteractiveFailClosed()", "host.isKeyguardLocked()",
+            "music.isInCall()", "host.isCallLikeAudio()", "isQuietNow()",
             "SnoozePolicy.isActive", "effectivePackage()", "OutputDecision.ALLOW",
-            "deviceKeyChanged", "music.playbackPhase()",
-            "BuildConfig.HAS_MEDIA_LISTENER && music.hasNotificationAccess()",
-            "music.playingPackage()", "music.isOwnAppForeground()",
+            "deviceKeyChanged", "host.playbackPhase()",
+            "host.hasMediaListener && host.hasNotificationAccess()",
+            "host.playingPackage()", "host.isOwnAppForeground()",
             "homeReturnLastSentAtMs",
         ):
             self.assertIn(guardia, fire)
-        self.assertIn("music.goHome()", fire)
+        self.assertIn("host.goHome()", fire)
+        # Il servizio collega l'host alle letture di sempre.
+        host = corpo(servizio, "private val homeReturnHost", "Ore di silenzio (Piano N° 16)")
+        self.assertIn("get() = BuildConfig.HAS_MEDIA_LISTENER", host)
+        self.assertIn("= music.goHome()", host)
+        self.assertIn("music.isInteractiveFailClosed()", host)
+        self.assertIn("music.isKeyguardLocked()", host)
         self.assertIn("candidate.source.sentDetail", fire)
         self.assertIn('"FAILED"', fire)
         # Nessun testo di stato dichiara la Home richiesta o mostrata.
@@ -160,22 +173,24 @@ class ServizioTest(unittest.TestCase):
 
     def test_cancellazioni_e_token(self):
         servizio = sorgente("MusicWatchdogService.kt")
-        self.assertIn("private val HOME_TOKEN = Any()", servizio)
+        runner = sorgente("HomeReturnRunner.kt")
+        self.assertIn("internal val HOME_TOKEN = Any()", runner)
+        self.assertNotIn("HOME_TOKEN", servizio)
         clear = corpo(
-            servizio, "private fun clearHomeReturn()", "private fun armHomeReturn")
+            runner, "fun clearHomeReturn()", "private fun homeReturnEnabledForAttempt")
         self.assertIn("homeReturnCandidate = null", clear)
         self.assertIn("homeReturnPending = null", clear)
-        self.assertIn("handler.removeCallbacksAndMessages(HOME_TOKEN)", clear)
+        self.assertIn("scheduler.cancel(HOME_TOKEN)", clear)
         # Nuovo tentativo, annullamento, fine senza musica, Ferma, distruzione,
         # chiamata, silenzio, pause: cancellazioni presenti in più punti.
-        self.assertGreaterEqual(servizio.count("clearHomeReturn()"), 10)
+        self.assertGreaterEqual(servizio.count("homeReturnRunner.clearHomeReturn()"), 10)
         finish_attempt = corpo(
             servizio, "private fun finishAttempt", "private fun onAttemptFinished")
         self.assertIn(
-            "if (result != AttemptResult.PLAYING) clearHomeReturn()", finish_attempt)
+            "if (result != AttemptResult.PLAYING) homeReturnRunner.clearHomeReturn()", finish_attempt)
         cancel = corpo(
             servizio, "private fun cancelAttempt", "// Wakelock")
-        self.assertIn("clearHomeReturn()", cancel)
+        self.assertIn("homeReturnRunner.clearHomeReturn()", cancel)
 
 
 class InterfacciaTest(unittest.TestCase):
@@ -223,6 +238,89 @@ class RegistroTest(unittest.TestCase):
             self.assertIn(detail, event_log)
         self.assertIn("Home richiesta dopo l'avvio", event_log)
         self.assertIn("Home non richiesta", event_log)
+
+
+class CablaggioServizioTest(unittest.TestCase):
+    """Punti di chiamata del servizio verso HomeReturnRunner (Piano N° 69, passo 6): stessa funzione
+    del servizio di prima, nessuna chiamata persa o spostata. QA G14: un test sui conteggi non basta."""
+
+    ATTESI = sorted([
+        ("clearHomeReturn", "pauseConfirmRunnable"), ("clearHomeReturn", "onStartCommand"),
+        ("clearHomeReturn", "onStartCommand"),
+        ("clearHomeReturn", "onDestroy"), ("clearHomeReturn", "onModeChanged"),
+        ("clearHomeReturn", "onCallSeen"), ("clearHomeReturn", "snooze"),
+        ("clearHomeReturn", "runCheck"), ("clearHomeReturn", "runCheck"),
+        ("clearHomeReturn", "startPlayback"), ("clearHomeReturn", "finishAttempt"),
+        ("clearHomeReturn", "cancelAttempt"),
+        ("armHomeReturn", "awaitAfterOpen"), ("armHomeReturn", "openChosenPageAndPlay"),
+        ("armHomeReturn", "sendSearch"), ("armHomeReturn", "sendSearch"),
+        ("scheduleHomeReturn", "finishPlaying"),
+    ])
+
+    HOST_ATTESO = [
+        "override val attemptSeq: Int get() = this@MusicWatchdogService.attemptSeq",
+        "override val attemptInProgress: Boolean get() = this@MusicWatchdogService.attemptInProgress",
+        "override val attemptKey: DeviceKey? get() = this@MusicWatchdogService.attemptKey",
+        "override val lastConnectedKey: DeviceKey? get() = this@MusicWatchdogService.lastConnectedKey",
+        "override val destroyed: Boolean get() = this@MusicWatchdogService.destroyed",
+        "override val serviceEnabled: Boolean get() = prefs.enabled",
+        "override val snoozeUntil: Long get() = prefs.snoozeUntil",
+        "override val snoozeUntilReconnect: Boolean get() = prefs.snoozeUntilReconnect",
+        "override val hasMediaListener: Boolean get() = BuildConfig.HAS_MEDIA_LISTENER",
+        "override fun effectiveFor(key: DeviceKey?): EffectiveSettings = this@MusicWatchdogService.effectiveFor(key)",
+        "override fun effectivePackage(): String? = this@MusicWatchdogService.effectivePackage()",
+        "override fun isQuietNow(): Boolean = this@MusicWatchdogService.isQuietNow()",
+        "override fun dropStaleSnooze(now: Long) = this@MusicWatchdogService.dropStaleSnooze(now)",
+        "override fun startDecision(now: Long, kind: OutputKind, key: DeviceKey?): OutputDecision = this@MusicWatchdogService.startDecision(now, kind, key)",
+        "override fun isInteractiveFailClosed(): Boolean = music.isInteractiveFailClosed()",
+        "override fun isKeyguardLocked(): Boolean = music.isKeyguardLocked()",
+        "override fun isCallLikeAudio(): Boolean = music.isCallLikeAudio()",
+        "override fun hasNotificationAccess(): Boolean = music.hasNotificationAccess()",
+        "override fun playbackPhase(): PlaybackPhase = music.playbackPhase()",
+        "override fun playingPackage(): String? = music.playingPackage()",
+        "override fun isOwnAppForeground(): Boolean = music.isOwnAppForeground()",
+        "override fun goHome(): LaunchDispatch = music.goHome()",
+        "override fun log(type: LogType, pkg: String, detail: String, value: Long) = this@MusicWatchdogService.log(type, pkg, detail, value)",
+        "override fun flushLog() = this@MusicWatchdogService.flushLog()",
+    ]
+
+    @staticmethod
+    def _sostegni(servizio, nome, interfaccia):
+        inizio = servizio.index("private val " + nome + " = object : " + interfaccia + " {")
+        blocco = servizio[inizio:servizio.index("\n    }\n", inizio)]
+        testo = " ".join(blocco.split("{", 1)[1].split())
+        return [p.strip() for p in re.split(r" (?=override )", " " + testo.strip()) if p.strip()]
+
+    def test_host_delega_al_servizio_come_prima(self):
+        servizio = (KT / "MusicWatchdogService.kt").read_text(encoding="utf-8")
+        self.assertEqual(self._sostegni(servizio, "homeReturnHost", "HomeReturnHost"), self.HOST_ATTESO)
+
+    def test_punti_di_chiamata_per_funzione(self):
+        import re
+        intestazione = re.compile(
+            r"^    (?:(?:private|override|internal|protected) )*(?:fun|val|var) (?:<[^>]*> )?(\w+)")
+        chiamata = re.compile(r"homeReturnRunner\.(clearHomeReturn|armHomeReturn|scheduleHomeReturn)\(")
+        trovate, corrente = [], None
+        for riga in sorgente("MusicWatchdogService.kt").split("\n"):
+            m = intestazione.match(riga)
+            if m:
+                corrente = m.group(1)
+            for c in chiamata.finditer(riga):
+                trovate.append((c.group(1), corrente))
+        # clearHomeReturn: i 12 punti del piano; armHomeReturn 4; scheduleHomeReturn 1.
+        self.assertEqual(sorted(trovate), self.ATTESI)
+
+    def test_creazione_in_on_create_prima_dei_callback(self):
+        servizio = sorgente("MusicWatchdogService.kt")
+        creazione = servizio.index("homeReturnRunner = HomeReturnRunner(")
+        self.assertGreater(creazione, servizio.index("override fun onCreate()"))
+        self.assertLess(creazione, servizio.index("music.registerOutputCallback("))
+        self.assertLess(creazione, servizio.index("music.registerPlaybackCallback("))
+        self.assertEqual(servizio.count("homeReturnRunner = HomeReturnRunner("), 1)
+        self.assertIn("private lateinit var homeReturnRunner: HomeReturnRunner", servizio)
+        self.assertIn(
+            "homeReturnRunner = HomeReturnRunner(music, SystemClockClock, "
+            "HandlerScheduler(handler), homeReturnHost)", servizio)
 
 
 if __name__ == "__main__":

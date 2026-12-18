@@ -196,7 +196,9 @@ class ServizioTest(unittest.TestCase):
         self.assertIn("launchFallbackTapUntilMs", self.open_and_play)
         # Candidato NO_PRIVILEGE per U con bersaglio VIEW presente.
         self.assertIn("targetPresent == true", self.open_and_play)
-        self.assertIn("suppressRearm = launchFallbackTapAttemptSeq == attemptSeq", self.open_and_play)
+        self.assertIn(
+            "suppressRearm = launchFallbackNotifier.launchFallbackTapAttemptSeq == attemptSeq",
+            self.open_and_play)
         # attemptCanOpenApp falso: nessuna pagina tentata.
         self.assertIn("if (!attemptCanOpenApp)", self.open_and_play)
         self.assertLess(

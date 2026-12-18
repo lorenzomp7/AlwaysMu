@@ -7,7 +7,7 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   titolo Spotify N° 27) solo per lo stato live in memoria: sanificato (via controlli, zero-width,
   bidi, caratteri tag e selettori di variazione; spazi compattati; scansione dell'ingresso al
   massimo 4096 punti di codice) e troncato per punti di codice con «…», mai nel registro
-  condivisibile, salvo l'eccezione dichiarata qui sotto (titolo Spotify, voce 27). `StatusText(live, persisted)`: `setStatus` è l'unico punto che scrive lo stato e
+  condivisibile, salvo l'eccezione dichiarata qui sotto (titolo Spotify, voce 27). `StatusText(live, persisted)`: `setStatus` (in `ServiceNotifier`, Piano N° 69, passo 6.5; il servizio ha solo due deleghe di una riga) è l'unico punto che scrive lo stato e
   separa le versioni — live col testo libero solo in `LiveStatus` (mostrato in `MainActivity` a
   controllo attivo, listener registrato in onResume/onPause, annuncio TalkBack come da
   `KEY_STATUS` senza doppio annuncio solo con un live nuovo presente: a live azzerato

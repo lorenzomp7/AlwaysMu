@@ -53,7 +53,7 @@ class AllarmeTest(unittest.TestCase):
 
     def test_pending_intent_servizio_restart_request_code_suo(self):
         pi = corpo(self.servizio, "private fun snoozePendingIntent()",
-                   "private fun syncSnoozeAlarm")
+                   "/** Contabilità della musica che suona")
         self.assertIn("PendingIntent.getService(", pi)
         self.assertIn("REQ_SNOOZE_END", pi)
         self.assertIn("setAction(ACTION_SNOOZE_END)", pi)
@@ -78,27 +78,36 @@ class ArmamentoTest(unittest.TestCase):
         self.servizio = sorgente("MusicWatchdogService.kt")
 
     def test_unico_punto_di_armamento_idempotente(self):
-        sync = corpo(self.servizio, "private fun syncSnoozeAlarm",
-                     "private fun cancelSnoozeAlarm")
+        # Dal passo 6.3 (Piano N° 69) la logica sta in QuietAndSnoozeAlarms.kt e le
+        # chiamate ad AlarmManager nell'host del servizio (programSnoozeAlarm).
+        nuovo = sorgente("QuietAndSnoozeAlarms.kt")
+        sync = corpo(nuovo, "fun syncSnoozeAlarm",
+                     "fun cancelSnoozeAlarm")
         # Scarta prima la pausa stantia/di altro boot, poi allinea solo se cambia.
         self.assertLess(sync.index("dropStaleSnooze(now)"),
                         sync.index("SnoozePolicy.alarmAtMs("))
         self.assertIn(
             "SnoozePolicy.shouldRearm(snoozeAlarmAtMs, next)", sync)
-        self.assertIn("alarm.cancel(snoozePendingIntent())", sync)
-        # Un solo setAndAllowWhileIdle per la pausa, dentro syncSnoozeAlarm.
-        self.assertEqual(sync.count("setAndAllowWhileIdle"), 1)
+        self.assertIn("host.programSnoozeAlarm(next)", sync)
+        host = corpo(self.servizio, "override fun programSnoozeAlarm",
+                     "override fun cancelSnoozeAlarmIntent")
+        self.assertIn("alarm.cancel(snoozePendingIntent())", host)
+        # Un solo setAndAllowWhileIdle per la pausa, dentro l'host.
+        self.assertEqual(host.count("setAndAllowWhileIdle"), 1)
+        self.assertEqual(sync.count("setAndAllowWhileIdle"), 0)
         # Stato iniziale sconosciuto, come l'allarme delle ore di silenzio.
         self.assertIn(
-            "private var snoozeAlarmAtMs: Long? = "
+            "var snoozeAlarmAtMs: Long? = "
             "SnoozePolicy.ALARM_UNKNOWN_MS",
-            self.servizio)
+            nuovo)
 
     def test_punti_di_armamento_e_cancellazione(self):
         s = self.servizio
         # Pausa manuale, conferma pausa automatica, «fino alla connessione»,
         # «Riprendi», fine pausa alla connessione, avvio e ogni controllo.
-        self.assertGreaterEqual(s.count("syncSnoozeAlarm("), 8)
+        self.assertGreaterEqual(
+            s.count("syncSnoozeAlarm(")
+            + sorgente("QuietAndSnoozeAlarms.kt").count("syncSnoozeAlarm("), 8)
         snooze = corpo(s, "private fun snooze(durationMs: Long)",
                        "private fun cancelPending()")
         self.assertIn("syncSnoozeAlarm(now)", snooze)

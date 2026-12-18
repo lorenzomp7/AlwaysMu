@@ -26,6 +26,10 @@ Avvio della musica e comandi → [docs/avvio-e-comandi.md](docs/avvio-e-comandi.
 - `EmptyResumePolicy.kt` (`EmptyResumePolicy`, `EmptyCommandPolicy`, `PlaylistUriPolicy`): cosa fare senza niente da riprendere, per dispositivo (ricerca vuota o playlist).
 - `CommandableAppsPolicy.kt`, `DefaultMusicAppPolicy.kt`: app comandabili e app musicale predefinita.
 - `LaunchDispatch.kt` (`LaunchDispatchPolicy`): apertura in background (Piano N° 23), `LaunchFallbackPolicy.kt`, `HomeReturnPolicy.kt`.
+- `HomeReturnRunner.kt` (con `HomeReturnHost`), `LaunchFallbackNotifier.kt` (con `LaunchFallbackHost`): ritorno alla Home
+  (Piano N° 40) e avviso di ripartenza (Piano N° 39) tolti dal servizio (Piano N° 69, passo 6); la notifica Android resta nel servizio.
+- `QuietAndSnoozeAlarms.kt` (con `QuietAndSnoozeAlarmsHost`): stato delle fasce di silenzio e allarmi di transizione e di fine pausa
+  (Piano N° 16 e N° 18) tolti dal servizio (Piano N° 69, passo 6.3); AlarmManager e PendingIntent restano nel servizio, dietro l'host.
 - `LaunchBridgePolicy.kt`, `LaunchBridgeActivity.kt`: apertura con il telefono bloccato, opzione «Accendi lo schermo per aprire l'app» (Piano N° 38).
 - `CompanionWakePolicy.kt`, `CompanionWakeManager.kt`, `CompanionWakeService.kt`: risveglio companion.
 
@@ -37,13 +41,24 @@ Volume → [docs/volume.md](docs/volume.md)
   (implementata da `MusicController`), `Clock.kt`, `Scheduler.kt` (orologio e compiti rimandati sostituibili nei test) e
   `DeviceKeyMatch.kt` (stesso dispositivo, anche rinominato).
 - `VolumeRampRunner.kt` (con `VolumeRampHost`): salita graduale tolta dal servizio (Piano N° 69, passo 3), sugli stessi
-  `VolumeHardware` e `Scheduler`; `applyVolumeWithOverride` e la ripresa restano nel servizio.
+  `VolumeHardware` e `Scheduler`; la ripresa resta nel servizio (`applyVolumeWithOverride` è in `VolumeDirector` dal passo 5).
+- `VolumeGuardRunner.kt` (con `VolumeGuardHost`), `VolumeObserver.kt`: sorveglianza del volume dopo la connessione tolta dal servizio
+  (Piano N° 69, passo 4); observer e broadcast restano in `VolumeGuardWatcher.kt`.
+- `VolumeNudgeRunner.kt` (con `VolumeNudgeHost`, `PendingVolumeNudge`): ritocco del volume (Piano N° 43) tolto dal servizio
+  (Piano N° 69, passo 5), sulla guardia e sugli stessi `VolumeHardware` e `Scheduler`.
+- `VolumeDirector.kt` (con `VolumeDirectorHost`): `applyVolumeWithOverride`, `applyVolumeCap`, `applyAttemptVolume` tolti dal
+  servizio (Piano N° 69, passo 5); il servizio crea i runner e chiama ancora direttamente quelli dei passi 2-5 per
+  accensione, spegnimento, «Ferma» e cambio uscita.
 
 Regole e pause → [docs/regole-e-pause.md](docs/regole-e-pause.md)
 - `OutputPolicy.kt`: uscita audio, quando avviare o mettere in pausa.
 - `SnoozePolicy.kt`, `PauseDetector.kt`: pause dalla notifica e pausa dell'utente.
 - `ConnectGrace.kt`, `ConnectionTimingPolicy.kt`: tolleranza dopo la connessione e suo apprendimento.
 - `AskOnConnectPolicy.kt`, `AskOpenActivity.kt`: «chiedi alla connessione» e il suo pulsante «Apri app».
+- `AskOnConnectFlow.kt` (con `AskOnConnectHost`): episodio, attese, lampo e cancello della domanda tolti dal servizio (Piano N° 69,
+  passo 6.4); la notifica Android della domanda (costruzione e invio) resta nel servizio, dietro l'host.
+- `ServiceNotifier.kt` (con `ServiceNotifierHost`): `setStatus` e `statusSeq` tolti dal servizio (Piano N° 69, passo 6.5); costruzione e invio della
+  notifica di stato, azioni, canali e primo piano restano nel servizio, dietro l'host.
 - `WakePolicy.kt`, `IdleCheckPolicy.kt`, `AfterCall.kt`: wake lock, controlli a riposo, chiamate.
 - `QuietHoursPolicy.kt` (`QuietWindow`, `QuietSchedule`), `QuietScheduleCodec.kt`: fasce di silenzio (elenco, formato AMQH1), per dispositivo con `appliesTo`.
 
