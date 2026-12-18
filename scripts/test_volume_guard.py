@@ -78,7 +78,9 @@ class ServizioTest(unittest.TestCase):
         self.runner = sorgente("VolumeGuardRunner.kt")
 
     def test_attesa_stabilizzazione_solo_prima_applicazione(self):
-        corpo_apply = corpo(self.servizio, "private fun applyVolumeWithOverride(")
+        # Piano N° 69, passo 5: applyVolumeWithOverride sta in VolumeDirector.
+        self.director = sorgente("VolumeDirector.kt")
+        corpo_apply = corpo(self.director, "fun applyVolumeWithOverride(")
         self.assertIn("isFirstVolumeGuard(activeKey)", corpo_apply)
         self.assertIn("VolumeGuardPolicy.settleDelayMs(", corpo_apply)
         self.assertIn("schedulePendingVolumeApply(delayMs)", corpo_apply)
@@ -118,11 +120,12 @@ class ServizioTest(unittest.TestCase):
         ):
             self.assertIn(atteso, guardie)
         # Tetto N° 29 fermo nella finestra; rampa N° 28 apre la finestra a fine corsa.
-        cap = corpo(self.servizio, "private fun applyVolumeCap(")
+        director = sorgente("VolumeDirector.kt")
+        cap = corpo(director, "fun applyVolumeCap(")
         self.assertIn("guardActive = volumeGuardRunner.volumeGuard != null", cap)
-        self.assertIn("armGuardOnComplete = firstGuard", self.servizio)
+        self.assertIn("armGuardOnComplete = firstGuard", director)
         # Override esistente: blocco dopo cambio a mano anche con «sempre».
-        self.assertIn("VolumeGuardPolicy.blocksApply(", self.servizio)
+        self.assertIn("VolumeGuardPolicy.blocksApply(", director)
 
     def test_salvataggio_solo_se_opzione_profilo(self):
         save = corpo(self.runner, "private fun maybeSaveManualVolume(")

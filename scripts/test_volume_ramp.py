@@ -83,9 +83,12 @@ class ServizioTest(unittest.TestCase):
         # Un solo punto di avvio rampa, dentro applyVolumeWithOverride, e
         # solo con opt-in acceso (per dispositivo, altrimenti generale),
         # salita graduale e guardie già valide.
-        self.assertEqual(self.servizio.count("startVolumeRamp("), 1)  # solo la chiamata
+        # Piano N° 69, passo 5: la chiamata è in VolumeDirector, il servizio non ne ha più.
+        self.director = sorgente("VolumeDirector.kt")
+        self.assertEqual(self.servizio.count("startVolumeRamp("), 0)
+        self.assertEqual(self.director.count("startVolumeRamp("), 1)  # solo la chiamata
         self.assertEqual(self.runner.count("startVolumeRamp("), 1)  # la definizione
-        applica = corpo(self.servizio, "private fun applyVolumeWithOverride")
+        applica = corpo(self.director, "fun applyVolumeWithOverride")
         self.assertIn("VolumeRampPolicy.rampStart(", applica)
         self.assertIn("VolumeRampPolicy.isGradual(", applica)
         self.assertIn("volumeRampRunner.volumeRampGuardsPass(", applica)
@@ -93,7 +96,7 @@ class ServizioTest(unittest.TestCase):
         # Altrimenti applicazione immediata come prima.
         self.assertIn("music.applyVolume(percent)", applica)
         # Il tetto (N° 29) non passa dalla rampa: abbassa subito.
-        tetto = corpo(self.servizio, "private fun applyVolumeCap")
+        tetto = corpo(self.director, "fun applyVolumeCap")
         self.assertNotIn("startVolumeRamp", tetto)
         self.assertIn("music.applyVolume(cap)", tetto)
 
@@ -109,7 +112,7 @@ class ServizioTest(unittest.TestCase):
         # Niente Android nel runner: il Handler del servizio sta dietro lo Scheduler.
         self.assertNotIn("import android", self.runner)
         # Nuovo controllo/tentativo che riapplica il volume: passi vecchi via.
-        applica = corpo(self.servizio, "private fun applyVolumeWithOverride")
+        applica = corpo(sorgente("VolumeDirector.kt"), "fun applyVolumeWithOverride")
         self.assertIn("volumeRampRunner.cancelVolumeRamp()", applica)
         self.assertLess(applica.index("volumeRampRunner.cancelVolumeRamp()"),
                         applica.index("volumeRampRunner.startVolumeRamp("))

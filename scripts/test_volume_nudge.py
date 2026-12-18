@@ -139,23 +139,30 @@ class CodecTest(unittest.TestCase):
 class ServizioTest(unittest.TestCase):
     def setUp(self):
         self.servizio = sorgente("MusicWatchdogService.kt")
-        self.apply_body = corpo(self.servizio, "private fun applyVolumeWithOverride(")
-        self.maybe = corpo(self.servizio, "private fun maybeNudgeThenArmGuard(")
-        self.restore = corpo(self.servizio, "private fun onVolumeNudgeRestore(")
+        # Piano N° 69, passo 5: ritocco in VolumeNudgeRunner, applicazione e tetto in VolumeDirector.
+        self.nudge_src = sorgente("VolumeNudgeRunner.kt")
+        self.director_src = sorgente("VolumeDirector.kt")
+        self.apply_body = corpo(self.director_src, "fun applyVolumeWithOverride(")
+        self.maybe = corpo(self.nudge_src, "fun maybeNudgeThenArmGuard(")
+        self.restore = corpo(self.nudge_src, "private fun onVolumeNudgeRestore(")
         # La rampa vive in VolumeRampRunner (Piano N° 69, passo 3).
         self.runner = sorgente("VolumeRampRunner.kt")
         self.ramp = corpo(self.runner, "private fun applyVolumeRampStep(")
-        self.cap = corpo(self.servizio, "private fun applyVolumeCap(")
+        self.cap = corpo(self.director_src, "fun applyVolumeCap(")
         self.guard_runner = sorgente("VolumeGuardRunner.kt")
         self.guard = corpo(self.guard_runner, "private fun onVolumeGuardObserved(")
 
     def test_solo_tre_punti_first_guard(self):
-        # Servizio (5): definizione, due chiamate in applyVolumeWithOverride
-        # (già al target e immediata) e host della rampa (override + delega).
-        # Runner (5): dichiarazione dell'host, scorciatoia (firma + delega)
+        # Piano N° 69, passo 5. Servizio (2): host della rampa (override + delega al
+        # VolumeNudgeRunner). VolumeNudgeRunner (1): la definizione. VolumeDirector (4):
+        # scorciatoia (firma + delega) e le due chiamate in applyVolumeWithOverride (già al
+        # target e immediata).
+        # Runner della rampa (5): dichiarazione dell'host, scorciatoia (firma + delega)
         # e i due rami della rampa completata (già al target a fine rampa e
         # ultimo passo applicato).
-        self.assertEqual(self.servizio.count("maybeNudgeThenArmGuard("), 5)
+        self.assertEqual(self.servizio.count("maybeNudgeThenArmGuard("), 2)
+        self.assertEqual(self.nudge_src.count("maybeNudgeThenArmGuard("), 1)
+        self.assertEqual(self.director_src.count("maybeNudgeThenArmGuard("), 4)
         self.assertEqual(self.runner.count("maybeNudgeThenArmGuard("), 5)
         self.assertEqual(self.apply_body.count("maybeNudgeThenArmGuard("), 2)
         self.assertEqual(self.ramp.count("maybeNudgeThenArmGuard("), 2)
@@ -221,21 +228,23 @@ class ServizioTest(unittest.TestCase):
         )
 
     def test_pending_token_wake_lock_e_cancellazioni(self):
-        self.assertIn("private class PendingVolumeNudge(", self.servizio)
-        self.assertIn("val key: DeviceKey,", self.servizio)
-        self.assertIn("val connectionId: Long,", self.servizio)
-        self.assertIn("val targetIndex: Int,", self.servizio)
-        self.assertIn("val stepIndex: Int,", self.servizio)
-        self.assertIn("private val VOLUME_NUDGE_TOKEN = Any()", self.servizio)
+        # Piano N° 69, passo 5: la classe è pubblica nel package (la leggono runner e direttore).
+        self.assertIn("class PendingVolumeNudge(", self.nudge_src)
+        self.assertIn("val key: DeviceKey,", self.nudge_src)
+        self.assertIn("val connectionId: Long,", self.nudge_src)
+        self.assertIn("val targetIndex: Int,", self.nudge_src)
+        self.assertIn("val stepIndex: Int,", self.nudge_src)
+        self.assertIn("internal val VOLUME_NUDGE_TOKEN = Any()", self.nudge_src)
+        self.assertIn(
+            "scheduler.postDelayed(VOLUME_NUDGE_TOKEN, VolumeNudgePolicy.STEP_GAP_MS)", self.maybe
+        )
         self.assertIn("VOLUME_NUDGE_TOKEN,", self.maybe)
         self.assertIn("VolumeNudgePolicy.STEP_GAP_MS", self.maybe)
         self.assertIn("updateWakeLock()", self.maybe)
         wake = corpo(self.servizio, "private fun updateWakeLock()")
         self.assertIn("pendingVolumeNudge != null", wake)
-        cancella = corpo(self.servizio, "private fun cancelVolumeNudge(")
-        self.assertIn(
-            "handler.removeCallbacksAndMessages(VOLUME_NUDGE_TOKEN)", cancella
-        )
+        cancella = corpo(self.nudge_src, "fun cancelVolumeNudge(")
+        self.assertIn("scheduler.cancel(VOLUME_NUDGE_TOKEN)", cancella)
         # Decisione sull'atteso solo sul volume del dispositivo del
         # pending: attivo e ancora target - 1 atteso azzerato senza
         # cambio a mano permanente (target riapplicabile sullo stesso
@@ -245,8 +254,8 @@ class ServizioTest(unittest.TestCase):
         # è quella del ripiego e non condiziona l'azzeramento, decisione
         # rimandata al ritorno del dispositivo.
         self.assertIn(
-            "private var cancelledVolumeNudgeAwaitingReturn: PendingVolumeNudge? = null",
-            self.servizio,
+            "var cancelledVolumeNudgeAwaitingReturn: PendingVolumeNudge? = null",
+            self.nudge_src,
         )
         self.assertIn("music.activeOutputKey(music.currentOutputKind()", cancella)
         self.assertIn("matchesKey(pending.key, freshKey)", cancella)
@@ -282,7 +291,7 @@ class ServizioTest(unittest.TestCase):
         # intervento protetto se diverso), marcatura rimessa per niente
         # secondo nudge, nessun nudge nuovo dalla risoluzione.
         risolvi = corpo(
-            self.servizio, "private fun resolveCancelledVolumeNudgeOnReturn("
+            self.nudge_src, "fun resolveCancelledVolumeNudgeOnReturn("
         )
         self.assertIn("matchesKey(deferred.key, activeKey)", risolvi)
         # Anche instradamento riletto ora: attivo in cache stantio non
@@ -363,7 +372,7 @@ class ServizioTest(unittest.TestCase):
         self.assertIn("cancelVolumeNudge()", refresh)
         # Nel refresh del routing l'osservazione stabile resta ferma se
         # il nudge era attivo a inizio refresh: snapshot N° 30 intatto.
-        self.assertIn("volumeGuard != null || pendingVolumeNudge != null", refresh)
+        self.assertIn("volumeGuard != null || volumeNudgeRunner.pendingVolumeNudge != null", refresh)
         grace = corpo(self.servizio, "private fun openConnectGrace(")
         self.assertIn("cancelVolumeNudge(updateWake = false)", grace)
         # Lampo: la cancellazione precede l'eventuale nuova connessione,
@@ -399,7 +408,7 @@ class ServizioTest(unittest.TestCase):
         self.assertNotIn("armOrMarkVolumeGuard(pending.targetIndex)", intervenuto)
         self.assertNotIn("applyVolumeIndex", intervenuto)
         arm = corpo(
-            self.servizio,
+            self.nudge_src,
             "private fun armOrMarkVolumeGuardAfterNudgeIntervention(",
         )
         self.assertIn(
@@ -414,11 +423,13 @@ class ServizioTest(unittest.TestCase):
         # sul dispositivo del pending: definizione + finestra specifica,
         # uscita anticipata del ripristino, cancellazione immediata e
         # risoluzione rimandata.
+        # (Piano N° 69, passo 5: tutti in VolumeNudgeRunner.)
         self.assertEqual(
-            self.servizio.count("markVolumeNudgeInterventionBlock("), 5
+            self.nudge_src.count("markVolumeNudgeInterventionBlock("), 5
         )
+        self.assertEqual(self.servizio.count("markVolumeNudgeInterventionBlock("), 0)
         blocco = corpo(
-            self.servizio, "private fun markVolumeNudgeInterventionBlock("
+            self.nudge_src, "private fun markVolumeNudgeInterventionBlock("
         )
         self.assertIn(
             "VolumeNudgePolicy.interventionBlocksApply(", blocco
@@ -435,7 +446,7 @@ class ServizioTest(unittest.TestCase):
         # (azzerato se ancora target - 1). Uscita attiva diversa:
         # lettura del ripiego, decisione rimandata al ritorno.
         anticipata = self.restore[
-            self.restore.index("!prefs.enabled") : self.restore.index(
+            self.restore.index("!host.serviceEnabled") : self.restore.index(
                 "VolumeNudgePolicy.restoreDecision("
             )
         ]
@@ -473,6 +484,36 @@ class ServizioTest(unittest.TestCase):
         self.assertIn('"NUDGE"', self.restore)
         self.assertIn("value = pending.targetIndex.toLong()", self.restore)
 
+    def test_collegamento_degli_host_e_niente_android_nei_file_nuovi(self):
+        # Revisione E5: gli host del servizio leggono le variabili giuste; i due file nuovi sono puri.
+        servizio = sorgente("MusicWatchdogService.kt")
+        self.assertIn("override val serviceEnabled: Boolean get() = prefs.enabled", servizio)
+        self.assertIn("override val connectedAt: Long get() = this@MusicWatchdogService.connectedAt", servizio)
+        self.assertIn("override fun isAnyMusicPlaying(): Boolean = music.isAnyMusicPlaying()", servizio)
+        self.assertIn(") = volumeDirector.applyVolumeWithOverride(", servizio)
+        for nome in ("VolumeNudgeRunner.kt", "VolumeDirector.kt"):
+            self.assertNotIn("import android", sorgente(nome))
+
+    def test_servizio_senza_i_corpi_spostati(self):
+        # Piano N° 69, passo 5: ritocco in VolumeNudgeRunner, applicazione in VolumeDirector;
+        # il servizio tiene solo creazione, host e chiamate.
+        for firma in (
+            "fun applyVolumeCap(eff",
+            "fun applyAttemptVolume(",
+            "private fun maybeNudgeThenArmGuard(",
+            "private fun applyVolumeWithOverride(",
+            "fun onVolumeNudgeRestore(",
+            "fun cancelVolumeNudge(updateWake",
+            "fun resolveCancelledVolumeNudgeOnReturn()",
+            "class PendingVolumeNudge(",
+            "VOLUME_NUDGE_TOKEN = Any()",
+            "var pendingVolumeNudge:",
+            "var cancelledVolumeNudgeAwaitingReturn:",
+        ):
+            self.assertNotIn(firma, self.servizio)
+        self.assertIn("volumeNudgeRunner = VolumeNudgeRunner(", self.servizio)
+        self.assertIn("volumeDirector = VolumeDirector(", self.servizio)
+
     def test_note_applied_solo_dopo_ripristino_o_senza_nudge(self):
         # Nel maybe l'indice imposto si registra solo nei percorsi senza
         # nudge (noteAppliedOnSkip) e mai dopo la creazione del pending.
@@ -507,7 +548,7 @@ class ServizioTest(unittest.TestCase):
         self.assertIn("index == VolumeNudgePolicy.stepIndexFor(overrideTarget, music.maxVolumeIndex())", unrestored)
         self.assertIn("volumeOverride.expectedIndex == null", unrestored)
         refresh = corpo(self.servizio, "private fun refreshOutput(")
-        self.assertIn("volumeGuard != null || pendingVolumeNudge != null", refresh)
+        self.assertIn("volumeGuard != null || volumeNudgeRunner.pendingVolumeNudge != null", refresh)
         self.assertIn("cancelledVolumeNudgeAwaitingReturn?.let {", refresh)
         nudge_step = corpo(self.servizio, "override fun isNudgeStep(")
         self.assertIn("pendingVolumeNudge?.let {", nudge_step)

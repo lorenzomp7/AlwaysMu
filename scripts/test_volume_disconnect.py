@@ -98,7 +98,8 @@ class ServizioTest(unittest.TestCase):
         self.assertIn("VolumeDisconnectPolicy.freeze(", begin)
         self.assertIn("lastObservedVolume", begin)
         # La prima applicazione non congela nulla.
-        apply_body = corpo(self.servizio, "private fun applyVolumeWithOverride(")
+        # Piano N° 69, passo 5: applyVolumeWithOverride sta in VolumeDirector.
+        apply_body = corpo(sorgente("VolumeDirector.kt"), "fun applyVolumeWithOverride(")
         self.assertNotIn("freeze", apply_body)
         self.assertNotIn("lastObservedVolume =", apply_body)
 
@@ -125,12 +126,19 @@ class ServizioTest(unittest.TestCase):
         # first-guard, percorsi senza nudge e ripristino del nudge
         # (Piano N° 43, mai nel gap), riapplicazione della sorveglianza,
         # passi della rampa, tetto.
-        # 13 nel servizio: 7 chiamate (anche il punto di partenza della rampa prima del play,
-        # Piano N° 28), il delegato a [VolumeDisconnect] (firma e corpo) e gli host della rampa e
-        # della sorveglianza (firma e corpo); i passi della rampa stanno in VolumeRampRunner
-        # (passo 3) e la reimpostazione della sorveglianza in VolumeGuardRunner (passo 4).
-        self.assertEqual(self.servizio.count("noteAppliedVolume("), 13)
-        immediata = corpo(self.servizio, "private fun applyVolumeWithOverride(")
+        # 10 nel servizio (passo 5: le 7 chiamate del servizio sono passate a VolumeDirector e
+        # VolumeNudgeRunner, ricalcolato): il delegato a [VolumeDisconnect] (firma e corpo) e gli
+        # host della rampa, della sorveglianza, del ritocco e del direttore (firma e corpo ciascuno);
+        # i passi della rampa stanno in VolumeRampRunner (passo 3), la reimpostazione della
+        # sorveglianza in VolumeGuardRunner (passo 4). VolumeDirector (6): dichiarazione dell'host,
+        # scorciatoia (firma e corpo) e le tre chiamate (punto di partenza della rampa prima del
+        # play, Piano N° 28, applicazione immediata non first-guard, tetto). VolumeNudgeRunner (7):
+        # dichiarazione dell'host, scorciatoia (firma e corpo), i tre percorsi senza nudge e il
+        # ripristino riuscito.
+        self.assertEqual(self.servizio.count("noteAppliedVolume("), 10)
+        self.assertEqual(sorgente("VolumeDirector.kt").count("noteAppliedVolume("), 6)
+        self.assertEqual(sorgente("VolumeNudgeRunner.kt").count("noteAppliedVolume("), 7)
+        immediata = corpo(sorgente("VolumeDirector.kt"), "fun applyVolumeWithOverride(")
         self.assertIn("noteAppliedVolume(targetIndex, activeKey, volumeConnectionId)", immediata)
         self.assertIn("noteAppliedVolume(pre, activeKey, volumeConnectionId)", immediata)
         guardia = corpo(self.runner, "private fun onVolumeGuardObserved(")
@@ -140,7 +148,7 @@ class ServizioTest(unittest.TestCase):
         )
         rampa = corpo(sorgente("VolumeRampRunner.kt"), "private fun applyVolumeRampStep(")
         self.assertIn("noteAppliedVolume(step, ramp.outputKey, ramp.connectionId)", rampa)
-        tetto = corpo(self.servizio, "private fun applyVolumeCap(")
+        tetto = corpo(sorgente("VolumeDirector.kt"), "fun applyVolumeCap(")
         self.assertIn("noteAppliedVolume(capIndex, activeKey, volumeConnectionId)", tetto)
         # Già al target: validazione solo a scadenza senza cambio utente.
         finish = corpo(self.runner, "fun finishVolumeGuard(")

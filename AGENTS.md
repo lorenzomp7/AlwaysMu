@@ -37,9 +37,14 @@ Volume → [docs/volume.md](docs/volume.md)
   (implementata da `MusicController`), `Clock.kt`, `Scheduler.kt` (orologio e compiti rimandati sostituibili nei test) e
   `DeviceKeyMatch.kt` (stesso dispositivo, anche rinominato).
 - `VolumeRampRunner.kt` (con `VolumeRampHost`): salita graduale tolta dal servizio (Piano N° 69, passo 3), sugli stessi
-  `VolumeHardware` e `Scheduler`; `applyVolumeWithOverride` e la ripresa restano nel servizio.
+  `VolumeHardware` e `Scheduler`; la ripresa resta nel servizio (`applyVolumeWithOverride` è in `VolumeDirector` dal passo 5).
 - `VolumeGuardRunner.kt` (con `VolumeGuardHost`), `VolumeObserver.kt`: sorveglianza del volume dopo la connessione tolta dal servizio
-  (Piano N° 69, passo 4); observer e broadcast restano in `VolumeGuardWatcher.kt`; il nudge resta nel servizio.
+  (Piano N° 69, passo 4); observer e broadcast restano in `VolumeGuardWatcher.kt`.
+- `VolumeNudgeRunner.kt` (con `VolumeNudgeHost`, `PendingVolumeNudge`): ritocco del volume (Piano N° 43) tolto dal servizio
+  (Piano N° 69, passo 5), sulla guardia e sugli stessi `VolumeHardware` e `Scheduler`.
+- `VolumeDirector.kt` (con `VolumeDirectorHost`): `applyVolumeWithOverride`, `applyVolumeCap`, `applyAttemptVolume` tolti dal
+  servizio (Piano N° 69, passo 5); il servizio crea i runner e chiama ancora direttamente quelli dei passi 2-5 per
+  accensione, spegnimento, «Ferma» e cambio uscita.
 
 Regole e pause → [docs/regole-e-pause.md](docs/regole-e-pause.md)
 - `OutputPolicy.kt`: uscita audio, quando avviare o mettere in pausa.

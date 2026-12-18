@@ -132,7 +132,7 @@ anche fuori dalla sezione circa 40 volte (uscita audio, wake lock, `onDestroy`, 
 - Stato: **fatto, da provare** sul Pixel (Piano N° 69, passo 4): `VolumeGuardRunner.kt` con `VolumeGuardHost`,
   `VolumeObserver.kt` (implementato da `VolumeGuardWatcher`) e `VolumeGuardRunnerTest` (con `FakeVolumeGuardHost` e
   `FakeVolumeObserver`). `armOrMarkVolumeGuardAfterNudgeIntervention` resta nel servizio (usa `PendingVolumeNudge`, del
-  passo 5), come `applyVolumeWithOverride`, `maybeScheduleConnectVolume`, `firstApplyFromIndex`, `connectVolumeAppliedId` e
+  passo 5; dal passo 5 sta in `VolumeNudgeRunner`), come `applyVolumeWithOverride` (dal passo 5 in `VolumeDirector`), `maybeScheduleConnectVolume`, `firstApplyFromIndex`, `connectVolumeAppliedId` e
   `connectPreStartAtMs`. Il nudge scrive `guardStopped*` e chiama `armOrMarkVolumeGuard`, `markVolumeGuarded` e
   `startVolumeGuard` sul runner, che non chiama mai il nudge. La cadenza reale di 500 ms e il ContentObserver restano nel
   watcher, senza test JVM. Prova sul Pixel: connessione cuffie e auto con volume che il sistema riporta indietro; passo a
@@ -152,6 +152,21 @@ anche fuori dalla sezione circa 40 volte (uscita audio, wake lock, `onDestroy`, 
 - Pixel: autoradio con l'opzione accesa (il volume mostrato è il target ma suona diverso);
   lampo del Bluetooth durante il gap; «Ferma» durante il gap.
 - Rischio: alto. È la parte più intrecciata, con molti casi corretti in revisione.
+- Stato: **fatto, da provare** sul Pixel (Piano N° 69, passo 5): `VolumeNudgeRunner.kt` (con `VolumeNudgeHost` e
+  `PendingVolumeNudge`, ora pubblica nel package; `cancelledVolumeNudgeAwaitingReturn` ha il setter pubblico perché
+  `openConnectGrace` lo azzera) e `VolumeDirector.kt` (con `VolumeDirectorHost`: `applyVolumeWithOverride`,
+  `applyVolumeCap`, `applyAttemptVolume`), con `VolumeNudgeRunnerTest` e `VolumeDirectorTest` (`FakeVolumeNudgeHost`,
+  `FakeVolumeDirectorHost`). Corpi spostati parola per parola; cambiano solo `prefs.enabled` → `host.serviceEnabled`,
+  `HandlerCompat.postDelayed`/`removeCallbacksAndMessages` → `scheduler.postDelayed`/`cancel`,
+  `SystemClock.elapsedRealtime()` → `clock.elapsedRealtime()` e `music.isAnyMusicPlaying()` → `host.isAnyMusicPlaying()`
+  (non è in `VolumeHardware`). Deviazioni: (1) il direttore applica il volume ma il servizio chiama ancora direttamente i
+  runner dei passi 2–5 per accensione, spegnimento, «Ferma» e cambio uscita (scelta D1 = a di Lorenzo, 18/12/2026), non
+  «solo il direttore»; (2) lo stato condiviso (`volumeOverride`, `firstApplyFromIndex`, `connectVolumeAppliedId`,
+  `connectPreStartAtMs`, `attemptVolume`) resta nel servizio e passa dagli host; (3) `maybeScheduleConnectVolume`,
+  `resumeRampIfPlaying` e `maybeResumeVolumeRamp` restano nel servizio; (4) la caratterizzazione è sulla copia parola per
+  parola prima di collegare il servizio, perché il servizio non gira in JVM (come nei passi 2–4). Il commento di
+  `updateWakeLock` dice «+500 ms» ma `STEP_GAP_MS` vale 100: lasciato com'è. Prova sul Pixel: autoradio con l'opzione
+  accesa, lampo Bluetooth nel gap, «Ferma» nel gap, più connessioni, rampa e guardia.
 
 ### Passo 6 – Altre sezioni estraibili (sessione 3)
 In ordine di rischio crescente, ognuna con i suoi test di caratterizzazione:
