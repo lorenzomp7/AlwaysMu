@@ -235,6 +235,18 @@ In ordine di rischio crescente, ognuna con i suoi test di caratterizzazione:
    «Avvia», «Non ora» e swipe, «Apri app», scadenza di 2 min, lampo del Bluetooth entro 5 s (episodio conservato, nessun secondo
    SHOWN) e notifiche dell'app spente (stato NONOTIF).
 5. **Notifica e stato** (5622–5893) → `ServiceNotifier`. Rischio basso, ma tocca tutto.
+   Stato: **fatto, da provare** sul Pixel (Piano N° 69, passo 6.5, E10, variante a di Lorenzo, 18/12/2026): `ServiceNotifier.kt`
+   (con `ServiceNotifierHost`), `ServiceNotifierTest` e `FakeServiceNotifierHost`. Si sposta solo `statusSeq` e i due
+   `setStatus` (testo e `StatusText`), corpi parola per parola; cambiano solo `prefs.enabled` → `host.serviceEnabled`,
+   `prefs.lastStatus = …` → `host.lastStatus = …`, `::music.isInitialized && music.isVolumeFixed()` → `host.isVolumeFixed()`,
+   `getString(R.string.status_volume_fixed)` → `host.volumeFixedText()` e `getSystemService(...).notify(NOTIF_ID,
+   buildNotification(persistedLine))` → `host.notifyStatus(persistedLine)`. Deviazioni: (1) la parte Android della notifica
+   (`buildNotification`, `serviceAction`, `createChannel`, `startInForeground`, `NOTIF_ID`, canali e `REQ_*`) resta nel servizio,
+   perché una classe pura non può avere import Android (scelta di Lorenzo: variante a); (2) il controllo `::music.isInitialized`
+   passa nell'host; (3) nel servizio restano due deleghe di una riga per `setStatus`; `statusSeq` si legge da
+   `serviceNotifier.statusSeq` (6 punti), `playingStatusSeq` resta nel servizio. Il servizio crea l'oggetto in `onCreate`
+   subito dopo `music`, prima di qualunque `setStatus`. Prova sul Pixel: notifica e stato come prima (testi, azioni, canale,
+   icona, nota «volume fisso») e stato live con titolo Spotify nella versione standard.
 Da non toccare in queste sessioni: `runCheck`/`startPlayback`/tentativo (4069–5465), il cuore
 del servizio; si valuta solo dopo i passi 1–6, con l'obiettivo dell'Excel di scendere sotto le
 2500 righe.

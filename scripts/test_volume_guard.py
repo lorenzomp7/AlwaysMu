@@ -136,9 +136,13 @@ class ServizioTest(unittest.TestCase):
         self.assertNotIn("setStatus", save)
 
     def test_volume_fisso_nello_stato(self):
-        status = corpo(self.servizio, "private fun setStatus(")
-        self.assertIn("music.isVolumeFixed()", status)
-        self.assertIn("R.string.status_volume_fixed", status)
+        # Dal passo 6.5 (Piano N° 69) la nota sta in ServiceNotifier.setStatus e le letture
+        # (volume fisso, testo) nell'host del servizio.
+        status = corpo(sorgente("ServiceNotifier.kt"), "fun setStatus(status: StatusText)")
+        self.assertIn("host.isVolumeFixed()", status)
+        self.assertIn("host.volumeFixedText()", status)
+        self.assertIn("music.isVolumeFixed()", self.servizio)
+        self.assertIn("R.string.status_volume_fixed", self.servizio)
         controller = sorgente("MusicController.kt")
         self.assertIn("fun isVolumeFixed(): Boolean = audio.isVolumeFixed", controller)
 

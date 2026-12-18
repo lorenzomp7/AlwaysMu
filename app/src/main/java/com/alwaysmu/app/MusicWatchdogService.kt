@@ -122,8 +122,6 @@ class MusicWatchdogService : Service() {
     private var offlineSeenSinceOnline = false
     /** Fine dell'ultimo tentativo (elapsedRealtime), 0 = nessuno: salita in attesa (Piano N° 28). */
     private var attemptEndedAtMs = 0L
-    /** Scritture dello stato ([setStatus]), solo in memoria. */
-    private var statusSeq = 0L
     private var playingStatusSeq = -1L
     private var lastTitleRefreshAtMs: Long? = null
     /**
@@ -576,6 +574,33 @@ class MusicWatchdogService : Service() {
         override fun flushLog() = this@MusicWatchdogService.flushLog()
     }
 
+    private lateinit var serviceNotifier: ServiceNotifier
+
+    /**
+     * Scrittura dello stato (Piano N° 69, passo 6.5), creata in [onCreate] subito dopo [music]:
+     * contatore e [setStatus] stanno in [ServiceNotifier]; qui restano la costruzione e l'invio
+     * della notifica di stato.
+     */
+    private val serviceNotifierHost = object : ServiceNotifierHost {
+        override val serviceEnabled: Boolean get() = prefs.enabled
+
+        override var lastStatus: String
+            get() = prefs.lastStatus
+            set(value) {
+                prefs.lastStatus = value
+            }
+
+        override fun isVolumeFixed(): Boolean =
+            this@MusicWatchdogService::music.isInitialized && music.isVolumeFixed()
+
+        override fun volumeFixedText(): String = getString(R.string.status_volume_fixed)
+
+        override fun notifyStatus(line: String) {
+            getSystemService(NotificationManager::class.java)
+                .notify(NOTIF_ID, buildNotification(line))
+        }
+    }
+
     private lateinit var quietAndSnoozeAlarms: QuietAndSnoozeAlarms
 
     /**
@@ -836,11 +861,11 @@ class MusicWatchdogService : Service() {
         val now = SystemClock.elapsedRealtime()
         val title = music.spotifyTrackTitleForStatus()
         if (SpotifyBroadcastPolicy.titleRefresh(
-                sticky, playingStatusSeq == statusSeq, shown, title, lastTitleRefreshAtMs, now,
+                sticky, playingStatusSeq == serviceNotifier.statusSeq, shown, title, lastTitleRefreshAtMs, now,
             )
         ) {
             setStatus(playingStatusText())
-            playingStatusSeq = statusSeq
+            playingStatusSeq = serviceNotifier.statusSeq
             lastTitleRefreshAtMs = now
         }
     }
@@ -958,6 +983,7 @@ class MusicWatchdogService : Service() {
         super.onCreate()
         prefs = Prefs(this)
         music = MusicController(this)
+        serviceNotifier = ServiceNotifier(serviceNotifierHost)
         volumeDisconnect = VolumeDisconnect(music, SystemClockClock, HandlerScheduler(handler), volumeDisconnectHost)
         volumeRampRunner = VolumeRampRunner(music, HandlerScheduler(handler), volumeRampHost)
         volumeGuardRunner = VolumeGuardRunner(music, SystemClockClock, HandlerScheduler(handler), VolumeGuardWatcher(this, handler), volumeGuardHost)
@@ -2584,13 +2610,13 @@ class MusicWatchdogService : Service() {
             // mai: contabilità e testo di riproduzione come sempre; ferma, stato della fascia.
             quiet && playing -> {
                 setStatus(notePlaying(now, selectedPackage))
-                playingStatusSeq = statusSeq
+                playingStatusSeq = serviceNotifier.statusSeq
             }
             quiet -> setStatus(quietStatus())
             playing -> {
                 val text = notePlaying(now, selectedPackage)
                 setStatus(sessionErrorStatus ?: text)
-                if (sessionErrorStatus == null) playingStatusSeq = statusSeq
+                if (sessionErrorStatus == null) playingStatusSeq = serviceNotifier.statusSeq
             }
             SessionErrorPolicy.showsStatus(errorAction) && sessionErrorStatus != null -> {
                 setStatus(sessionErrorStatus)
@@ -3664,7 +3690,7 @@ class MusicWatchdogService : Service() {
             )
         ) return
         val attemptSeqAtSchedule = attemptSeq.toLong()
-        val statusSeqAtSchedule = statusSeq
+        val statusSeqAtSchedule = serviceNotifier.statusSeq
         val percent = attemptVolume
         HandlerCompat.postDelayed(
             handler, { confirmOpenFirstLearning(app, key, pkg, attemptSeqAtSchedule, statusSeqAtSchedule, percent) },
@@ -3706,7 +3732,7 @@ class MusicWatchdogService : Service() {
             log(LogType.LEARN, pkg, "OPEN_FIRST", key.kind.code.code.toLong(), name = key.name)
             flushLog()
         }
-        if (CallLikeLearnPolicy.showsLearnedStatus(attemptSeqThen, attemptSeq.toLong(), statusSeqThen, statusSeq)) {
+        if (CallLikeLearnPolicy.showsLearnedStatus(attemptSeqThen, attemptSeq.toLong(), statusSeqThen, serviceNotifier.statusSeq)) {
             // Nome solo nello stato live in memoria; nel salvato e nella notifica fissa il tipo.
             val (named, kind) = learnedLabels(key)
             setStatus(
@@ -4151,41 +4177,10 @@ class MusicWatchdogService : Service() {
     }
 
     /** Stato senza testo libero: live, persistito e notifica coincidono. */
-    private fun setStatus(text: String) = setStatus(StatusText(text))
+    private fun setStatus(text: String) = serviceNotifier.setStatus(text)
 
-    /**
-     * Unico punto che scrive lo stato, separando le due versioni ([StatusText], fix QA
-     * Piano N° 41 e N° 27): il live col testo libero sanificato va solo in memoria
-     * ([LiveStatus], mostrato nell'app a controllo attivo), mentre in `prefs.lastStatus`
-     * e nella notifica va solo il generico senza testo libero. Il live si pubblica prima
-     * della scrittura in preferenze, così il listener di `KEY_STATUS` in MainActivity lo
-     * trova già e annuncia quello; uno stato generico azzera il live precedente.
-     */
-    private fun setStatus(status: StatusText) {
-        // Ogni scrittura dello stato si conta (Piano N° 24: lo stato imparato non copre uno più recente).
-        statusSeq++
-        // Volume fisso (Piano N° 11): mostrato nello stato, una volta sola, in entrambe.
-        val fixedNote = if (::music.isInitialized && music.isVolumeFixed()) {
-            getString(R.string.status_volume_fixed)
-        } else {
-            null
-        }
-        fun withFixedNote(text: String): String =
-            if (fixedNote != null && !text.contains(fixedNote)) "$text · $fixedNote" else text
-        val time = SimpleDateFormat("HH:mm:ss", Locale.ITALY).format(Date())
-        val persistedLine = "[$time] ${withFixedNote(status.persisted)}"
-        val liveLine = if (status.live == status.persisted) {
-            null
-        } else {
-            "[$time] ${withFixedNote(status.live)}"
-        }
-        LiveStatus.publish(liveLine.takeIf { prefs.enabled })
-        prefs.lastStatus = persistedLine
-        if (prefs.enabled) {
-            getSystemService(NotificationManager::class.java)
-                .notify(NOTIF_ID, buildNotification(persistedLine))
-        }
-    }
+    /** Unico punto che scrive lo stato: sta in [ServiceNotifier] (Piano N° 69, passo 6.5). */
+    private fun setStatus(status: StatusText) = serviceNotifier.setStatus(status)
 
     private fun relaunchBackoffState() = RelaunchBackoff.State(
         consecutiveFailures = prefs.relaunchFailureCount,

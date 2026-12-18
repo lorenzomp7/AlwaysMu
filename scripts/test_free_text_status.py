@@ -37,24 +37,25 @@ def corpo(codice: str, inizio: str, fine: str) -> str:
 class SeparazioneTest(unittest.TestCase):
     def test_set_status_scrive_solo_il_generico(self):
         servizio = sorgente("MusicWatchdogService.kt")
-        set_status = corpo(
-            servizio,
-            "private fun setStatus(status: StatusText)",
-            "private fun relaunchBackoffState",
-        )
+        # Dal passo 6.5 (Piano N° 69) la scrittura dello stato sta in ServiceNotifier.kt;
+        # costruzione e invio della notifica restano nell'host del servizio.
+        notifier = sorgente("ServiceNotifier.kt")
+        set_status = notifier[notifier.index("fun setStatus(status: StatusText)"):]
         # Persistito e notifica: solo la riga generica, mai la live.
-        self.assertIn("prefs.lastStatus = persistedLine", set_status)
-        self.assertIn("buildNotification(persistedLine)", set_status)
+        self.assertIn("host.lastStatus = persistedLine", set_status)
+        self.assertIn("host.notifyStatus(persistedLine)", set_status)
         self.assertNotIn("lastStatus = liveLine", set_status)
-        self.assertNotIn("buildNotification(liveLine", set_status)
+        self.assertNotIn("notifyStatus(liveLine", set_status)
         # Live solo in memoria, solo a controllo attivo, pubblicato prima delle prefs.
-        self.assertIn("LiveStatus.publish(liveLine.takeIf { prefs.enabled })", set_status)
+        self.assertIn("LiveStatus.publish(liveLine.takeIf { host.serviceEnabled })", set_status)
         self.assertLess(
             set_status.index("LiveStatus.publish"),
-            set_status.index("prefs.lastStatus"),
+            set_status.index("host.lastStatus"),
         )
-        # Nessun altro punto scrive lastStatus o costruisce la notifica di stato.
+        # L'host del servizio: una sola scrittura di prefs.lastStatus e la notifica con la riga generica.
         self.assertEqual(servizio.count("prefs.lastStatus ="), 1)
+        self.assertIn(".notify(NOTIF_ID, buildNotification(line))", servizio)
+        # Nessun altro punto scrive lastStatus o costruisce la notifica di stato.
         for riga in servizio.splitlines():
             if "buildNotification(" in riga and "fun buildNotification" not in riga:
                 self.assertNotIn("live", riga.lower())
