@@ -431,23 +431,50 @@ class MusicWatchdogService : Service() {
     private var askBlipUntilMs = 0L
     private val askBlipRunnable = Runnable { onAskBlipExpired() }
     /**
-     * Avviso di ripartenza (Piano N° 39, [LaunchFallbackPolicy]), solo in
-     * memoria: candidato armato nel tentativo in corso, episodio presentato
-     * (id monotono, pacchetto e istante di presentazione; id 0 = nessuno),
-     * fine della finestra del tocco (elapsedRealtime, 0 = nessuna) e
-     * tentativo per cui la finestra è stata armata, per non ri-notificare
-     * l'episodio se la finestra scade prima dell'invio. Mai etichette o
-     * dispositivi nel registro: l'etichetta sta solo nel candidato, per il
-     * testo della notifica.
+     * Avviso di ripartenza (Piano N° 39, [LaunchFallbackPolicy]), creato in [onCreate] subito dopo
+     * [homeReturnRunner] (Piano N° 69, passo 6): candidato, episodio presentato, scadenza e
+     * finestra del tocco stanno in [LaunchFallbackNotifier], solo in memoria. Qui restano la
+     * parte Android (notifica, canale, permessi) e le costanti.
      */
-    private var launchFallbackCandidate: LaunchFallbackPolicy.Candidate? = null
-    private var launchFallbackSeq = 0L
-    private var launchFallbackEpisodeId = 0L
-    private var launchFallbackPkg = ""
-    private var launchFallbackPresentedAtMs = 0L
-    private var launchFallbackTapUntilMs = 0L
-    private var launchFallbackTapPkg = ""
-    private var launchFallbackTapAttemptSeq = -1
+    private lateinit var launchFallbackNotifier: LaunchFallbackNotifier
+
+    private val launchFallbackHost = object : LaunchFallbackHost {
+        override val attemptSeq: Int get() = this@MusicWatchdogService.attemptSeq
+        override val attemptInProgress: Boolean get() = this@MusicWatchdogService.attemptInProgress
+        override val destroyed: Boolean get() = this@MusicWatchdogService.destroyed
+        override val serviceEnabled: Boolean get() = prefs.enabled
+        override val snoozeUntil: Long get() = prefs.snoozeUntil
+        override val snoozeUntilReconnect: Boolean get() = prefs.snoozeUntilReconnect
+        override val askEpisode: AskEpisode get() = this@MusicWatchdogService.askEpisode
+        override val askPendingKeys: Set<DeviceKey> get() = this@MusicWatchdogService.askPendingKeys
+        override val sessionErrorSince: Long? get() = this@MusicWatchdogService.sessionErrorSince
+        override val sdkInt: Int get() = Build.VERSION.SDK_INT
+
+        override fun isQuietNow(): Boolean = this@MusicWatchdogService.isQuietNow()
+
+        override fun dropStaleSnooze(now: Long) = this@MusicWatchdogService.dropStaleSnooze(now)
+
+        override fun startDecisionNow(now: Long): OutputDecision = this@MusicWatchdogService.startDecisionNow(now)
+
+        override fun isAnyMusicPlaying(): Boolean = music.isAnyMusicPlaying()
+
+        override fun playbackPhase(): PlaybackPhase = music.playbackPhase()
+
+        override fun canPresentLaunchFallback(): Boolean = this@MusicWatchdogService.canPresentLaunchFallback()
+
+        override fun notifyLaunchFallback(episodeId: Long, candidate: LaunchFallbackPolicy.Candidate): Boolean =
+            this@MusicWatchdogService.notifyLaunchFallback(episodeId, candidate)
+
+        override fun cancelLaunchFallbackNotification() {
+            getSystemService(NotificationManager::class.java)?.cancel(LAUNCH_FALLBACK_NOTIFICATION_ID)
+        }
+
+        override fun log(type: LogType, pkg: String, detail: String, value: Long) =
+            this@MusicWatchdogService.log(type, pkg, detail, value)
+
+        override fun flushLog() = this@MusicWatchdogService.flushLog()
+    }
+
     /**
      * Ritorno alla Home (Piano N° 40, [HomeReturnPolicy]), creato in [onCreate] subito dopo
      * [volumeDirector] (Piano N° 69, passo 6): candidato, pending, fuoco e cooldown stanno in
@@ -670,7 +697,7 @@ class MusicWatchdogService : Service() {
         if (destroyed || !prefs.enabled) return@Runnable
         // Sotto Android 12: il modo audio può cambiare dopo il callback (chiamata rifiutata subito).
         if (modeListener == null && !lastSeenInCall && music.isInCall()) onCallSeen()
-        syncLaunchFallback() // avviso tolto appena suona la musica, anche nella standard
+        launchFallbackNotifier.syncLaunchFallback() // avviso tolto appena suona la musica, anche nella standard
         probeStream()
     }
 
@@ -817,7 +844,7 @@ class MusicWatchdogService : Service() {
         val snooze = SnoozePolicy.onUserPause(prefs.snoozeUntil, prefs.snoozeIsAuto, now, minutes)
         prefs.setTimedSnooze(snooze.untilMs, auto = snooze.isAuto, boot = bootCount())
         // Ingresso in pausa automatica: avviso di ripartenza cancellato (Piano N° 39).
-        clearLaunchFallback()
+        launchFallbackNotifier.clearLaunchFallback()
         // Ingresso in pausa automatica: anche candidato e pending Home (Piano N° 40).
         homeReturnRunner.clearHomeReturn()
         // Allarme alla (nuova) scadenza (Piano N° 18): se la pausa era già attiva e si
@@ -857,6 +884,7 @@ class MusicWatchdogService : Service() {
         volumeNudgeRunner = VolumeNudgeRunner(music, HandlerScheduler(handler), volumeGuardRunner, volumeNudgeHost)
         volumeDirector = VolumeDirector(music, SystemClockClock, volumeRampRunner, volumeGuardRunner, volumeNudgeRunner, volumeDirectorHost)
         homeReturnRunner = HomeReturnRunner(music, SystemClockClock, HandlerScheduler(handler), homeReturnHost)
+        launchFallbackNotifier = LaunchFallbackNotifier(music, SystemClockClock, HandlerScheduler(handler), launchFallbackHost)
         // Stato live di un'istanza precedente nello stesso processo: non vale più,
         // finché il primo controllo non ne pubblica uno nuovo resta il generico salvato.
         LiveStatus.clear()
@@ -944,7 +972,7 @@ class MusicWatchdogService : Service() {
                 if (music.isLocalMusicActive()) {
                     // Musica partita da sola o a mano: la domanda non serve più (Piano N° 25).
                     clearAskEpisode()
-                    clearLaunchFallback()
+                    launchFallbackNotifier.clearLaunchFallback()
                     clearRelaunchBackoffIfSelectedPlays()
                     // Musica partita entro 30 s da un tentativo finito in caricamento dopo un comando: arma.
                     val afterStillStarting = pauseArming.onPlayingSeen(SystemClock.elapsedRealtime())
@@ -993,7 +1021,7 @@ class MusicWatchdogService : Service() {
         // fermo e la chiusura non fa partire controlli.
         if (intent?.action == ACTION_LAUNCH_FALLBACK_TAP) {
             if (!prefs.enabled) {
-                clearLaunchFallback()
+                launchFallbackNotifier.clearLaunchFallback()
                 stopSelf()
                 return START_NOT_STICKY
             }
@@ -1002,20 +1030,20 @@ class MusicWatchdogService : Service() {
             // normale qui sotto, con tutte le guardie fresche e nessun bypass di
             // pausa, chiamata, ore di silenzio o domanda alla connessione.
             val sent = intent.getStringExtra(LaunchFallbackTapActivity.EXTRA_DISPATCH)
-            onLaunchFallbackTap(
+            launchFallbackNotifier.onLaunchFallbackTap(
                 intent.getLongExtra(EXTRA_LAUNCH_FALLBACK_EPISODE, -1L),
                 LaunchFallbackPolicy.parseDispatch(sent),
             )
         }
         if (intent?.action == ACTION_LAUNCH_FALLBACK_DISMISS) {
             if (!prefs.enabled) {
-                clearLaunchFallback()
+                launchFallbackNotifier.clearLaunchFallback()
                 stopSelf()
                 return START_NOT_STICKY
             }
             // Chiusura di un episodio presentato: consumata senza controlli.
             // Episodio sconosciuto (processo ricreato): controllo normale sotto.
-            if (onLaunchFallbackDismiss(intent.getLongExtra(EXTRA_LAUNCH_FALLBACK_EPISODE, -1L))) {
+            if (launchFallbackNotifier.onLaunchFallbackDismiss(intent.getLongExtra(EXTRA_LAUNCH_FALLBACK_EPISODE, -1L))) {
                 return START_STICKY
             }
         }
@@ -1035,7 +1063,7 @@ class MusicWatchdogService : Service() {
             cancelQuietAlarm()
             cancelSnoozeAlarm()
             clearAskEpisode()
-            clearLaunchFallback()
+            launchFallbackNotifier.clearLaunchFallback()
             // «Ferma»: candidato e pending Home azzerati subito (Piano N° 40).
             homeReturnRunner.clearHomeReturn()
             getSystemService(NotificationManager::class.java).cancel(RETRY_FAILURE_NOTIFICATION_ID)
@@ -1100,7 +1128,7 @@ class MusicWatchdogService : Service() {
                 // «Fino alla connessione» non ha allarme: quello a tempo si cancella.
                 syncSnoozeAlarm()
                 // Ingresso in pausa: l'avviso di ripartenza si cancella subito (Piano N° 39).
-                clearLaunchFallback()
+                launchFallbackNotifier.clearLaunchFallback()
                 // Ingresso in pausa: anche candidato e pending Home (Piano N° 40).
                 homeReturnRunner.clearHomeReturn()
                 pauseIfPlaying()
@@ -1158,7 +1186,7 @@ class MusicWatchdogService : Service() {
         cancelSnoozeAlarm()
         // Anche «Ferma» dall'app (stopService): la domanda si cancella con l'episodio.
         clearAskEpisode()
-        clearLaunchFallback()
+        launchFallbackNotifier.clearLaunchFallback()
         // Distruzione: candidato e pending Home azzerati (Piano N° 40).
         homeReturnRunner.clearHomeReturn()
         // Un tentativo in corso finisce nel log come annullato.
@@ -1697,7 +1725,7 @@ class MusicWatchdogService : Service() {
         // Chiamata: osservazione del brano annullata senza riga (N° 22).
         clearTrackObservation()
         // Ingresso in chiamata: avviso di ripartenza cancellato (Piano N° 39).
-        clearLaunchFallback()
+        launchFallbackNotifier.clearLaunchFallback()
         // Ingresso in chiamata: candidato e pending Home azzerati (Piano N° 40).
         homeReturnRunner.clearHomeReturn()
         cancelAttempt(getString(R.string.status_in_call))
@@ -1734,7 +1762,7 @@ class MusicWatchdogService : Service() {
         val now = SystemClock.elapsedRealtime()
         prefs.setTimedSnooze(now + durationMs, auto = false, boot = bootCount())
         // Ingresso in pausa: avviso di ripartenza cancellato subito (Piano N° 39).
-        clearLaunchFallback()
+        launchFallbackNotifier.clearLaunchFallback()
         // Ingresso in pausa: anche candidato e pending Home (Piano N° 40).
         homeReturnRunner.clearHomeReturn()
         // Allarme alla scadenza (Piano N° 18): il controllo postato da onStartCommand
@@ -1829,7 +1857,7 @@ class MusicWatchdogService : Service() {
             SessionPauseEvent.PAUSED -> false
         }
         // Musica in riproduzione: avviso di ripartenza cancellato (Piano N° 39).
-        if (playing) clearLaunchFallback()
+        if (playing) launchFallbackNotifier.clearLaunchFallback()
         val now = SystemClock.elapsedRealtime()
         // Fermata entro 15 s da un avvio di AlwaysMu con un comando: conta anche sotto i 5 s di musica.
         val quick = PauseArming.quickPause(pauseArming.commandStartAtMs, now)
@@ -2519,108 +2547,6 @@ class MusicWatchdogService : Service() {
     // Avviso di ripartenza (Piano N° 39)
     // ------------------------------------------------------------------
 
-    /**
-     * Unico punto di cancellazione dell'episodio presentato: notifica id
-     * [LAUNCH_FALLBACK_NOTIFICATION_ID] tolta, scadenza rimossa, finestra del
-     * tocco chiusa. Riga di registro solo per chiusura e scadenza (e tocco,
-     * che passa di qui prima di armare la finestra): le altre cancellazioni
-     * (musica in riproduzione, «Ferma», distruzione, ingresso in pausa,
-     * silenzio o chiamata) sono silenziose.
-     */
-    private fun clearLaunchFallback(logDetail: String? = null) {
-        if (logDetail != null && launchFallbackEpisodeId != 0L) {
-            val shown = (SystemClock.elapsedRealtime() - launchFallbackPresentedAtMs).coerceAtLeast(0L)
-            val value = if (logDetail == "TAP" || logDetail == "TIMEOUT") shown else 0L
-            log(LogType.LAUNCH, launchFallbackPkg, logDetail, value)
-            flushLog()
-        }
-        launchFallbackEpisodeId = 0L
-        launchFallbackPkg = ""
-        launchFallbackPresentedAtMs = 0L
-        launchFallbackTapUntilMs = 0L
-        launchFallbackTapPkg = ""
-        handler.removeCallbacksAndMessages(LAUNCH_FALLBACK_TOKEN)
-        getSystemService(NotificationManager::class.java)?.cancel(LAUNCH_FALLBACK_NOTIFICATION_ID)
-    }
-
-    /**
-     * Allineamento a ogni controllo e a ogni sonda del flusso audio
-     * ([LaunchFallbackPolicy.syncAction]): scadenza con riga TIMEOUT, le altre
-     * guardie cadute (musica, chiamata, silenzio, pausa, servizio fermo) senza riga.
-     */
-    private fun syncLaunchFallback() {
-        if (launchFallbackEpisodeId == 0L && launchFallbackTapUntilMs == 0L) return
-        val now = SystemClock.elapsedRealtime()
-        dropStaleSnooze(now)
-        when (
-            LaunchFallbackPolicy.syncAction(
-                launchFallbackEpisodeId, launchFallbackPresentedAtMs, launchFallbackTapUntilMs, now,
-                serviceEnabled = prefs.enabled, inCall = music.isInCall(), quiet = isQuietNow(),
-                snoozed = SnoozePolicy.isActive(prefs.snoozeUntil, prefs.snoozeUntilReconnect, now),
-                musicPlaying = music.isAnyMusicPlaying(),
-                outputAllowed = startDecisionNow(now) == OutputDecision.ALLOW,
-            )
-        ) {
-            LaunchFallbackSync.TIMEOUT -> clearLaunchFallback("TIMEOUT")
-            LaunchFallbackSync.CLEAR -> clearLaunchFallback()
-            else -> Unit
-        }
-    }
-
-    /**
-     * Tocco sull'avviso (l'attività ha già aperto l'app): episodio valido
-     * consumato con riga TAP; con invio accettato riga LNCH e finestra del tocco
-     * legata al pacchetto, poi il controllo preme Play senza toccare il backoff.
-     */
-    private fun onLaunchFallbackTap(episodeId: Long, dispatch: LaunchDispatch?) {
-        val now = SystemClock.elapsedRealtime()
-        val pkg = launchFallbackPkg
-        // Episodio non valido (già consumato, altro o scaduto): niente da fare e la
-        // finestra armata da un primo tocco resta; la scadenza la toglie la sincronizzazione.
-        if (!LaunchFallbackPolicy.tapEpisodeValid(
-                episodeId, launchFallbackEpisodeId, launchFallbackPresentedAtMs, now,
-            )
-        ) return
-        clearLaunchFallback("TAP")
-        if (!LaunchFallbackPolicy.tapArmsWindow(true, dispatch)) return
-        log(LogType.LAUNCH, pkg, dispatch?.name.orEmpty(), Build.VERSION.SDK_INT.toLong())
-        launchFallbackTapUntilMs = now + LaunchFallbackPolicy.TAP_WINDOW_MS
-        launchFallbackTapPkg = pkg
-        if (attemptInProgress) launchFallbackTapAttemptSeq = attemptSeq
-    }
-
-    /**
-     * Chiusura dell'avviso (swipe): true se l'episodio presentato è stato
-     * consumato (riga DISMISS) e non serve nessun controllo; false se
-     * l'episodio è sconosciuto e decide il controllo normale. Una chiusura
-     * vecchia mentre un altro episodio è presentato non lo tocca.
-     */
-    private fun onLaunchFallbackDismiss(episodeId: Long): Boolean {
-        if (launchFallbackEpisodeId != 0L && episodeId != launchFallbackEpisodeId) return true
-        if (launchFallbackEpisodeId == 0L) {
-            clearLaunchFallback()
-            return false
-        }
-        clearLaunchFallback("DISMISS")
-        return true
-    }
-
-    /** Scadenza dei 60 s: episodio consumato con riga TIMEOUT, una sola volta. */
-    private fun onLaunchFallbackTimeout(episodeId: Long) {
-        if (destroyed || episodeId != launchFallbackEpisodeId) return
-        val now = SystemClock.elapsedRealtime()
-        if (!LaunchFallbackPolicy.episodeExpired(launchFallbackPresentedAtMs, now)) {
-            val remaining = LaunchFallbackPolicy.NOTIFICATION_TIMEOUT_MS -
-                (now - launchFallbackPresentedAtMs)
-            HandlerCompat.postDelayed(
-                handler, { onLaunchFallbackTimeout(episodeId) },
-                LAUNCH_FALLBACK_TOKEN, remaining.coerceAtLeast(1L),
-            )
-            return
-        }
-        clearLaunchFallback("TIMEOUT")
-    }
-
     /** Notifiche dell'app e canale dell'avviso attivi: senza, l'avviso non si può presentare. */
     private fun canPresentLaunchFallback(): Boolean {
         val manager = getSystemService(NotificationManager::class.java)
@@ -2641,54 +2567,11 @@ class MusicWatchdogService : Service() {
         )
 
     /**
-     * Presentazione a fine tentativo (solo da [finishAttempt] senza musica):
-     * matrice pura con guardie fresche, sempre (nessun opt-in, cooldown o
-     * soppressione per la notifica dei fallimenti); notifiche spente = riga NONOTIF.
-     */
-    private fun maybePresentLaunchFallback(result: AttemptResult) {
-        val candidate = launchFallbackCandidate ?: return
-        launchFallbackCandidate = null
-        // Episodio precedente scaduto durante il tentativo: consumato ora,
-        // così non blocca come se fosse ancora attivo (mai sostituzione attiva).
-        syncLaunchFallback()
-        val now = SystemClock.elapsedRealtime()
-        dropStaleSnooze(now)
-        val decision = LaunchFallbackPolicy.shouldPresent(
-            candidate = candidate,
-            currentAttemptSeq = attemptSeq,
-            resultNoMusic = result == AttemptResult.NO_MUSIC,
-            musicPlayingOrStarting = music.playbackPhase() != PlaybackPhase.STOPPED ||
-                music.isAnyMusicPlaying(),
-            serviceEnabled = prefs.enabled && !destroyed,
-            inCall = music.isInCall(),
-            quiet = isQuietNow(),
-            snoozed = SnoozePolicy.isActive(prefs.snoozeUntil, prefs.snoozeUntilReconnect, now),
-            askWaitingOrDeclined = askEpisode.phase != AskPhase.NONE || askPendingKeys.isNotEmpty(),
-            outputAllow = startDecisionNow(now) == OutputDecision.ALLOW,
-            sessionErrorBlocking = SessionErrorPolicy.blocksOpenings(sessionErrorSince),
-            episodeAlreadyPresented = launchFallbackEpisodeId != 0L,
-            notificationsEnabled = canPresentLaunchFallback(),
-        )
-        when (decision) {
-            LaunchFallbackDecision.PRESENT -> presentLaunchFallback(candidate)
-            LaunchFallbackDecision.NOTIFICATIONS_OFF -> {
-                log(LogType.LAUNCH, candidate.pkg, "NONOTIF")
-                flushLog()
-            }
-            LaunchFallbackDecision.BLOCKED -> Unit
-        }
-    }
-
-    /**
      * Notifica toccabile dell'avviso (canale «Avvio»): solo l'etichetta
      * dell'app, mai dispositivo; il corpo apre [LaunchFallbackTapActivity]
      * (mai un servizio), swipe = chiusura, scadenza 60 s; riga SHOWN a riuscita.
      */
-    private fun presentLaunchFallback(candidate: LaunchFallbackPolicy.Candidate) {
-        val episodeId = ++launchFallbackSeq
-        launchFallbackEpisodeId = episodeId
-        launchFallbackPkg = candidate.pkg
-        launchFallbackPresentedAtMs = SystemClock.elapsedRealtime()
+    private fun notifyLaunchFallback(episodeId: Long, candidate: LaunchFallbackPolicy.Candidate): Boolean {
         val text = getString(R.string.notif_launch_fallback_text, candidate.label)
         val notification = NotificationCompat.Builder(this, LaunchFallbackPolicy.CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
@@ -2719,18 +2602,9 @@ class MusicWatchdogService : Service() {
         } catch (_: Exception) {
             // Permesso revocato tra il controllo e la presentazione: come
             // notifiche disattivate.
-            clearLaunchFallback()
-            log(LogType.LAUNCH, candidate.pkg, "NONOTIF")
-            flushLog()
-            return
+            return false
         }
-        log(LogType.LAUNCH, candidate.pkg, "SHOWN")
-        flushLog()
-        handler.removeCallbacksAndMessages(LAUNCH_FALLBACK_TOKEN)
-        HandlerCompat.postDelayed(
-            handler, { onLaunchFallbackTimeout(episodeId) },
-            LAUNCH_FALLBACK_TOKEN, LaunchFallbackPolicy.NOTIFICATION_TIMEOUT_MS,
-        )
+        return true
     }
 
     // ------------------------------------------------------------------
@@ -2916,7 +2790,7 @@ class MusicWatchdogService : Service() {
         // (uscita non ammessa, musica in riproduzione, chiamata, silenzio, pausa)
         // lo cancellano subito, anche con un tentativo in corso o in finestra
         // di tolleranza: per questo sta prima dei ritorni qui sotto.
-        syncLaunchFallback()
+        launchFallbackNotifier.syncLaunchFallback()
         // Sul dispositivo attivo con «Ignora le ore di silenzio» (Piano N° 16) la fascia non
         // blocca: riga QUIET e allarme qui sopra restano quelli della fascia.
         val quietHere = QuietHoursPolicy.appliesTo(quietState.quiet, effectiveFor(activeKey).ignoreQuietHours)
@@ -3212,12 +3086,12 @@ class MusicWatchdogService : Service() {
         homeReturnRunner.clearHomeReturn()
         // Candidato dell'avviso (Piano N° 39): si riarma in questo tentativo, se
         // serve; la finestra del tocco attiva ora appartiene a questo tentativo.
-        launchFallbackCandidate = null
+        launchFallbackNotifier.launchFallbackCandidate = null
         if (LaunchFallbackPolicy.tapWindowActive(
-                launchFallbackTapUntilMs, SystemClock.elapsedRealtime(),
+                launchFallbackNotifier.launchFallbackTapUntilMs, SystemClock.elapsedRealtime(),
             )
         ) {
-            launchFallbackTapAttemptSeq = attemptSeq
+            launchFallbackNotifier.launchFallbackTapAttemptSeq = attemptSeq
         }
         browserTargets = emptyList()
         keptKind = null
@@ -3263,7 +3137,7 @@ class MusicWatchdogService : Service() {
         // Tocco sull'avviso (Piano N° 39): app già aperta dall'attività, si va
         // a openAndPlay senza guardare il backoff. Finestra scaduta: flusso normale.
         if (LaunchFallbackPolicy.tapOpened(
-                launchFallbackTapUntilMs, launchFallbackTapPkg, pkg, SystemClock.elapsedRealtime(),
+                launchFallbackNotifier.launchFallbackTapUntilMs, launchFallbackNotifier.launchFallbackTapPkg, pkg, SystemClock.elapsedRealtime(),
             ) && attemptCanOpenApp
         ) {
             openAndPlay(app, pkg)
@@ -3544,13 +3418,13 @@ class MusicWatchdogService : Service() {
         val otherPrivilege = music.hasBackgroundLaunchPrivilege()
         val step = LaunchFallbackPolicy.openStep(
             LaunchFallbackPolicy.tapOpened(
-                launchFallbackTapUntilMs, launchFallbackTapPkg, pkg, SystemClock.elapsedRealtime(),
+                launchFallbackNotifier.launchFallbackTapUntilMs, launchFallbackNotifier.launchFallbackTapPkg, pkg, SystemClock.elapsedRealtime(),
             ),
             attemptCanOpenApp, backoffCanLaunch, otherPrivilege,
         )
         if (step == LaunchOpenStep.TAP_ALREADY_OPEN) {
-            launchFallbackTapUntilMs = 0L
-            launchFallbackTapPkg = ""
+            launchFallbackNotifier.launchFallbackTapUntilMs = 0L
+            launchFallbackNotifier.launchFallbackTapPkg = ""
             awaitAfterOpen(app, pkg, HomeReturnPolicy.Source.TAP)
             return
         }
@@ -3605,7 +3479,7 @@ class MusicWatchdogService : Service() {
                     if (decision == UrlOpenDecision.BLOCKED && !hasPrivilege &&
                         backoffCanLaunch && guardsPass && targetPresent == true
                     ) {
-                        launchFallbackCandidate = LaunchFallbackPolicy.arm(
+                        launchFallbackNotifier.launchFallbackCandidate = LaunchFallbackPolicy.arm(
                             attemptSeq = attemptSeq,
                             pkg = pkg,
                             label = app.label,
@@ -3615,8 +3489,8 @@ class MusicWatchdogService : Service() {
                             dispatch = null,
                             launchIntentPresent = true,
                             launchRecorded = false,
-                            suppressRearm = launchFallbackTapAttemptSeq == attemptSeq,
-                        ) ?: launchFallbackCandidate
+                            suppressRearm = launchFallbackNotifier.launchFallbackTapAttemptSeq == attemptSeq,
+                        ) ?: launchFallbackNotifier.launchFallbackCandidate
                     }
                     playThenVerify(app, pkg, budget.methods.toSet(), waitExtra)
                     return
@@ -3640,7 +3514,7 @@ class MusicWatchdogService : Service() {
             // presentato solo a fine tentativo senza musica e con le guardie
             // fresche di allora. Intent assente nonostante l'app apribile è
             // escluso: il tocco non lo farebbe comparire.
-            launchFallbackCandidate = LaunchFallbackPolicy.arm(
+            launchFallbackNotifier.launchFallbackCandidate = LaunchFallbackPolicy.arm(
                 attemptSeq = attemptSeq,
                 pkg = pkg,
                 label = app.label,
@@ -3650,7 +3524,7 @@ class MusicWatchdogService : Service() {
                 dispatch = dispatch,
                 launchIntentPresent = launchIntentPresent,
                 launchRecorded = budget.launches > launchesBefore,
-            ) ?: launchFallbackCandidate
+            ) ?: launchFallbackNotifier.launchFallbackCandidate
             if (dispatch != LaunchDispatch.FAILED) {
                 awaitAfterOpen(
                     app, pkg, HomeReturnPolicy.Source.LAUNCH,
@@ -3663,7 +3537,7 @@ class MusicWatchdogService : Service() {
             // impossibile), salvo finestra del tocco scaduta prima
             // dell'invio in questo tentativo (niente ri-notifica
             // dell'episodio appena toccato).
-            launchFallbackCandidate = LaunchFallbackPolicy.arm(
+            launchFallbackNotifier.launchFallbackCandidate = LaunchFallbackPolicy.arm(
                 attemptSeq = attemptSeq,
                 pkg = pkg,
                 label = app.label,
@@ -3673,8 +3547,8 @@ class MusicWatchdogService : Service() {
                 dispatch = null,
                 launchIntentPresent = music.hasLaunchIntent(pkg),
                 launchRecorded = false,
-                suppressRearm = launchFallbackTapAttemptSeq == attemptSeq,
-            ) ?: launchFallbackCandidate
+                suppressRearm = launchFallbackNotifier.launchFallbackTapAttemptSeq == attemptSeq,
+            ) ?: launchFallbackNotifier.launchFallbackCandidate
         }
         playThenVerify(app, pkg, budget.methods.toSet())
     }
@@ -3744,7 +3618,7 @@ class MusicWatchdogService : Service() {
             }
             return
         }
-        launchFallbackCandidate = LaunchFallbackPolicy.arm(
+        launchFallbackNotifier.launchFallbackCandidate = LaunchFallbackPolicy.arm(
             attemptSeq = attemptSeq,
             pkg = pkg,
             label = app.label,
@@ -3754,7 +3628,7 @@ class MusicWatchdogService : Service() {
             dispatch = dispatch,
             launchIntentPresent = true,
             launchRecorded = budget.urls > urlsBefore,
-        ) ?: launchFallbackCandidate
+        ) ?: launchFallbackNotifier.launchFallbackCandidate
         playThenVerify(app, pkg, budget.methods.toSet())
     }
 
@@ -4063,7 +3937,7 @@ class MusicWatchdogService : Service() {
         watchSelectedSession()
         if (!attemptInProgress) return
         // Musica partita: avviso di ripartenza cancellato (Piano N° 39).
-        clearLaunchFallback()
+        launchFallbackNotifier.clearLaunchFallback()
         clearRelaunchBackoff()
         // Rampa del volume (Piano N° 28) solo da qui, dopo PLAYING.
         attemptPlayingSeen = true
@@ -4358,7 +4232,7 @@ class MusicWatchdogService : Service() {
         onAttemptFinished(budget.outcome(result, SystemClock.elapsedRealtime()), closedKept)
         // Avviso di ripartenza (Piano N° 39): solo qui, a fine tentativo,
         // candidato di questo tentativo e guardie fresche.
-        maybePresentLaunchFallback(result)
+        launchFallbackNotifier.maybePresentLaunchFallback(result)
     }
 
     /** Riepilogo del tentativo: log, registro «Ultimi comandi» e metodo ricordato, scritti una volta. */
@@ -4491,7 +4365,7 @@ class MusicWatchdogService : Service() {
                     // Fascia iniziata durante il tentativo (Piano N° 16): annullato al primo
                     // passo, prima di qualunque altro comando. Avviso di ripartenza
                     // cancellato all'ingresso nella fascia (Piano N° 39).
-                    clearLaunchFallback()
+                    launchFallbackNotifier.clearLaunchFallback()
                     cancelAttempt(quietStatus())
                     updateWakeLock()
                 } else {
@@ -4508,7 +4382,7 @@ class MusicWatchdogService : Service() {
         // Snapshot pagina scelta azzerato ad annullamento e distruzione (Piano N° 33).
         attemptBrowserUrl = null
         // Tentativo annullato: nessun avviso di ripartenza da questo tentativo.
-        launchFallbackCandidate = null
+        launchFallbackNotifier.launchFallbackCandidate = null
         // Tentativo annullato: candidato e pending Home azzerati (Piano N° 40).
         homeReturnRunner.clearHomeReturn()
         // Osservazione del brano annullata senza riga e confronto scartato (N° 22):
@@ -4802,8 +4676,6 @@ class MusicWatchdogService : Service() {
         private val LOSS_TOKEN = Any()
         /** Segna il secondo controllo dell'uscita dopo una rimozione. */
         private val ROUTING_TOKEN = Any()
-        /** Segna la scadenza dell'avviso di ripartenza (Piano N° 39). */
-        private val LAUNCH_FALLBACK_TOKEN = Any()
         /** Segna gli stadi dell'osservazione del brano (Piano N° 22). */
         private val TRACK_TOKEN = Any()
         /** Attesa dopo l'ultimo cambio di riproduzione prima di guardare il flusso audio. */

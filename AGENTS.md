@@ -26,7 +26,8 @@ Avvio della musica e comandi → [docs/avvio-e-comandi.md](docs/avvio-e-comandi.
 - `EmptyResumePolicy.kt` (`EmptyResumePolicy`, `EmptyCommandPolicy`, `PlaylistUriPolicy`): cosa fare senza niente da riprendere, per dispositivo (ricerca vuota o playlist).
 - `CommandableAppsPolicy.kt`, `DefaultMusicAppPolicy.kt`: app comandabili e app musicale predefinita.
 - `LaunchDispatch.kt` (`LaunchDispatchPolicy`): apertura in background (Piano N° 23), `LaunchFallbackPolicy.kt`, `HomeReturnPolicy.kt`.
-- `HomeReturnRunner.kt` (con `HomeReturnHost`): ritorno alla Home (Piano N° 40) tolto dal servizio (Piano N° 69, passo 6).
+- `HomeReturnRunner.kt` (con `HomeReturnHost`), `LaunchFallbackNotifier.kt` (con `LaunchFallbackHost`): ritorno alla Home
+  (Piano N° 40) e avviso di ripartenza (Piano N° 39) tolti dal servizio (Piano N° 69, passo 6); la notifica Android resta nel servizio.
 - `LaunchBridgePolicy.kt`, `LaunchBridgeActivity.kt`: apertura con il telefono bloccato, opzione «Accendi lo schermo per aprire l'app» (Piano N° 38).
 - `CompanionWakePolicy.kt`, `CompanionWakeManager.kt`, `CompanionWakeService.kt`: risveglio companion.
 

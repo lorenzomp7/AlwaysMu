@@ -183,6 +183,16 @@ In ordine di rischio crescente, ognuna con i suoi test di caratterizzazione:
    `homeReturnPending !== pending` del fuoco. Prova sul Pixel: apertura dell'app con Home sì/no per dispositivo.
 2. **Avviso di ripartenza** (3560–3789) → `LaunchFallbackNotifier`: notifica, episodio,
    tocco via attività. Pixel: overlay negato, tocco entro 10 s. Rischio basso.
+   Stato: **fatto, da provare** sul Pixel (Piano N° 69, passo 6.2, E7): `LaunchFallbackNotifier.kt` (con
+   `LaunchFallbackHost`), `LaunchFallbackNotifierTest` e `FakeLaunchFallbackHost`. Corpi spostati parola per parola con le
+   stesse sostituzioni di 6.1, più `Build.VERSION.SDK_INT` → `host.sdkInt`, `getSystemService(...)?.cancel(...)` →
+   `host.cancelLaunchFallbackNotification()` e `canPresentLaunchFallback()` → `host.canPresentLaunchFallback()`.
+   Deviazione: `presentLaunchFallback` è divisa. Stato, riga, scadenza e ordine restano nel notifier; costruzione e invio
+   della notifica (le righe da `val text` al `notify`) passano parola per parola in `notifyLaunchFallback` del servizio,
+   che torna `false` al posto del ramo `catch` (clear, riga NONOTIF e flush restano nel notifier, stesso ordine).
+   `canPresentLaunchFallback`, `launchFallbackAction`, canale e costanti restano nel servizio. Non testate (non
+   raggiungibili): le guardie di identità del servizio. Prova sul Pixel: overlay negato con avviso, tocco entro 10 s
+   (apertura, Play, nessun nuovo avviso), chiusura con swipe, scadenza dopo 60 s e notifiche spente (riga NONOTIF).
 3. **Fasce di silenzio e allarmi** (3944–4035) → `QuietAndSnoozeAlarms`. Pixel: fascia che inizia
    a schermo spento; pausa 1 h. Rischio medio (allarmi).
 4. **«Chiedi alla connessione»** (3125–3559) → `AskOnConnectFlow`. Pixel: domanda alla

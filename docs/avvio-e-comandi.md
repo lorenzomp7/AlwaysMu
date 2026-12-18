@@ -455,7 +455,14 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   con riga TIMEOUT. Registro `LNCH` SHOWN|TAP|DISMISS|TIMEOUT|NONOTIF con pacchetto, value =
   ms di presentazione per TAP/TIMEOUT, mai etichette/dispositivi. Test JVM
   `LaunchFallbackPolicyTest`/`EventLogFormatTest`, guardie in
-  `scripts/test_launch_fallback.py` (anche Piano N° 23).
+  `scripts/test_launch_fallback.py` (anche Piano N° 23). Dal Piano N° 69, passo 6: candidato,
+  episodio, scadenza dei 60 s (token `LAUNCH_FALLBACK_TOKEN` nel `companion object`), finestra
+  del tocco, `clearLaunchFallback`, `syncLaunchFallback`, tocco, chiusura e presentazione stanno
+  in `LaunchFallbackNotifier.kt` (con `LaunchFallbackHost`, senza import Android); il servizio lo
+  crea in `onCreate` e lo chiama con `launchFallbackNotifier.` agli stessi punti di prima. La parte
+  Android resta nel servizio dietro l'host: `canPresentLaunchFallback` (notifiche e canale),
+  `launchFallbackAction` e `notifyLaunchFallback` (costruzione e invio della notifica id 4),
+  costanti e canale. Test JVM `LaunchFallbackNotifierTest` (con `FakeLaunchFallbackHost`).
 - `HomeReturnPolicy.kt` (pura e testata): ritorno alla Home dopo l'avvio
   (Piano N° 40). Aggiornamento del 13/12/2026: anche per dispositivo, `optInEnabled` =
   `effectiveFor(attemptKey).homeReturn` (campo `home` di AMDEV8, riga a 3 stati «Dopo l'avvio
