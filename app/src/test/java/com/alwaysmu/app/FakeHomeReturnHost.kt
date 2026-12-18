@@ -30,7 +30,7 @@ class FakeHomeReturnHost : HomeReturnHost {
     var ownForeground = false
     var homeResult = LaunchDispatch.PI
 
-    /** Letto alla seconda lettura dell'orologio: lo scrive il test se serve (es. goHome che impiega tempo). */
+    /** Hook chiamato dentro `goHome()`: il test lo usa per far passare tempo (es. goHome che impiega tempo). */
     var onGoHome: (() -> Unit)? = null
 
     val events = mutableListOf<String>()

@@ -17,7 +17,7 @@ import org.junit.Test
 class LaunchFallbackNotifierTest {
 
     private val pkg = "com.music"
-    private val label = "Musica"
+    private val label = "EtichettaPrivata"
     private val token = LaunchFallbackNotifier.LAUNCH_FALLBACK_TOKEN
     private val timeout = LaunchFallbackPolicy.NOTIFICATION_TIMEOUT_MS
 
@@ -114,8 +114,25 @@ class LaunchFallbackNotifierTest {
 
     @Test
     fun ilRegistroNonContieneMaiLEtichetta() {
+        // SHOWN e TAP
         present()
         n.onLaunchFallbackTap(1L, LaunchDispatch.PI)
+        // SHOWN e DISMISS
+        present()
+        n.onLaunchFallbackDismiss(2L)
+        // SHOWN e TIMEOUT
+        present()
+        scheduler.advanceBy(timeout)
+        // NONOTIF: notifiche spente e invio rifiutato
+        host.canPresent = false
+        arm()
+        n.maybePresentLaunchFallback(AttemptResult.NO_MUSIC)
+        host.canPresent = true
+        host.notifyResult = false
+        arm()
+        n.maybePresentLaunchFallback(AttemptResult.NO_MUSIC)
+        val details = host.logs.map { it[2] }
+        for (d in listOf("SHOWN", "TAP", "DISMISS", "TIMEOUT", "NONOTIF")) assertTrue(d, d in details)
         for (row in host.logs) assertFalse(row.toString(), row.toString().contains(label))
     }
 
@@ -630,5 +647,82 @@ class LaunchFallbackNotifierTest {
         n.clearLaunchFallback("TAP")
         assertEquals(candidate(), n.launchFallbackCandidate)
         assertEquals(-1, n.launchFallbackTapAttemptSeq)
+    }
+
+    @Test
+    fun syncALaScadenzaMenoUnMillisecondoNonToccaLEpisodio() {
+        present()
+        host.logs.clear()
+        clock.advance(timeout - 1)
+        n.syncLaunchFallback()
+        assertEquals(1L, n.launchFallbackEpisodeId)
+        assertTrue(host.logs.isEmpty())
+        assertEquals(0, host.cancelCalls)
+        assertEquals(1, scheduler.pendingCount(token))
+    }
+
+    @Test
+    fun syncClearSilenziosoConPausaATempo() = syncSilent { host.snoozeUntil = 1_000_000L }
+
+    @Test
+    fun clearConOrologioIndietroScriveValoreZeroNonNegativo() {
+        present()
+        host.logs.clear()
+        clock.now = 500L
+        n.clearLaunchFallback("TAP")
+        assertEquals(listOf(log("TAP", 0L)), host.logs)
+    }
+
+    @Test
+    fun scadenzaAnticipataDiUnSoloMillisecondoRiprogrammaAUnMillisecondo() {
+        val c = FakeClock(1000L)
+        val s = object : Scheduler {
+            val tasks = mutableListOf<Triple<Any, Long, () -> Unit>>()
+            override fun postDelayed(token: Any, delayMs: Long, block: () -> Unit) {
+                tasks.add(Triple(token, delayMs, block))
+            }
+
+            override fun cancel(token: Any) {
+                tasks.removeAll { it.first === token }
+            }
+        }
+        val h = FakeLaunchFallbackHost()
+        val notifier = LaunchFallbackNotifier(hw, c, s, h)
+        notifier.launchFallbackCandidate = candidate()
+        notifier.maybePresentLaunchFallback(AttemptResult.NO_MUSIC)
+        c.now = 1000L + timeout - 1
+        val first = s.tasks.single()
+        s.tasks.clear()
+        first.third()
+        assertEquals(1L, notifier.launchFallbackEpisodeId)
+        assertEquals(listOf(1L), s.tasks.map { it.second })
+        assertTrue(h.logs.none { it[2] == "TIMEOUT" })
+    }
+
+    @Test
+    fun ordineDelleChiamateConEpisodioVecchioScaduto_syncPoiDropStaleSnoozePoiDecisione() {
+        present()
+        clock.advance(timeout)
+        host.events.clear()
+        arm()
+        n.maybePresentLaunchFallback(AttemptResult.NO_MUSIC)
+        assertEquals(
+            listOf(
+                "dropStaleSnooze:61000", "startDecisionNow:61000", "log:LAUNCH,com.music,TIMEOUT,60000", "flush", "cancel",
+                "dropStaleSnooze:61000", "startDecisionNow:61000",
+            ),
+            host.events.take(7),
+        )
+    }
+
+    @Test
+    fun senzaCandidatoUnEpisodioScadutoNonVieneToccatoDallaPresentazione() {
+        present()
+        clock.advance(timeout)
+        host.logs.clear()
+        host.events.clear()
+        n.maybePresentLaunchFallback(AttemptResult.NO_MUSIC)
+        assertTrue(host.events.isEmpty())
+        assertEquals(1L, n.launchFallbackEpisodeId)
     }
 }

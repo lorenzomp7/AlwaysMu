@@ -508,7 +508,9 @@ class HomeReturnRunnerTest {
         fire()
         assertEquals(listOf(Triple(2500L, OutputKind.BLUETOOTH, key as DeviceKey?)), host.decisionArgs)
         assertEquals(listOf(2500L), host.staleSnoozeNows)
-        // programmazione + fuoco: l'opt-in si rilegge due volte (arm, schedule non lo legge se non scaduto, fuoco due)
+        // una lettura dell'opt-in all'armamento e una al fuoco (la programmazione non lo legge se non è scaduto),
+        // sempre con la chiave del tentativo
+        assertEquals(2, host.effectiveKeys.size)
         assertTrue(host.effectiveKeys.all { it == key })
     }
 
@@ -520,6 +522,17 @@ class HomeReturnRunnerTest {
         fire()
         assertEquals(listOf(Triple(2500L, OutputKind.BLUETOOTH, other as DeviceKey?)), host.decisionArgs)
         assertEquals(1, host.goHomeCalls)
+    }
+
+    @Test
+    fun laChiaveFrescaSenzaUscitaInstradataUsaLUltimaConnessaENonQuellaDelTentativo() {
+        hw.routedKey = null
+        host.attemptKey = other
+        host.lastConnectedKey = key
+        fire()
+        assertEquals(listOf(Triple(2500L, OutputKind.BLUETOOTH, key as DeviceKey?)), host.decisionArgs)
+        assertEquals(0, host.goHomeCalls)
+        assertEquals(listOf(log("SKIP_CHANGED", 1500L)), host.logs)
     }
 
     @Test

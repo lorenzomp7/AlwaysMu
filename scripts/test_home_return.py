@@ -10,6 +10,7 @@ dedicato, testi italiani con il limite dichiarato. La matrice delle
 guardie e i confini sono nei test JVM HomeReturnPolicyTest.
 """
 
+import re
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -237,6 +238,89 @@ class RegistroTest(unittest.TestCase):
             self.assertIn(detail, event_log)
         self.assertIn("Home richiesta dopo l'avvio", event_log)
         self.assertIn("Home non richiesta", event_log)
+
+
+class CablaggioServizioTest(unittest.TestCase):
+    """Punti di chiamata del servizio verso HomeReturnRunner (Piano N° 69, passo 6): stessa funzione
+    del servizio di prima, nessuna chiamata persa o spostata. QA G14: un test sui conteggi non basta."""
+
+    ATTESI = sorted([
+        ("clearHomeReturn", "pauseConfirmRunnable"), ("clearHomeReturn", "onStartCommand"),
+        ("clearHomeReturn", "onStartCommand"),
+        ("clearHomeReturn", "onDestroy"), ("clearHomeReturn", "onModeChanged"),
+        ("clearHomeReturn", "onCallSeen"), ("clearHomeReturn", "snooze"),
+        ("clearHomeReturn", "runCheck"), ("clearHomeReturn", "runCheck"),
+        ("clearHomeReturn", "startPlayback"), ("clearHomeReturn", "finishAttempt"),
+        ("clearHomeReturn", "cancelAttempt"),
+        ("armHomeReturn", "awaitAfterOpen"), ("armHomeReturn", "openChosenPageAndPlay"),
+        ("armHomeReturn", "sendSearch"), ("armHomeReturn", "sendSearch"),
+        ("scheduleHomeReturn", "finishPlaying"),
+    ])
+
+    HOST_ATTESO = [
+        "override val attemptSeq: Int get() = this@MusicWatchdogService.attemptSeq",
+        "override val attemptInProgress: Boolean get() = this@MusicWatchdogService.attemptInProgress",
+        "override val attemptKey: DeviceKey? get() = this@MusicWatchdogService.attemptKey",
+        "override val lastConnectedKey: DeviceKey? get() = this@MusicWatchdogService.lastConnectedKey",
+        "override val destroyed: Boolean get() = this@MusicWatchdogService.destroyed",
+        "override val serviceEnabled: Boolean get() = prefs.enabled",
+        "override val snoozeUntil: Long get() = prefs.snoozeUntil",
+        "override val snoozeUntilReconnect: Boolean get() = prefs.snoozeUntilReconnect",
+        "override val hasMediaListener: Boolean get() = BuildConfig.HAS_MEDIA_LISTENER",
+        "override fun effectiveFor(key: DeviceKey?): EffectiveSettings = this@MusicWatchdogService.effectiveFor(key)",
+        "override fun effectivePackage(): String? = this@MusicWatchdogService.effectivePackage()",
+        "override fun isQuietNow(): Boolean = this@MusicWatchdogService.isQuietNow()",
+        "override fun dropStaleSnooze(now: Long) = this@MusicWatchdogService.dropStaleSnooze(now)",
+        "override fun startDecision(now: Long, kind: OutputKind, key: DeviceKey?): OutputDecision = this@MusicWatchdogService.startDecision(now, kind, key)",
+        "override fun isInteractiveFailClosed(): Boolean = music.isInteractiveFailClosed()",
+        "override fun isKeyguardLocked(): Boolean = music.isKeyguardLocked()",
+        "override fun isCallLikeAudio(): Boolean = music.isCallLikeAudio()",
+        "override fun hasNotificationAccess(): Boolean = music.hasNotificationAccess()",
+        "override fun playbackPhase(): PlaybackPhase = music.playbackPhase()",
+        "override fun playingPackage(): String? = music.playingPackage()",
+        "override fun isOwnAppForeground(): Boolean = music.isOwnAppForeground()",
+        "override fun goHome(): LaunchDispatch = music.goHome()",
+        "override fun log(type: LogType, pkg: String, detail: String, value: Long) = this@MusicWatchdogService.log(type, pkg, detail, value)",
+        "override fun flushLog() = this@MusicWatchdogService.flushLog()",
+    ]
+
+    @staticmethod
+    def _sostegni(servizio, nome, interfaccia):
+        inizio = servizio.index("private val " + nome + " = object : " + interfaccia + " {")
+        blocco = servizio[inizio:servizio.index("\n    }\n", inizio)]
+        testo = " ".join(blocco.split("{", 1)[1].split())
+        return [p.strip() for p in re.split(r" (?=override )", " " + testo.strip()) if p.strip()]
+
+    def test_host_delega_al_servizio_come_prima(self):
+        servizio = (KT / "MusicWatchdogService.kt").read_text(encoding="utf-8")
+        self.assertEqual(self._sostegni(servizio, "homeReturnHost", "HomeReturnHost"), self.HOST_ATTESO)
+
+    def test_punti_di_chiamata_per_funzione(self):
+        import re
+        intestazione = re.compile(
+            r"^    (?:(?:private|override|internal|protected) )*(?:fun|val|var) (?:<[^>]*> )?(\w+)")
+        chiamata = re.compile(r"homeReturnRunner\.(clearHomeReturn|armHomeReturn|scheduleHomeReturn)\(")
+        trovate, corrente = [], None
+        for riga in sorgente("MusicWatchdogService.kt").split("\n"):
+            m = intestazione.match(riga)
+            if m:
+                corrente = m.group(1)
+            for c in chiamata.finditer(riga):
+                trovate.append((c.group(1), corrente))
+        # clearHomeReturn: i 12 punti del piano; armHomeReturn 4; scheduleHomeReturn 1.
+        self.assertEqual(sorted(trovate), self.ATTESI)
+
+    def test_creazione_in_on_create_prima_dei_callback(self):
+        servizio = sorgente("MusicWatchdogService.kt")
+        creazione = servizio.index("homeReturnRunner = HomeReturnRunner(")
+        self.assertGreater(creazione, servizio.index("override fun onCreate()"))
+        self.assertLess(creazione, servizio.index("music.registerOutputCallback("))
+        self.assertLess(creazione, servizio.index("music.registerPlaybackCallback("))
+        self.assertEqual(servizio.count("homeReturnRunner = HomeReturnRunner("), 1)
+        self.assertIn("private lateinit var homeReturnRunner: HomeReturnRunner", servizio)
+        self.assertIn(
+            "homeReturnRunner = HomeReturnRunner(music, SystemClockClock, "
+            "HandlerScheduler(handler), homeReturnHost)", servizio)
 
 
 if __name__ == "__main__":

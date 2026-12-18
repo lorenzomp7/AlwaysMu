@@ -190,8 +190,9 @@ In ordine di rischio crescente, ognuna con i suoi test di caratterizzazione:
    Deviazione: `presentLaunchFallback` è divisa. Stato, riga, scadenza e ordine restano nel notifier; costruzione e invio
    della notifica (le righe da `val text` al `notify`) passano parola per parola in `notifyLaunchFallback` del servizio,
    che torna `false` al posto del ramo `catch` (clear, riga NONOTIF e flush restano nel notifier, stesso ordine).
-   `canPresentLaunchFallback`, `launchFallbackAction`, canale e costanti restano nel servizio. Non testate (non
-   raggiungibili): le guardie di identità del servizio. Prova sul Pixel: overlay negato con avviso, tocco entro 10 s
+   `canPresentLaunchFallback`, `launchFallbackAction`, canale e costanti restano nel servizio. Non testata (non
+   raggiungibile): la guardia `episodeId != launchFallbackEpisodeId` in `onLaunchFallbackTimeout`, perché ogni
+   clear o nuova presentazione cancella il token. Prova sul Pixel: overlay negato con avviso, tocco entro 10 s
    (apertura, Play, nessun nuovo avviso), chiusura con swipe, scadenza dopo 60 s e notifiche spente (riga NONOTIF).
 3. **Fasce di silenzio e allarmi** (3944–4035) → `QuietAndSnoozeAlarms`. Pixel: fascia che inizia
    a schermo spento; pausa 1 h. Rischio medio (allarmi).

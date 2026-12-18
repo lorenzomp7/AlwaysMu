@@ -333,5 +333,91 @@ class AvvisoTest(unittest.TestCase):
             "HandlerScheduler(handler), launchFallbackHost)", self.servizio)
 
 
+class CablaggioServizioTest(unittest.TestCase):
+    """Punti di chiamata del servizio verso LaunchFallbackNotifier (Piano N° 69, passo 6): stessa
+    funzione del servizio di prima, nessuna chiamata persa o spostata. QA G14."""
+
+    ATTESI = sorted([
+        ("syncLaunchFallback", "pauseProbeRunnable"), ("syncLaunchFallback", "runCheck"),
+        ("clearLaunchFallback", "pauseConfirmRunnable"), ("clearLaunchFallback", "onCreate"),
+        ("clearLaunchFallback", "onStartCommand"), ("clearLaunchFallback", "onStartCommand"),
+        ("clearLaunchFallback", "onStartCommand"), ("clearLaunchFallback", "onStartCommand"),
+        ("clearLaunchFallback", "onDestroy"), ("clearLaunchFallback", "onCallSeen"),
+        ("clearLaunchFallback", "snooze"), ("clearLaunchFallback", "onSessionState"),
+        ("clearLaunchFallback", "finishPlaying"), ("clearLaunchFallback", "postAttempt"),
+        ("onLaunchFallbackTap", "onStartCommand"), ("onLaunchFallbackDismiss", "onStartCommand"),
+        ("maybePresentLaunchFallback", "finishAttempt"),
+    ])
+
+    HOST_ATTESO = [
+        "override val attemptSeq: Int get() = this@MusicWatchdogService.attemptSeq",
+        "override val attemptInProgress: Boolean get() = this@MusicWatchdogService.attemptInProgress",
+        "override val destroyed: Boolean get() = this@MusicWatchdogService.destroyed",
+        "override val serviceEnabled: Boolean get() = prefs.enabled",
+        "override val snoozeUntil: Long get() = prefs.snoozeUntil",
+        "override val snoozeUntilReconnect: Boolean get() = prefs.snoozeUntilReconnect",
+        "override val askEpisode: AskEpisode get() = this@MusicWatchdogService.askEpisode",
+        "override val askPendingKeys: Set<DeviceKey> get() = this@MusicWatchdogService.askPendingKeys",
+        "override val sessionErrorSince: Long? get() = this@MusicWatchdogService.sessionErrorSince",
+        "override val sdkInt: Int get() = Build.VERSION.SDK_INT",
+        "override fun isQuietNow(): Boolean = this@MusicWatchdogService.isQuietNow()",
+        "override fun dropStaleSnooze(now: Long) = this@MusicWatchdogService.dropStaleSnooze(now)",
+        "override fun startDecisionNow(now: Long): OutputDecision = this@MusicWatchdogService.startDecisionNow(now)",
+        "override fun isAnyMusicPlaying(): Boolean = music.isAnyMusicPlaying()",
+        "override fun playbackPhase(): PlaybackPhase = music.playbackPhase()",
+        "override fun canPresentLaunchFallback(): Boolean = this@MusicWatchdogService.canPresentLaunchFallback()",
+        "override fun notifyLaunchFallback(episodeId: Long, candidate: LaunchFallbackPolicy.Candidate): Boolean = this@MusicWatchdogService.notifyLaunchFallback(episodeId, candidate)",
+        "override fun cancelLaunchFallbackNotification() { getSystemService(NotificationManager::class.java)?.cancel(LAUNCH_FALLBACK_NOTIFICATION_ID) }",
+        "override fun log(type: LogType, pkg: String, detail: String, value: Long) = this@MusicWatchdogService.log(type, pkg, detail, value)",
+        "override fun flushLog() = this@MusicWatchdogService.flushLog()",
+    ]
+
+    @staticmethod
+    def _sostegni(servizio, nome, interfaccia):
+        inizio = servizio.index("private val " + nome + " = object : " + interfaccia + " {")
+        blocco = servizio[inizio:servizio.index("\n    }\n", inizio)]
+        testo = " ".join(blocco.split("{", 1)[1].split())
+        return [p.strip() for p in re.split(r" (?=override )", " " + testo.strip()) if p.strip()]
+
+    def test_host_delega_al_servizio_come_prima(self):
+        servizio = (KT / "MusicWatchdogService.kt").read_text(encoding="utf-8")
+        self.assertEqual(self._sostegni(servizio, "launchFallbackHost", "LaunchFallbackHost"), self.HOST_ATTESO)
+
+    def test_notifica_android_resta_nel_servizio_con_catch_che_restituisce_false(self):
+        servizio = (KT / "MusicWatchdogService.kt").read_text(encoding="utf-8")
+        nota = servizio[servizio.index("private fun notifyLaunchFallback"):]
+        nota = nota[:nota.index("// ------------------------------------------------------------------")]
+        self.assertIn("effectiveFor(activeKey).ignoreQuietHours", nota)
+        catch = nota[nota.index("catch (_: Exception)"):]
+        self.assertIn("return false", catch)
+        self.assertNotIn("return true", catch[:catch.index("}")])
+        self.assertTrue(nota.rstrip().endswith("return true\n    }"))
+
+    def test_punti_di_chiamata_per_funzione(self):
+        intestazione = re.compile(
+            r"^    (?:(?:private|override|internal|protected) )*(?:fun|val|var) (?:<[^>]*> )?(\w+)")
+        chiamata = re.compile(
+            r"launchFallbackNotifier\.(clearLaunchFallback|syncLaunchFallback|onLaunchFallbackTap"
+            r"|onLaunchFallbackDismiss|maybePresentLaunchFallback)\(")
+        servizio = (KT / "MusicWatchdogService.kt").read_text(encoding="utf-8")
+        trovate, corrente = [], None
+        for riga in servizio.split("\n"):
+            m = intestazione.match(riga)
+            if m:
+                corrente = m.group(1)
+            for c in chiamata.finditer(riga):
+                trovate.append((c.group(1), corrente))
+        self.assertEqual(sorted(trovate), self.ATTESI)
+
+    def test_creazione_in_on_create_prima_dei_callback(self):
+        servizio = (KT / "MusicWatchdogService.kt").read_text(encoding="utf-8")
+        creazione = servizio.index("launchFallbackNotifier = LaunchFallbackNotifier(")
+        self.assertGreater(creazione, servizio.index("override fun onCreate()"))
+        self.assertLess(creazione, servizio.index("music.registerOutputCallback("))
+        self.assertLess(creazione, servizio.index("music.registerPlaybackCallback("))
+        self.assertEqual(servizio.count("launchFallbackNotifier = LaunchFallbackNotifier("), 1)
+        self.assertIn("private lateinit var launchFallbackNotifier: LaunchFallbackNotifier", servizio)
+
+
 if __name__ == "__main__":
     unittest.main()
