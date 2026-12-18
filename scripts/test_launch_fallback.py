@@ -316,7 +316,7 @@ class AvvisoTest(unittest.TestCase):
         self.assertNotIn("HAS_MEDIA_LISTENER", self.policy)
         presenta = corpo(self.servizio, "private fun presentLaunchFallback",
                          "// ------------------------------------------------------------------\n"
-                         "    // Ritorno alla Home")
+                         "    // Ore di silenzio")
         self.assertNotIn("HAS_MEDIA_LISTENER", presenta)
 
 

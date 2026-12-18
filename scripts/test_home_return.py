@@ -40,9 +40,11 @@ class PrefsTest(unittest.TestCase):
         self.assertIn("val homeReturn: Boolean? = null", profili)
         self.assertIn("homeReturn = p?.homeReturn ?: g.homeReturn", profili)
         servizio = sorgente("MusicWatchdogService.kt")
+        # L'opt-in per il tentativo si legge nel runner (Piano N° 69, passo 6); le
+        # generali restano nel servizio.
         self.assertIn(
             "private fun homeReturnEnabledForAttempt(): Boolean = "
-            "effectiveFor(attemptKey).homeReturn", servizio)
+            "effectiveFor(attemptKey).homeReturn", sorgente("HomeReturnRunner.kt"))
         self.assertIn("homeReturn = prefs.homeReturnEnabled", servizio)
         devices = sorgente("DevicesActivity.kt")
         self.assertIn("R.id.profHome", devices)
@@ -111,7 +113,10 @@ class ServizioTest(unittest.TestCase):
         # Un solo punto di armamento, chiamato da openAndPlay (dispatch L
         # riuscito), openChosenPageAndPlay (dispatch U riuscito, Piano
         # N° 33) e sendSearch (invio riuscito): mai da altri comandi.
-        self.assertEqual(servizio.count("armHomeReturn("), 5)  # def + 4 chiamate (anche la playlist, N° 13)
+        # 4 chiamate nel servizio (anche la playlist, N° 13), la definizione sta nel runner.
+        self.assertEqual(servizio.count("homeReturnRunner.armHomeReturn("), 4)
+        self.assertEqual(servizio.count("armHomeReturn("), 4)
+        self.assertIn("fun armHomeReturn(", sorgente("HomeReturnRunner.kt"))
         open_and_play = corpo(
             servizio, "private fun openAndPlay", "private fun playThenVerify")
         self.assertIn("if (dispatch != LaunchDispatch.FAILED)", open_and_play)
@@ -127,10 +132,11 @@ class ServizioTest(unittest.TestCase):
         finish = corpo(
             servizio, "private fun finishPlaying", "private fun clearAttemptTrack")
         self.assertLess(finish.index("finishAttempt("),
-                        finish.index("scheduleHomeReturn(budget.pkg)"))
+                        finish.index("homeReturnRunner.scheduleHomeReturn(budget.pkg)"))
+        runner = sorgente("HomeReturnRunner.kt")
         schedule = corpo(
-            servizio, "private fun scheduleHomeReturn", "private fun fireHomeReturn")
-        self.assertIn("HOME_TOKEN, HomeReturnPolicy.HOME_DELAY_MS", schedule)
+            runner, "fun scheduleHomeReturn", "private fun fireHomeReturn")
+        self.assertIn("scheduler.postDelayed(HOME_TOKEN, HomeReturnPolicy.HOME_DELAY_MS)", schedule)
         self.assertNotIn("wakeLock", schedule)
         self.assertNotIn("acquire", schedule)
         # Il pending non tiene sveglia la CPU.
@@ -140,19 +146,25 @@ class ServizioTest(unittest.TestCase):
     def test_fuoco_guardie_fresche_e_log(self):
         servizio = sorgente("MusicWatchdogService.kt")
         fire = corpo(
-            servizio, "private fun fireHomeReturn", "// Ore di silenzio (Piano N° 16)")
+            sorgente("HomeReturnRunner.kt"), "private fun fireHomeReturn", "companion object")
         for guardia in (
-            "homeReturnEnabledForAttempt()", "prefs.enabled", "destroyed",
-            "music.isInteractiveFailClosed()", "music.isKeyguardLocked()",
-            "music.isInCall()", "music.isCallLikeAudio()", "isQuietNow()",
+            "homeReturnEnabledForAttempt()", "host.serviceEnabled", "destroyed",
+            "host.isInteractiveFailClosed()", "host.isKeyguardLocked()",
+            "music.isInCall()", "host.isCallLikeAudio()", "isQuietNow()",
             "SnoozePolicy.isActive", "effectivePackage()", "OutputDecision.ALLOW",
-            "deviceKeyChanged", "music.playbackPhase()",
-            "BuildConfig.HAS_MEDIA_LISTENER && music.hasNotificationAccess()",
-            "music.playingPackage()", "music.isOwnAppForeground()",
+            "deviceKeyChanged", "host.playbackPhase()",
+            "host.hasMediaListener && host.hasNotificationAccess()",
+            "host.playingPackage()", "host.isOwnAppForeground()",
             "homeReturnLastSentAtMs",
         ):
             self.assertIn(guardia, fire)
-        self.assertIn("music.goHome()", fire)
+        self.assertIn("host.goHome()", fire)
+        # Il servizio collega l'host alle letture di sempre.
+        host = corpo(servizio, "private val homeReturnHost", "Ore di silenzio (Piano N° 16)")
+        self.assertIn("get() = BuildConfig.HAS_MEDIA_LISTENER", host)
+        self.assertIn("= music.goHome()", host)
+        self.assertIn("music.isInteractiveFailClosed()", host)
+        self.assertIn("music.isKeyguardLocked()", host)
         self.assertIn("candidate.source.sentDetail", fire)
         self.assertIn('"FAILED"', fire)
         # Nessun testo di stato dichiara la Home richiesta o mostrata.
@@ -160,22 +172,24 @@ class ServizioTest(unittest.TestCase):
 
     def test_cancellazioni_e_token(self):
         servizio = sorgente("MusicWatchdogService.kt")
-        self.assertIn("private val HOME_TOKEN = Any()", servizio)
+        runner = sorgente("HomeReturnRunner.kt")
+        self.assertIn("internal val HOME_TOKEN = Any()", runner)
+        self.assertNotIn("HOME_TOKEN", servizio)
         clear = corpo(
-            servizio, "private fun clearHomeReturn()", "private fun armHomeReturn")
+            runner, "fun clearHomeReturn()", "private fun homeReturnEnabledForAttempt")
         self.assertIn("homeReturnCandidate = null", clear)
         self.assertIn("homeReturnPending = null", clear)
-        self.assertIn("handler.removeCallbacksAndMessages(HOME_TOKEN)", clear)
+        self.assertIn("scheduler.cancel(HOME_TOKEN)", clear)
         # Nuovo tentativo, annullamento, fine senza musica, Ferma, distruzione,
         # chiamata, silenzio, pause: cancellazioni presenti in più punti.
-        self.assertGreaterEqual(servizio.count("clearHomeReturn()"), 10)
+        self.assertGreaterEqual(servizio.count("homeReturnRunner.clearHomeReturn()"), 10)
         finish_attempt = corpo(
             servizio, "private fun finishAttempt", "private fun onAttemptFinished")
         self.assertIn(
-            "if (result != AttemptResult.PLAYING) clearHomeReturn()", finish_attempt)
+            "if (result != AttemptResult.PLAYING) homeReturnRunner.clearHomeReturn()", finish_attempt)
         cancel = corpo(
             servizio, "private fun cancelAttempt", "// Wakelock")
-        self.assertIn("clearHomeReturn()", cancel)
+        self.assertIn("homeReturnRunner.clearHomeReturn()", cancel)
 
 
 class InterfacciaTest(unittest.TestCase):

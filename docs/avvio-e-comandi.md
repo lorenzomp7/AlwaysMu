@@ -507,7 +507,12 @@ Percorsi relativi a `app/src/main/java/com/alwaysmu/app/` salvo indicazione dive
   CHANGED|NOT_PLAYING|STALE|COOLDOWN, FAILED; testi `EventLogFormat`
   «Home richiesta/non richiesta» senza etichette. Test JVM
   `HomeReturnPolicyTest`/`EventLogFormatTest`, guardie in
-  `scripts/test_home_return.py`.
+  `scripts/test_home_return.py`. Dal Piano N° 69, passo 6: candidato, pending, cooldown,
+  armamento, programmazione e fuoco stanno in `HomeReturnRunner.kt` (con `HomeReturnHost`,
+  senza import Android, token `HOME_TOKEN` nel suo `companion object`); il servizio lo crea in
+  `onCreate` e lo chiama con `homeReturnRunner.` agli stessi punti di prima; le letture di
+  schermo, blocco, chiamata, riproduzione e `goHome` passano dall'host. Test JVM
+  `HomeReturnRunnerTest` (con `FakeHomeReturnHost`).
 - `LaunchBridgePolicy.kt` (pura e testata) e `LaunchBridgeActivity.kt` (Piano N° 38): apertura con il
   telefono bloccato. Opzione «Accendi lo schermo per aprire l'app» in «Avanzate» (chiave
   `launch_bridge_enabled`, spenta di default, corrotta = spenta, nessun campo AMDEV). Solo in

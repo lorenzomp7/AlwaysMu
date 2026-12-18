@@ -173,6 +173,14 @@ In ordine di rischio crescente, ognuna con i suoi test di caratterizzazione:
 1. **Ritorno alla Home** (3790–3943) → `HomeReturnRunner`: la policy è già pura; host con
    attività visibile, schermo, blocco, chiamata, silenzio, snooze, `effectiveFor`. Pixel:
    apertura dell'app con Home sì/no per dispositivo. Rischio basso.
+   Stato: **fatto, da provare** sul Pixel (Piano N° 69, passo 6.1, E6): `HomeReturnRunner.kt` (con `HomeReturnHost`),
+   `HomeReturnRunnerTest` e `FakeHomeReturnHost`. Corpi spostati parola per parola; cambiano solo
+   `SystemClock.elapsedRealtime()` → `clock.elapsedRealtime()`, `handler.removeCallbacksAndMessages`/`HandlerCompat.postDelayed`
+   → `scheduler.cancel`/`postDelayed`, `prefs.enabled`/`snoozeUntil`/`snoozeUntilReconnect` → `host.*`,
+   `BuildConfig.HAS_MEDIA_LISTENER` → `host.hasMediaListener` e `music.<metodo fuori da VolumeHardware>()` → `host.<metodo>()`.
+   Il servizio crea il runner in `onCreate` prima dei callback e chiama `homeReturnRunner.` agli stessi 12 punti di
+   azzeramento, 4 di armamento e 1 di programmazione. Non testata (non raggiungibile): la guardia
+   `homeReturnPending !== pending` del fuoco. Prova sul Pixel: apertura dell'app con Home sì/no per dispositivo.
 2. **Avviso di ripartenza** (3560–3789) → `LaunchFallbackNotifier`: notifica, episodio,
    tocco via attività. Pixel: overlay negato, tocco entro 10 s. Rischio basso.
 3. **Fasce di silenzio e allarmi** (3944–4035) → `QuietAndSnoozeAlarms`. Pixel: fascia che inizia

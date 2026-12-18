@@ -449,17 +449,56 @@ class MusicWatchdogService : Service() {
     private var launchFallbackTapPkg = ""
     private var launchFallbackTapAttemptSeq = -1
     /**
-     * Ritorno alla Home (Piano N° 40, [HomeReturnPolicy]), solo in memoria:
-     * candidato armato all'apertura riuscita dell'app musicale nel tentativo
-     * in corso, pending consumato a PLAYING verificato e in attesa del fuoco
-     * dopo [HomeReturnPolicy.HOME_DELAY_MS] (token [HOME_TOKEN], nessun wake
-     * lock: se il telefono dorme il fuoco slitta e la stantietà abortisce) e
-     * istante dell'ultimo invio riuscito per il cooldown. Mai etichette o
-     * dispositivi nel registro: solo pacchetto, codice chiuso e ms.
+     * Ritorno alla Home (Piano N° 40, [HomeReturnPolicy]), creato in [onCreate] subito dopo
+     * [volumeDirector] (Piano N° 69, passo 6): candidato, pending, fuoco e cooldown stanno in
+     * [HomeReturnRunner], solo in memoria; qui restano le letture del servizio per l'host.
      */
-    private var homeReturnCandidate: HomeReturnPolicy.Candidate? = null
-    private var homeReturnPending: HomeReturnPolicy.Pending? = null
-    private var homeReturnLastSentAtMs: Long? = null
+    private lateinit var homeReturnRunner: HomeReturnRunner
+
+    private val homeReturnHost = object : HomeReturnHost {
+        override val attemptSeq: Int get() = this@MusicWatchdogService.attemptSeq
+        override val attemptInProgress: Boolean get() = this@MusicWatchdogService.attemptInProgress
+        override val attemptKey: DeviceKey? get() = this@MusicWatchdogService.attemptKey
+        override val lastConnectedKey: DeviceKey? get() = this@MusicWatchdogService.lastConnectedKey
+        override val destroyed: Boolean get() = this@MusicWatchdogService.destroyed
+        override val serviceEnabled: Boolean get() = prefs.enabled
+        override val snoozeUntil: Long get() = prefs.snoozeUntil
+        override val snoozeUntilReconnect: Boolean get() = prefs.snoozeUntilReconnect
+        override val hasMediaListener: Boolean get() = BuildConfig.HAS_MEDIA_LISTENER
+
+        override fun effectiveFor(key: DeviceKey?): EffectiveSettings = this@MusicWatchdogService.effectiveFor(key)
+
+        override fun effectivePackage(): String? = this@MusicWatchdogService.effectivePackage()
+
+        override fun isQuietNow(): Boolean = this@MusicWatchdogService.isQuietNow()
+
+        override fun dropStaleSnooze(now: Long) = this@MusicWatchdogService.dropStaleSnooze(now)
+
+        override fun startDecision(now: Long, kind: OutputKind, key: DeviceKey?): OutputDecision =
+            this@MusicWatchdogService.startDecision(now, kind, key)
+
+        override fun isInteractiveFailClosed(): Boolean = music.isInteractiveFailClosed()
+
+        override fun isKeyguardLocked(): Boolean = music.isKeyguardLocked()
+
+        override fun isCallLikeAudio(): Boolean = music.isCallLikeAudio()
+
+        override fun hasNotificationAccess(): Boolean = music.hasNotificationAccess()
+
+        override fun playbackPhase(): PlaybackPhase = music.playbackPhase()
+
+        override fun playingPackage(): String? = music.playingPackage()
+
+        override fun isOwnAppForeground(): Boolean = music.isOwnAppForeground()
+
+        override fun goHome(): LaunchDispatch = music.goHome()
+
+        override fun log(type: LogType, pkg: String, detail: String, value: Long) =
+            this@MusicWatchdogService.log(type, pkg, detail, value)
+
+        override fun flushLog() = this@MusicWatchdogService.flushLog()
+    }
+
     /**
      * Ore di silenzio (Piano N° 16): istante dell'allarme di transizione programmato
      * ([QuietHoursPolicy.ALARM_UNKNOWN_MS] = non ancora deciso in questa istanza o
@@ -780,7 +819,7 @@ class MusicWatchdogService : Service() {
         // Ingresso in pausa automatica: avviso di ripartenza cancellato (Piano N° 39).
         clearLaunchFallback()
         // Ingresso in pausa automatica: anche candidato e pending Home (Piano N° 40).
-        clearHomeReturn()
+        homeReturnRunner.clearHomeReturn()
         // Allarme alla (nuova) scadenza (Piano N° 18): se la pausa era già attiva e si
         // allunga, l'allarme si sposta; niente controlli periodici salvo eccezioni.
         syncSnoozeAlarm(now)
@@ -817,6 +856,7 @@ class MusicWatchdogService : Service() {
         volumeGuardRunner = VolumeGuardRunner(music, SystemClockClock, HandlerScheduler(handler), VolumeGuardWatcher(this, handler), volumeGuardHost)
         volumeNudgeRunner = VolumeNudgeRunner(music, HandlerScheduler(handler), volumeGuardRunner, volumeNudgeHost)
         volumeDirector = VolumeDirector(music, SystemClockClock, volumeRampRunner, volumeGuardRunner, volumeNudgeRunner, volumeDirectorHost)
+        homeReturnRunner = HomeReturnRunner(music, SystemClockClock, HandlerScheduler(handler), homeReturnHost)
         // Stato live di un'istanza precedente nello stesso processo: non vale più,
         // finché il primo controllo non ne pubblica uno nuovo resta il generico salvato.
         LiveStatus.clear()
@@ -997,7 +1037,7 @@ class MusicWatchdogService : Service() {
             clearAskEpisode()
             clearLaunchFallback()
             // «Ferma»: candidato e pending Home azzerati subito (Piano N° 40).
-            clearHomeReturn()
+            homeReturnRunner.clearHomeReturn()
             getSystemService(NotificationManager::class.java).cancel(RETRY_FAILURE_NOTIFICATION_ID)
             // «Ferma» toglie anche la pausa temporanea: al prossimo avvio si riparte da zero.
             prefs.clearSnooze()
@@ -1062,7 +1102,7 @@ class MusicWatchdogService : Service() {
                 // Ingresso in pausa: l'avviso di ripartenza si cancella subito (Piano N° 39).
                 clearLaunchFallback()
                 // Ingresso in pausa: anche candidato e pending Home (Piano N° 40).
-                clearHomeReturn()
+                homeReturnRunner.clearHomeReturn()
                 pauseIfPlaying()
             }
             ACTION_RESUME -> {
@@ -1120,7 +1160,7 @@ class MusicWatchdogService : Service() {
         clearAskEpisode()
         clearLaunchFallback()
         // Distruzione: candidato e pending Home azzerati (Piano N° 40).
-        clearHomeReturn()
+        homeReturnRunner.clearHomeReturn()
         // Un tentativo in corso finisce nel log come annullato.
         cancelAttempt()
         // Qui e non solo su ACTION_STOP: anche «Ferma» dall'app (stopService).
@@ -1604,7 +1644,7 @@ class MusicWatchdogService : Service() {
             // Chiamata: osservazione del brano annullata senza riga (N° 22).
             clearTrackObservation()
             // Ingresso in chiamata: candidato e pending Home azzerati (Piano N° 40).
-            clearHomeReturn()
+            homeReturnRunner.clearHomeReturn()
             // Mai musica in chiamata: un tentativo in corso si ferma subito.
             cancelAttempt(getString(R.string.status_in_call))
         } else if (AfterCall.isCallEnd(lastSeenInCall, inCall)) {
@@ -1659,7 +1699,7 @@ class MusicWatchdogService : Service() {
         // Ingresso in chiamata: avviso di ripartenza cancellato (Piano N° 39).
         clearLaunchFallback()
         // Ingresso in chiamata: candidato e pending Home azzerati (Piano N° 40).
-        clearHomeReturn()
+        homeReturnRunner.clearHomeReturn()
         cancelAttempt(getString(R.string.status_in_call))
         if (modeListener == null) {
             postCheck(AfterCall.pollDuringCallMs(nextCheckDelay(SystemClock.elapsedRealtime())))
@@ -1696,7 +1736,7 @@ class MusicWatchdogService : Service() {
         // Ingresso in pausa: avviso di ripartenza cancellato subito (Piano N° 39).
         clearLaunchFallback()
         // Ingresso in pausa: anche candidato e pending Home (Piano N° 40).
-        clearHomeReturn()
+        homeReturnRunner.clearHomeReturn()
         // Allarme alla scadenza (Piano N° 18): il controllo postato da onStartCommand
         // toglie i controlli periodici e rilascia il wake lock, salvo eccezioni.
         syncSnoozeAlarm(now)
@@ -2694,160 +2734,6 @@ class MusicWatchdogService : Service() {
     }
 
     // ------------------------------------------------------------------
-    // Ritorno alla Home (Piano N° 40)
-    // ------------------------------------------------------------------
-
-    /**
-     * Unico punto di azzeramento di candidato e pending Home: nuovo
-     * tentativo, tentativo annullato, fine tentativo senza musica,
-     * «Ferma», distruzione, ingresso in chiamata, ore di silenzio o pausa.
-     * Sempre senza riga HOME: la riga (al massimo una per tentativo
-     * riuscito, solo con opt-in e candidato) la scrivono la programmazione
-     * scaduta e il fuoco.
-     */
-    private fun clearHomeReturn() {
-        homeReturnCandidate = null
-        homeReturnPending = null
-        handler.removeCallbacksAndMessages(HOME_TOKEN)
-    }
-
-    /**
-     * «Dopo l'avvio torna alla Home» per il dispositivo del tentativo (Piano N° 40, AMDEV8):
-     * per dispositivo, altrimenti generale; riletto fresco ad armamento, programmazione e fuoco.
-     */
-    private fun homeReturnEnabledForAttempt(): Boolean = effectiveFor(attemptKey).homeReturn
-
-    /**
-     * Armamento a un'apertura riuscita (L/TAP/U con dispatch diverso da
-     * FAILED in [openAndPlay], Q con invio riuscito in [sendSearch]):
-     * [HomeReturnPolicy.arm] decide con opt-in, schermo interattivo
-     * fail-closed e keyguard sbloccato in questo momento. L'ultima apertura
-     * decide: sostituisce il candidato precedente o lo azzera se le guardie
-     * sono cadute. Mai per comandi senza apertura, backoff, candidato
-     * dell'avviso senza tocco, SELF o STILL_STARTING.
-     */
-    private fun armHomeReturn(source: HomeReturnPolicy.Source, pkg: String) {
-        homeReturnCandidate = HomeReturnPolicy.arm(
-            attemptSeq = attemptSeq,
-            pkg = pkg,
-            source = source,
-            dispatchedAtElapsedMs = SystemClock.elapsedRealtime(),
-            optInEnabled = homeReturnEnabledForAttempt(),
-            interactive = music.isInteractiveFailClosed(),
-            keyguardLocked = music.isKeyguardLocked(),
-        )
-    }
-
-    /**
-     * Programmazione da [finishPlaying] dopo `finishAttempt(PLAYING)`:
-     * candidato dello stesso tentativo e pacchetto con apertura → PLAYING
-     * entro [HomeReturnPolicy.MAX_DISPATCH_TO_PLAYING_MS], consumato una
-     * volta sola e fuoco a +[HomeReturnPolicy.HOME_DELAY_MS] con token
-     * dedicato, senza wake lock (se il telefono dorme il fuoco slitta e la
-     * stantietà abortisce). Candidato scaduto con opt-in ancora acceso:
-     * una riga SKIP_STALE. Candidato assente o di un altro tentativo:
-     * niente, in silenzio.
-     */
-    private fun scheduleHomeReturn(pkg: String) {
-        val candidate = homeReturnCandidate ?: return
-        homeReturnCandidate = null
-        val now = SystemClock.elapsedRealtime()
-        val pending = HomeReturnPolicy.schedule(candidate, attemptSeq, pkg, now)
-        if (pending == null) {
-            if (homeReturnEnabledForAttempt() &&
-                HomeReturnPolicy.isStaleAtPlaying(candidate, attemptSeq, pkg, now)
-            ) {
-                log(
-                    LogType.HOME, candidate.pkg,
-                    HomeReturnPolicy.Decision.SKIP_STALE.logDetail.orEmpty(),
-                    (now - candidate.dispatchedAtElapsedMs).coerceAtLeast(0L),
-                )
-                flushLog()
-            }
-            return
-        }
-        homeReturnPending = pending
-        handler.removeCallbacksAndMessages(HOME_TOKEN)
-        HandlerCompat.postDelayed(
-            handler, { fireHomeReturn(pending) },
-            HOME_TOKEN, HomeReturnPolicy.HOME_DELAY_MS,
-        )
-    }
-
-    /**
-     * Fuoco della richiesta Home: pending consumato una volta sola, guardie
-     * tutte fresche in [HomeReturnPolicy.decide] (opt-in e servizio attivo,
-     * schermo interattivo e keyguard fail-closed, chiamata o audio da
-     * chiamata, silenzio, pausa, app efficace e uscita e chiave dispositivo
-     * invariate, fase PLAYING con attribuzione certa solo nella completa con
-     * accesso, AlwaysMu non in primo piano, stantietà e cooldown). SEND =
-     * [MusicController.goHome]: invio accettato scrive SENT_L/Q/TAP e arma
-     * il cooldown, rifiutato scrive FAILED; nessuno stato dichiara la Home
-     * mostrata. Ogni SKIP scrive la sua riga, salvo opt-in spento o
-     * servizio fermo/distrutto (silenzio). Value = ms dall'apertura.
-     */
-    private fun fireHomeReturn(pending: HomeReturnPolicy.Pending) {
-        if (homeReturnPending !== pending) return
-        homeReturnPending = null
-        handler.removeCallbacksAndMessages(HOME_TOKEN)
-        val candidate = pending.candidate
-        val now = SystemClock.elapsedRealtime()
-        dropStaleSnooze(now)
-        val kind = music.currentOutputKind()
-        val freshKey = music.activeOutputKey(kind, lastConnectedKey)
-        val completeWithAccess =
-            BuildConfig.HAS_MEDIA_LISTENER && music.hasNotificationAccess()
-        val decision = HomeReturnPolicy.decide(
-            pending = pending,
-            currentAttemptSeq = attemptSeq,
-            attemptInProgress = attemptInProgress,
-            optInEnabled = homeReturnEnabledForAttempt(),
-            serviceEnabled = prefs.enabled,
-            destroyed = destroyed,
-            interactive = music.isInteractiveFailClosed(),
-            keyguardLocked = music.isKeyguardLocked(),
-            inCall = music.isInCall(),
-            callLikeAudio = music.isCallLikeAudio(),
-            quiet = isQuietNow(),
-            snoozed = SnoozePolicy.isActive(prefs.snoozeUntil, prefs.snoozeUntilReconnect, now),
-            effectivePackage = effectivePackage(),
-            outputAllowed = startDecision(now, kind, freshKey) == OutputDecision.ALLOW,
-            deviceKeyChanged = !(attemptKey == freshKey || matchesKey(attemptKey, freshKey)),
-            playbackPhase = music.playbackPhase(),
-            completeWithAccess = completeWithAccess,
-            playingPackage = if (completeWithAccess) music.playingPackage() else null,
-            ownAppForeground = music.isOwnAppForeground(),
-            nowElapsedMs = now,
-            lastSentAtElapsedMs = homeReturnLastSentAtMs,
-        )
-        if (decision == HomeReturnPolicy.Decision.SEND) {
-            val dispatch = music.goHome()
-            val sentAt = SystemClock.elapsedRealtime()
-            if (dispatch != LaunchDispatch.FAILED) {
-                homeReturnLastSentAtMs = sentAt
-                log(
-                    LogType.HOME, candidate.pkg, candidate.source.sentDetail,
-                    (sentAt - candidate.dispatchedAtElapsedMs).coerceAtLeast(0L),
-                )
-            } else {
-                log(
-                    LogType.HOME, candidate.pkg, "FAILED",
-                    (sentAt - candidate.dispatchedAtElapsedMs).coerceAtLeast(0L),
-                )
-            }
-            flushLog()
-            return
-        }
-        if (homeReturnEnabledForAttempt() && prefs.enabled && !destroyed) {
-            log(
-                LogType.HOME, candidate.pkg, decision.logDetail.orEmpty(),
-                (now - candidate.dispatchedAtElapsedMs).coerceAtLeast(0L),
-            )
-            flushLog()
-        }
-    }
-
-    // ------------------------------------------------------------------
     // Ore di silenzio (Piano N° 16)
     // ------------------------------------------------------------------
 
@@ -3037,7 +2923,7 @@ class MusicWatchdogService : Service() {
         // Inizio ore di silenzio: osservazione del brano annullata senza riga (N° 22).
         if (quietHere) clearTrackObservation()
         // Inizio ore di silenzio: candidato e pending Home azzerati (Piano N° 40).
-        if (quietHere) clearHomeReturn()
+        if (quietHere) homeReturnRunner.clearHomeReturn()
         if (quietHere && attemptInProgress) cancelAttempt()
         if (!attemptInProgress && prefs.relaunchFailureCount >= RelaunchBackoff.MAX_FAILURES && !prefs.relaunchFailureNoticeSent) {
             notifyRelaunchFailures()
@@ -3064,7 +2950,7 @@ class MusicWatchdogService : Service() {
         // Chiamata in corso: osservazione del brano annullata senza riga (N° 22).
         if (inCall) clearTrackObservation()
         // Chiamata in corso: candidato e pending Home azzerati (Piano N° 40).
-        if (inCall) clearHomeReturn()
+        if (inCall) homeReturnRunner.clearHomeReturn()
         flushLog()
         if (holdAfterCall(now)) return
         dropStaleSnooze(now)
@@ -3323,7 +3209,7 @@ class MusicWatchdogService : Service() {
         attemptSeq++
         // Nuovo tentativo: candidato e pending Home del precedente azzerati
         // senza riga (Piano N° 40); si riarma solo a un'apertura riuscita.
-        clearHomeReturn()
+        homeReturnRunner.clearHomeReturn()
         // Candidato dell'avviso (Piano N° 39): si riarma in questo tentativo, se
         // serve; la finestra del tocco attiva ora appartiene a questo tentativo.
         launchFallbackCandidate = null
@@ -3799,7 +3685,7 @@ class MusicWatchdogService : Service() {
      * nel tentativo non si ripete (Piano N° 12).
      */
     private fun awaitAfterOpen(app: MusicApp, pkg: String, source: HomeReturnPolicy.Source) {
-        armHomeReturn(source, pkg)
+        homeReturnRunner.armHomeReturn(source, pkg)
         setStatus(getString(R.string.status_no_music_opening, app.label))
         val avoidAfterLaunch =
             if (budget.notificationPlays > 0) setOf(PlayMethod.NOTIFICATION) else emptySet()
@@ -3849,7 +3735,7 @@ class MusicWatchdogService : Service() {
         if (dispatch != LaunchDispatch.FAILED) {
             launchesSinceConnect++
             log(LogType.LAUNCH, pkg, dispatch.name, Build.VERSION.SDK_INT.toLong())
-            armHomeReturn(HomeReturnPolicy.Source.URL, pkg)
+            homeReturnRunner.armHomeReturn(HomeReturnPolicy.Source.URL, pkg)
             setStatus(getString(R.string.status_opening_chosen_page, app.label))
             val avoidAfterUrl =
                 if (budget.notificationPlays > 0) setOf(PlayMethod.NOTIFICATION) else emptySet()
@@ -4042,7 +3928,7 @@ class MusicWatchdogService : Service() {
                 // Candidato Home (Piano N° 40) solo a invio riuscito: l'ultima
                 // apertura decide e sostituisce (o azzera) quello dell'apertura L.
                 if (music.playFromSearch(pkg)) {
-                    armHomeReturn(HomeReturnPolicy.Source.SEARCH, pkg)
+                    homeReturnRunner.armHomeReturn(HomeReturnPolicy.Source.SEARCH, pkg)
                 }
                 return true
             }
@@ -4057,7 +3943,7 @@ class MusicWatchdogService : Service() {
                     log(LogType.LAUNCH, pkg, "P_FAILED")
                 } else {
                     log(LogType.LAUNCH, pkg, dispatch.name, Build.VERSION.SDK_INT.toLong())
-                    armHomeReturn(HomeReturnPolicy.Source.SEARCH, pkg)
+                    homeReturnRunner.armHomeReturn(HomeReturnPolicy.Source.SEARCH, pkg)
                 }
                 return true
             }
@@ -4204,7 +4090,7 @@ class MusicWatchdogService : Service() {
         // pacchetto, PLAYING entro 20 s dall'apertura, consumato una volta e
         // programmato a +1,5 s senza wake lock; scaduto = riga SKIP_STALE.
         // Nessun testo di stato dichiara la Home richiesta o mostrata.
-        scheduleHomeReturn(budget.pkg)
+        homeReturnRunner.scheduleHomeReturn(budget.pkg)
         // Diagnostica del brano (N° 22): ogni tentativo riuscito, comandato o ripartito da solo.
         if (TrackCheck.observes(
                 trackRef.eligible, budget.pkg, fromAttempt = true, commanded = commanded,
@@ -4435,7 +4321,7 @@ class MusicWatchdogService : Service() {
         // Fine tentativo senza musica (STILL_STARTING compreso): candidato e
         // pending Home azzerati senza riga (Piano N° 40). Con PLAYING il
         // candidato resta per scheduleHomeReturn in finishPlaying.
-        if (result != AttemptResult.PLAYING) clearHomeReturn()
+        if (result != AttemptResult.PLAYING) homeReturnRunner.clearHomeReturn()
         // Ancora in caricamento dopo la ripresa: il collegamento resta aperto fino al tetto.
         val closedKept = if (BrowserResume.keepsOpenAtEnd(result, budget.steps.lastOrNull()?.cmd)) false else closeBrowser()
         // Fine tentativo: un'apertura U conta come L nel backoff (Piano N° 33).
@@ -4624,7 +4510,7 @@ class MusicWatchdogService : Service() {
         // Tentativo annullato: nessun avviso di ripartenza da questo tentativo.
         launchFallbackCandidate = null
         // Tentativo annullato: candidato e pending Home azzerati (Piano N° 40).
-        clearHomeReturn()
+        homeReturnRunner.clearHomeReturn()
         // Osservazione del brano annullata senza riga e confronto scartato (N° 22):
         // copre chiamata, ore di silenzio, perdita dell'uscita, pausa, «Ferma».
         clearTrackObservation()
@@ -4918,8 +4804,6 @@ class MusicWatchdogService : Service() {
         private val ROUTING_TOKEN = Any()
         /** Segna la scadenza dell'avviso di ripartenza (Piano N° 39). */
         private val LAUNCH_FALLBACK_TOKEN = Any()
-        /** Segna il fuoco della richiesta Home (Piano N° 40). */
-        private val HOME_TOKEN = Any()
         /** Segna gli stadi dell'osservazione del brano (Piano N° 22). */
         private val TRACK_TOKEN = Any()
         /** Attesa dopo l'ultimo cambio di riproduzione prima di guardare il flusso audio. */
